@@ -77,6 +77,9 @@ object SpellSpec extends ZIOSpecDefault:
   /** 把怪钉住不动（测试用：远远地定住，免得乱跑） */
   private def pin(m: Monster): Unit = m.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
 
+  /** 让怪一直忙着、不走不打，但不算定住：给宝宝当靶子用（宝宝不打定住的怪，#1385） */
+  private def freeze(m: Monster): Unit = m.busyUntil = Millis(Long.MaxValue / 2)
+
   /** 钉住的、10 万血打不死的半兽人 */
   private def sturdy(s: Sim, at: Cell): Monster =
     val m = put(s, "半兽人", at)
@@ -505,7 +508,7 @@ object SpellSpec extends ZIOSpecDefault:
         val small = (m.defn.name, m.behavior.strike, m.walkInterval)
         m.hp = m.maxHp / 2
         val foe = put(s, "蛤蟆", Cell(p.cell.x + 4, p.cell.y))
-        pin(foe)
+        freeze(foe)
         foe.maxHpNow = 100_000
         foe.hp = 100_000
         s.run(500)
@@ -540,7 +543,7 @@ object SpellSpec extends ZIOSpecDefault:
         s.w.grid.teleportActor(m, Cell(20, 20))
         def foe(c: Cell) =
           val f = put(s, "蛤蟆", c)
-          pin(f)
+          freeze(f)
           f.maxHpNow = 100_000
           f.hp = 100_000
           f
@@ -564,7 +567,7 @@ object SpellSpec extends ZIOSpecDefault:
         s.cast(p, 30, None, p.cell); s.run(3000)
         val m   = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
         val foe = put(s, "蛤蟆", Cell(p.cell.x + 4, p.cell.y))
-        pin(foe)
+        freeze(foe)
         s.run(500)
         val grew = m.defn.name
         s.w.vitals.killWithoutReward(foe)
