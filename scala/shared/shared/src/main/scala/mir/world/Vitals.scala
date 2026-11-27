@@ -321,7 +321,11 @@ final class Vitals(w: World):
 
   private def recovery(a: Actor): Option[Recovery.Tick] = a match
     case p: Player  => Some(Recovery.player(p.stats))
-    case m: Monster => Some(Recovery.monster(m.maxHp, m.lastStruck.filter(_ => m.master.isEmpty).map(w.now - _)))
+    case m: Monster =>
+      val sinceStruck = m.lastStruck.map(w.now - _)
+      Some(m.master match
+        case None    => Recovery.monster(m.maxHp, sinceStruck)
+        case Some(_) => Recovery.pet(m.maxHp, math.min(sinceStruck.getOrElse(Long.MaxValue), w.now - m.lastAttack)))
     case _: Npc     => None
 
   /** 重算属性：等级 + 身上装备（持久用完的不算；护身符和毒药不加属性）+ 被动技能。血蓝按新上限截。 */

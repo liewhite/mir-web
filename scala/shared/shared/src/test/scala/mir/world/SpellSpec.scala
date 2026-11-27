@@ -571,11 +571,11 @@ object SpellSpec extends ZIOSpecDefault:
         s.run(500)
         val grew = m.defn.name
         s.w.vitals.killWithoutReward(foe)
-        m.hp = m.maxHp / 2
         s.run(55_000)
+        m.hp = m.maxHp / 2
         val still = m.defn.name
         val ratio = m.hp.toDouble / m.maxHp
-        s.run(8_000)
+        (1 to 8).foreach { _ => m.lastAttack = s.w.now; s.run(1000) } // 当成战斗中，免得脱战快速回血（#1399）把血回满
         val want = Summoning(3, 20).body(catalog.monster(SpellRules.ShinsuPet).get)
         assertTrue(
           grew == SpellRules.ShinsuWarrior,
