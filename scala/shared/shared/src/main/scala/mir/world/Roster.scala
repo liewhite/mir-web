@@ -3,6 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.*
+import mir.data.MonsterDef
 
 /** 玩家进出本图：上线进图（从存档建人、带上宝宝和状态）、下线、存档快照、传送和换图。 */
 final class Roster(w: World):
@@ -40,7 +41,7 @@ final class Roster(w: World):
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
     w.out.sound(p.cell, Sounds.spaceIn)
     (data.pets ++ carried.pets).foreach { pd =>
-      w.catalog.monster(pd.kind).flatMap(w.spawner.spawnMonster(_, None, p.cell, 1)).foreach { m =>
+      w.catalog.monster(pd.kind).map(petBeside(p, _)).foreach { m =>
         m.master = Some(p.id)
         m.petLevel = pd.level
         MonsterAi.petPace(m)
@@ -51,6 +52,19 @@ final class Roster(w: World):
       }
     }
     p.id
+
+  /**
+   * 刷回一只宝宝（上线、换图）：先放主人身边，再往外最多 PetSearchRadius 格找空格；还找不到（窄通道里人怪站满）
+   * 就叠在主人脚下（同玩家穿怪，一格可以叠着几个，宝宝走开就分开），并记一行日志。宝宝一定带得回来（#1402：
+   * 原先只找 3 格，十几只宝宝在窄处放不下的直接丢了、也没提示）。
+   */
+  private def petBeside(p: Player, d: MonsterDef): Monster =
+    w.spawner.spawnMonster(d, None, p.cell, 1)
+      .orElse(w.freeCellNear(p.cell, Roster.PetSearchRadius).map(w.spawner.place(d, None, _)))
+      .getOrElse {
+        w.out.chronicle(Chronicle.PetStacked(p.charName, d.name, p.cell))
+        w.spawner.place(d, None, p.cell)
+      }
 
   /** 玩家下线：取出存档（带着活着的宝宝，#1383），人和宝宝从图上消失。 */
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
@@ -112,3 +126,7 @@ final class Roster(w: World):
       case t                                 => t
     }
     Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode)
+
+object Roster:
+  /** 刷回宝宝时离主人最远找多少格的空格（25×25 格）；再找不到就叠在主人脚下（#1402）。 */
+  val PetSearchRadius = 12
