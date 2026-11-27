@@ -6,7 +6,7 @@ import mir.world.{Chronicle, DeathVerdict, Slayer}
 
 /**
  * 世界报来的事（Chronicle）写成服务端日志的一行（journalctl 里查）：
- * boss 刷出、死亡（#1277，deploy/jvm/bosses.sh log 查），玩家死亡（#1338，deploy/jvm/deaths.sh 查），
+ * boss 刷出、死亡、被诱惑（#1277、#1404，含虎卫、鹰卫；deploy/jvm/bosses.sh log 查），玩家死亡（#1338，deploy/jvm/deaths.sh 查），
  * 宝宝死亡（#1400，journalctl -u mir176 | grep 宝宝死亡）。
  * 改这里的行首字样要同步改那两个脚本的 grep。
  */
@@ -19,6 +19,10 @@ object ChronicleLog:
     case Chronicle.BossSlain(m, at, owner, killer, respawn) =>
       val next = respawn.fold("不是刷怪点刷的，不会补")(t => s"下次刷新 ${time(t)}")
       s"boss 死亡：${m.value} ${mapName(catalog, map)} ${cell(at)}，归属 ${owner.getOrElse("无")}，最后一下 ${killer.getOrElse("无")}，$next"
+    case Chronicle.BossTamed(m, at, by, respawn) =>
+      val who  = account(by).fold(by)(a => s"$by（账号 $a）")
+      val next = respawn.fold("不是刷怪点刷的，不会补")(t => s"下次刷新 ${time(t)}")
+      s"boss 被诱惑：${m.value} ${mapName(catalog, map)} ${cell(at)}，被 $who 收成宝宝，$next"
     case Chronicle.PetSlain(master, pet, level, at, by) =>
       val who = account(master).fold(master)(a => s"$master（账号 $a）")
       s"宝宝死亡：$who 的宝宝「${pet.value}」$level 级 ${mapName(catalog, map)} ${cell(at)}，被${slayer(by)}杀死"

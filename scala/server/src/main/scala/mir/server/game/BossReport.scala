@@ -2,7 +2,7 @@ package mir.server.game
 
 import mir.core.*
 import mir.data.Catalog
-import mir.rules.Rates
+import mir.rules.Watch
 import mir.world.BossSpot
 
 import java.time.{Instant, ZoneId}
@@ -23,15 +23,15 @@ object BossReport:
   private[game] def cell(c: Cell): String = s"(${c.x},${c.y})"
 
   /**
-   * 全部 boss 刷怪点的现状，一个刷怪点一行，按怪名排。spots：开过的图里各 boss 刷怪点（没开过的图为空，即没人进过）。
+   * 全部 boss 刷怪点（含 Watch.extra 里盯的虎卫、鹰卫，#1404）的现状，一个刷怪点一行，按怪名排。spots：开过的图里各 boss 刷怪点（没开过的图为空，即没人进过）。
    */
   def status(catalog: Catalog, spots: MapId => Option[Vector[BossSpot]], now: Millis): String =
-    val bossMaps = catalog.data.spawns.filter(s => Rates.bosses(s.monster)).map(_.map).distinct
+    val bossMaps = catalog.data.spawns.filter(s => Watch(s.monster)).map(_.map).distinct
     val rows = bossMaps.flatMap { map =>
       spots(map) match
         case Some(list) => list.map(s => (s.monster.value, mapName(catalog, map), s"${cell(s.at)}：${spotState(s, now)}"))
         case None =>
-          catalog.data.spawns.filter(s => s.map == map && Rates.bosses(s.monster))
+          catalog.data.spawns.filter(s => s.map == map && Watch(s.monster))
             .map(s => (s.monster.value, mapName(catalog, map), s"${cell(s.at)}：没人进过这张图，有人进图就刷"))
     }
     val lines = rows.sortBy(r => (r._1, r._2)).map((m, map, rest) => s"$m $map $rest")

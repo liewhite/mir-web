@@ -309,6 +309,10 @@ object GameServerSpec extends ZIOSpecDefault:
         BossReport.status(catalog, id => Option.when(id == MapId("D2079"))(Vector(s)), Millis(now)).linesIterator.find(_.startsWith("牛魔王 牛魔寺庙大厅")).get // 幻境十层也刷牛魔王（#1317）
       assertTrue(
         before.linesIterator.contains("牛魔王 牛魔寺庙大厅(D2079) (52,51)：没人进过这张图，有人进图就刷"),
+        before.linesIterator.contains("虎卫 虎卫堂(1002) (13,14)：没人进过这张图，有人进图就刷"), // #1404
+        before.linesIterator.contains("鹰卫 丛林迷宫(12) (320,465)：没人进过这张图，有人进图就刷"),
+        ChronicleLog.line(catalog, MapId("1002"), Chronicle.BossTamed(MonsterName("虎卫"), Cell(13, 15), "甲", Some(Millis(1_764_050_400_000L))), n => Option.when(n == "甲")("alice")) ==
+          "boss 被诱惑：虎卫 虎卫堂(1002) (13,15)，被 甲（账号 alice） 收成宝宝，下次刷新 11-25 14:00",
         status(spot, 1_764_050_400_000L - 30 * 60_000L) == "牛魔王 牛魔寺庙大厅(D2079) (52,51)：死了，11-25 14:00 刷（还有 30 分钟）",
         status(spot, 1_764_050_400_000L + 1) == "牛魔王 牛魔寺庙大厅(D2079) (52,51)：死了，到点时图上没人，有人进图就刷",
         status(alive, 0) == "牛魔王 牛魔寺庙大厅(D2079) (52,51)：活着 (53,50) 血 100/200",

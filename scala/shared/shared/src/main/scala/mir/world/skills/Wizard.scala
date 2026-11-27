@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.Anchor
 import mir.protocol.Tone
-import mir.rules.{Behavior, Pace, SpellRules}
+import mir.rules.{Behavior, Pace, SpellRules, Watch}
 import mir.rules.Rng
 import mir.world.*
 import mir.world.Sounds.SpellPhase
@@ -170,6 +170,8 @@ object Wizard:
 
     /** 诱惑成功：认主、不再算刷怪点的、解除定住发狂、按技能等级加快走路出手。 */
     private def makePet(c: SpellCtx, m: Monster): Unit =
+      if Watch(m.defn.name) then
+        c.w.out.chronicle(Chronicle.BossTamed(m.defn.name, m.cell, c.p.charName, m.spawn.flatMap(c.w.spawner.nextRefill)))
       m.master = Some(c.p.id)
       m.target = None
       m.spawn = None
