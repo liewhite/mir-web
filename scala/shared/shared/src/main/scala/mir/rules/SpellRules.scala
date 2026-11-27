@@ -85,8 +85,10 @@ object SpellRules:
   val DefenceRadius = 3
   /** 群体治疗术、集体隐身术、困魔咒：目标周围几格 */
   val GroupRadius = 1
-  /** 诱惑之光：收服的宝宝上限（MagTammingCount，召唤的不算）、怪物等级上限（MagTammingLevel） */
-  val MaxPets         = 5
+  /**
+   * 诱惑之光：怪物等级上限（MagTammingLevel）。
+   * 收服的宝宝不限只数：原版 MagTammingCount 限 5 只，用户 11-27 在 #1383 定取消上限。
+   */
   val TameLevelLimit  = 50
   /**
    * 召唤骷髅、召唤神兽召出的宝宝，同种各最多几只（原版 1 只；用户 11-24 在 #1176 定 3 只，11-27 在 #1374 改成 2 只，骷髅 2 + 神兽 2 一共 4 只）。
@@ -279,11 +281,10 @@ object SpellRules:
    * 诱惑之光为什么一定不会成功（放之前就告诉玩家，不扣蓝）；None 表示有机会。
    * 原版这些情况也会走一遍流程、可能定住或惹怒怪物，这里改成直接提示，免得白放。
    */
-  def tameBlocker(casterLevel: Int, t: TameTarget, pets: Int): Option[String] =
+  def tameBlocker(casterLevel: Int, t: TameTarget): Option[String] =
     if t.undead then Some("不死系的怪不能诱惑")
     else if t.level >= TameLevelLimit then Some(s"$TameLevelLimit 级以上的怪不能诱惑")
     else if t.level > casterLevel + 2 then Some(s"这只怪 ${t.level} 级，最多能诱惑 ${casterLevel + 2} 级的")
-    else if pets >= MaxPets then Some(s"宝宝最多 $MaxPets 只")
     else None
 
   /**

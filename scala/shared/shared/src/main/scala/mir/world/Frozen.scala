@@ -1,7 +1,7 @@
 package mir.world
 
 import mir.core.*
-import mir.rules.{PetBody, Summoning, Ward}
+import mir.rules.Ward
 import zio.json.*
 
 /*
@@ -44,9 +44,6 @@ object FrozenMap:
 object FrozenCodecs:
   given JsonCodec[Ward]         = DeriveJsonCodec.gen
   given JsonCodec[Loot]         = DeriveJsonCodec.gen
-  given JsonCodec[PetBody]      = DeriveJsonCodec.gen
-  given JsonCodec[Summoning]    = DeriveJsonCodec.gen
-  given JsonCodec[PetData]      = DeriveJsonCodec.gen
   given JsonCodec[PotionCourse] = DeriveJsonCodec.gen
   given JsonCodec[Status]       = DeriveJsonCodec.gen
   given JsonCodec[Timed]        = DeriveJsonCodec.gen

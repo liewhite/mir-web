@@ -56,7 +56,7 @@ enum LinkEvent:
  *
  * 定时人数公告（#1244）：给了 `headcount` 就每 5 分钟（有人在线时）全服公告一行注册/在线人数。
  *
- * 无感重启（#1279）：正常停服（shutdown）时把在线角色带的宝宝和状态、小组、开着的每张图（野怪、地上的东西、刷怪计时）存进 `freezer`，
+ * 无感重启（#1279）：正常停服（shutdown）时把在线角色身上的限时状态（宝宝 #1383 起进角色存档）、小组、开着的每张图（野怪、地上的东西、刷怪计时）存进 `freezer`，
  * 开服（resume）时取出来：图原样开好，角色重连进游戏时领回自己带的，小组等 `RegroupMs` 还没回来的人按下线处理。
  * 崩溃不写快照：定时快照和角色定时存档错开，恢复后会出现「已捡进包裹、地上还有一份」。
  */
@@ -184,12 +184,12 @@ final class GameServer(
       social.restoreParties(f.parties)
       regroupAt = Some(clock() + RegroupMs)
     if !f.isEmpty then
-      System.err.println(s"停服快照：${f.carried.size} 个角色带的宝宝和状态等重连领回，恢复 ${f.parties.size} 个小组")
+      System.err.println(s"停服快照：${f.carried.size} 个角色带的状态等重连领回，恢复 ${f.parties.size} 个小组")
 
   /**
    * 停服：全部在线角色存档下线，再存停服快照，最后告诉每个连接「服务器重启」并断开（#1290）。
-   * 顺序：先取各人带的和小组（下线会解散小组、带走宝宝），再下线存档，最后各图只剩野怪和地上的东西时拍下来。
-   * 要在网络层停之前调（Boot 里的收尾顺序）：否则连接先断、人先按掉线下了，快照里就没有他们带的宝宝和状态。
+   * 顺序：先取各人带的和小组（下线会解散小组、清掉限时状态），再下线存档，最后各图只剩野怪和地上的东西时拍下来。
+   * 要在网络层停之前调（Boot 里的收尾顺序）：否则连接先断、人先按掉线下了，快照里就没有他们身上的状态。
    */
   def shutdown(): Unit =
     step()
@@ -275,7 +275,7 @@ final class GameServer(
   /** 进游戏：先下掉这个连接正在玩的别的角色；角色已在别处在线就踢掉旧连接，接着用它在线的状态。 */
   private def enterGame(c: Conn, sc: StoredChar): Unit =
     c.playing.filter(_ != sc.id).flatMap(online.get).foreach(logout)
-    // 顶号、掉线重连（旧连接还没超时）：接着用在线的状态，宝宝和身上状态跟过来；停服后第一次进：领回停服时带的
+    // 顶号、掉线重连（旧连接还没超时）：接着用在线的状态，身上状态跟过来（宝宝在存档里）；停服后第一次进：领回停服时带的
     val (data, carried) = online.get(sc.id) match
       case Some(old) =>
         if old.conn ne c then
