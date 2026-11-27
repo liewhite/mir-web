@@ -982,5 +982,16 @@ object ClientSpec extends ZIOSpecDefault:
         Reconnect.classify(4401, None, 0) == Outage.Unauthorized,
         lostWaits == List(500, 1000, 2000, 4000, 5000, 5000, 5000)
       )
+    },
+    test("收到坏消息断开重连（#1393）：5 分钟内最多 3 次，用完只丢掉；滑出 5 分钟的不再算") {
+      import mir.client.net.Resync
+      val min = 60_000.0
+      def spend(r: Resync, at: Double): Resync = r.take(at).getOrElse(throw new AssertionError(s"$at 应该还有额度"))
+      val three = List(0.0, 1 * min, 2 * min).foldLeft(Resync.fresh)(spend)
+      assertTrue(
+        three.take(3 * min).isEmpty,                                // 5 分钟内第 4 次：只丢掉
+        three.take(5 * min).map(_.spentAt) == Some(Vector(1 * min, 2 * min, 5 * min)), // 第一次滑出去了
+        Resync.CloseCode >= 4000 && Resync.CloseCode <= 4999
+      )
     }
   )
