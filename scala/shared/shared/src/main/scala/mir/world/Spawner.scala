@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.data.{MonsterDef, SpawnDef}
-import mir.rules.{MonsterRank, Rates}
+import mir.rules.{Behavior, MonsterRank, Rates}
 
 import scala.collection.mutable
 

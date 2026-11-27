@@ -17,6 +17,8 @@ enum UiAction:
   /** 全景地图 */
   case WorldMap
   case Teleport
+  /** 怪物图鉴（#1384） */
+  case Bestiary
   /** 组队窗口（#1220） */
   case Group
   /** 好友窗口（#1221） */
@@ -48,6 +50,7 @@ object UiAction:
       all(MiniMap, "Tab") ++
       all(WorldMap, "m", "M") ++
       all(Teleport, "t", "T") ++
+      all(Bestiary, "g", "G") ++
       all(Group, "p", "P") ++
       all(Friends, "f", "F") ++
       all(Whisper, "/") ++
@@ -58,4 +61,4 @@ object UiAction:
     val move = mode match
       case ControlMode.Touch   => "WASD 跑(按住Shift走)  F1-F8 技能"
       case ControlMode.Classic => "左键走 右键跑  Shift+左键 强攻  F1-F8 技能(指向鼠标)"
-    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  M 全景地图  P 组队  F 好友  Esc 关闭")
+    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  G 图鉴  M 全景地图  P 组队  F 好友  Esc 关闭")

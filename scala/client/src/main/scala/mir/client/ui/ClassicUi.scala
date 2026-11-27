@@ -116,6 +116,7 @@ final class ClassicUi(
   val inspect  = InspectWindow(this)
   val settings = SettingsWindow(this)
   val teleport = TeleportPanel(this)
+  val bestiary = BestiaryWindow(this)
   val worldMap = WorldMap(this)
   val keyDlg   = KeyDialog(this)
   val quantity = QuantityPanel(this)
@@ -128,7 +129,7 @@ final class ClassicUi(
    * 全部窗口，从下到上：绘制顺序、点击叠放（后画的盖住先画的）、悬停说明、全部关闭都按它。
    * 新加窗口只要写一个 Window 实现、在这里排好位置。
    */
-  val windows: List[Window] = List(worldMap, merchant, bag, inspect, state, settings, teleport, group, friends, deal, keyDlg, quantity, itemMenu)
+  val windows: List[Window] = List(worldMap, merchant, bag, inspect, state, settings, teleport, bestiary, group, friends, deal, keyDlg, quantity, itemMenu)
 
   def options: ViewOptions = client.options
 
@@ -245,6 +246,7 @@ final class ClassicUi(
     case UiAction.State(page)    => itemMenu.close(); state.toggle(page)
     case UiAction.Settings       => itemMenu.close(); settings.toggle()
     case UiAction.Teleport       => itemMenu.close(); teleport.toggle()
+    case UiAction.Bestiary       => itemMenu.close(); bestiary.toggle()
     case UiAction.Group          => itemMenu.close(); group.toggle()
     case UiAction.Friends        => itemMenu.close(); friends.toggle()
     case UiAction.Trade          => tryTrade()

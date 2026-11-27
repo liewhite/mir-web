@@ -28,7 +28,8 @@ object GameDataSpec extends ZIOSpecDefault:
         d.skills.size == 33,
         d.exp.size == 47,
         d.monsterActions.size == 38,
-        d.teleports.size == 119 // 魔龙一组到魔龙谷、幻境到五层（用户 11-26）
+        d.teleports.size == 119, // 魔龙一组到魔龙谷、幻境到五层（用户 11-26）
+        d.regions.size == 29 // 有怪的地区（含 6 座城外的野地），怪物图鉴按它分（#1384）
       )
     },
     test("名字、编号不重复，索引不丢条目") {
@@ -46,6 +47,7 @@ object GameDataSpec extends ZIOSpecDefault:
       val badGuards    = d.guards.filter(g => catalog.monster(g.monster).isEmpty)
       val badGoods     = d.merchants.flatMap(_.goods).filter(g => catalog.item(g.name).isEmpty)
       val badTeleports = d.teleports.filter(t => catalog.map(t.map).isEmpty)
+      val badRegions   = d.regions.flatMap(_.maps).filter(catalog.map(_).isEmpty)
       val badRoutes    = d.routes.filter(r => catalog.map(r.from).isEmpty || catalog.map(r.to).isEmpty)
       val badActs      = d.monsters.filter(m => catalog.actions(m).isEmpty)
       val badDrops     = d.drops.values.flatten.filter(r => !r.isGold && catalog.item(r.item).isEmpty)
@@ -54,6 +56,8 @@ object GameDataSpec extends ZIOSpecDefault:
         badGuards.isEmpty,
         badGoods.isEmpty,
         badTeleports.isEmpty,
+        badRegions.isEmpty,
+        d.regions.flatMap(_.maps).distinct.size == d.regions.flatMap(_.maps).size,
         badRoutes.isEmpty,
         badActs.isEmpty,
         badDrops.isEmpty

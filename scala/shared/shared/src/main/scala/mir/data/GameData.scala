@@ -322,6 +322,15 @@ final case class TeleportDef(group: String, name: String, map: MapId, x: Int, y:
 object TeleportDef:
   given JsonCodec[TeleportDef] = DeriveJsonCodec.gen
 
+/**
+ * 地区：从比奇沿传送点走过去，出城后第一张图起算的一片（组名同传送菜单）；城本身各算一个地区（城外的野地）。
+ * maps 只列刷怪的图，按走过去的先后排。tools/build_data.py regions 算，怪物图鉴按它分组（#1384）。
+ */
+final case class RegionDef(name: String, maps: List[MapId])
+
+object RegionDef:
+  given JsonCodec[RegionDef] = DeriveJsonCodec.gen
+
 final case class GameData(
     maps: List[MapDef],
     routes: List[RouteDef],
@@ -339,7 +348,8 @@ final case class GameData(
     /** 等级 → 升到下一级要的经验 */
     exp: Map[Int, Long],
     monsterActions: Map[String, MonsterActionTable],
-    teleports: List[TeleportDef]
+    teleports: List[TeleportDef],
+    regions: List[RegionDef]
 )
 
 object GameData:

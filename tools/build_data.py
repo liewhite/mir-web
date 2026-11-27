@@ -87,37 +87,73 @@ def fixed_routes(cat: dict) -> list[dict]:
     return out
 
 
-def teleports(cat: dict, maps: dict[str, str]) -> list[dict]:
-    """传送目的地：城市一组；其余按地区分组，每组是出城后第一张图（入口）和组里有怪的地图。
-    落点 = 从比奇走过去时进这张图的传送点落点（BFS 先到的那条路），同名的只留最近的一张。
-    比奇走不到的从 TOWNS、ENTRIES 依次接着搜（先搜完比奇，原有地图的来路不变）；
+class Walk:
+    """从比奇出发沿传送点走遍所有地图（BFS），记下每张图从哪条路先到、属于哪个地区。
+    比奇走不到的从 TOWNS、ENTRIES 依次接着搜（先搜完比奇，原有地图的来路不变）。
+    地区 = 沿来路往回找，最后一座城之后的第一张图（地区入口）；路上没有城（ENTRIES 搜到的）就是起点那张。
+    传送菜单（teleports）和怪物图鉴的地区（regions）共用。"""
+
+    def __init__(self, cat: dict, maps: dict[str, str]):
+        self.towns = [t for t in TOWNS if t[0] in maps]  # 本机没有地图文件的城（如没下 1.80 魔龙城）不列
+        self.town_ids = {t[0] for t in self.towns}
+        self.seeds = {t[0]: (t[2], t[3]) for t in self.towns} | {e[0]: (e[1], e[2]) for e in ENTRIES}
+        self.titles = {m["id"]: m["title"] for m in cat["maps"]}
+        self.routes: dict[str, list[dict]] = {}
+        for r in fixed_routes(cat):
+            if r["from"] in maps and r["to"] in maps:
+                self.routes.setdefault(r["from"], []).append(r)
+        self.came: dict[str, dict | None] = {}
+        self.order: list[str] = []
+        i = 0
+        for seed in self.seeds:  # 每个起点一轮 BFS：order 边走边长，i 是下一个要展开的
+            if seed in self.came:
+                continue
+            self.came[seed] = None
+            self.order.append(seed)
+            while i < len(self.order):
+                for r in self.routes.get(self.order[i], []):
+                    if r["to"] not in self.came:
+                        self.came[r["to"]] = r
+                        self.order.append(r["to"])
+                i += 1
+
+    def root(self, m: str) -> str | None:
+        """地区入口（见类说明）；城本身为 None。"""
+        path = [m]
+        while (r := self.came[path[-1]]) is not None:
+            path.append(r["from"])
+        path.reverse()
+        last_town = max((i for i, x in enumerate(path) if x in self.town_ids), default=-1)
+        return path[last_town + 1] if last_town + 1 < len(path) else None
+
+    def group_name(self, root: str) -> str:
+        return REGION_NAMES.get(root) or self.titles[root].removesuffix("一层").removesuffix("出入口").removesuffix("入口").removesuffix("大殿")
+
+
+def regions(cat: dict, walk: Walk) -> list[dict]:
+    """地区和它的地图（怪物图鉴按地区列怪，#1384）：只列刷怪的图，按从比奇走过去的先后排；
+    城本身（城外的野地，如封魔谷的千年树妖、魔龙城的魔龙怪）各是一个地区，用城名；
+    几个入口同名（魔龙东郊、西郊）算一个地区；没有刷怪图的地区（城里的店铺）不列。"""
+    town_names = {t[0]: t[1] for t in walk.towns}
+    with_monsters = {s["map"] for s in cat["spawns"]}
+    out: dict[str, list[str]] = {}
+    for m in walk.order:
+        if m in with_monsters:
+            name = town_names.get(m) or walk.group_name(walk.root(m))
+            out.setdefault(name, []).append(m)
+    return [{"name": name, "maps": ms} for name, ms in out.items()]
+
+
+def teleports(cat: dict, walk: Walk) -> list[dict]:
+    """传送目的地：城市一组；其余按地区（Walk）分组，每组是出城后第一张图（入口）和组里有怪的地图。
+    落点 = 从比奇走过去时进这张图的传送点落点（BFS 先到的那条路），同名的只留最近的一张；
     ENTRIES 自己是地区入口，落点用表里给的。
     只列不穿过 boss 图、迷宫、DEEPEST 就走得到的图（城和 ENTRIES 本身总列：ENTRIES 没有路进去）。"""
-    towns = [t for t in TOWNS if t[0] in maps]  # 本机没有地图文件的城（如没下 1.80 魔龙城）不列
-    town_ids = {t[0] for t in towns}
-    seeds = {t[0]: (t[2], t[3]) for t in towns} | {e[0]: (e[1], e[2]) for e in ENTRIES}
-    titles = {m["id"]: m["title"] for m in cat["maps"]}
-    routes: dict[str, list[dict]] = {}
-    for r in fixed_routes(cat):
-        if r["from"] in maps and r["to"] in maps:
-            routes.setdefault(r["from"], []).append(r)
-    came: dict[str, dict | None] = {}
-    order: list[str] = []
-    i = 0
-    for seed in seeds:  # 每个起点一轮 BFS：order 边走边长，i 是下一个要展开的
-        if seed in came:
-            continue
-        came[seed] = None
-        order.append(seed)
-        while i < len(order):
-            for r in routes.get(order[i], []):
-                if r["to"] not in came:
-                    came[r["to"]] = r
-                    order.append(r["to"])
-            i += 1
+    towns, town_ids, seeds, titles = walk.towns, walk.town_ids, walk.seeds, walk.titles
+    routes, came, order = walk.routes, walk.came, walk.order
     with_monsters = {s["map"] for s in cat["spawns"]}
     boss_maps = {s["map"] for s in cat["spawns"] if s["monster"] in BOSSES} - town_ids - BOSS_OK
-    blocked = boss_maps | {m for m in maps if titles[m] in MAZE_TITLES}
+    blocked = boss_maps | {m for m in came if titles[m] in MAZE_TITLES}
     open_maps = set(seeds)  # 不穿过 blocked、DEEPEST 走得到的
     frontier = list(seeds)
     while frontier:
@@ -129,29 +165,18 @@ def teleports(cat: dict, maps: dict[str, str]) -> list[dict]:
                 open_maps.add(r["to"])
                 frontier.append(r["to"])
 
-    def region(m: str) -> str | None:
-        """沿来路往回找，最后一座城之后的第一张图；路上没有城（ENTRIES 搜到的）就是起点那张。"""
-        path = [m]
-        while (r := came[path[-1]]) is not None:
-            path.append(r["from"])
-        path.reverse()
-        last_town = max((i for i, x in enumerate(path) if x in town_ids), default=-1)
-        return path[last_town + 1] if last_town + 1 < len(path) else None
-
     def landing(m: str) -> tuple[int, int]:
         r = came[m]
         return seeds[m] if r is None else (r["tx"], r["ty"])
 
     out = [{"group": "城市", "name": name, "map": m, "x": x, "y": y} for m, name, x, y in towns]
-    def group_name(root: str) -> str:
-        return REGION_NAMES.get(root) or titles[root].removesuffix("一层").removesuffix("出入口").removesuffix("入口").removesuffix("大殿")
 
     # 按组名归并：几个入口（如魔龙东郊、西郊）同名就合成一组，按从比奇走过去的先后排
     groups: dict[str, list[str]] = {}
     for m in order:
-        root = None if m in town_ids else region(m)
+        root = None if m in town_ids else walk.root(m)
         if root and m in open_maps and (m == root or m in with_monsters):
-            groups.setdefault(group_name(root), []).append(m)
+            groups.setdefault(walk.group_name(root), []).append(m)
     town_by_group = {g: t for t, g in TOWN_IN_GROUP.items() if t in town_ids}
     for group, ms in groups.items():
         if not any(m in with_monsters for m in ms):
@@ -176,6 +201,7 @@ def main() -> None:
     cat = load_catalog()
     maps = game_maps(cat)
     map_meta = {m["id"]: m for m in cat["maps"]}
+    walk = Walk(cat, maps)
 
     items = []
     for it in cat["items"]:
@@ -222,7 +248,8 @@ def main() -> None:
         "items": items, "monsters": monsters, "drops": drops, "displayNames": display, "skills": skills,
         "exp": json.loads(EXP.read_text())["experience_to_next_level"],
         "monsterActions": ACT["tables"],
-        "teleports": teleports(cat, maps),
+        "teleports": teleports(cat, walk),
+        "regions": regions(cat, walk),
     }
     out = OUT / "data"
     out.mkdir(parents=True, exist_ok=True)
