@@ -5,7 +5,8 @@ import mir.protocol.{ClientCmd, ServerMsg}
 /** 连接上发生的事：连上了、断了（正在重连）、收到一条消息。 */
 enum LinkEvent:
   case Up
-  case Down(reason: String)
+  /** reason 给玩家看的一句话；code 连接的关闭码（网络断、没收到关闭帧时是 1006） */
+  case Down(reason: String, code: Int)
   case Received(msg: ServerMsg)
 
 /**

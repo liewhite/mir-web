@@ -4,7 +4,7 @@ import mir.client.assets.{Assets, SpriteStore}
 import mir.client.audio.Audio
 import mir.client.game.{ClientEnv, Controller, Freshness, GameClient, LoadTimer, LoginForm}
 import mir.client.input.{Input, Joystick}
-import mir.client.net.{AccountApi, LocalServer, WsTransport}
+import mir.client.net.{AccountApi, LocalServer, NetWatch, WsTransport}
 import mir.client.render.{Renderer, ViewOptions}
 import mir.client.ui.{ClassicUi, Gfx, Insets, Lobby, UiEnv, Viewport}
 import mir.core.*
@@ -25,7 +25,8 @@ import scala.util.control.NonFatal
 object Main:
   /** 进图前最多等多久预下载（网络慢也别卡住） */
   val PreloadCapMs = 30000
-  val PingEveryMs  = 10000
+  /** 对时间隔：也是网络统计的往返采样（#1401 从 10 秒改 5 秒，每分钟 12 个样本） */
+  val PingEveryMs  = 5000
   val OptionsKey   = "mir176.options"
   /** sessionStorage（只在本标签页）：上次为服务端哪一版刷新过页面、刷新前在玩哪个角色（#1242） */
   val ReloadedForKey = "mir176.reloadedFor"
@@ -63,6 +64,9 @@ object Main:
     val renderer = Renderer(canvas, sprites, assets, catalog, ErrorReport.assetFailed)
     val joystick = Joystick()
     var view     = Viewport.choose(dom.window.innerWidth, dom.window.innerHeight)
+    val device   = Device.of(dom.window.navigator.userAgent, touch)
+    def visible  = dom.document.visibilityState == "visible"
+    val net      = Option.unless(local)(NetWatch(device, dataAt, visible))
 
     // 地图下载要知道自己在哪（预下载周围一屏），client 建好后才有
     var clientRef = Option.empty[GameClient]
@@ -82,7 +86,8 @@ object Main:
       sound = (id, at, me) => audio.play(id, at, me),
       serverRelease = server => freshen(mine, server, clientRef.flatMap(_.current)),
       refresh = commit => reload(commit, clientRef.flatMap(_.current)),
-      load = Option.unless(local)(LoadTimer(Device.of(dom.window.navigator.userAgent, touch), form, loggedInAt, dataAt))
+      load = Option.unless(local)(LoadTimer(device, form, loggedInAt, dataAt)),
+      net = net
     )
     val client = GameClient(catalog, env)
     clientRef = Some(client)
@@ -134,12 +139,18 @@ object Main:
     lobby.status("连接服务器…")
     client.connect(if local then LocalServer(catalog, assets, client.receive) else WsTransport(client.receive))
     dom.window.setInterval(() => client.ping(), PingEveryMs)
+    // 网络和页面状况（#1401）：前后台切换随时记，每分钟报一次
+    net.foreach { w =>
+      dom.document.addEventListener("visibilitychange", (_: dom.Event) => w.visibility(visible, dom.window.performance.now()))
+      dom.window.setInterval(() => w.minute(dom.window.performance.now()).foreach(client.send), NetWatch.ReportEveryMs)
+    }
 
     // 鼠标样子跟着界面的指针模式（批量卖出时是 $，#1300），变了才改
     var cursor = ""
     // 一帧出错只上报、接着画下一帧（不接住的话异常抛出去就不再约下一帧，画面定住）
     lazy val frame: js.Function1[Double, Unit] = t =>
       try
+        net.foreach(_.frame(t))
         input.frame()
         ctl.update()
         client.scene(t).foreach(renderer.draw)

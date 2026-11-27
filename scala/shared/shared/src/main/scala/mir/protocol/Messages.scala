@@ -32,6 +32,11 @@ enum SessionCmd:
    * 每页各报一次连上服务器（Connected）和第一次进图可玩（Playable）。
    */
   case Loaded(device: Device, stage: LoadStage)
+  /**
+   * 这一页的网络和页面状况（#1401）：服务端只记日志，分清卡是网络（往返慢、对时没回应）还是设备（页面卡住、切到后台）。
+   * 每分钟报一次，断线重连上后再报一次断线经过。
+   */
+  case Net(device: Device, report: NetReport)
 
 object SessionCmd:
   given JsonCodec[SessionCmd] = DeriveJsonCodec.gen
@@ -95,6 +100,41 @@ enum LoginPath:
 
 object LoginPath:
   given JsonCodec[LoginPath] = DeriveJsonCodec.gen
+
+/** 页面报的网络和页面状况（#1401，时长都是毫秒，客户端本地时钟）。 */
+enum NetReport:
+  /**
+   * 每分钟一次：spanMs 这份统计了多久；rtt 对时往返（这段里收到回应的，一次都没有为空）；
+   * unanswered 发出超过 NetReport.AnswerWithinMs 还没回应的对时次数；
+   * stalls / longestStallMs 页面在前台时卡住（两帧间隔超过 NetReport.StallMs）的次数和最长一次；hiddenMs 页面在后台的时长
+   */
+  case Minute(spanMs: Long, rtt: Option[RttStats], unanswered: Int, stalls: Int, longestStallMs: Long, hiddenMs: Long)
+  /**
+   * 断线重连上后报一次断线经过：silentMs 断开前最后收到服务端消息到发现断开隔了多久，这段里页面在后台 hiddenMs、
+   * 在前台时最长卡住 stallMs；hiddenAtDrop 发现断开时页面在不在后台；outageMs 发现断开到重新连上；closeCode 连接的关闭码
+   */
+  case Rejoined(silentMs: Long, hiddenMs: Long, stallMs: Long, hiddenAtDrop: Boolean, outageMs: Long, closeCode: Int)
+
+object NetReport:
+  given JsonCodec[NetReport] = DeriveJsonCodec.gen
+  /** 对时发出后这么久还没回应算「没回应」 */
+  val AnswerWithinMs = 10_000L
+  /** 两帧间隔超过这么久算页面卡住 */
+  val StallMs = 1_000L
+
+/** 一段时间里对时往返的分布（毫秒）：count 次数，p50 中位，p90，max 最慢一次。 */
+final case class RttStats(count: Int, p50: Long, p90: Long, max: Long)
+
+object RttStats:
+  given JsonCodec[RttStats] = DeriveJsonCodec.gen
+
+  /** 由一组往返算分布（按名次取：排第 ⌈p×次数⌉ 的那次，不插值）；空的给 None */
+  def of(samples: Seq[Long]): Option[RttStats] =
+    Option.when(samples.nonEmpty) {
+      val s = samples.toVector.sorted
+      def pct(p: Double) = s(math.min(s.size - 1, math.ceil(p * s.size).toInt - 1).max(0))
+      RttStats(s.size, pct(0.5), pct(0.9), s.last)
+    }
 
 /** 游戏指令：进了游戏后对世界的操作。 */
 enum GameCmd:
