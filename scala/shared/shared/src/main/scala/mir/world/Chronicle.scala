@@ -5,7 +5,7 @@ import mir.core.*
 /**
  * 世界里值得写进服务端日志的事（#1277）：随 Outbox 交给服务端打日志，不发给玩家。
  * 记 boss（Rates.bosses）的刷出和死亡，用来回答「某个 boss 被谁杀了、几点刷」；
- * 和玩家的死亡（#1338），用来回答「最近谁在哪死了、被谁杀的」。
+ * 和玩家的死亡（#1338），用来回答「最近谁在哪死了、被谁杀的」；宝宝的死亡（#1400）。
  */
 enum Chronicle:
   /** 刷怪点刷出一只 boss */
@@ -15,6 +15,11 @@ enum Chronicle:
    * respawnAt：它的刷怪点下次补怪的时刻（到时图上没人就等有人进图再补；不是刷怪点刷的为空）。
    */
   case BossSlain(monster: MonsterName, at: Cell, owner: Option[String], killer: Option[String], respawnAt: Option[Millis])
+  /**
+   * 玩家的宝宝死了（#1400）。master：主人名；level：宝宝等级；by：最后一下是谁打的。
+   * 用来回答「我的宝宝怎么没了」（如诱惑虎卫时旧虎卫被发狂的虎卫打死）。
+   */
+  case PetSlain(master: String, pet: MonsterName, level: Int, at: Cell, by: Slayer)
   /**
    * 玩家死了（#1338）。level：死时等级；by：最后一下是谁打的；verdict：PK 怎么算；
    * pkPoints：死者死时的 PK 值；lost：红名死亡掉在地上的东西（不是红名、竞技地图为空）。

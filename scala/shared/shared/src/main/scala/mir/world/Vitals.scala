@@ -147,7 +147,10 @@ final class Vitals(w: World):
           dropLoot(m, o)
         }
         m.claim = None
-        m.master.flatMap(w.player).foreach(_.pets -= m.id)
+        m.master.flatMap(w.player).foreach { o =>
+          o.pets -= m.id
+          w.justice.petDied(m, o, killer)
+        }
         MonsterAi.onDeath(w, m)
       case p: Player =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)

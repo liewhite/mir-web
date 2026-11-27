@@ -103,7 +103,24 @@ final class Justice(w: World):
         (verdict, Pk.deathDrop(v.pkPoints).fold(Vector.empty[ItemName])(scatter(v, _)))
     w.out.chronicle(Chronicle.PlayerSlain(v.charName, v.level, v.cell, slayer(by), verdict, v.pkPoints, lost))
 
-  /** 打死玩家的那一下是谁（日志用） */
+  /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */
+  private[world] def petDied(pet: Monster, master: Player, killer: Option[ActorId]): Unit =
+    val by   = slayer(killer.flatMap(w.actor))
+    val name = pet.defn.name.value
+    val text = killerText(by, master).fold(s"你的宝宝 $name 死了")(k => s"你的宝宝 $name 被 $k 打死了")
+    w.out.notice(master, text, Tone.Bad)
+    w.out.chronicle(Chronicle.PetSlain(master.charName, pet.defn.name, pet.petLevel, pet.cell, by))
+
+  /** 给主人看的凶手说法；没有来源（自爆、下毒的人已离开）为空。 */
+  private def killerText(by: Slayer, master: Player): Option[String] = by match
+    case Slayer.Mob(m)                                    => Some(m.value)
+    case Slayer.Human(n) if n == master.charName          => Some("你自己")
+    case Slayer.Human(n)                                  => Some(s"玩家 $n")
+    case Slayer.Pet(m, Some(h)) if h == master.charName   => Some(s"你的另一只宝宝 ${m.value}")
+    case Slayer.Pet(m, host)                              => Some(s"${host.getOrElse("别人")} 的宝宝 ${m.value}")
+    case Slayer.Unknown                                   => None
+
+  /** 打死玩家或宝宝的那一下是谁（日志用） */
   private def slayer(by: Option[Actor]): Slayer = by match
     case Some(p: Player)  => Slayer.Human(p.charName)
     case Some(m: Monster) => m.master.fold(Slayer.Mob(m.defn.name))(id => Slayer.Pet(m.defn.name, w.player(id).map(_.charName)))
