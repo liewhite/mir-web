@@ -67,6 +67,27 @@ ROUTE_LOOKS = {
     # 石墓七层去桃源之门：原版要尸王钻出留下的坑才能进（NEEDHOLE），地上没画，补画坑、门常开（#1352）
     ("D717", 80, 28): "zombie-pit",
 }
+# 刷怪点照本服改的地方：(图, 怪, 原 x, 原 y) -> (x, y, 半径)；只数、刷新时间不变
+SPAWN_FIXES = {
+    # 丛林迷宫鹰卫：原表中心 (175,250) 半径 175 = 全图随机，夹在 200 只蜘蛛里很难找；
+    # 用户 11-28 #1403 定固定位置刷，放在白日门进来的落点 (322,475) 往上约 10 格的空地
+    ("12", "鹰卫", 175, 250): (320, 465, 2),
+}
+
+
+def fixed_spawns(cat: dict) -> list[dict]:
+    """数据表的刷怪点，套上 SPAWN_FIXES；每条都得对上数据表里的一个刷怪点，对不上（数据表变了）就报错。"""
+    def key(s: dict) -> tuple:
+        return (s["map"], s["monster"], s["x"], s["y"])
+    out = []
+    for s in cat["spawns"]:
+        if (fix := SPAWN_FIXES.get(key(s))) is not None:
+            x, y, radius = fix
+            s = s | {"x": x, "y": y, "radius": radius}
+        out.append(s)
+    if missing := set(SPAWN_FIXES) - {key(s) for s in cat["spawns"]}:
+        raise SystemExit(f"SPAWN_FIXES 对不上数据表的刷怪点：{sorted(missing)}")
+    return out
 
 
 def fixed_routes(cat: dict) -> list[dict]:
@@ -241,7 +262,7 @@ def main() -> None:
         "maps": [{"id": i, "asset": a, "title": map_meta[i]["title"], "flags": map_meta[i]["flags"],
                   "width": map_meta[i]["width"], "height": map_meta[i]["height"]} for i, a in maps.items()],
         "routes": [r for r in fixed_routes(cat) if r["from"] in maps and r["to"] in maps],
-        "spawns": [s for s in cat["spawns"] if in_maps(s)],
+        "spawns": [s for s in fixed_spawns(cat) if in_maps(s)],
         "guards": [g for g in cat["guards"] if in_maps(g)],
         "merchants": [m for m in cat["merchants"] if in_maps(m)],
         "minimaps": {m["map"]: m["image"] for m in cat["minimaps"] if m["map"] in maps},
