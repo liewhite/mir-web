@@ -51,6 +51,7 @@ final class Roster(w: World):
         p.pets += m.id
       }
     }
+    w.vitals.refreshSummons(p) // 下线、换图期间道术变了的按现在算（#1406）
     p.id
 
   /**

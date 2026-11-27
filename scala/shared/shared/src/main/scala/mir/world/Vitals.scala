@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.DropDef
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, ItemKind, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Ward, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, ItemKind, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
 
 /**
  * 血、蓝与生死：一下攻击的结算、扣血、死亡（经验、掉落）、复活、回血回蓝、属性重算。
@@ -341,3 +341,26 @@ final class Vitals(w: World):
     p.stats = base.copy(ac = p.buffedAc(base.ac), mac = p.buffedMac(base.mac))
     p.hp = math.min(p.hp, p.stats.maxHp)
     p.mp = math.min(p.mp, p.stats.maxMp)
+    refreshSummons(p)
+
+  /**
+   * 召唤的宝宝跟着主人现在的召唤技能等级和道术上限变（用户 11-28 #1406 定，涨跌都跟）：加成变了就按当前形态重算身板、
+   * 走路出手节奏，血按比例保留；没变不动。诱惑来的（summoning = None）不管。属性重算（recalc）和宝宝跟主人进图时调。
+   */
+  private[world] def refreshSummons(p: Player): Unit =
+    p.pets.flatMap(w.actor).foreach {
+      case m: Monster if !m.dead =>
+        for
+          was   <- m.summoning
+          breed <- SpellRules.breedOf(m.defn.name)
+          now    = Summoning(p.skill(breed.skill.id).fold(was.level)(_.level), p.stats.sc.hi)
+          if now != was
+        do
+          val ratio = m.hp.toDouble / math.max(1, m.maxHp)
+          val body  = now.body(m.defn)
+          m.summoning = Some(now)
+          m.petLevel = now.level
+          MonsterAi.petPace(m)
+          shape(m, body, Some(math.max(1, math.round(body.hp * ratio).toInt)))
+      case _ => ()
+    }

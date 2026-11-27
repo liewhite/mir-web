@@ -15,8 +15,10 @@ object PetBody:
   def of(d: MonsterDef): PetBody = PetBody(d.hp, d.dc, d.ac, d.mac)
 
 /**
- * 召唤那一刻定下的加成：技能等级、主人道术上限。宝宝换形态（神兽变身）时按新形态的数据表底数重算身板，
+ * 召唤宝宝的加成：主人这个召唤技能的等级、道术上限。宝宝换形态（神兽变身）时按新形态的数据表底数重算身板，
  * 跟着主人换图带走。
+ * 用户 11-28 在 #1406 定：跟着主人现在的技能等级和道术上限变（换装、升级、技能升级时重算，涨跌都跟，血按比例保留），
+ * 不再像 #1209 那样定死在召唤那一刻；见 Vitals.refreshSummons。
  */
 final case class Summoning(level: Int, scMax: Int):
   def body(d: MonsterDef): PetBody = SpellRules.summonedBody(d, level, scMax)
@@ -47,6 +49,10 @@ enum PetBreed:
   def slot: MonsterName = this match
     case Skeleton | WhiteTiger => SpellRules.SkeletonPet
     case Shinsu                => SpellRules.ShinsuPet
+  /** 召出它的技能（宝宝加成按主人这个技能现在的等级算，#1406） */
+  def skill: Skill = this match
+    case Skeleton | WhiteTiger => Skill.SummonSkeleton
+    case Shinsu                => Skill.SummonShinsu
   def growth: SummonGrowth = this match
     case Skeleton             => SpellRules.StandardGrowth
     case Shinsu | WhiteTiger  => Rates.shinsuGrowth

@@ -149,7 +149,7 @@ object SkillInfo:
 
     /** 身板怎么从基础值算出来；技能等级的血、攻击加成在各级对照里（手机上说明框放不了太多行，不重复写）。 */
     private def petRule(g: SummonGrowth): List[Line] =
-      note(s"道术加成（召唤时定下，换装不变，不封顶；你道术上限 ${sc.hi}）：") ::
+      note(s"道术加成（跟着你的道术变，不封顶；你道术上限 ${sc.hi}）：") ::
         List("血" -> g.hp, "攻击" -> g.attack, "防御、魔防" -> g.guard).map((name, s) => petStat(name, s))
 
     /** 一项属性一行：「攻击：本服 ×0.65，每点道术 +1.2%，你现在 ×1.6」 */
