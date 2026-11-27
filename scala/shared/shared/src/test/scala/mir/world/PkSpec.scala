@@ -283,6 +283,39 @@ object PkSpec extends ZIOSpecDefault:
         byMob.map(r => (r.victim, r.at, r.by, r.verdict)) == Vector(("戊", Cell(50, 50), Slayer.Mob(MonsterName("鸡")), DeathVerdict.Ordinary))
       )
     },
+    test("宝宝死了告诉主人被谁打死的，并报一条 PetSlain 给服务端记日志（#1400）") {
+      val s = sim()
+      val a = join(s.w, "甲", Cell(30, 30))
+      val b = join(s.w, "乙", Cell(40, 40))
+      def tame(name: String, at: Cell) =
+        val m = put(s.w, name, at)
+        m.master = Some(a.id)
+        m.petLevel = 2
+        a.pets += m.id
+        m
+      val p1  = tame("蛤蟆", Cell(31, 30))
+      val p2  = tame("蛤蟆", Cell(32, 30))
+      val p3  = tame("鸡", Cell(33, 30))
+      val p4  = tame("鸡", Cell(34, 30))
+      val mob = put(s.w, "鸡", Cell(31, 31))
+      s.w.flush(): Unit
+      def die(pet: Monster, by: Option[Actor]) =
+        s.w.vitals.damage(pet, 1_000_000, by.map(_.id))
+        val out = s.w.flush()
+        (out.messages.getOrElse(a.id, Vector.empty).collect { case ServerMsg.Notice(t, _) => t }, out.chronicle.collect { case e: Chronicle.PetSlain => e })
+      val (byMob, logMob) = die(p1, Some(mob))
+      val (byMate, _)     = die(p2, Some(p3))
+      val (byOther, _)    = die(p3, Some(b))
+      val (bySelf, _)     = die(p4, Some(a))
+      assertTrue(
+        byMob == Vector("你的宝宝 蛤蟆 被 鸡 打死了"),
+        logMob == Vector(Chronicle.PetSlain("甲", MonsterName("蛤蟆"), 2, Cell(31, 30), Slayer.Mob(MonsterName("鸡")))),
+        byMate == Vector("你的宝宝 蛤蟆 被 你的另一只宝宝 鸡 打死了"),
+        byOther == Vector("你的宝宝 鸡 被 玩家 乙 打死了"),
+        bySelf == Vector("你的宝宝 鸡 被 你自己 打死了"),
+        a.pets.isEmpty
+      )
+    },
     test("竞技地图里打人杀人都不算：不变灰、不涨 PK 值，红名死了也不掉东西") {
       val s = sim(arena)
       val a = join(s.w, "甲", Cell(30, 30))
