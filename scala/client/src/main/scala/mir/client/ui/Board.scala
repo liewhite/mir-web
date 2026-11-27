@@ -307,8 +307,8 @@ final class Board(ui: ClassicUi):
     case BodyTint.Gray  => "#d0d0d0"
 
   /**
-   * 信息卡的标题和文字行；野怪按怪物表显示攻防和经验，宝宝显示服务端发来的实际攻防（#1232，召唤时按技能等级和道术放大过），
-   * 自己召唤的再提醒属性在召唤那一刻定下。
+   * 信息卡的标题和文字行；野怪按怪物表显示攻防和经验，宝宝显示服务端发来的实际攻防（#1232，召唤的按技能等级和道术放大过），
+   * 自己召唤的再提醒属性跟着自己的道术和技能等级变（#1406）。
    */
   private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
     case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, Describe.pkStandingLine(h.pk).toList))
@@ -322,7 +322,7 @@ final class Board(ui: ClassicUi):
             TargetCard(
               s"$name（宝宝）",
               friend = true,
-              stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性召唤时定下，技能升级后要重召").toList
+              stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
             )
           case None =>
             val tag = if d.undead > 0 then "（不死系）" else ""

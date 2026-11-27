@@ -629,20 +629,76 @@ object SpellSpec extends ZIOSpecDefault:
         b.ac.hi == 40 // 赤月档道士（道术上限约 50）的大神兽防御 49 → 40
       )
     },
-    test("召唤时按主人道术上限定下宝宝身板，之后道术变了也不变（#1209）") {
+    test("召唤宝宝跟着主人现在的道术上限变（#1406）：换上加道术的武器变强、脱下变回，血按比例保留") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
-      p.stats = p.stats.copy(sc = Span(5, 20))
+      s.w.vitals.recalc(p)
+      val sc0 = p.stats.sc.hi
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m  = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
-      val want = SpellRules.summonedBody(m.defn, 3, 20)
-      p.stats = p.stats.copy(sc = Span(0, 0))
+      val m = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val first = m.body
+      m.hp = m.maxHp / 2
+      p.worn(EquipSlot.Weapon) = ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000)
+      s.w.vitals.recalc(p)
+      val sc1   = p.stats.sc.hi
+      val up    = SpellRules.summonedBody(m.defn, 3, sc1)
+      val upOk  = m.body == up && m.maxHp == up.hp && m.ac == up.ac && m.dc == up.dc && m.summoning.contains(Summoning(3, sc1))
+      val halfOk = math.abs(m.hp - up.hp / 2) <= 1
+      p.worn.remove(EquipSlot.Weapon)
+      s.w.vitals.recalc(p)
       assertTrue(
-        m.body == want,
-        m.maxHp == want.hp,
-        m.ac == want.ac,
-        m.mac == want.mac,
-        want.ac != m.defn.ac
+        first == SpellRules.summonedBody(m.defn, 3, sc0),
+        sc1 > sc0,
+        upOk,
+        up.hp > first.hp,
+        halfOk,
+        m.body == first,
+        math.abs(m.hp - first.hp / 2) <= 1
+      )
+    },
+    test("召唤宝宝跟着主人现在的技能等级变（#1406）：技能等级降了，加成和节奏都按新等级") {
+      val s = sim()
+      val p = caster(s, Job.Taoist, List(17), charm = true)
+      s.cast(p, 17, None, p.cell); s.run(3000)
+      val m    = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val pace = m.walkInterval
+      val i    = p.skills.indexWhere(_.id == SkillId(17))
+      p.skills(i) = p.skills(i).copy(level = 1)
+      s.w.vitals.recalc(p)
+      assertTrue(
+        m.summoning.exists(_.level == 1),
+        m.petLevel == 1,
+        m.body == SpellRules.summonedBody(m.defn, 1, p.stats.sc.hi),
+        m.walkInterval == SpellRules.skeletonWalkMs(1),
+        m.walkInterval != pace
+      )
+    },
+    test("诱惑来的宝宝不跟主人道术变（#1406）") {
+      val s = sim()
+      val p = caster(s, Job.Taoist, List(17), charm = true)
+      val cat = put(s, "多钩猫", Cell(33, 30))
+      cat.master = Some(p.id)
+      p.pets += cat.id
+      val before = cat.body
+      p.worn(EquipSlot.Weapon) = ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000)
+      s.w.vitals.recalc(p)
+      assertTrue(cat.summoning.isEmpty, cat.body == before)
+    },
+    test("下线期间道术变了，再上线带回来的召唤宝宝按现在的道术算（#1406）") {
+      val s = sim()
+      val p = caster(s, Job.Taoist, List(17), charm = true)
+      s.w.vitals.recalc(p)
+      s.cast(p, 17, None, p.cell); s.run(3000)
+      val data = s.w.leave(p.id).get
+      val s2   = sim(2)
+      val id2  = s2.w.join(data.copy(worn = data.worn + (EquipSlot.Weapon -> ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000))))
+      val p2   = s2.w.player(id2).get
+      val m    = p2.pets.flatMap(s2.w.actor).collectFirst { case m: Monster => m }.get
+      assertTrue(
+        data.pets.size == 1,
+        p2.stats.sc.hi > data.pets.head.summoning.get.scMax,
+        m.summoning.contains(Summoning(3, p2.stats.sc.hi)),
+        m.body == SpellRules.summonedBody(m.defn, 3, p2.stats.sc.hi)
       )
     },
     test("客户端看到的宝宝带实际攻防（3 级召唤的骷髅攻击比怪物表大，#1232）；野怪不带") {

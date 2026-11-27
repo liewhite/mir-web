@@ -205,7 +205,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
   /** 召唤物或被诱惑的怪：主人 */
   private[world] var master: Option[ActorId] = None
   private[world] var petLevel: Int = 0
-  /** 召唤出来的：召唤时定下的加成（变身时按它重算身板）；野怪、收服的为 None */
+  /** 召唤出来的：现在的加成（跟着主人技能等级和道术变，#1406；变身时按它重算身板）；野怪、收服的为 None */
   private[world] var summoning: Option[Summoning] = None
   /** 尸体消失时刻 */
   private[world] var removeAt: Millis = Millis.zero
