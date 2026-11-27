@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Pace, Rates, Rng, Strike}
+import mir.rules.{MonsterRank, Pace, Rates, Rng, Strike}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState
@@ -1485,6 +1485,26 @@ object WorldSpec extends ZIOSpecDefault:
           died == Vector(Chronicle.BossSlain(MonsterName("牛魔王"), boss.cell, Some("甲"), Some("甲"), Some(Millis(50 + minutes * 60_000L)))),
           after.alive.isEmpty,
           after.nextRefill == spot.nextRefill
+        )
+      },
+      test("虎卫、鹰卫不是 boss 但也盯（#1404）：报刷出、死亡，bossSpots 看得到；爆率、刷新仍按普通怪") {
+        val tiger = MonsterName("虎卫")
+        val w     = world(catalog.map(MapId("1002")).get)
+        val p     = join(w, "甲", Cell(13, 17))
+        w.tick(Millis(50))
+        val born  = w.flush().chronicle
+        val m     = w.monsters.find(_.defn.name == tiger).get
+        val spot  = w.bossSpots.find(_.monster == tiger).get
+        w.vitals.damage(m, m.hp, Some(p.id))
+        val died  = w.flush().chronicle
+        val eagle = world(catalog.map(MapId("12")).get)
+        assertTrue(
+          born.contains(Chronicle.BossSpawned(tiger, m.cell)),
+          spot.at == Cell(13, 14), spot.alive.size == 1,
+          died == Vector(Chronicle.BossSlain(tiger, m.cell, Some("甲"), Some("甲"), Some(Millis(50 + 60 * 60_000L)))),
+          eagle.bossSpots.exists(s => s.monster == MonsterName("鹰卫") && s.at == Cell(320, 465)),
+          Rates.rankOf(tiger) == MonsterRank.Common, Rates.rankOf(MonsterName("鹰卫")) == MonsterRank.Common,
+          Rates.respawnMinutes(tiger, 300) == 300 // boss 才封顶 2 小时
         )
       },
       test("幻境十层刷牛魔小怪、魔龙怪和赤月恶魔、牛魔王、暗之牛魔王、暗之双头金刚、魔龙教主、暗之魔龙教主、暗之赤月恶魔，打得死（#1317、#1329、#1330、#1331）") {
