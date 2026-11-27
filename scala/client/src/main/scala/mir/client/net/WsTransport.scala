@@ -14,6 +14,8 @@ final class WsTransport(listener: LinkEvent => Unit) extends Transport:
   /** 这次断线是哪种（连上就清掉） */
   private var outage  = Option.empty[Outage]
   private var closed  = false
+  /** 收到坏消息后断开重连的额度（#1393），跨连接累计 */
+  private var resync  = Resync.fresh
 
   connect()
 
@@ -35,8 +37,14 @@ final class WsTransport(listener: LinkEvent => Unit) extends Transport:
           s.fromJson[ServerMsg] match
             case Right(m)  => listener(LinkEvent.Received(m))
             case Left(err) =>
-              dom.console.warn("看不懂的服务端消息", err, s.take(200))
-              mir.client.ErrorReport.notice(s"看不懂的服务端消息：$err", s.take(200))
+              val next  = resync.take(dom.window.performance.now())
+              val after = next.fold("，重连额度用完只丢掉")(_ => "，断开重连重新同步")
+              dom.console.warn(s"看不懂的服务端消息$after", err, s.take(200))
+              mir.client.ErrorReport.notice(s"看不懂的服务端消息$after：$err", s.take(200))
+              next.foreach { r =>
+                resync = r
+                resyncNow(ws)
+              }
         case _ => ()
     ws.onclose = e =>
       socket = None
@@ -48,6 +56,16 @@ final class WsTransport(listener: LinkEvent => Unit) extends Transport:
         val wait = Reconnect.delayMs(o, retries, now)
         retries += 1
         dom.window.setTimeout(() => if !closed then connect(), wait): Unit
+
+  /**
+   * 丢了一条消息，界面可能已和服务端对不上（#1393）：断开走重连，服务端重进角色时重发完整状态。
+   * 先说 Reloading，服务端就不下线角色（宝宝、状态、小组留着），新连接进同一角色时接上，和刷新换版一样。
+   * 这条连接之后再来的消息都不再处理（界面已不可信，等重连后的全量）。
+   */
+  private def resyncNow(ws: dom.WebSocket): Unit =
+    ws.onmessage = _ => ()
+    send(SessionCmd.Reloading)
+    ws.close(Resync.CloseCode, "resync")
 
   def send(cmd: ClientCmd): Unit =
     socket.filter(_.readyState == dom.WebSocket.OPEN).foreach(_.send(SessionCmd.clientCmd.encoder.encodeJson(cmd, None).toString))
