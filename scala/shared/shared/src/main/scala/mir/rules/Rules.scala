@@ -235,9 +235,11 @@ object Rules:
  * ObjBase.pas 2729–2736，#1214）。
  * - 玩家：每 IntervalMs 回 max(1, 上限/75) + 装备的体力/魔法恢复（原版 1.76 是每 6 秒回 上限/75+1、
  *   蓝每 16 秒回 上限/18+1，这里沿用 TS 版加快后的规则）。
- * - 怪物和宝宝：照原版每 MonsterIntervalMs 回 上限/75+1（ObjBase.pas 2276–2320），没有蓝。
+ * - 怪物和战斗中的宝宝：照原版每 MonsterIntervalMs 回 上限/75+1（ObjBase.pas 2276–2320），没有蓝。
  * - 本服改动（用户 11-27 定，#1376）：野怪挨打后 StruckSlowMs 毫秒内，到点的那一跳只回 StruckHpPct%（减少 80%，向下取整），
  *   5 秒没挨打恢复正常；绿毒自己掉的血不算挨打。宝宝不受影响。
+ * - 本服改动（用户 11-28 定，#1399）：宝宝（有主人的怪）PetCalmMs 毫秒内既没挨打（绿毒掉血不算）也没出手，算脱离战斗，
+ *   每 PetCalmIntervalMs 回 血上限的 PetCalmHpPct%（向下取整，至少 1），约 20 秒空血回满；战斗中照上面怪物的原版节奏回。
  */
 object Recovery:
   /** 一次自然回复：隔多久、回多少血和蓝 */
@@ -257,6 +259,15 @@ object Recovery:
     val full = maxHp / 75 + 1
     val hp   = if sinceStruck.exists(_ < StruckSlowMs) then full * StruckHpPct / 100 else full
     Tick(MonsterIntervalMs, hp, 0)
+
+  val PetCalmMs         = 5000
+  val PetCalmIntervalMs = 2000
+  val PetCalmHpPct      = 10
+
+  /** sinceCombat：宝宝离上次挨打或出手过了多少毫秒（取近的那个） */
+  def pet(maxHp: Int, sinceCombat: Long): Tick =
+    if sinceCombat >= PetCalmMs then Tick(PetCalmIntervalMs, math.max(1, maxHp * PetCalmHpPct / 100), 0)
+    else Tick(MonsterIntervalMs, maxHp / 75 + 1, 0)
 
 /**
  * 精确概率：把一个用 Rng 的计算的每一种随机取值都走一遍，得出每种结果的概率（技能说明用，#1165）。

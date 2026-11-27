@@ -1391,13 +1391,41 @@ object WorldSpec extends ZIOSpecDefault:
         val mid    = m.hp
         s.run(6000) // 第 12 秒那一跳：离挨打 10 秒
         val normal = m.hp - mid
-        m.master = Some(p.id) // 当成宝宝：挨打照常回
-        s.run(5000)
+        m.master = Some(p.id) // 当成宝宝：战斗中挨打照常回
+        s.w.vitals.damage(m, 10, None, interrupt = false)
+        s.run(4500)
         s.w.vitals.damage(m, 10, None, interrupt = false)
         val petHit = m.hp
-        s.run(1000) // 第 18 秒那一跳：离挨打 0.5 秒
+        s.run(1500) // 第 18 秒那一跳：离挨打 1 秒
         val pet = m.hp - petHit
         assertTrue(full >= 5, slowed == full * 20 / 100, normal == full, pet == full)
+      },
+      test("宝宝 5 秒没挨打也没出手就每 2 秒回 10%，出手或挨打算战斗中照原版节奏（#1399）") {
+        val s = sim()
+        val p = join(s.w, "甲", Cell(5, 5))
+        val m = put(s.w, "沃玛教主", Cell(55, 55))
+        m.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
+        m.master = Some(p.id)
+        val tenth = m.maxHp * 10 / 100
+        val slow  = m.maxHp / 75 + 1
+        m.hp = 1
+        m.lastRegen = s.w.now
+        m.lastAttack = s.w.now // 刚出手：战斗中
+        s.run(4500)
+        val fighting = m.hp - 1 // 4.5 秒内没到 6 秒一跳
+        s.run(1000) // 第 5 秒起脱离战斗，马上回一跳
+        val calm1 = m.hp - 1 - fighting
+        val before = m.hp
+        s.run(2000)
+        val calm2 = m.hp - before
+        s.run(20_000)
+        val full = m.hp
+        m.hp = 100
+        s.w.vitals.damage(m, 10, None, interrupt = false)
+        val hitAt = m.hp
+        s.run(4500) // 挨打后 4.5 秒内：距上次回血不到 6 秒，不回
+        val struck = m.hp - hitAt
+        assertTrue(fighting == 0, calm1 == tenth, calm2 == tenth, full == m.maxHp, struck <= slow)
       },
       test("玩家中绿毒不自然回血回蓝，毒消失后照常回") {
         val s = sim()
