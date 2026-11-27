@@ -16,22 +16,22 @@ object FixedSpawnSpec extends ZIOSpecDefault:
   private def run(w: World, ms: Int): Unit = (0 until ms by 50).foreach { _ => w.tick(w.now + 50); w.flush(): Unit }
 
   private val jungle = MapId("12")
-  private val spot   = Cell(320, 465)
+  private val spot   = Cell(175, 246)
 
-  def spec = suite("丛林迷宫鹰卫固定位置刷（#1403）")(
-    test("刷怪表：只有一个鹰卫刷怪点，在 (320,465) 半径 2，离白日门进来的落点不到 15 格；只数、刷新时间照原表") {
-      val eagles  = catalog.data.spawns.filter(s => s.map == jungle && s.monster == MonsterName("鹰卫"))
-      val landing = catalog.data.routes.find(r => r.from.value == "11" && r.to == jungle).map(r => Cell(r.tx, r.ty))
+  def spec = suite("丛林迷宫鹰卫固定位置刷（#1403，11-28 改到地图正中心）")(
+    test("刷怪表：只有一个鹰卫刷怪点，在地图正中心附近 (175,246) 半径 2；只数、刷新时间照原表") {
+      val eagles = catalog.data.spawns.filter(s => s.map == jungle && s.monster == MonsterName("鹰卫"))
+      val map    = catalog.map(jungle).getOrElse(throw new AssertionError("没有丛林迷宫"))
       assertTrue(
         eagles.size == 1,
         eagles.head.at == spot,
         eagles.head.radius == 2,
         eagles.head.count == 1,
         eagles.head.minutes == 60,
-        landing.exists(l => math.max(math.abs(l.x - spot.x), math.abs(l.y - spot.y)) < 15)
+        math.abs(spot.x - map.width / 2) <= 5 && math.abs(spot.y - map.height / 2) <= 5
       )
     },
-    test("开图后鹰卫刷在 (320,465) 两格以内") {
+    test("开图后鹰卫刷在 (175,246) 两格以内") {
       val map     = catalog.map(jungle).getOrElse(throw new AssertionError("没有丛林迷宫"))
       val terrain = Terrain.fromFlags(map.width, map.height, Array.fill[Byte](map.width * map.height)(0))
       val w       = World(catalog, map, terrain, Rng.seeded(3), UidSource.counter(1_000_000), Millis(0))
