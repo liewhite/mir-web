@@ -245,7 +245,7 @@ object GameServerSpec extends ZIOSpecDefault:
       wait(1_000)
       val second = notices(a).size
       f.store.db.close()
-      val line = "本服已注册 2 人，当前在线 1 人"
+      val line = "本服已注册 2 人，当前在线 1 人。小霸王服务器，仅供学习交流，不运营无版权，且玩且珍惜。"
       assertTrue(quietWhenNobody, notYet, first == (Vector(line), Vector(line)), between == 1, second == 2)
     },
     test("管理命令 bosses（#1277）：没开过的图写「没人进过」；开过的图写活着的坐标血量或死了几点刷（北京时间）") {
