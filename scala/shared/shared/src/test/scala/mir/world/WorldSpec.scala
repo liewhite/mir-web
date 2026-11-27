@@ -627,14 +627,16 @@ object WorldSpec extends ZIOSpecDefault:
           s.views(a.id).ground.isEmpty, s.views(b.id).ground.isEmpty
         )
       },
-      test("一只怪最多掉 10 件：掷中 13 件时留最稀有的，金币照掉不占名额（#1241）；金币和药直接进归属者身上（#1328）") {
+      test("一只怪最多掉 10 件：掷中 13 件时留最稀有的，金币照掉不占名额（#1241）；金币、药和祝福油直接进归属者身上（#1328、#1389）") {
         def row(n: String, num: Int, den: Int, amount: Int = 1) = DropDef(ItemName(n), num, den, amount)
-        // 12 行药各一叠（必中）+ 裁决之杖（原版 1/20，×20 必中，最稀有）+ 金币
-        val rows = List.fill(12)(row("金创药(小量)", 1, 1)) ++ List(row("裁决之杖", 1, 20), row(DropDef.GoldName.value, 1, 1, 100))
+        // 11 行药各一叠（必中）+ 祝福油（比药稀有）+ 裁决之杖（原版 1/20，×20 必中，最稀有）+ 金币
+        val rows = List.fill(11)(row("金创药(小量)", 1, 1)) ++
+          List(row("祝福油", 1, 2), row("裁决之杖", 1, 20), row(DropDef.GoldName.value, 1, 1, 100))
         val cat  = Catalog(catalog.data.copy(drops = catalog.data.drops + (MonsterName("鸡") -> rows)))
         val w    = World(cat, testMap, Terrain.open(testMap.width, testMap.height), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))
         val p    = join(w, "甲", Cell(20, 30))
         def pots = (p.bag.iterator ++ p.belt.iterator).flatten.filter(_.name == ItemName("金创药(小量)")).map(_.count).sum
+        def oils = (p.bag.iterator ++ p.belt.iterator).flatten.filter(_.name == ItemName("祝福油")).map(_.count).sum
         val (pots0, gold0) = (pots, p.gold)
         val hen  = put(w, "鸡", Cell(21, 30))
         w.vitals.damage(hen, 100_000, Some(p.id))
@@ -643,7 +645,8 @@ object WorldSpec extends ZIOSpecDefault:
         assertTrue(
           hen.dead,
           items == List("裁决之杖"),
-          pots - pots0 == 9,
+          pots - pots0 == 8,
+          oils == 1,
           p.gold.value > gold0.value,
           loot.count { case Loot.Coins(_) => true; case _ => false } == 0
         )
