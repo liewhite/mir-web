@@ -8,7 +8,8 @@ import mir.server.admin.{AdminCmd, AdminReply}
 import mir.server.game.{BossReport, ChronicleLog, Farewell, GameServer, Headcount, Link, LinkEvent, LoadLog, Maps}
 import mir.server.store.{Db, Freezer, Frozen, Snapshots}
 import mir.social.Social
-import mir.world.{BossAlive, BossSpot, CharacterData, Chronicle, DeathVerdict, Loot, Slayer}
+import mir.rules.PetBody
+import mir.world.{BossAlive, BossSpot, Carried, CharacterData, Chronicle, DeathVerdict, Loot, PetData, Slayer}
 import zio.test.*
 
 import java.nio.file.{Files, Path, Paths}
@@ -214,6 +215,33 @@ object GameServerSpec extends ZIOSpecDefault:
         afterWait == (1, Vector.empty, true),
         again.isEmpty
       )
+    },
+    test("宝宝跟着存档（#1383）：下线再上线宝宝还在；旧版停服快照里带的宝宝开服后领回并转进存档，不重复") {
+      val dbFile = Files.createTempDirectory("mir-game-test").resolve("mir.db")
+      val f      = Fixture(dbFile)
+      val defn   = catalog.monster(MonsterName("多钩猫")).get
+      val pet    = PetData(defn.name, 7, PetBody.of(defn), 2)
+      f.store.chars.save(f.char.id, f.char.data.copy(pets = List(pet, pet)))
+      val a = f.connect(1)
+      f.say(a, SessionCmd.EnterGame(f.char.id))
+      f.game.post(LinkEvent.Closed(a)); f.game.step()
+      val afterLogout = f.store.chars.get(f.char.id).get.data.pets
+      // 旧版（#1383 之前）停服时宝宝记在快照的 carried 里、存档里没有
+      f.store.chars.save(f.char.id, f.char.data.copy(pets = Nil))
+      Snapshots(f.store.db).put(Frozen(carried = Map("阿狸" -> Carried(pets = List(pet)))))
+      val f2 = Fixture(dbFile, Snapshots(f.store.db))
+      f2.game.resume()
+      val b = f2.connect(2)
+      f2.say(b, SessionCmd.EnterGame(f2.char.id))
+      f2.game.post(LinkEvent.Closed(b)); f2.game.step()
+      val migrated = f2.store.chars.get(f2.char.id).get.data.pets
+      // 再上线一次：存档里一只，快照已用完，还是一只
+      val c = f2.connect(3)
+      f2.say(c, SessionCmd.EnterGame(f2.char.id))
+      f2.game.post(LinkEvent.Closed(c)); f2.game.step()
+      val again = f2.store.chars.get(f2.char.id).get.data.pets
+      f.store.db.close()
+      assertTrue(afterLogout == List(pet, pet), migrated == List(pet), again == List(pet))
     },
     test("定时人数公告（#1244）：每 5 分钟给所有连接发一行注册/在线人数；游戏里没人在线的那一轮不发") {
       val f = Fixture()

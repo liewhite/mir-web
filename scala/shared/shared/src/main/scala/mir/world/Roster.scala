@@ -38,7 +38,7 @@ final class Roster(w: World):
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
     w.out.sound(p.cell, Sounds.spaceIn)
-    carried.pets.foreach { pd =>
+    (data.pets ++ carried.pets).foreach { pd =>
       w.catalog.monster(pd.kind).flatMap(w.spawner.spawnMonster(_, None, p.cell, 1)).foreach { m =>
         m.master = Some(p.id)
         m.petLevel = pd.level
@@ -51,7 +51,7 @@ final class Roster(w: World):
     }
     p.id
 
-  /** 玩家下线：取出存档，人和宝宝从图上消失。 */
+  /** 玩家下线：取出存档（带着活着的宝宝，#1383），人和宝宝从图上消失。 */
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
     val data = snapshot(p)
     w.remove(p)
@@ -68,8 +68,14 @@ final class Roster(w: World):
       hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir, home = p.home,
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
-      social = p.social, pkPoints = p.pkPoints
+      social = p.social, pkPoints = p.pkPoints, pets = petsOf(p)
     )
+
+  /** 活着的宝宝：此刻的形态、血、身板、等级。 */
+  private def petsOf(p: Player): List[PetData] =
+    p.pets.flatMap(w.actor).collect {
+      case m: Monster if !m.dead => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning)
+    }.toList
 
   /** 把玩家送到某处：同图直接挪过去（像重新进图），别的图交给服务端。 */
   private[world] def transfer(p: Player, to: Place): Unit =
@@ -91,14 +97,11 @@ final class Roster(w: World):
   /** 在线玩家不进存档、要跟着人走的东西（停服快照用，#1279）。 */
   def carriedOf(id: ActorId): Option[Carried] = w.player(id).map(carried)
 
-  /** 换图、停服时带走的：活着的宝宝、身上的限时状态、没回完的药、下次降 PK 值的时刻。 */
+  /** 换图、停服时带走的：身上的限时状态、没回完的药、下次降 PK 值的时刻（宝宝在存档里，#1383）。 */
   private def carried(p: Player): Carried =
-    val pets = p.pets.flatMap(w.actor).collect {
-      case m: Monster if !m.dead => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning)
-    }.toList
     // 下毒的人留在这张图：编号到了别的图（或重启后）不算数
     val statuses = p.statuses.all.map {
       case Timed(q: Status.Poisoned, until) => Timed(q.copy(by = None), until)
       case t                                 => t
     }
-    Carried(pets, statuses, p.potions, Some(p.pkDecayAt))
+    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt))

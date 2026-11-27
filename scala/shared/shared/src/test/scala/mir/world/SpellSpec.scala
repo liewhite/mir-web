@@ -107,12 +107,11 @@ object SpellSpec extends ZIOSpecDefault:
         assertTrue(math.abs(toad - 42.0 / 65 / 12 * 10) < 1e-9, moth < toad, SpellRules.tameChance(13, 0, TameTarget(12, 20, false)) > 0.05)
       },
       test("诱惑之光：一定不行的情况放之前就说明") {
-        def b(t: TameTarget, pets: Int = 0) = SpellRules.tameBlocker(20, t, pets)
+        def b(t: TameTarget) = SpellRules.tameBlocker(20, t)
         assertTrue(
           b(TameTarget(10, 100, undead = true)).isDefined,
           b(TameTarget(23, 100, undead = false)).isDefined,
-          b(TameTarget(22, 100, undead = false)).isEmpty,
-          b(TameTarget(10, 100, undead = false), pets = 5).isDefined
+          b(TameTarget(22, 100, undead = false)).isEmpty
         )
       },
       test("火墙持续秒数：GetPower(10) + 魔法随机值/2") {
@@ -145,6 +144,31 @@ object SpellSpec extends ZIOSpecDefault:
         count(SpellRules.ShinsuPet) == 2,
         s.notices.exists(_.contains("神兽最多 2 只")),
         p.pets.size == 4
+      )
+    },
+    test("诱惑之光不限只数（#1383）：能收第 7 只；下线存档带着宝宝，再上线在身边放回来，血和等级照旧") {
+      val s = sim()
+      val p = caster(s, Job.Wizard, List(20))
+      def mine = p.pets.flatMap(s.w.actor).collect { case m: Monster if !m.dead => m }.toList
+      var tries = 0
+      while mine.size < 7 && tries < 200 do
+        tries += 1
+        val cat = put(s, "多钩猫", s.w.freeCellNear(Cell(33, 30)).get)
+        pin(cat)
+        s.cast(p, 20, Some(cat), cat.cell); s.run(1500)
+        if !cat.master.contains(p.id) && !cat.dead then s.w.remove(cat)
+      val before = mine.map(m => (m.defn.name, m.hp, m.petLevel)).sortBy(_.toString)
+      val data   = s.w.leave(p.id).get
+      val s2     = sim(2)
+      val id2    = s2.w.join(data)
+      val p2     = s2.w.player(id2).get
+      val after  = p2.pets.flatMap(s2.w.actor).collect { case m: Monster => (m.defn.name, m.hp, m.petLevel) }.toList.sortBy(_.toString)
+      assertTrue(
+        before.size == 7,
+        !s.notices.exists(_.contains("宝宝最多")),
+        data.pets.size == 7,
+        after == before,
+        p2.pets.flatMap(s2.w.actor).forall(a => a.cell.chebyshev(p2.cell) <= 3)
       )
     },
     test("白虎（#1336）：道士 47 级召唤骷髅召出骷髅，48 级召出白虎；白虎数值、成长、节奏同大神兽，贴身物理攻击，和骷髅共用 2 只名额") {

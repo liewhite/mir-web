@@ -41,7 +41,12 @@ final case class CharacterData(
     /** 社交偏好（#1220）：世界只原样带着（进图时的值），在线时的当前值归服务端 mir.social，存档时由服务端填上 */
     social: SocialPrefs = SocialPrefs(),
     /** PK 值（#1225；旧存档没有这个字段算 0） */
-    pkPoints: Int = 0
+    pkPoints: Int = 0,
+    /**
+     * 活着的宝宝（诱惑的、召唤的）：用户 11-27 在 #1383 定下线宝宝不消失，跟着存档，再上线在身边放回来（离线时不留在图上）。
+     * 换图、顶号、停服也都靠它带过去。旧存档没有这个字段算没有宝宝。
+     */
+    pets: List[PetData] = Nil
 ):
   /** 身上和仓库里全部物品（找最大编号、查重用）。 */
   def allItems: List[ItemInstance] = bag.flatten.toList ++ belt.flatten ++ worn.values ++ storage
@@ -100,6 +105,11 @@ object StarterKit:
 
 /** 跟着主人换图的宝宝：此刻的形态、血、身板、宝宝等级，召唤的还有召唤加成（变身时重算身板用）。 */
 final case class PetData(kind: MonsterName, hp: Int, body: PetBody, level: Int, summoning: Option[Summoning] = None)
+
+object PetData:
+  private given JsonCodec[PetBody]   = DeriveJsonCodec.gen
+  private given JsonCodec[Summoning] = DeriveJsonCodec.gen
+  given JsonCodec[PetData]           = DeriveJsonCodec.gen
 
 /** 物品实例编号的来源：全服唯一（服务端按数据库里最大编号往上发）。 */
 trait UidSource:
