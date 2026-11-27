@@ -24,9 +24,17 @@ final class Hostility(w: World):
    * 守卫和玩家平时不互打，但守卫被谁打了，Grudge.Ms 内把他当敌人（原版 GuardUnit.IsProperTarget 认 LastHiter）；
    * 守卫和宝宝之间另看 guardVsPet（#1216）；守卫砍红名在 Look.hostile；宝宝护主打别的玩家和他的宝宝看 Justice.petDefends（#1225）。
    * 玩家之间不算敌人（自动还手、自动找怪不会去打人），PK 算在 harms 里。同队的两边（allied）一律不是敌人。
+   * 宝宝不打被定住（诱惑之光、困魔咒）的怪（#1385，原版 IsAttackTarget 宝宝分支 `if BaseObject.m_boHolySeize then Result:=False`），
+   * 找目标、追旧目标、范围攻击都按这条，免得把正在诱惑的怪打醒。
    */
   def isEnemy(a: Actor, b: Actor): Boolean =
-    apart(a, b) && (Look.hostile(a.look, b.look, w.catalog.isGuard) || grudge(a, b) || guardVsPet(a, b) || petDefends(a, b))
+    apart(a, b) && !petSparesSeized(a, b) &&
+      (Look.hostile(a.look, b.look, w.catalog.isGuard) || grudge(a, b) || guardVsPet(a, b) || petDefends(a, b))
+
+  /** a 是玩家的宝宝、b 被定住了 */
+  private def petSparesSeized(a: Actor, b: Actor): Boolean = a match
+    case pet: Monster if pet.master.isDefined => b.statuses.has(StatusKind.Seized)
+    case _                                    => false
 
   /**
    * a 的攻击会不会伤到 b：敌人，加上 PK（#1225，Justice.duel：玩家打别的玩家、别人的宝宝，双方都在安全区外）。

@@ -386,6 +386,26 @@ object WorldSpec extends ZIOSpecDefault:
         s.run(2500) // 刚刷出的怪最多 2 秒后才开始想
         assertTrue(pet.cell.chebyshev(p.cell) <= 2, !pet.target.contains(m.id))
       },
+      test("宝宝不打被定住的怪，原来盯着的也放下；没定住的照打（#1385，原版 IsAttackTarget m_boHolySeize）") {
+        val s      = sim()
+        val p      = join(s.w, "甲", Cell(30, 30))
+        val pet    = put(s.w, "蛤蟆", Cell(31, 30))
+        val seized = put(s.w, "洞蛆", Cell(32, 30))
+        val free   = put(s.w, "洞蛆", Cell(31, 34))
+        pet.master = Some(p.id)
+        p.pets += pet.id
+        s.w.vitals.setMaxHp(seized, 1_000_000)
+        seized.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
+        pet.target = Some(seized.id)
+        s.run(6000)
+        assertTrue(
+          seized.hp == seized.maxHp,
+          seized.statuses.has(StatusKind.Seized),
+          !s.w.isEnemy(pet, seized),
+          s.w.isEnemy(p, seized),
+          free.dead || free.hp < free.maxHp
+        )
+      },
       test("宝宝离主人 20 格以内不瞬移，自己走回去（#1210）") {
         val s   = sim()
         val p   = join(s.w, "甲", Cell(10, 30))
