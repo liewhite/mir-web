@@ -110,6 +110,8 @@ enum GameCmd:
   case Cast(skill: SkillId, target: Option[ActorId], cell: Cell)
   /** 开关刺杀、半月 */
   case SetSword(art: SwordArt, on: Boolean)
+  /** 宝宝模式：进攻或休息（#1386，原版 Ctrl+A / @Rest） */
+  case SetPetMode(mode: PetMode)
 
   // ---- 交互 ----
   /** 点 NPC：打开对话 */
@@ -276,6 +278,8 @@ enum ServerMsg:
   case Cooldowns(ready: Map[SkillId, Millis])
   case Status(status: SelfStatus)
   case Sword(state: SwordState)
+  /** 宝宝模式（#1386）：进图时和切换后发 */
+  case PetMode(mode: mir.model.PetMode)
   case Settings(settings: CharSettings)
 
   // ---- 动作结果 ----

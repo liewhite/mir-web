@@ -108,6 +108,8 @@ final class Player(id: ActorId, val charName: String, val job: Job, val sex: Sex
   private[world] val cooldown: mutable.Map[SkillId, Millis] = mutable.Map.empty
   /** 宝宝 */
   private[world] val pets: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
+  /** 宝宝模式（#1386）：不存档，换图跟着走（Carried） */
+  private[world] var petMode: PetMode = PetMode.Attack
   // 自动功能（AutoPlay）
   private[world] var intent: Intent      = Intent.Idle
   /** 玩家亲手走动后的一小段时间里不自动走动（免得和摇杆抢） */

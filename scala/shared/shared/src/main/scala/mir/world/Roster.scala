@@ -34,6 +34,7 @@ final class Roster(w: World):
     p.statuses.until(StatusKind.Paralyzed).foreach(p.busyUntil = _)
     p.potions = carried.potions
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
+    p.petMode = carried.petMode
     w.vitals.restore(p, data.hp, data.mp)
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
@@ -77,14 +78,20 @@ final class Roster(w: World):
       case m: Monster if !m.dead => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning)
     }.toList
 
-  /** 把玩家送到某处：同图直接挪过去（像重新进图），别的图交给服务端。 */
+  /**
+   * 把玩家送到某处：同图直接挪过去（像重新进图），别的图交给服务端。
+   * 宝宝：同图传送时进攻模式跟过去、休息模式留在原地（#1386，原版宝宝只在 MonsterObject.Run 里离主人太远时瞬移回去，
+   * 休息时跳过）。换图一律跟着走：原版休息的宝宝留在旧图、切回进攻才飞过来，本服每张图是单独的世界，宝宝离开主人的图
+   * 要改存档和跨图通信，没做。
+   */
   private[world] def transfer(p: Player, to: Place): Unit =
     p.intent = Intent.Idle
     if to.map == w.mapId then
       val c = w.freeCellNear(to.cell).getOrElse(p.cell)
       w.grid.teleportActor(p, c)
       p.arrivedAt = w.now
-      p.pets.flatMap(w.actor).foreach(pet => w.freeCellNear(c).foreach(w.grid.teleportActor(pet, _)))
+      if p.petMode == PetMode.Attack then
+        p.pets.flatMap(w.actor).foreach(pet => w.freeCellNear(c).foreach(w.grid.teleportActor(pet, _)))
       w.resetView(p)
       w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
       w.out.sound(p.cell, Sounds.spaceIn)
@@ -97,11 +104,11 @@ final class Roster(w: World):
   /** 在线玩家不进存档、要跟着人走的东西（停服快照用，#1279）。 */
   def carriedOf(id: ActorId): Option[Carried] = w.player(id).map(carried)
 
-  /** 换图、停服时带走的：身上的限时状态、没回完的药、下次降 PK 值的时刻（宝宝在存档里，#1383）。 */
+  /** 换图、停服时带走的：身上的限时状态、没回完的药、下次降 PK 值的时刻、宝宝模式（宝宝在存档里，#1383）。 */
   private def carried(p: Player): Carried =
     // 下毒的人留在这张图：编号到了别的图（或重启后）不算数
     val statuses = p.statuses.all.map {
       case Timed(q: Status.Poisoned, until) => Timed(q.copy(by = None), until)
       case t                                 => t
     }
-    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt))
+    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode)

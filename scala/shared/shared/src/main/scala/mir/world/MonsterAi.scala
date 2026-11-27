@@ -71,9 +71,14 @@ object MonsterAi:
       to.isDefined
     }
 
+  /**
+   * 主人让宝宝休息时（#1386，ObjMon.pas TMonster.Run：m_boSlaveRelax 时不 SpaceMove、不 GotoTargetXY，
+   * Think 里 IsProperTarget 不过就丢掉目标）：丢掉目标、原地站着，不追主人、不瞬移回去。
+   */
   private def hunt(w: World, m: Monster, b: Behavior): Unit =
     val master = m.master.flatMap(w.actor)
-    if !master.exists(recall(w, m, _)) then chase(w, m, b, master)
+    if w.hostility.resting(m) then m.target = None
+    else if !master.exists(recall(w, m, _)) then chase(w, m, b, master)
 
   private def chase(w: World, m: Monster, b: Behavior, master: Option[Actor]): Unit =
     val kept = m.target.flatMap(w.actor).filter { t =>

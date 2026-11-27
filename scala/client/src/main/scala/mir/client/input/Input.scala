@@ -216,7 +216,7 @@ final class Input(
     (e: dom.KeyboardEvent) =>
       if !Input.realKey(e) then ()
       else if e.key == "Shift" then follow(keys.shift(true))
-      else if overlay.key(e.key) then e.preventDefault()
+      else if overlay.key(Input.keyName(e)) then e.preventDefault()
       else if client.map.isDefined then
         (Input.fKey(e.key), MoveKey.of(e.code).filter(_ => plain(e))) match
           case (Some(n), _) =>
@@ -268,6 +268,14 @@ object Input:
   def realKey(e: dom.KeyboardEvent): Boolean =
     val d = e.asInstanceOf[scalajs.js.Dynamic]
     !scalajs.js.isUndefined(d.key) && d.key != null && !scalajs.js.isUndefined(d.code) && d.code != null
+
+  /**
+   * 交给界面键位表（UiAction.Keys）的键名：一般就是 KeyboardEvent.key；只按着 Ctrl 的字母键写成「Ctrl+A」这样
+   * （按物理键位 code 认，输入法、大小写不影响；原版 Ctrl+A 宝宝休息，#1386），不再当成单个字母键。
+   */
+  def keyName(e: dom.KeyboardEvent): String = e.code match
+    case s"Key$k" if e.ctrlKey && !e.metaKey && !e.altKey && k.length == 1 => s"Ctrl+$k"
+    case _                                                                => e.key
 
   def fKey(key: String): Option[Int] = key match
     case s"F$n" => n.toIntOption.filter(k => k >= 1 && k <= 8)

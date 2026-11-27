@@ -132,3 +132,19 @@ enum Aura:
 
 object Aura:
   given JsonCodec[Aura] = EnumCodec.byName(values, _.toString)
+
+/**
+ * 宝宝模式（#1386，原版 Ctrl+A 发 @Rest，ObjPlay.pas CmdChangeSalveStatus 切换主人的 m_boSlaveRelax，一个开关管全部宝宝）：
+ * 进攻是平常的样子；休息时宝宝原地站着，不找怪、不还手、不跟主人走、离远了也不瞬移回来。
+ * 不存档（原版 m_boSlaveRelax 不存，重新上线回到进攻），换图时跟着人走。
+ */
+enum PetMode(val label: String):
+  case Attack extends PetMode("进攻")
+  case Rest   extends PetMode("休息")
+
+  def toggled: PetMode = this match
+    case Attack => Rest
+    case Rest   => Attack
+
+object PetMode:
+  given JsonCodec[PetMode] = EnumCodec.byName(values, _.toString)

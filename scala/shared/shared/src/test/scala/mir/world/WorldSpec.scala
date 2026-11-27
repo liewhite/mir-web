@@ -53,7 +53,7 @@ object WorldSpec extends ZIOSpecDefault:
       v.actors == as.map(a => a.id -> w.viewOf(a)).toMap &&
       v.ground == gs.map(g => g.id -> g.view).toMap &&
       v.stats.contains(sv.stats) && v.bag == sv.bag && v.belt == sv.belt && v.worn == sv.worn &&
-      v.storage == sv.storage && v.skills == sv.skills && v.sword == sv.sword && v.settings == sv.settings
+      v.storage == sv.storage && v.skills == sv.skills && v.sword == sv.sword && v.petMode == sv.petMode && v.settings == sv.settings
 
   private def world(map: MapDef = testMap, seed: Long = 1): World =
     World(catalog, map, Terrain.open(map.width, map.height), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
@@ -405,6 +405,56 @@ object WorldSpec extends ZIOSpecDefault:
           s.w.isEnemy(p, seized),
           free.dead || free.hp < free.maxHp
         )
+      },
+      test("宝宝休息：不找怪、挨打不还手、不跟主人也不瞬移；切回进攻就飞回主人身边（#1386，原版 m_boSlaveRelax）") {
+        val s   = sim()
+        val p   = join(s.w, "甲", Cell(10, 30))
+        val pet = put(s.w, "蛤蟆", Cell(40, 30))
+        val foe = put(s.w, "洞蛆", Cell(41, 30))
+        pet.master = Some(p.id)
+        p.pets += pet.id
+        s.w.vitals.setMaxHp(pet, 1_000_000)
+        s.w.vitals.setMaxHp(foe, 1_000_000)
+        pet.target = Some(foe.id)
+        s.flush()
+        val toRest = s.cmd(p, GameCmd.SetPetMode(PetMode.Rest))
+        val again  = s.cmd(p, GameCmd.SetPetMode(PetMode.Rest))
+        s.run(3000)
+        // 挨了打也不还手（AnimalObject.Struck 过 IsProperTarget）
+        s.w.vitals.strike(Some(foe), pet, Blow(Defence.Armor, 50))
+        s.run(3000)
+        val restedAt = pet.cell
+        val noTarget = pet.target.isEmpty
+        val foeHp    = foe.hp
+        val toAttack = s.cmd(p, GameCmd.SetPetMode(PetMode.Attack))
+        s.run(1000)
+        assertTrue(
+          toRest.contains(ServerMsg.Notice("宝宝模式：休息", Tone.Good)),
+          toRest.contains(ServerMsg.PetMode(PetMode.Rest)),
+          again.isEmpty,
+          restedAt == Cell(40, 30),
+          foeHp == foe.maxHp,
+          noTarget,
+          toAttack.contains(ServerMsg.Notice("宝宝模式：进攻", Tone.Good)),
+          s.views(p.id).petMode == PetMode.Attack,
+          pet.cell.chebyshev(p.cell) <= 3
+        )
+      },
+      test("宝宝休息时主人同图传送，宝宝留在原地；换图带着模式走（#1386）") {
+        val s   = sim()
+        val p   = join(s.w, "甲", Cell(10, 30))
+        val pet = put(s.w, "蛤蟆", Cell(11, 30))
+        pet.master = Some(p.id)
+        p.pets += pet.id
+        s.cmd(p, GameCmd.SetPetMode(PetMode.Rest))
+        s.w.roster.transfer(p, Place(s.w.mapId, Cell(50, 50)))
+        s.flush()
+        val stayed = pet.cell == Cell(11, 30)
+        s.cmd(p, GameCmd.Teleport(TeleportRef(1)))
+        val d = s.departures.find(_.player == p.id).get
+        val s2 = sim()
+        val p2 = s2.w.player(s2.w.join(d.data.copy(place = Place(s2.w.mapId, Cell(20, 20))), d.carried)).get
+        assertTrue(stayed, d.carried.petMode == PetMode.Rest, p2.petMode == PetMode.Rest, d.data.pets.nonEmpty)
       },
       test("宝宝离主人 20 格以内不瞬移，自己走回去（#1210）") {
         val s   = sim()
