@@ -52,7 +52,7 @@ final class WsTransport(listener: LinkEvent => Unit) extends Transport:
         val now = dom.window.performance.now()
         val o   = Reconnect.classify(e.code, outage, now)
         outage = Some(o)
-        listener(LinkEvent.Down(Reconnect.notice(o)))
+        listener(LinkEvent.Down(Reconnect.notice(o), e.code))
         val wait = Reconnect.delayMs(o, retries, now)
         retries += 1
         dom.window.setTimeout(() => if !closed then connect(), wait): Unit

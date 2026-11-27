@@ -260,6 +260,8 @@ final class GameServer(
       case SessionCmd.Loaded(device, stage) =>
         c.device = Some(device)
         System.err.println(s"加载 ${LoadLog.line(account.name, c.playing.flatMap(online.get).map(_.name), device, stage)}")
+      case SessionCmd.Net(device, report) =>
+        System.err.println(NetLog.line(account.name, c.playing.flatMap(online.get).map(_.name), device, report))
       case SessionCmd.ListChars   => charList()
       case SessionCmd.CreateChar(name, job, sex) =>
         chars.create(account.id, CharacterData.newbie(catalog, name.trim, job, sex, uids)).fold(refuse, _ => charList())

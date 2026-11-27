@@ -18,5 +18,5 @@ object Resync:
   val WindowMs    = 5 * 60_000
   val MaxInWindow = 3
   val fresh: Resync = Resync(Vector.empty)
-  /** 客户端主动断开时带的关闭码（4000–4999 是应用自定义段），服务端只当普通断开 */
-  val CloseCode = 4000
+  /** 客户端主动断开时带的关闭码 */
+  val CloseCode = mir.protocol.CloseCode.Resync

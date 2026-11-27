@@ -3,7 +3,7 @@ package mir.client
 import mir.client.assets.MapData
 import mir.client.game.*
 import mir.client.input.{Input, Joystick, KeyMove, KeyStick, MoveKey, Pt, Stick}
-import mir.client.net.{LinkEvent, ServerClock, Transport}
+import mir.client.net.{LinkEvent, NetWatch, ServerClock, Transport}
 import mir.client.render.{Frames, Hit, Picking}
 import mir.core.*
 import mir.data.*
@@ -901,6 +901,53 @@ object ClientSpec extends ZIOSpecDefault:
           LoadStage.Connected(LoginPath.Remembered(150L), 350L),
           LoadStage.Playable(None, 1000L, 1500L)
         )
+      )
+    },
+    test("网络统计（#1401）：每分钟报往返分布、没回应、前台卡住、后台时长；断线重连上后补报断前多久没消息、其间在不在后台") {
+      var now = 1000.0
+      val w = NetWatch(Device.Phone, now, visible = true)
+      val c = GameClient(catalog, ClientEnv(() => now, _ => Future.never, (_, _, _) => (), net = Some(w)))
+      def got(m: ServerMsg) = c.receive(LinkEvent.Received(m))
+      def nets = c.recent.collect { case SessionCmd.Net(_, r) => r }
+      c.receive(LinkEvent.Up) // 连上就对一次时：1000 发出
+      now = 1080.0
+      got(ServerMsg.Pong(1000L, Millis(0)))
+      for (at, back) <- List(6000.0 -> 6200.0, 11000.0 -> 11050.0, 16000.0 -> 17000.0) do
+        now = at; c.ping()
+        now = back; got(ServerMsg.Pong(at.toLong, Millis(0)))
+      now = 21000.0; c.ping() // 这次一直没回应
+      // 画面：前台 2.5 秒没出帧算卡一次；切到后台再回来，跨后台的间隔不算卡
+      w.frame(30000.0); w.frame(30016.0); w.frame(32516.0); w.frame(32532.0)
+      w.visibility(false, 40000.0)
+      w.frame(45000.0)
+      w.visibility(true, 50000.0)
+      w.frame(50010.0); w.frame(50026.0)
+      now = 61000.0
+      w.minute(now).foreach(c.send)
+      val minute = nets.last
+      // 第二分钟：没对时、没卡；断线前 34 秒最后收到消息，期间切后台 20 秒，发现断开时在后台；断开 3 秒后连上
+      now = 70000.0; got(ServerMsg.MoveOk)
+      w.visibility(false, 84000.0)
+      now = 104000.0; c.receive(LinkEvent.Down("连接断开，正在重连", 1006))
+      w.minute(now).foreach(c.send) // 断着不报
+      val whileDown = nets.size
+      w.visibility(true, 106000.0)
+      now = 107000.0; c.receive(LinkEvent.Up)
+      val rejoined = nets.last
+      // 前台整个冻住：断前 43 秒没消息，最后一帧在 40 秒前，断开时还没出下一帧也算卡住
+      w.frame(110000.0)
+      now = 150000.0; c.receive(LinkEvent.Down("连接断开，正在重连", 1006))
+      now = 151000.0; c.receive(LinkEvent.Up)
+      val frozen = nets.last
+      assertTrue(
+        minute == NetReport.Minute(60_000L, Some(RttStats(4, 80L, 1000L, 1000L)), 1, 1, 2_500L, 10_000L),
+        RttStats.of(1L to 10L) == Some(RttStats(10, 5L, 9L, 10L)),
+        RttStats.of(Nil).isEmpty,
+        whileDown == 1,
+        rejoined == NetReport.Rejoined(34_000L, 20_000L, 0L, hiddenAtDrop = true, 3_000L, 1006),
+        frozen == NetReport.Rejoined(43_000L, 0L, 40_000L, hiddenAtDrop = false, 1_000L, 1006),
+        c.recent.indexWhere(_.isInstanceOf[SessionCmd.Net]) > 0,
+        c.recent.last.isInstanceOf[SessionCmd.Ping] // 连上先补报，再对时
       )
     },
     test("地上出现达到档位的装备在聊天栏提示一次（#1301）：不分职业，「全部」按沃玛，进图后重新算") {

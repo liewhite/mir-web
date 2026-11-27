@@ -1,7 +1,7 @@
 package mir.client.game
 
 import mir.client.assets.MapData
-import mir.client.net.{LinkEvent, ServerClock, Transport}
+import mir.client.net.{LinkEvent, NetWatch, ServerClock, Transport}
 import mir.client.render.*
 import mir.core.*
 import mir.data.Catalog
@@ -25,7 +25,9 @@ final case class ClientEnv(
     /** 现在刷新页面换服务端这个提交的新版（Stale 等到切画面时调，#1289）；调之前已告诉服务端别下线角色 */
     refresh: String => Unit = _ => (),
     /** 这一页的加载计时（#1327）：连上、第一次进图时把设备和耗时报给服务端；本地模式和测试里不报 */
-    load: Option[LoadTimer] = None
+    load: Option[LoadTimer] = None,
+    /** 这一页的网络和页面状况（#1401）：对时往返、断线经过由客户端核心记，帧和前后台由入口记；本地模式和测试里不报 */
+    net: Option[NetWatch] = None
 )
 
 /**
@@ -90,7 +92,10 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
     env.load.foreach(_.entering(env.localNow()))
     send(SessionCmd.EnterGame(id))
 
-  def ping(): Unit = send(SessionCmd.Ping(math.round(env.localNow())))
+  def ping(): Unit =
+    val ms = math.round(env.localNow())
+    env.net.foreach(_.pinged(ms))
+    send(SessionCmd.Ping(ms))
 
   // ---------------- 收 ----------------
 
@@ -99,8 +104,10 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
     case LinkEvent.Up =>
       clock.reset()
       ui.link(None)
+      env.net.flatMap(_.linkUp(env.localNow())).foreach(send)
       ping()
-    case LinkEvent.Down(why) =>
+    case LinkEvent.Down(why, code) =>
+      env.net.foreach(_.linkDown(env.localNow(), code))
       motion = SelfMotion()
       pace = SelfPace()
       ui.link(Some(why))
@@ -110,6 +117,7 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
     val before = view
     view = view(m)
     val local = env.localNow()
+    env.net.foreach(_.heard(local))
     m match
       case ServerMsg.EnterMap(_, _, _, _, _) if refreshAtCut.isDefined =>
         // 换图、回城、复活本来就要黑一下：趁这时刷新换新版，先叫服务端别下线角色
@@ -191,7 +199,9 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
       case ServerMsg.CharList(chars)        =>
         env.load.foreach(_.listed(local))
         ui.charList(chars)
-      case ServerMsg.Pong(sent, server)     => clock.pong(sent.toDouble, server, local)
+      case ServerMsg.Pong(sent, server)     =>
+        env.net.foreach(_.ponged(sent, local))
+        clock.pong(sent.toDouble, server, local)
       case ServerMsg.Act(id, _, _, _) if locked.contains(id) && view.actors.get(id).exists(_.dead) => locked = None
       case _                                => ()
     // 死了就不再本地先走
