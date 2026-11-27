@@ -251,6 +251,7 @@ final class ClassicUi(
     case UiAction.Friends        => itemMenu.close(); friends.toggle()
     case UiAction.Trade          => tryTrade()
     case UiAction.Whisper        => lastWhisper.fold(openChat(Speech.WhisperPrefix))(whisperTo)
+    case UiAction.PetMode        => send(GameCmd.SetPetMode(client.view.petMode.toggled))
     case UiAction.MiniMap        => miniMap.cycle()
     case UiAction.WorldMap       => itemMenu.close(); worldMap.toggle()
     // 盖在游戏画面上打开，游戏继续连着，页面里点「回游戏」收起（#1306）

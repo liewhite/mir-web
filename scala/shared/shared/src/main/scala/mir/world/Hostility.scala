@@ -1,6 +1,7 @@
 package mir.world
 
 import mir.core.ActorId
+import mir.model.PetMode
 import mir.protocol.Look
 import mir.rules.Side
 
@@ -26,15 +27,21 @@ final class Hostility(w: World):
    * 玩家之间不算敌人（自动还手、自动找怪不会去打人），PK 算在 harms 里。同队的两边（allied）一律不是敌人。
    * 宝宝不打被定住（诱惑之光、困魔咒）的怪（#1385，原版 IsAttackTarget 宝宝分支 `if BaseObject.m_boHolySeize then Result:=False`），
    * 找目标、追旧目标、范围攻击都按这条，免得把正在诱惑的怪打醒。
+   * 主人把宝宝设成休息（#1386，原版同一分支 `if m_Master.m_boSlaveRelax then Result:=False`）时宝宝谁都不打：
+   * 不找目标、旧目标丢掉、挨打也不还手。
    */
   def isEnemy(a: Actor, b: Actor): Boolean =
-    apart(a, b) && !petSparesSeized(a, b) &&
+    apart(a, b) && !petHolds(a, b) &&
       (Look.hostile(a.look, b.look, w.catalog.isGuard) || grudge(a, b) || guardVsPet(a, b) || petDefends(a, b))
 
-  /** a 是玩家的宝宝、b 被定住了 */
-  private def petSparesSeized(a: Actor, b: Actor): Boolean = a match
-    case pet: Monster if pet.master.isDefined => b.statuses.has(StatusKind.Seized)
+  /** a 是玩家的宝宝，而且主人让它休息、或 b 被定住了 */
+  private def petHolds(a: Actor, b: Actor): Boolean = a match
+    case pet: Monster if pet.master.isDefined => resting(pet) || b.statuses.has(StatusKind.Seized)
     case _                                    => false
+
+  /** 主人把宝宝设成了休息（#1386）；主人不在本图算进攻 */
+  private[world] def resting(pet: Monster): Boolean =
+    pet.master.flatMap(w.player).exists(_.petMode == PetMode.Rest)
 
   /**
    * a 的攻击会不会伤到 b：敌人，加上 PK（#1225，Justice.duel：玩家打别的玩家、别人的宝宝，双方都在安全区外）。

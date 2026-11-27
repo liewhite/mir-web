@@ -32,6 +32,7 @@ object PlayerOps:
       AutoPlay.castByHand(w, p, skill, tgt.actor, o)
       report(w, p, o)
     case GameCmd.SetSword(art, on) => Combat.setSword(w, p, art, on)
+    case GameCmd.SetPetMode(mode)  => setPetMode(w, p, mode)
     case GameCmd.TalkTo(npc) =>
       npcFor(w, p, npc, _ => true).fold(w.out.refuse(p, _), n => w.out.tell(p, ServerMsg.NpcOpened(n.id, n.ref)))
     case GameCmd.PickUp =>
@@ -67,6 +68,15 @@ object PlayerOps:
     case GameCmd.Say(text) => say(w, p, text)
     case GameCmd.Inspect(target) =>
       inspect(w, p, target).fold(w.out.refuse(p, _), v => w.out.tell(p, ServerMsg.Inspected(v)))
+
+  /**
+   * 宝宝模式（#1386，ObjPlay.pas CmdChangeSalveStatus：绿字提示「宝宝模式：休息/进攻」）。
+   * 原版没宝宝时不理会；这里照样切，免得宝宝在休息时死了、界面上的「休息」切不回来。
+   */
+  private def setPetMode(w: World, p: Player, mode: PetMode): Unit =
+    if p.petMode != mode then
+      p.petMode = mode
+      w.out.notice(p, s"宝宝模式：${mode.label}", Tone.Good)
 
   private def report(w: World, p: Player, o: Outcome): Unit = o match
     case Outcome.Refused(why) => w.out.refuse(p, why)

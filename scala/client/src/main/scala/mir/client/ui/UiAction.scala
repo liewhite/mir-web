@@ -27,6 +27,8 @@ enum UiAction:
   case Trade
   /** 私聊：聊天框预填「/最近私聊的人 」（原版按「/」键） */
   case Whisper
+  /** 宝宝切换休息/进攻（#1386，原版 Ctrl+A） */
+  case PetMode
   /** 在游戏画面上盖一层打开游戏外的网页（左上角「留言」#1280、「更新」键），游戏继续连着（#1306） */
   case OpenPage(page: WebPage)
   case CloseAll
@@ -39,7 +41,7 @@ enum WebPage(val file: String, val title: String):
   case Changelog extends WebPage("changelog.html", "更新日志")
 
 object UiAction:
-  /** 键盘键位（KeyboardEvent.key → 操作） */
+  /** 键盘键位（Input.keyName：KeyboardEvent.key，按着 Ctrl 的字母键是「Ctrl+大写字母」） */
   val Keys: Map[String, UiAction] =
     def all(a: UiAction, ks: String*) = ks.map(_ -> a)
     (all(Chat, "Enter") ++
@@ -54,6 +56,7 @@ object UiAction:
       all(Group, "p", "P") ++
       all(Friends, "f", "F") ++
       all(Whisper, "/") ++
+      all(PetMode, "Ctrl+A") ++
       all(CloseAll, "Escape")).toMap
 
   /** 设置窗底部的键位说明，两行（一行放不下，会压到「确定」键）；开头按操作方式 */
@@ -61,4 +64,4 @@ object UiAction:
     val move = mode match
       case ControlMode.Touch   => "WASD 跑(按住Shift走)  F1-F8 技能"
       case ControlMode.Classic => "左键走 右键跑  Shift+左键 强攻  F1-F8 技能(指向鼠标)"
-    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  G 图鉴  M 全景地图  P 组队  F 好友  Esc 关闭")
+    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  G 图鉴  M 全景地图  P 组队  F 好友  Ctrl+A 宝宝休息  Esc 关闭")

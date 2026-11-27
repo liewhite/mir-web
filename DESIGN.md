@@ -91,6 +91,7 @@
 - **加技能**：`mir.rules.Skill` 加一项（编号、用法）→ `mir.world.skills` 下对应职业写一个 `SkillHandler`（效果、起手特效）→ `SkillHandlers.of` 注册一行 → 客户端 `SkillInfo` 写说明（按 Skill 穷举，漏了编译不过）。公式放 `SpellRules`/`SwordRules`，说明从同一个函数现算。耗蓝、冷却、施法动作、熟练度由 `Combat.cast` 统一处理，不用写。
 - **加怪物出招方式**：`Strike` 加分支 → `MonsterAi` 里处理（伤害一律造 `Blow` 交给 `vitals.strike`）→ `Behavior.of` 把 Race 映射过去。藏身方式同理加 `Hiding` 分支。
 - **怪物找目标（#1207，照原版）**：没目标时每回合找 7 格内（宝宝 8 格）最近的敌人（远近按曼哈顿距离比）；有目标时按 `Behavior.retarget` 重找、找到更近的就换（大多数怪每 8 秒，食人花/触龙神每次能出手时，僵尸和守卫不换）；挨打时没目标、当前目标贴身或 1/6 机会就改打打它的人（`MonsterAi.struck`，宝宝能把贴身打玩家的怪拉走；守卫另按 #1205）。
+- **宝宝模式（#1386，原版 Ctrl+A / @Rest）**：`Player.petMode`（`PetMode` 进攻/休息，一个开关管全部宝宝；不存档、换图随 `Carried` 带着），`GameCmd.SetPetMode` 切换、`ServerMsg.PetMode` 回界面。休息时 `Hostility.isEnemy(宝宝, 任何人)` 为假（不找目标、丢掉旧目标、挨打不还手），`MonsterAi.hunt` 原地站着、不追主人、不瞬移；同图传送休息的宝宝留在原地。和原版不同：换图时休息的宝宝也跟着走（原版留在旧图，本服每图一个世界没做）。电脑 Ctrl+A，手机/电脑左上角「宝宝进攻/休息」键（有宝宝在视野或处于休息时显示，休息为绿色）。
 - **加 Boss 本领**：`Extra` 加分支和 `initial` → `ExtraState` 加它的状态 → `MonsterAi` 本领处理加一个分支；不往 `Monster` 加字段。
 - **加身上状态**：`StatusKind` 加一种、`Status` 加带参数的分支 → 上状态的地方 `statuses.put/extend`，生效的地方 `has/find`，到期由世界统一去掉；要让人看见时在 `Entities.mood`（怪名字颜色）或 `Visibility.selfStatus`（自己的状态栏）加一行；换图自动随 `Carried` 带走。
 - **加界面窗口**：`mir.client.ui` 写一个 `Window` 实现（isOpen/draw/close，可选 itemAt/hover）→ 在 `ClassicUi.windows` 按层次排位置；要快捷键或底栏按钮就加 `UiAction` 一项和 `UiAction.Keys` 一行。

@@ -58,6 +58,7 @@ final class Visibility(w: World):
       cooldowns = p.cooldown.toMap,
       status = selfStatus(p),
       sword = SwordState(p.longHitOn, p.wideHitOn, p.fireReady),
+      petMode = p.petMode,
       settings = p.settings
     )
 
@@ -141,6 +142,7 @@ final case class SelfView(
     cooldowns: Map[SkillId, Millis],
     status: SelfStatus,
     sword: SwordState,
+    petMode: PetMode,
     settings: CharSettings
 )
 
@@ -156,5 +158,6 @@ object SelfView:
       Option.when(changed(_.cooldowns))(ServerMsg.Cooldowns(now.cooldowns)),
       Option.when(changed(_.status))(ServerMsg.Status(now.status)),
       Option.when(changed(_.sword))(ServerMsg.Sword(now.sword)),
+      Option.when(changed(_.petMode))(ServerMsg.PetMode(now.petMode)),
       Option.when(changed(_.settings))(ServerMsg.Settings(now.settings))
     ).flatten

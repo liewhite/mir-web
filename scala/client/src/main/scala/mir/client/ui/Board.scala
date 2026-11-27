@@ -2,7 +2,7 @@ package mir.client.ui
 
 import mir.client.input.{ControlMode, Joystick, Pt}
 import mir.core.*
-import mir.model.{Affliction, BodyTint, ItemInstance, ItemPlace, Job}
+import mir.model.{Affliction, BodyTint, ItemInstance, ItemPlace, Job, PetMode}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
 import mir.data.Span
 import mir.rules.{Rates, Skill, SpellRules}
@@ -49,7 +49,7 @@ final class Board(ui: ClassicUi):
         drawAttack(attack)
         drawSkills(m, attack)
       case ControlMode.Classic => ()
-    drawTopKeys()
+    drawTopKeys(m)
 
   // ---------------- 底栏 ----------------
 
@@ -183,18 +183,38 @@ final class Board(ui: ClassicUi):
     g.imgPart(Gfx.Main, 4, x + half + 1, y + mtop, half + 1, mtop, w - half - 2, h - mtop)
   }
 
-  /** 左上角一排键（TopKeys：传送菜单 #1139、怪物图鉴 #1384、留言板 #1280、更新日志）；按触屏操作件的倍数放大。 */
-  private def drawTopKeys(): Unit =
-    val s = ui.ctlScale
-    TopKeys.zipWithIndex.foreach { case ((label, action), i) =>
-      val r = Rect(ui.safe.left + 6 + i * (TopKeyW + 6) * s, ui.safe.top + 6, TopKeyW * s, TopKeyH * s)
+  /**
+   * 左上角一排键（TopKeys：传送菜单 #1139、怪物图鉴 #1384、留言板 #1280、更新日志）；按触屏操作件的倍数放大。
+   * 有宝宝时末尾再加一个宝宝模式键（#1386，原版 Ctrl+A，手机没键盘靠它）：写着现在的模式，点一下切换；休息时绿色。
+   * 宝宝不在身边（设了休息人走远了）也要切得回来，所以休息时总显示。
+   */
+  private def drawTopKeys(m: Me): Unit =
+    val s       = ui.ctlScale
+    val mode    = m.view.petMode
+    val petKey  = Option.when(mode == PetMode.Rest || hasPet(m))(TopKey(s"宝宝${mode.label}", UiAction.PetMode, mode == PetMode.Rest))
+    val keys    = TopKeys.map((label, action) => TopKey(label, action, lit = false)) ++ petKey
+    keys.foldLeft(ui.safe.left + 6) { (x, k) =>
+      val w = math.max(TopKeyW, g.width(k.label) + 16)
+      val r = Rect(x, ui.safe.top + 6, w * s, TopKeyH * s)
+      val (bg, border, fg) =
+        if ui.isPressed(r) then ("rgba(90,70,30,.9)", "#c9a060", "#ffe08a")
+        else if k.lit then ("rgba(20,60,20,.75)", "#7ccf6a", "#b8ff9a")
+        else ("rgba(0,0,0,.6)", "#c9a060", "#ffe08a")
       g.scaled(r.x, r.y, s) {
-        g.frame(Rect(0, 0, TopKeyW, TopKeyH), if ui.isPressed(r) then "rgba(90,70,30,.9)" else "rgba(0,0,0,.6)", "#c9a060")
-        g.text(label, (TopKeyW - g.width(label)) / 2, 8, "#ffe08a", bold = true)
+        g.frame(Rect(0, 0, w, TopKeyH), bg, border)
+        g.text(k.label, (w - g.width(k.label)) / 2, 8, fg, bold = true)
       }
       ui.area(r)
-      ui.button(Button(r, () => ui.run(action)))
-    }
+      ui.button(Button(r, () => ui.run(k.action)))
+      x + (w + 6) * s
+    }: Unit
+
+  /** 视野里有自己的宝宝 */
+  private def hasPet(m: Me): Boolean =
+    m.view.actors.values.exists(a => a.look match
+      case mon: Look.Monster => mon.pet.exists(_.master == m.actor.id)
+      case _                 => false
+    )
 
   // ---------------- 触屏操作件（用户 #1140） ----------------
 
@@ -390,6 +410,8 @@ object Board:
   )
   val TopKeyW = 52.0
   val TopKeyH = 28.0
+  /** 画出来的一个左上角键：lit 是亮着（宝宝休息时绿色） */
+  final case class TopKey(label: String, action: UiAction, lit: Boolean)
 
   /** 锁定信息卡的内容：friend 是自己人（绿框绿血条），lines 是血条下面的几行 */
   final case class TargetCard(title: String, friend: Boolean, lines: List[String])
