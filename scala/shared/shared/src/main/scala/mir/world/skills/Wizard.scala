@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.Anchor
 import mir.protocol.Tone
-import mir.rules.{Pace, SpellRules}
+import mir.rules.{Behavior, Pace, SpellRules}
 import mir.rules.Rng
 import mir.world.*
 import mir.world.Sounds.SpellPhase

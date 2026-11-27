@@ -183,7 +183,7 @@ final class Board(ui: ClassicUi):
     g.imgPart(Gfx.Main, 4, x + half + 1, y + mtop, half + 1, mtop, w - half - 2, h - mtop)
   }
 
-  /** 左上角一排键（TopKeys：传送菜单 #1139、留言板 #1280、更新日志）；按触屏操作件的倍数放大。 */
+  /** 左上角一排键（TopKeys：传送菜单 #1139、怪物图鉴 #1384、留言板 #1280、更新日志）；按触屏操作件的倍数放大。 */
   private def drawTopKeys(): Unit =
     val s = ui.ctlScale
     TopKeys.zipWithIndex.foreach { case ((label, action), i) =>
@@ -384,6 +384,7 @@ object Board:
   /** 左上角一排键（原版没有）：「留言」「更新」新标签页打开网页，游戏不断 */
   val TopKeys: List[(String, UiAction)] = List(
     "传送" -> UiAction.Teleport,
+    "图鉴" -> UiAction.Bestiary,
     "留言" -> UiAction.OpenPage(WebPage.MessageBoard),
     "更新" -> UiAction.OpenPage(WebPage.Changelog)
   )

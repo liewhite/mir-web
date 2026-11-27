@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Pace, Rates, Rng}
+import mir.rules.{Pace, Rates, Rng, Strike}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState

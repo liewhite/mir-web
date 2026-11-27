@@ -33,4 +33,40 @@ object DropRules:
   def toOwner(item: ItemDef): Boolean = ItemKind.pickupKind(item) == mir.model.PickupKind.Potion
 
   /** 原版爆率（不乘倍率），越小越稀有；比值相同的算同一档（如 1/10 和 2/20）。 */
-  private def rarity(p: Piece): Double = p.row.numerator.toDouble / p.row.denominator
+  private def rarity(p: Piece): Double = rarity(p.row)
+  private def rarity(row: DropDef): Double = row.numerator.toDouble / row.denominator
+
+  /** 一行掷中后掉几件（同 pieces） */
+  private def pieceCount(row: DropDef, item: ItemDef): Int = if ItemKind.stacks(item) then 1 else math.max(1, row.amount)
+
+  /**
+   * 每行在一只怪身上真掉出来（掷中，且至少一件没被件数上限挤掉）的概率，按 rows 的顺序；怪物图鉴（Bestiary）用。
+   * rows 是这只怪的物品行（不含金币）、各自的物品和掷中概率（Rates.dropChance）。照 cap 算准确值：
+   * 比它稀有的行掉的件数 X 先占名额，同稀有度的其余行掉 Y 件和它的 k 件一起打乱分剩下的 s = 上限 − X 个名额，
+   * 它一件都没轮上的概率 = C(Y, s) / C(Y + k, s)。
+   */
+  def keptOdds(rows: List[(DropDef, ItemDef, Double)]): List[Double] =
+    val cap = Rates.maxDropsPerKill
+    /** 这些行合计掉出的件数的分布（下标 = 件数） */
+    def spread(rs: List[(DropDef, ItemDef, Double)]): Vector[Double] =
+      rs.foldLeft(Vector(1.0)) { case (dist, (row, item, p)) =>
+        val k = pieceCount(row, item)
+        Vector.tabulate(dist.size + k)(n => dist.lift(n).getOrElse(0.0) * (1 - p) + (if n >= k then dist(n - k) * p else 0.0))
+      }
+    /** 同档 y 件和自己的 k 件打乱后取前 s 件，自己至少轮上一件的概率 */
+    def lands(s: Int, y: Int, k: Int): Double =
+      if s <= 0 then 0.0
+      else if s > y then 1.0
+      else 1 - (0 until s).map(i => (y - i).toDouble / (y + k - i)).product
+    val indexed = rows.zipWithIndex
+    indexed.map { case ((row, item, p), i) =>
+      val r      = rarity(row)
+      val rarer  = spread(indexed.collect { case (o, j) if j != i && rarity(o._1) < r => o })
+      val tied   = spread(indexed.collect { case (o, j) if j != i && rarity(o._1) == r => o })
+      val k      = pieceCount(row, item)
+      val inside = for
+        (px, x) <- rarer.zipWithIndex.take(cap)
+        (py, y) <- tied.zipWithIndex
+      yield px * py * lands(cap - x, y, k)
+      p * inside.sum
+    }

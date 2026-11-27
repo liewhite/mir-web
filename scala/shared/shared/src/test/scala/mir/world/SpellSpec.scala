@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Durability, PetBody, PoisonDose, Rng, SpellRules, Summoning, SwordRules}
+import mir.rules.{Durability, PetBody, PoisonDose, Rng, SpellRules, Strike, Summoning, SwordRules}
 import mir.terrain.Terrain
 import mir.rules.SpellRules.{TameOutcome, TameTarget}
 import mir.testkit.TestFiles

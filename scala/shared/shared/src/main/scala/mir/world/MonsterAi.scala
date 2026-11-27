@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.Anchor
-import mir.rules.{PetBody, PetBreed, Rng, SpellRules}
+import mir.rules.{Behavior, Hiding, PetBody, PetBreed, Retarget, Rng, ShiftWhen, SpellRules, Strike}
 import mir.terrain.Path
 
 /**
@@ -23,7 +23,7 @@ object MonsterAi:
         m.cover = Cover.Stone
         m.style.statueDir.foreach(w.grid.face(m, _))
       case Hiding.Never => m.cover = Cover.Open
-    m.extras = m.behavior.extras.map(_.initial(w.now)).toVector
+    m.extras = m.behavior.extras.map(ExtraState.initial(_, w.now)).toVector
     m.bornAt = w.now
     // 神兽出现时从地下钻出来（TElfMonster / TElfWarriorMonster 第一次 Run 发 RM_DIGUP）
     if m.extras.exists(_.isInstanceOf[ExtraState.Shapeshift]) then
@@ -496,7 +496,7 @@ object MonsterAi:
       m.morph(d, Behavior.of(d))
       val body = m.summoning.fold(PetBody.of(d))(_.body(d))
       w.vitals.shape(m, body, Some(math.max(1, math.round(body.hp * ratio).toInt)))
-      m.extras = m.behavior.extras.map(_.initial(w.now)).toVector
+      m.extras = m.behavior.extras.map(ExtraState.initial(_, w.now)).toVector
       shinsuPace(m)
       if emerge then
         digAnim(w, m, ActKind.DigUp): Unit
