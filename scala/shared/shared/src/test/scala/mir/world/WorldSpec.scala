@@ -770,6 +770,27 @@ object WorldSpec extends ZIOSpecDefault:
         val got = p2.pets.flatMap(s2.w.actor).collectFirst { case m: Monster => m }
         assertTrue(got.map(_.body).contains(body), got.map(_.hp).contains(321), got.map(_.ac).contains(Span(11, 12)))
       },
+      test("窄通道里宝宝多：上线时附近放不下的往远处放、再放不下叠在主人脚下，一只不丢并记日志（#1402）") {
+        // 60×5 的图只有 y=2 一行能走：主人两边 12 格内共 24 个空格，30 只宝宝里 6 只要叠在主人脚下
+        val flags = Array.tabulate[Byte](60 * 5)(i => if i / 60 == 2 then 0 else 1)
+        val map   = testMap.copy(width = 60, height = 5)
+        val w     = World(catalog, map, Terrain.fromFlags(60, 5, flags), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))
+        val body  = mir.rules.PetBody(500, Span(20, 30), Span(11, 12), Span(13, 14))
+        val pets  = List.fill(30)(PetData(MonsterName("蛤蟆"), 400, body, 0))
+        val d     = CharacterData.newbie(catalog, "甲", Job.Taoist, Sex.Male, UidSource.counter(7_000))
+        val p     = w.player(w.join(d.copy(place = Place(w.mapId, Cell(30, 2)), pets = pets))).get
+        val got   = p.pets.toList.flatMap(w.actor)
+        val far   = got.count(_.cell.chebyshev(p.cell) > 3)
+        val piled = w.flush().chronicle.collect { case e: Chronicle.PetStacked => e }
+        assertTrue(
+          got.size == 30,
+          got.forall(_.cell.y == 2),
+          far == 24 - 6,
+          piled.size == 6,
+          piled.forall(e => e.master == "甲" && e.at == Cell(30, 2)),
+          got.count(_.cell == p.cell) == 6
+        )
+      },
       test("离开视野范围就消失，走回来重新出现") {
         val s = sim()
         val a = join(s.w, "甲", Cell(5, 30))

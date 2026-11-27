@@ -25,6 +25,11 @@ enum Chronicle:
    * pkPoints：死者死时的 PK 值；lost：红名死亡掉在地上的东西（不是红名、竞技地图为空）。
    */
   case PlayerSlain(victim: String, level: Int, at: Cell, by: Slayer, verdict: DeathVerdict, pkPoints: Int, lost: Vector[ItemName])
+  /**
+   * 刷回宝宝（上线、换图）时主人周围 Roster.PetSearchRadius 格内没有空格，宝宝叠在主人脚下（#1402）。
+   * 宝宝没丢，记下来是为了查「宝宝怎么跑到我身上了」和窄处宝宝太多的情况。
+   */
+  case PetStacked(master: String, pet: MonsterName, at: Cell)
 
 /** 打死玩家的最后一下是谁 */
 enum Slayer:

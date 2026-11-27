@@ -26,6 +26,8 @@ object ChronicleLog:
       val who  = account(victim).fold(victim)(a => s"$victim（账号 $a）")
       val drop = if lost.isEmpty then "" else s"，红名掉了：${lost.map(_.value).mkString("、")}"
       s"玩家死亡：$who $level 级 ${mapName(catalog, map)} ${cell(at)}，被${slayer(by)}杀死，${judged(verdict)}，死时 PK 值 $pk$drop"
+    case Chronicle.PetStacked(master, pet, at) =>
+      s"宝宝放不下：${master} 的宝宝「${pet.value}」在 ${mapName(catalog, map)} ${cell(at)} 周围 ${mir.world.Roster.PetSearchRadius} 格内没有空格，叠在主人脚下"
 
   private def slayer(s: Slayer): String = s match
     case Slayer.Mob(m)       => s"怪物「${m.value}」"

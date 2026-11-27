@@ -95,7 +95,8 @@ final class Spawner(w: World, start: Millis):
     val tries = Iterator.fill(20)(Cell(at.x + rng.random(radius * 2 + 1) - radius, at.y + rng.random(radius * 2 + 1) - radius))
     tries.find(w.grid.canSettle).orElse(w.freeCellNear(at, math.max(3, radius))).map(place(d, spawn, _))
 
-  private def place(d: MonsterDef, spawn: Option[Int], c: Cell): Monster =
+  /** 把一只怪放在 c 上，不看那格有没有人（调用方先挑好格；Roster 刷回宝宝放不下时叠在主人脚下，#1402）。 */
+  private[world] def place(d: MonsterDef, spawn: Option[Int], c: Cell): Monster =
     val rng = w.rngOf
     val m   = Monster(w.newActorId(), d, Behavior.of(d), spawn, c, Dir.fromCode(rng.random(8)), w.now)
     m.nextThink = w.now + rng.random(2000)
