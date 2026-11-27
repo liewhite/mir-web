@@ -213,7 +213,7 @@ final class Vitals(w: World):
   /**
    * 按爆率表掉落（概率按 Rates 换算，boss 的高级装备另有保底；金币数量 amount/2 + Random(amount)；装备照原版可能是极品，见 RandomUpgrade）。
    * 先把每行都掷完，物品超过 Rates.maxDropsPerKill 件时只留最稀有的（DropRules.cap，#1241）；金币不占名额。
-   * 金币和药直接进归属者身上（DropRules.toOwner，#1328），包裹放不下的和其余物品掉地上。
+   * 金币、药和祝福油直接进归属者身上（DropRules.toOwner，#1328、#1389），包裹放不下的和其余物品掉地上。
    */
   private def dropLoot(m: Monster, owner: Player): Unit =
     given rng: Rng = w.rngOf
