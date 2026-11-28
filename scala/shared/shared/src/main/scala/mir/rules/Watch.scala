@@ -8,7 +8,7 @@ import mir.core.MonsterName
  */
 object Watch:
   /**
-   * 不是 boss 但也要盯的怪（用户 11-28 在 #1404 提）：虎卫（虎卫堂，道士诱惑抢手）、鹰卫（丛林迷宫，#1403 起固定刷点）。
+   * 不是 boss 但也要盯的怪（用户 11-28 在 #1404 提）：虎卫（虎卫堂，法师诱惑抢手）、鹰卫（丛林迷宫，#1403 起固定刷点）。
    * 想再加别的怪往这里补；要让它按 boss 算爆率、刷新则改 Rates.bosses。
    */
   val extra: Set[MonsterName] = Set("虎卫", "鹰卫").map(MonsterName(_))

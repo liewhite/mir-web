@@ -113,9 +113,9 @@ object SkillInfo:
 
     /** 诱惑一次各结果的概率：先按 tameChance 收服，没收服再走原版流程（流程里的收服算没反应）。 */
     private def tameOdds(l: Int): Option[Map[String, Double]] =
-      val t    = SpellRules.TameTarget(L, 200, undead = false)
-      val p    = SpellRules.tameChance(L, l, t)
-      val rest = Odds.of()(r => SpellRules.tameOriginal(L, l, t)(using r) match
+      val t    = SpellRules.TameTarget(200, SpellRules.TameKind.Ordinary)
+      val p    = SpellRules.tameChance(l, t)
+      val rest = Odds.of()(r => SpellRules.tameOriginal(l, t)(using r) match
         case SpellRules.TameOutcome.Tamed => SpellRules.TameOutcome.NoEffect
         case o                            => o
       )
@@ -241,7 +241,7 @@ object SkillInfo:
           note("每下至少掉 1 点")
         )
       case Skill.Tame =>
-        def tame(level: Int, hp: Int) = pct(SpellRules.tameChance(L, l, SpellRules.TameTarget(level, hp, false)))
+        def tame(hp: Int) = pct(SpellRules.tameChance(l, SpellRules.TameTarget(hp, SpellRules.TameKind.Ordinary)))
         val odds = tameOdds(l).fold(List(note("概率未算出"))) { m =>
           val main   = List("收服", "发狂", "打死").map(k => s"$k ${pct(m.getOrElse(k, 0))}")
           val seized = m.toList.collect { case (k, p) if k.startsWith("定住") => s"$k ${pct(p)}" }.sorted
@@ -250,12 +250,12 @@ object SkillInfo:
         List(
           say(s"诱惑一只怪当宝宝，最远 $R 格"),
           note("收服的宝宝不限只数，下线后跟着存档，再上线还在"),
-          note(s"诱惑不了：比你高 2 级以上、${SpellRules.TameLevelLimit} 级以上、不死系"),
-          say("对同级、血 300 以下的怪，每放一次：")
+          note(s"最大血量 ${SpellRules.TameMaxHp} 及以下的怪都能诱惑（不死系也行），不看怪物等级"),
+          note("诱惑不了：boss、练功师、宝箱、稻草人，鸡鹿羊狼这类动物"),
+          say("对血 300 以下的怪，每放一次：")
         ) ++ odds ++ List(
-          say("血越多越难收（同级的怪）："),
-          say(s"　血 500 收服 ${tame(L, 500)}，血 1000 收服 ${tame(L, 1000)}"),
-          say(s"比你低 10 级、血 300 以下：收服 ${tame(L - 10, 200)}")
+          say("血越多越难收："),
+          say(s"　血 500 收服 ${tame(500)}，血 1000 收服 ${tame(1000)}，血 ${SpellRules.TameMaxHp} 收服 ${tame(SpellRules.TameMaxHp)}")
         )
       case Skill.Healing =>
         List(

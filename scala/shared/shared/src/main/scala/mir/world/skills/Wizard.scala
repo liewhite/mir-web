@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.Anchor
 import mir.protocol.Tone
-import mir.rules.{Behavior, Pace, SpellRules, Watch}
+import mir.rules.{Pace, SpellRules, Watch}
 import mir.rules.Rng
 import mir.world.*
 import mir.world.Sounds.SpellPhase
@@ -144,28 +144,26 @@ object Wizard:
       target match
         case Some(m: Monster) if m.master.contains(p.id) => Effect.Fail("已经是你的宝宝了")
         case Some(m: Monster) if w.isEnemy(p, m) =>
-          val t = SpellRules.TameTarget(m.defn.level, m.maxHp, isUndead(m))
-          if Behavior.isAnimal(m.defn) then Effect.Fail("鸡、鹿、羊、狼这类动物不能诱惑")
-          else
-            run(inReach(m.cell).flatMap(_ => SpellRules.tameBlocker(p.level, t).map(Effect.Fail(_)).toLeft(())).map { _ =>
-              c.fx("magic", 1570, 10, 80, Anchor.OnActor(m.id))
-              val name = displayName(m)
-              SpellRules.tame(p.level, lv, t) match
-                case SpellRules.TameOutcome.Tamed =>
-                  makePet(c, m)
-                  w.out.notice(p, s"$name 成了你的宝宝", Tone.Good)
-                case SpellRules.TameOutcome.Seized(secs) =>
-                  w.conditions.seize(m, secs)
-                  w.out.notice(p, s"$name 被定住了 $secs 秒（挨打会醒），再试一次", Tone.System)
-                case SpellRules.TameOutcome.Crazy(secs) =>
-                  w.conditions.enrage(m, secs)
-                  w.out.notice(p, s"$name 发狂了，$secs 秒内见谁打谁", Tone.Bad)
-                case SpellRules.TameOutcome.Killed =>
-                  w.vitals.damage(m, m.hp, Some(p.id))
-                  w.out.notice(p, s"$name 被诱惑之光打死了", Tone.System)
-                case SpellRules.TameOutcome.NoEffect =>
-                  w.out.notice(p, s"诱惑 $name 没有成功", Tone.System)
-            })
+          val t = SpellRules.TameTarget.of(m.defn, m.maxHp)
+          run(inReach(m.cell).flatMap(_ => SpellRules.tameBlocker(t).map(Effect.Fail(_)).toLeft(())).map { _ =>
+            c.fx("magic", 1570, 10, 80, Anchor.OnActor(m.id))
+            val name = displayName(m)
+            SpellRules.tame(lv, t) match
+              case SpellRules.TameOutcome.Tamed =>
+                makePet(c, m)
+                w.out.notice(p, s"$name 成了你的宝宝", Tone.Good)
+              case SpellRules.TameOutcome.Seized(secs) =>
+                w.conditions.seize(m, secs)
+                w.out.notice(p, s"$name 被定住了 $secs 秒（挨打会醒），再试一次", Tone.System)
+              case SpellRules.TameOutcome.Crazy(secs) =>
+                w.conditions.enrage(m, secs)
+                w.out.notice(p, s"$name 发狂了，$secs 秒内见谁打谁", Tone.Bad)
+              case SpellRules.TameOutcome.Killed =>
+                w.vitals.damage(m, m.hp, Some(p.id))
+                w.out.notice(p, s"$name 被诱惑之光打死了", Tone.System)
+              case SpellRules.TameOutcome.NoEffect =>
+                w.out.notice(p, s"诱惑 $name 没有成功", Tone.System)
+          })
         case _ => Effect.Fail("需要选中一只怪")
 
     /** 诱惑成功：认主、不再算刷怪点的、解除定住发狂、按技能等级加快走路出手。 */
