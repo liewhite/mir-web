@@ -4,9 +4,18 @@ import mir.protocol.{CloseCode, Device, NetReport}
 
 /**
  * 页面报来的网络和页面状况写成一行日志（#1401）：分清卡是网络还是设备。
- * 行首「网络统计」「断线经过」和各数字的写法 deploy/jvm/netstats.py 按正则解析，改这里要跟着改那边（GameServerSpec 里有例句）。
+ * 行首「网络统计」「断线经过」「上线」和各数字的写法 deploy/jvm/netstats.py 按正则解析，改这里要跟着改那边（GameServerSpec 里有例句）。
  */
 object NetLog:
+  /**
+   * 「上线」那行（#1418 起带来源 IP）：netstats.py 拿 IP 查运营商，网络事件时看受影响的人是不是同一家线路。
+   * IP 只进服务器日志，不发给任何玩家。末尾「在线 N 人」部署前看人数、巡检都按它找，别挪。
+   */
+  def joined(name: String, account: String, device: Option[Device], remote: String, online: Int): String =
+    val dev  = device.fold("")(d => s"，${d.label}")
+    val from = if remote.isEmpty then "" else s"，来自 $remote"
+    s"上线 $name（$account）$dev$from，在线 $online 人"
+
   /** 断线多半是哪种原因 */
   enum Cause(val label: String):
     case Restart    extends Cause("服务器重启")

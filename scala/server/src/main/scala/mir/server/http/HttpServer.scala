@@ -64,7 +64,7 @@ final class HttpServer(
       case (Method.GET, "/healthz")     => ZIO.succeed(json(Status.Ok, """{"ok":true}"""))
       case (Method.GET, "/api/me") =>
         account(req).map(_.fold(unauthorized)(a => json(Status.Ok, Map("account" -> a.name).toJson)))
-      case (Method.GET, "/ws") => account(req).flatMap(_.fold(ZIO.succeed(unauthorized))(webSocket))
+      case (Method.GET, "/ws") => account(req).flatMap(_.fold(ZIO.succeed(unauthorized))(webSocket(_, clientIp(req))))
       case _ if p == "/api/board" || p.startsWith("/api/board/") =>
         account(req).flatMap(board.route(req, req.path.segments.drop(2).toList, _))
       case (Method.GET | Method.HEAD, _) if p == "/assets" || p.startsWith("/assets/") =>
@@ -166,8 +166,8 @@ final class HttpServer(
 
   // ---------------- WebSocket ----------------
 
-  private def webSocket(acc: Account): UIO[Response] =
-    val link   = WsLink(LinkId(linkIds.incrementAndGet()), acc)
+  private def webSocket(acc: Account, remote: String): UIO[Response] =
+    val link   = WsLink(LinkId(linkIds.incrementAndGet()), acc, remote)
     val closed = AtomicBoolean(false)
     def close  = ZIO.succeed(if closed.compareAndSet(false, true) then game.post(LinkEvent.Closed(link)))
     Handler.webSocket { channel =>

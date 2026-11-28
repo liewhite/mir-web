@@ -20,6 +20,8 @@ import scala.util.control.NonFatal
 trait Link:
   def id: LinkId
   def account: Account
+  /** 玩家的来源 IP（经 Ingress 时取 X-Forwarded-For 第一个；取不到为空）：只写进「上线」日志（#1418） */
+  def remote: String
   def send(msg: ServerMsg): Unit
   /** 把已排队的消息发完后断开；why 决定告诉客户端什么（见 Farewell） */
   def close(why: Farewell): Unit
@@ -292,7 +294,7 @@ final class GameServer(
     val o = Online(sc.id, sc.data.name, c, data.place.map, ActorId(0))
     c.playing = Some(sc.id)
     online(sc.id) = o
-    System.err.println(s"上线 ${o.name}（${c.link.account.name}）${c.device.fold("")(d => s"，${d.label}")}，在线 ${online.size} 人")
+    System.err.println(NetLog.joined(o.name, c.link.account.name, c.device, c.link.remote, online.size))
     enter(o, data, carried)
     if online.contains(sc.id) then post(social.online(o.name, data.social))
 

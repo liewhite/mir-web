@@ -12,7 +12,7 @@ import java.util.concurrent.LinkedBlockingQueue
 /**
  * 一条 WebSocket 连接的发送端：游戏线程把消息放进队列（不阻塞），一个专门的 fiber 取出来编成 JSON 一帧一条发出去。
  */
-final class WsLink(val id: LinkId, val account: Account) extends Link:
+final class WsLink(val id: LinkId, val account: Account, val remote: String) extends Link:
   import WsLink.Out
 
   private val queue = LinkedBlockingQueue[Out]()
