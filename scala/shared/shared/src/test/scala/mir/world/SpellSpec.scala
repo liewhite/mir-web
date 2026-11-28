@@ -128,6 +128,9 @@ object SpellSpec extends ZIOSpecDefault:
           b("宝箱").isDefined,
           b("稻草人").isDefined,
           b("鸡").isDefined,
+          // 鹰卫 2000 血也能收（#1416），收服概率照血量算
+          mon("鹰卫").hp > 1500 && b("鹰卫").isEmpty,
+          SpellRules.tameChance(3, TameTarget.of(mon("鹰卫"), mon("鹰卫").hp)) < SpellRules.tameChance(3, TameTarget(1500, TameKind.Ordinary)),
           // 高等级低血量：原版挡的高级怪，现在只要血够少就能收
           mon("白野猪").level >= 50 && mon("白野猪").undead != 0 && b("白野猪").isEmpty,
           mon("血僵尸0").level > 60 && b("血僵尸0").isEmpty,
