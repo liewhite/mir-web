@@ -92,10 +92,9 @@ object SpellRules:
   /** 群体治疗术、集体隐身术、困魔咒：目标周围几格 */
   val GroupRadius = 1
   /**
-   * 诱惑之光：怪物等级上限（MagTammingLevel）。
-   * 收服的宝宝不限只数：原版 MagTammingCount 限 5 只，用户 11-27 在 #1383 定取消上限。
+   * 诱惑之光收服的宝宝不限只数：原版 MagTammingCount 限 5 只，用户 11-27 在 #1383 定取消上限。
+   * 能收哪些怪见 TameMaxHp（原版的 50 级上限 MagTammingLevel 用户 11-28 在 #1414 去掉）。
    */
-  val TameLevelLimit  = 50
   /**
    * 召唤骷髅、召唤神兽召出的宝宝，同种各最多几只（原版 1 只；用户 11-24 在 #1176 定 3 只，11-27 在 #1374 改成 2 只，骷髅 2 + 神兽 2 一共 4 只）。
    * 已经召出更多的不收走，只是不满上限前不能再召。
@@ -267,8 +266,48 @@ object SpellRules:
 
   // ---------------- 诱惑之光 ----------------
 
-  /** 诱惑之光的对象：等级、最大血量、是不是不死系。 */
-  final case class TameTarget(level: Int, maxHp: Int, undead: Boolean)
+  /**
+   * 诱惑之光能收的怪最大血量上限（含）。
+   * 原版按等级挡（MagTammingLevel 50 级、不超过施法者 2 级、不死系不行），用户 11-28 在 #1414 改定：只看血量，
+   * 最大血量 1500 及以下都能诱惑（不死系也行），不看怪物和施法者等级；boss 和练功师、宝箱、稻草人类仍不行。
+   */
+  val TameMaxHp = 1500
+
+  /** 练功师、宝箱、稻草人类：摆设性质的怪，诱惑之光不收（用户 11-28 在 #1414 定）。按名字认，数据表的 Race 和别的怪共用。 */
+  def isTameFixture(name: MonsterName): Boolean =
+    val n = name.value
+    n == "练功师" || n == "宝箱" || n.contains("稻草人")
+
+  /**
+   * 诱惑之光不收的 boss：Rates.bosses，加上它们带数字后缀的变体（如沃玛教主1），再加触龙神（Rates.bosses 里没有它，
+   * 爆率按普通怪算，但它是猪洞 boss，用户 11-28 在 #1414 定不能诱惑）。
+   */
+  def isTameBoss(name: MonsterName): Boolean =
+    val base = MonsterName(name.value.reverse.dropWhile(_.isDigit).reverse)
+    Rates.bosses(name) || Rates.bosses(base) || base.value == "触龙神"
+
+  /** 诱惑之光眼里这只怪属于哪一类。 */
+  enum TameKind:
+    /** 能不能收只看血量 */
+    case Ordinary
+    /** 鸡、鹿、羊、狼（原版 Animal = true，诱惑无效） */
+    case Animal
+    /** boss（isTameBoss） */
+    case Boss
+    /** 练功师、宝箱、稻草人类 */
+    case Fixture
+
+  /** 诱惑之光的对象：最大血量和类别（不看等级、不分不死系，#1414）。 */
+  final case class TameTarget(maxHp: Int, kind: TameKind)
+
+  object TameTarget:
+    def of(d: MonsterDef, maxHp: Int): TameTarget =
+      val kind =
+        if Behavior.isAnimal(d) then TameKind.Animal
+        else if isTameBoss(d.name) then TameKind.Boss
+        else if isTameFixture(d.name) then TameKind.Fixture
+        else TameKind.Ordinary
+      TameTarget(maxHp, kind)
 
   /** 诱惑一次的结果。 */
   enum TameOutcome:
@@ -287,50 +326,46 @@ object SpellRules:
    * 诱惑之光为什么一定不会成功（放之前就告诉玩家，不扣蓝）；None 表示有机会。
    * 原版这些情况也会走一遍流程、可能定住或惹怒怪物，这里改成直接提示，免得白放。
    */
-  def tameBlocker(casterLevel: Int, t: TameTarget): Option[String] =
-    if t.undead then Some("不死系的怪不能诱惑")
-    else if t.level >= TameLevelLimit then Some(s"$TameLevelLimit 级以上的怪不能诱惑")
-    else if t.level > casterLevel + 2 then Some(s"这只怪 ${t.level} 级，最多能诱惑 ${casterLevel + 2} 级的")
-    else None
+  def tameBlocker(t: TameTarget): Option[String] = t.kind match
+    case TameKind.Animal  => Some("鸡、鹿、羊、狼这类动物不能诱惑")
+    case TameKind.Boss    => Some("boss 不能诱惑")
+    case TameKind.Fixture => Some("练功师、宝箱、稻草人不能诱惑")
+    case TameKind.Ordinary =>
+      Option.when(t.maxHp > TameMaxHp)(s"$TameMaxHp 血以上的怪不能诱惑")
+
+  /** 原版收服那一关的 n：Random(n) == 0 才收服，n = 最大血量/100（≤2 取 2，否则翻倍）。 */
+  private def tameRollSize(maxHp: Int): Int =
+    val n0 = maxHp / 100
+    if n0 <= 2 then 2 else n0 * 2
 
   /**
    * 诱惑一只怪（MagTamming，不可诱惑的情况已由 tameBlocker 挡掉）：
    * 1. Random(4 - 技能等级) == 0 才起作用（3 级必起作用）；
-   * 2. 一半机会只是定住 (等级×5 + 10) 秒；
+   * 2. 一半机会只是定住 (技能等级×5 + 10) 秒；
    * 3. 另一半：Random(3) != 0 时惹怒（发狂 10–29 秒）；
-   * 4. 再 Random(施法者等级 + 20 + 等级×5) > 怪物等级 + 10 才进入收服判定，否则 1/20 发狂；
-   * 5. 收服：Random(n) == 0，n = 最大血量/100（≤2 取 2，否则翻倍）；失败时 1/14 被打死。
+   * 4. 收服：Random(n) == 0，n 见 tameRollSize；失败时 1/14 被打死。
+   * 原版第 3、4 步之间还有一关「Random(施法者等级 + 20 + 技能等级×5) > 怪物等级 + 10」，用户 11-28 在 #1414 定去掉：成功率只看血量和技能等级。
    */
-  def tame(casterLevel: Int, level: Int, t: TameTarget)(using rng: Rng): TameOutcome =
+  def tame(level: Int, t: TameTarget)(using rng: Rng): TameOutcome =
     // 倍率：先按「原版收服概率 × Rates.tame」判一次；没收服再走原版流程决定定住/发狂/打死（流程里的收服改为没效果）
-    if rng.random(1_000_000) < math.round(tameChance(casterLevel, level, t) * 1_000_000).toInt then TameOutcome.Tamed
+    if rng.random(1_000_000) < math.round(tameChance(level, t) * 1_000_000).toInt then TameOutcome.Tamed
     else
-      tameOriginal(casterLevel, level, t) match
+      tameOriginal(level, t) match
         case TameOutcome.Tamed => TameOutcome.NoEffect
         case other             => other
 
-  /** 一次诱惑收服的概率（含倍率，最高 1）：原版各关相乘 × Rates.tame。一定不行的由 tameBlocker 挡。 */
-  def tameChance(casterLevel: Int, level: Int, t: TameTarget): Double =
-    val n0   = t.maxHp / 100
-    val n    = if n0 <= 2 then 2 else n0 * 2
-    val roll = casterLevel + 20 + level * 5
-    val pass = math.max(0, roll - t.level - 11).toDouble / roll
-    math.min(1.0, 1.0 / (4 - level) * 0.5 * (1.0 / 3) * pass / n * Rates.tame)
+  /** 一次诱惑收服的概率（含倍率，最高 1）：各关相乘 × Rates.tame。一定不行的由 tameBlocker 挡。 */
+  def tameChance(level: Int, t: TameTarget): Double =
+    math.min(1.0, 1.0 / (4 - level) * 0.5 * (1.0 / 3) / tameRollSize(t.maxHp) * Rates.tame)
 
-  /** 原版 MagTamming 的流程（技能说明用它算定住、发狂、打死的概率）。 */
-  def tameOriginal(casterLevel: Int, level: Int, t: TameTarget)(using rng: Rng): TameOutcome =
-    def crazy = TameOutcome.Crazy(rng.random(20) + 10)
+  /** 原版 MagTamming 的流程（去掉等级那一关，#1414；技能说明用它算定住、发狂、打死的概率）。 */
+  def tameOriginal(level: Int, t: TameTarget)(using rng: Rng): TameOutcome =
     if rng.random(4 - level) != 0 then TameOutcome.NoEffect
     else if rng.random(2) != 0 then TameOutcome.Seized(level * 5 + 10)
-    else if rng.random(3) != 0 then crazy
-    else if rng.random(casterLevel + 20 + level * 5) <= t.level + 10 then
-      if rng.random(20) == 0 then crazy else TameOutcome.NoEffect
-    else
-      val n0 = t.maxHp / 100
-      val n  = if n0 <= 2 then 2 else n0 * 2
-      if rng.random(n) == 0 then TameOutcome.Tamed
-      else if rng.random(14) == 0 then TameOutcome.Killed
-      else TameOutcome.NoEffect
+    else if rng.random(3) != 0 then TameOutcome.Crazy(rng.random(20) + 10)
+    else if rng.random(tameRollSize(t.maxHp)) == 0 then TameOutcome.Tamed
+    else if rng.random(14) == 0 then TameOutcome.Killed
+    else TameOutcome.NoEffect
 
   /**
    * 魔法盾挡掉的伤害比例：技能 0–3 级 40%/50%/60%/70%（挨打至少还掉 1 点）。

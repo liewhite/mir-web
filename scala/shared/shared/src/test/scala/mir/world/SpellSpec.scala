@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.*
 import mir.rules.{Durability, PetBody, PoisonDose, Rng, SpellRules, Strike, Summoning, SwordRules}
 import mir.terrain.Terrain
-import mir.rules.SpellRules.{TameOutcome, TameTarget}
+import mir.rules.SpellRules.{TameKind, TameOutcome, TameTarget}
 import mir.testkit.TestFiles
 import mir.view.ViewState
 import zio.test.*
@@ -94,27 +94,44 @@ object SpellSpec extends ZIOSpecDefault:
   def spec = suite("技能效果（#1163）")(
     suite("公式")(
       test("诱惑之光：先按收服概率（×倍率）判；没收服再按原版定住 25 秒 / 发狂 / 没效果") {
-        val t    = TameTarget(level = 5, maxHp = 20, undead = false)
+        val t    = TameTarget(maxHp = 300, TameKind.Ordinary)
         val miss = 999_999 // 第一次判收服不中
         assertTrue(
-          SpellRules.tame(10, 3, t)(using Rng.sequence(0)) == TameOutcome.Tamed,
-          SpellRules.tame(10, 3, t)(using Rng.sequence(miss, 0, 1)) == TameOutcome.Seized(25),
-          SpellRules.tame(10, 3, t)(using Rng.sequence(miss, 0, 0, 0, 40, 0)) == TameOutcome.NoEffect,
-          SpellRules.tame(10, 3, t)(using Rng.sequence(miss, 0, 0, 1, 7)) == TameOutcome.Crazy(17),
-          SpellRules.tame(10, 0, t)(using Rng.sequence(miss, 1)) == TameOutcome.NoEffect
+          SpellRules.tame(3, t)(using Rng.sequence(0)) == TameOutcome.Tamed,
+          SpellRules.tame(3, t)(using Rng.sequence(miss, 0, 1)) == TameOutcome.Seized(25),
+          SpellRules.tame(3, t)(using Rng.sequence(miss, 0, 0, 0, 1, 1)) == TameOutcome.NoEffect,
+          SpellRules.tame(3, t)(using Rng.sequence(miss, 0, 0, 1, 7)) == TameOutcome.Crazy(17),
+          SpellRules.tame(0, t)(using Rng.sequence(miss, 1)) == TameOutcome.NoEffect
         )
       },
-      test("诱惑之光收服概率：原版 30 级 3 级技能对蛤蟆约 5.4%，×10 倍约 54%；血多的怪更难") {
-        val toad = SpellRules.tameChance(30, 3, TameTarget(12, 20, undead = false))
-        val moth = SpellRules.tameChance(30, 3, TameTarget(32, 220, undead = false))
-        assertTrue(math.abs(toad - 42.0 / 65 / 12 * 10) < 1e-9, moth < toad, SpellRules.tameChance(13, 0, TameTarget(12, 20, false)) > 0.05)
-      },
-      test("诱惑之光：一定不行的情况放之前就说明") {
-        def b(t: TameTarget) = SpellRules.tameBlocker(20, t)
+      test("诱惑之光收服概率只看血量和技能等级（#1414）：3 级技能对 300 血 1/2 × 1/3 × 1/6 × 10 倍；血多的更难") {
+        val small = SpellRules.tameChance(3, TameTarget(300, TameKind.Ordinary))
+        val big   = SpellRules.tameChance(3, TameTarget(1500, TameKind.Ordinary))
         assertTrue(
-          b(TameTarget(10, 100, undead = true)).isDefined,
-          b(TameTarget(23, 100, undead = false)).isDefined,
-          b(TameTarget(22, 100, undead = false)).isEmpty
+          math.abs(small - 1.0 / 36 * 10) < 1e-9,
+          math.abs(big - 1.0 / 6 / 30 * 10) < 1e-9,
+          SpellRules.tameChance(0, TameTarget(1500, TameKind.Ordinary)) > 0.01
+        )
+      },
+      test("诱惑之光能收哪些（#1414）：1500 血及以下都行含不死系、不看等级；boss、练功师、宝箱、稻草人、动物不行") {
+        def mon(name: String) = catalog.monster(MonsterName(name)).get
+        def b(name: String)   = SpellRules.tameBlocker(TameTarget.of(mon(name), mon(name).hp))
+        assertTrue(
+          // 不死系 1200 血（白野猪等）也能收
+          SpellRules.tameBlocker(TameTarget(1200, TameKind.Ordinary)).isEmpty,
+          SpellRules.tameBlocker(TameTarget(1500, TameKind.Ordinary)).isEmpty,
+          SpellRules.tameBlocker(TameTarget(1501, TameKind.Ordinary)).contains("1500 血以上的怪不能诱惑"),
+          mon("触龙神").hp <= 1500 && b("触龙神").isDefined, // boss 血不多也不行
+          b("沃玛教主1").isDefined,
+          b("暗之牛魔王").isDefined,
+          b("练功师").isDefined,
+          b("宝箱").isDefined,
+          b("稻草人").isDefined,
+          b("鸡").isDefined,
+          // 高等级低血量：原版挡的高级怪，现在只要血够少就能收
+          mon("白野猪").level >= 50 && mon("白野猪").undead != 0 && b("白野猪").isEmpty,
+          mon("血僵尸0").level > 60 && b("血僵尸0").isEmpty,
+          mon("骷髅").undead != 0 && b("骷髅").isEmpty
         )
       },
       test("火墙持续秒数：GetPower(10) + 魔法随机值/2") {
@@ -855,7 +872,7 @@ object SpellSpec extends ZIOSpecDefault:
         s.notices.exists(n => n.contains("定住") || n.contains("没有成功") || n.contains("发狂"))
       )
     },
-    test("诱惑之光：动物、不死系、等级太高的直接说明，不扣蓝") {
+    test("诱惑之光：动物、稻草人这类摆设直接说明，不扣蓝") {
       val s  = sim()
       val p  = caster(s, Job.Wizard, List(20), level = 8)
       val ck = put(s, "鸡", Cell(31, 30))
@@ -864,7 +881,7 @@ object SpellSpec extends ZIOSpecDefault:
       s.cast(p, 20, Some(ck), ck.cell)
       s.run(1000)
       s.cast(p, 20, Some(sc), sc.cell)
-      assertTrue(p.mp == mp, s.notices.exists(_.contains("动物")), s.notices.exists(_.contains("不死系")))
+      assertTrue(p.mp == mp, s.notices.exists(_.contains("动物")), s.notices.exists(_.contains("稻草人不能诱惑")))
     },
     test("困魔咒：目标周围比自己低的怪被定住、不动，四周 8 格光圈；挨打就醒") {
       val s = sim()
