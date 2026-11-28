@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.Anchor
 import mir.rules.{Behavior, Hiding, PetBody, PetBreed, Retarget, Rng, ShiftWhen, SpellRules, Strike}
-import mir.terrain.Path
+import mir.terrain.{Path, Sight}
 
 /**
  * 怪物每次思考做什么：按 Behavior 出招、藏身、附加本领、追人、闲逛。
@@ -270,7 +270,8 @@ object MonsterAi:
               }
           true
       case Strike.Missile(range, fly, poison) =>
-        if d < 1 || d > range then false
+        // 隔着墙不射，走近绕过去（用户 11-28 定，原版不看墙）
+        if d < 1 || d > range || !Sight.clear(m.cell, t.cell, w.terrain.walkable) then false
         else
           if ready(w, m) then
             swing(w, m, Some(t))
