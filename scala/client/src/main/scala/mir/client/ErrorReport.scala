@@ -10,6 +10,7 @@ import scala.util.control.NonFatal
  * 把玩家浏览器里的报错上报给服务端（`POST api/client-error`，#1228），服务端打进日志，巡检据此发现手机上的 bug。
  * 来源：没人接的异常（window error）、没人接的 Promise 失败、页面里的脚本/样式加载失败、主循环和启动时接住的异常（`caught`）。
  *
+ * 浏览器插件、注入脚本出的错（见 `ReportFilter`，#1417）不上报，只在控制台记一笔。
  * 同一条消息本页只报一次，每页最多 `MaxPerPage` 条；上报本身失败就算了（不重试、不再报错，免得兜圈子）。
  * 本地模式（?local）不装：没有服务端可报。
  */
@@ -34,7 +35,7 @@ object ErrorReport:
         // ErrorEvent 在 scalajs-dom 里是 trait，不能模式匹配，直接用 JS 的 instanceof
         if js.special.instanceof(e, js.Dynamic.global.ErrorEvent) then
           val ee = e.asInstanceOf[dom.ErrorEvent]
-          send(ee.message, stackOf(ee.asInstanceOf[js.Dynamic].error))
+          report(Incident.Thrown(ee.message, stackOf(ee.asInstanceOf[js.Dynamic].error)))
         else loadFailure(e.target)
       ,
       useCapture = true
@@ -43,7 +44,7 @@ object ErrorReport:
       "unhandledrejection",
       (e: dom.Event) =>
         val reason = e.asInstanceOf[js.Dynamic].reason
-        send(s"未处理的 Promise 失败：${describe(reason)}", stackOf(reason))
+        report(Incident.Thrown(s"未处理的 Promise 失败：${describe(reason)}", stackOf(reason)))
     )
 
   /** 代码里接住、但不该发生的异常（主循环、启动）。 */
@@ -60,10 +61,22 @@ object ErrorReport:
     notice("素材下载失败（过几秒会重下）", s"$key：${e.getMessage}")
 
   private def loadFailure(target: dom.EventTarget): Unit = target match
-    case s: dom.HTMLScriptElement => send(s"脚本加载失败：${s.src}", "")
-    case l: dom.HTMLLinkElement   => send(s"样式加载失败：${l.href}", "")
-    case i: dom.HTMLImageElement  => send(s"图片加载失败：${i.src}", "")
+    case s: dom.HTMLScriptElement => report(Incident.LoadFailed(LoadKind.Script, s.src))
+    case l: dom.HTMLLinkElement   => report(Incident.LoadFailed(LoadKind.Stylesheet, l.href))
+    case i: dom.HTMLImageElement  => report(Incident.LoadFailed(LoadKind.Image, i.src))
     case _                        => ()
+
+  /** 浏览器自己冒出来的报错：先滤掉插件、注入脚本的噪音再上报 */
+  private def report(incident: Incident): Unit =
+    val (message, stack) = incident match
+      case Incident.Thrown(m, s)        => (m, s)
+      case Incident.LoadFailed(kind, u) => (s"${kind.label}加载失败：$u", "")
+    ReportFilter.foreign(incident, pageBase) match
+      case Some(why) => dom.console.info(s"不上报（$why）：$message")
+      case None      => send(message, stack)
+
+  /** 页面所在目录的绝对地址，如 `https://mir.leeliewhite.com/` */
+  private def pageBase: String = new dom.URL(".", dom.document.baseURI).href
 
   /** dedupe：按什么去重（默认整条消息） */
   private def send(message: String, stack: String, dedupe: Option[String] = None): Unit =
