@@ -677,7 +677,7 @@ object SpellSpec extends ZIOSpecDefault:
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       val cat = put(s, "多钩猫", Cell(33, 30))
-      cat.master = Some(p.id)
+      cat.adopt(p)
       p.pets += cat.id
       val before = cat.body
       p.worn(EquipSlot.Weapon) = ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000)
@@ -712,7 +712,9 @@ object SpellSpec extends ZIOSpecDefault:
       s.run(100)
       val pet = s.view.actors.get(m.id).map(_.look).collect { case l: Look.Monster => l.pet }.flatten
       assertTrue(
-        pet.contains(PetView(p.id, want.dc, want.ac, want.mac)),
+        pet.contains(PetView(p.id, p.charName, want.dc, want.ac, want.mac)),
+        // 头顶名字「怪名(主人名)」（#1409，原版 GetShowName）
+        pet.map(_.label("骷髅")).contains(s"骷髅(${p.charName})"),
         want.dc.hi > m.defn.dc.hi,
         s.view.actors.get(wild.id).map(_.look).exists { case l: Look.Monster => l.pet.isEmpty; case _ => false }
       )
@@ -925,7 +927,7 @@ object SpellSpec extends ZIOSpecDefault:
       noRegen(p)
       val pet = put(s, "蛤蟆", Cell(31, 30))
       pin(pet)
-      pet.master = Some(p.id)
+      pet.adopt(p)
       p.pets += pet.id
       p.hp = 10
       pet.hp = 1
@@ -942,7 +944,7 @@ object SpellSpec extends ZIOSpecDefault:
       val foe = put(s, "鸡", Cell(31, 30))
       pin(pet)
       pin(foe)
-      pet.master = Some(p.id)
+      pet.adopt(p)
       p.pets += pet.id
       p.hp = 10
       pet.hp = 1
@@ -1099,7 +1101,7 @@ object SpellSpec extends ZIOSpecDefault:
         val s   = sim()
         val p   = caster(s, Job.Warrior, List(27))
         val pet = put(s, "蛤蟆", Cell(31, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         val hp0 = pet.hp
         s.cast(p, 27, None, Cell(31, 30))
         assertTrue(p.cell == Cell(30, 30), pet.cell == Cell(31, 30), pet.hp == hp0, p.action.kind == ActKind.Rush, s.notices.contains("冲撞力不够!!!"))
@@ -1122,7 +1124,7 @@ object SpellSpec extends ZIOSpecDefault:
         val s   = sim()
         val p   = caster(s, Job.Wizard, List(21))
         val pet = put(s, "蛤蟆", Cell(31, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         val start = p.cell
         (1 to 10).foreach { _ =>

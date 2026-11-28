@@ -172,7 +172,7 @@ object Wizard:
     private def makePet(c: SpellCtx, m: Monster): Unit =
       if Watch(m.defn.name) then
         c.w.out.chronicle(Chronicle.BossTamed(m.defn.name, m.cell, c.p.charName, m.spawn.flatMap(c.w.spawner.nextRefill)))
-      m.master = Some(c.p.id)
+      m.adopt(c.p)
       m.target = None
       m.spawn = None
       m.statuses.remove(StatusKind.Seized)

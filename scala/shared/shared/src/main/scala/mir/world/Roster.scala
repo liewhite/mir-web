@@ -42,7 +42,7 @@ final class Roster(w: World):
     w.out.sound(p.cell, Sounds.spaceIn)
     (data.pets ++ carried.pets).foreach { pd =>
       w.catalog.monster(pd.kind).map(petBeside(p, _)).foreach { m =>
-        m.master = Some(p.id)
+        m.adopt(p)
         m.petLevel = pd.level
         MonsterAi.petPace(m)
         m.summoning = pd.summoning

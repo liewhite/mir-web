@@ -405,7 +405,8 @@ final class Renderer(
         case (None, Mood.Crazy)  => "#ff4040"
         case (None, Mood.Seized) => "#a8a0ff"
         case (None, Mood.Calm)   => "#ffffff"
-      Option.when(targeted || o.showMonsterNames || mood != Mood.Calm)(catalog.displayName(kind).value -> color)
+      val base = catalog.displayName(kind).value
+      Option.when(targeted || o.showMonsterNames || mood != Mood.Calm)(pet.fold(base)(_.label(base)) -> color)
 
   private def text(str: String, x: Double, y: Double, color: String): Unit =
     ctx.fillStyle = "#000"

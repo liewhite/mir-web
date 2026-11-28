@@ -202,8 +202,11 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
   private[world] var lastAttack: Millis = Millis.zero
   /** 上次找最近目标的时刻（有目标时按 behavior.retarget 定时重找） */
   private[world] var lastSearch: Millis = Millis.zero
-  /** 召唤物或被诱惑的怪：主人 */
-  private[world] var master: Option[ActorId] = None
+  /** 召唤物或被诱惑的怪：主人（编号和名字；名字给头顶显示「怪名(主人名)」，#1409） */
+  private[world] var owner: Option[PetOwner] = None
+  def master: Option[ActorId] = owner.map(_.id)
+  /** 认 p 做主人（召唤、诱惑、上线换图带回宝宝） */
+  private[world] def adopt(p: Player): Unit = owner = Some(PetOwner(p.id, p.charName))
   private[world] var petLevel: Int = 0
   /** 召唤出来的：现在的加成（跟着主人技能等级和道术变，#1406；变身时按它重算身板）；野怪、收服的为 None */
   private[world] var summoning: Option[Summoning] = None
@@ -241,7 +244,10 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
     if statuses.has(StatusKind.Seized) then Mood.Seized
     else if statuses.has(StatusKind.Crazy) && master.isEmpty then Mood.Crazy
     else Mood.Calm
-  def look: Look   = Look.Monster(defn.name, cover, master.map(PetView(_, dc, ac, mac)), mood)
+  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac)), mood)
+
+/** 宝宝的主人：编号、角色名（角色名不会变，认主时记下）。 */
+final case class PetOwner(id: ActorId, name: String)
 
 /** 记的仇：谁、最后一次打它的时刻（守卫记打它的人；玩家记打他的玩家，给宝宝护主用）。 */
 final case class Grudge(by: ActorId, at: Millis)

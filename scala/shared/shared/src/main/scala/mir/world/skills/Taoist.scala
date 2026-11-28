@@ -134,7 +134,7 @@ object Taoist:
             case Some(md) =>
               consume(a)
               w.spawner.spawnMonster(md, None, p.cell.step(p.dir), 1).foreach { m =>
-                m.master = Some(p.id)
+                m.adopt(p)
                 m.petLevel = lv
                 MonsterAi.petPace(m)
                 val how = Summoning(lv, sc.hi)

@@ -274,7 +274,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(33, 30))
         val g   = put(s.w, "卫士", Cell(30, 30))
         val pet = put(s.w, "蛤蟆", Cell(32, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         val hurt = s.run(10_000, Some(p))
         assertTrue(pet.dead, hurt == 0, !s.w.isEnemy(g, p))
@@ -284,7 +284,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p     = join(s.w, "甲", Cell(40, 40))
         put(s.w, "卫士", Cell(30, 30))
         val hen   = put(s.w, "鸡", Cell(32, 30))
-        hen.master = Some(p.id)
+        hen.adopt(p)
         p.pets += hen.id
         hen.statuses.put(Status.Seized, Millis(Long.MaxValue / 2)) // 鸡站着不走回主人身边
         s.run(10_000)
@@ -305,7 +305,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(33, 30))
         val g   = put(s.w, "弓箭守卫", Cell(30, 30))
         val pet = put(s.w, "蛤蟆", Cell(32, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         s.run(10_000)
         assertTrue(!pet.dead, pet.hp == pet.maxHp, !s.w.isEnemy(g, pet))
@@ -319,10 +319,10 @@ object WorldSpec extends ZIOSpecDefault:
         val b     = put(s.w, "骷髅", Cell(36, 30))
         val other = put(s.w, "骷髅", Cell(36, 33))
         Seq(a, b).foreach { m =>
-          m.master = Some(p.id)
+          m.adopt(p)
           p.pets += m.id
         }
-        other.master = Some(q.id)
+        other.adopt(q)
         q.pets += other.id
         g.target = Some(a.id)
         s.w.vitals.strike(Some(g), a, Blow(Defence.Pierce, 1)): Unit
@@ -340,7 +340,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(30, 30))
         val m   = put(s.w, "洞蛆", Cell(31, 30))
         val pet = put(s.w, "蛤蟆", Cell(33, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         m.target = Some(p.id)
         s.w.vitals.strike(Some(pet), m, Blow(Defence.Pierce, 1)): Unit
@@ -351,7 +351,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(30, 30))
         val m   = put(s.w, "掷斧骷髅", Cell(35, 30)) // 隔 5 格扔斧头，不用走动
         val pet = put(s.w, "蛤蟆", Cell(37, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         pet.statuses.put(Status.Seized, Millis(Long.MaxValue / 2)) // 宝宝站着不还手
         s.w.vitals.setMaxHp(pet, 1_000_000)
@@ -367,7 +367,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(30, 30))
         val m   = put(s.w, "僵尸1", Cell(34, 30))
         val pet = put(s.w, "蛤蟆", Cell(36, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         pet.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
         s.w.vitals.setMaxHp(pet, 1_000_000)
@@ -380,7 +380,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(10, 30))
         val m   = put(s.w, "洞蛆", Cell(40, 31))
         val pet = put(s.w, "蛤蟆", Cell(40, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         pet.target = Some(m.id)
         s.run(2500) // 刚刷出的怪最多 2 秒后才开始想
@@ -392,7 +392,7 @@ object WorldSpec extends ZIOSpecDefault:
         val pet    = put(s.w, "蛤蟆", Cell(31, 30))
         val seized = put(s.w, "洞蛆", Cell(32, 30))
         val free   = put(s.w, "洞蛆", Cell(31, 34))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         s.w.vitals.setMaxHp(seized, 1_000_000)
         seized.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
@@ -411,7 +411,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(10, 30))
         val pet = put(s.w, "蛤蟆", Cell(40, 30))
         val foe = put(s.w, "洞蛆", Cell(41, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         s.w.vitals.setMaxHp(pet, 1_000_000)
         s.w.vitals.setMaxHp(foe, 1_000_000)
@@ -444,7 +444,7 @@ object WorldSpec extends ZIOSpecDefault:
         val s   = sim()
         val p   = join(s.w, "甲", Cell(10, 30))
         val pet = put(s.w, "蛤蟆", Cell(11, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         s.cmd(p, GameCmd.SetPetMode(PetMode.Rest))
         s.w.roster.transfer(p, Place(s.w.mapId, Cell(50, 50)))
@@ -460,7 +460,7 @@ object WorldSpec extends ZIOSpecDefault:
         val s   = sim()
         val p   = join(s.w, "甲", Cell(10, 30))
         val pet = put(s.w, "蛤蟆", Cell(30, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         s.run(2500)
         assertTrue(pet.cell.chebyshev(p.cell) >= 12, pet.cell.chebyshev(p.cell) <= 20)
@@ -469,7 +469,7 @@ object WorldSpec extends ZIOSpecDefault:
         val s   = sim()
         val p   = join(s.w, "甲", Cell(10, 30))
         val pet = put(s.w, "蛤蟆", Cell(11, 30))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         s.w.roster.transfer(p, Place(s.w.mapId, Cell(50, 50)))
         s.flush()
@@ -759,7 +759,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p    = join(s.w, "甲", Cell(30, 30))
         val pet  = put(s.w, "蛤蟆", Cell(31, 30))
         val body = mir.rules.PetBody(500, Span(20, 30), Span(11, 12), Span(13, 14))
-        pet.master = Some(p.id)
+        pet.adopt(p)
         p.pets += pet.id
         s.w.vitals.shape(pet, body, Some(321))
         s.w.handle(p.id, GameCmd.Teleport(TeleportRef(0)))
@@ -1412,7 +1412,7 @@ object WorldSpec extends ZIOSpecDefault:
         val mid    = m.hp
         s.run(6000) // 第 12 秒那一跳：离挨打 10 秒
         val normal = m.hp - mid
-        m.master = Some(p.id) // 当成宝宝：战斗中挨打照常回
+        m.adopt(p) // 当成宝宝：战斗中挨打照常回
         s.w.vitals.damage(m, 10, None, interrupt = false)
         s.run(4500)
         s.w.vitals.damage(m, 10, None, interrupt = false)
@@ -1426,7 +1426,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p = join(s.w, "甲", Cell(5, 5))
         val m = put(s.w, "沃玛教主", Cell(55, 55))
         m.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
-        m.master = Some(p.id)
+        m.adopt(p)
         val tenth = m.maxHp * 10 / 100
         val slow  = m.maxHp / 75 + 1
         m.hp = 1

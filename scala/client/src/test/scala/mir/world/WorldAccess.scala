@@ -9,8 +9,10 @@ object WorldAccess:
 
   /** 把怪变成某个玩家的宝宝（测试用，跳过诱惑之光）。 */
   def adopt(w: World, m: Monster, owner: mir.core.ActorId): Unit =
-    m.master = Some(owner)
-    w.player(owner).foreach(_.pets += m.id)
+    w.player(owner).foreach { p =>
+      m.adopt(p)
+      p.pets += m.id
+    }
 
   /** 把怪的血设成 hp（做打不死的靶子）。 */
   def setHp(m: Monster, hp: Int): Unit = m.hp = hp
