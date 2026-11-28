@@ -76,6 +76,8 @@ object Main:
     val device   = Device.of(dom.window.navigator.userAgent, touch)
     def visible  = dom.document.visibilityState == "visible"
     val net      = Option.unless(local)(NetWatch(device, dataAt, visible))
+    // 本机素材库里旧版本的图开页一分钟后再清，不和进图抢（#1424）
+    dom.window.setTimeout(() => assets.pruneStale(): Unit, 60000)
 
     // 地图下载要知道自己在哪（预下载周围一屏），client 建好后才有
     var clientRef = Option.empty[GameClient]

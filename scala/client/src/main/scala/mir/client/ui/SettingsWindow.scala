@@ -1,5 +1,6 @@
 package mir.client.ui
 
+import mir.client.assets.AssetCache
 import mir.model.PickupFloor
 import mir.protocol.GameCmd
 
@@ -96,5 +97,8 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
           ui.hit(Rect(vx + 58, ly, 20, rowH - 1))(ui.send(GameCmd.UpdateSettings(set(s, SettingRow.stepPercent(v, up = true)))))
     }
     UiAction.help(ui.controls).zipWithIndex.foreach((line, i) => g.text(line, o.x + 30, o.y + sh - 56 + 16 * i, "#c0c0c0"))
+    // 本机素材库（#1424）：去过的地图存在本机，再进不用重下
+    val stored = AssetCache.Usage.current.fold("")(mb => s"，现占约 ${if mb >= 1024 then f"${mb / 1024.0}%.1fGB" else s"${mb}MB"}")
+    g.text(s"去过的地图存在本机$stored，再进不用重下（全部地图约 4GB）", o.x + 30, o.y + sh - 24, "#909090")
     ui.button(Button(Rect(o.x + 514, o.y + 287, 80, 34), () => close(), img = Some(361)))
     ui.button(Button(Rect(o.x + 584, o.y + 6, 16, 23), () => close(), img = Some(64)))
