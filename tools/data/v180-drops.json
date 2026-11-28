@@ -87,7 +87,7 @@
     "amount": 1
    },
    {
-    "item": "心灵手镯",
+    "item": "三眼手镯",
     "numerator": 10,
     "denominator": 20000,
     "amount": 1
@@ -174,6 +174,138 @@
     "item": "血饮",
     "numerator": 10,
     "denominator": 20000,
+    "amount": 1
+   },
+   {
+    "item": "炼狱",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔杖",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "银蛇",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "幽灵项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "龙之戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "幽灵手套",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "生命项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "红宝石戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "思贝儿手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "天珠项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "铂金戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "心灵手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆头盔",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆戒指",
+    "numerator": 10,
+    "denominator": 13330,
     "amount": 1
    }
   ],
@@ -263,7 +395,7 @@
     "amount": 1
    },
    {
-    "item": "心灵手镯",
+    "item": "三眼手镯",
     "numerator": 10,
     "denominator": 20000,
     "amount": 1
@@ -350,6 +482,138 @@
     "item": "血饮",
     "numerator": 10,
     "denominator": 20000,
+    "amount": 1
+   },
+   {
+    "item": "炼狱",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔杖",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "银蛇",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "幽灵项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "龙之戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "幽灵手套",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "生命项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "红宝石戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "思贝儿手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "天珠项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "铂金戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "心灵手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆头盔",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆戒指",
+    "numerator": 10,
+    "denominator": 13330,
     "amount": 1
    }
   ],
@@ -439,7 +703,7 @@
     "amount": 1
    },
    {
-    "item": "心灵手镯",
+    "item": "三眼手镯",
     "numerator": 10,
     "denominator": 20000,
     "amount": 1
@@ -526,6 +790,138 @@
     "item": "血饮",
     "numerator": 10,
     "denominator": 20000,
+    "amount": 1
+   },
+   {
+    "item": "炼狱",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔杖",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "银蛇",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "幽灵项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "龙之戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "幽灵手套",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "生命项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "红宝石戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "思贝儿手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "天珠项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "铂金戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "心灵手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "虹魔戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "魔血戒指",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆头盔",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆项链",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆手镯",
+    "numerator": 10,
+    "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "记忆戒指",
+    "numerator": 10,
+    "denominator": 13330,
     "amount": 1
    }
   ],
