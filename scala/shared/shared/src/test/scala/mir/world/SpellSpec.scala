@@ -104,13 +104,13 @@ object SpellSpec extends ZIOSpecDefault:
           SpellRules.tame(0, t)(using Rng.sequence(miss, 1)) == TameOutcome.NoEffect
         )
       },
-      test("诱惑之光收服概率只看血量和技能等级（#1414）：3 级技能对 300 血 1/2 × 1/3 × 1/6 × 10 倍；血多的更难") {
+      test("诱惑之光收服概率只看血量和技能等级（#1414）：3 级技能对 300 血 1/2 × 1/3 × 1/6 × 5 倍；血多的更难") {
         val small = SpellRules.tameChance(3, TameTarget(300, TameKind.Ordinary))
         val big   = SpellRules.tameChance(3, TameTarget(1500, TameKind.Ordinary))
         assertTrue(
-          math.abs(small - 1.0 / 36 * 10) < 1e-9,
-          math.abs(big - 1.0 / 6 / 30 * 10) < 1e-9,
-          SpellRules.tameChance(0, TameTarget(1500, TameKind.Ordinary)) > 0.01
+          math.abs(small - 1.0 / 36 * 5) < 1e-9,
+          math.abs(big - 1.0 / 6 / 30 * 5) < 1e-9,
+          SpellRules.tameChance(0, TameTarget(1500, TameKind.Ordinary)) > 0.005
         )
       },
       test("诱惑之光能收哪些（#1414）：1500 血及以下都行含不死系、不看等级；boss、练功师、宝箱、稻草人、动物不行") {
