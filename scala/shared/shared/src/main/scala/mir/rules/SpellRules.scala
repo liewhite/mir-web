@@ -273,6 +273,12 @@ object SpellRules:
    */
   val TameMaxHp = 1500
 
+  /**
+   * 超过 TameMaxHp 也能诱惑的怪：鹰卫（2000 血，丛林迷宫，用户 11-28 在 #1416 定「鹰卫也要能收」）。
+   * 收服概率照常按血量算（血多更难收）。
+   */
+  val TameHpExempt: Set[MonsterName] = Set(MonsterName("鹰卫"))
+
   /** 练功师、宝箱、稻草人类：摆设性质的怪，诱惑之光不收（用户 11-28 在 #1414 定）。按名字认，数据表的 Race 和别的怪共用。 */
   def isTameFixture(name: MonsterName): Boolean =
     val n = name.value
@@ -290,6 +296,8 @@ object SpellRules:
   enum TameKind:
     /** 能不能收只看血量 */
     case Ordinary
+    /** 不看血量上限也能收（TameHpExempt，如鹰卫） */
+    case HpExempt
     /** 鸡、鹿、羊、狼（原版 Animal = true，诱惑无效） */
     case Animal
     /** boss（isTameBoss） */
@@ -306,6 +314,7 @@ object SpellRules:
         if Behavior.isAnimal(d) then TameKind.Animal
         else if isTameBoss(d.name) then TameKind.Boss
         else if isTameFixture(d.name) then TameKind.Fixture
+        else if TameHpExempt(d.name) then TameKind.HpExempt
         else TameKind.Ordinary
       TameTarget(maxHp, kind)
 
@@ -330,6 +339,7 @@ object SpellRules:
     case TameKind.Animal  => Some("鸡、鹿、羊、狼这类动物不能诱惑")
     case TameKind.Boss    => Some("boss 不能诱惑")
     case TameKind.Fixture => Some("练功师、宝箱、稻草人不能诱惑")
+    case TameKind.HpExempt => None
     case TameKind.Ordinary =>
       Option.when(t.maxHp > TameMaxHp)(s"$TameMaxHp 血以上的怪不能诱惑")
 
