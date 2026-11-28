@@ -99,6 +99,21 @@ object ClientSpec extends ZIOSpecDefault:
     def serverCell: Cell = world.player(me).get.currentCell
 
   def spec = suite("客户端")(
+    test("素材地址带所在目录的版本（#1420）；本机开发页的旧格式全素材一个版本，认不出当 0") {
+      import mir.client.assets.Assets
+      import Assets.Versions
+      val perDir  = Assets(Versions.parse(js.JSON.parse("""{"dirs":{"data":"d1","img/hum":"h1","":"r1"}}""")))
+      val uniform = Assets(Versions.parse(js.JSON.parse("""{"v":1795848493}""")))
+      val unknown = Assets(Versions.parse(js.JSON.parse("""{}""")))
+      assertTrue(
+        perDir.url("data/game.json") == "assets/data/game.json?v=d1",
+        perDir.url("img/hum/0_0.png") == "assets/img/hum/0_0.png?v=h1",
+        perDir.url("version.json") == "assets/version.json?v=r1",
+        perDir.url("img/new/0.json") == "assets/img/new/0.json?v=0",
+        uniform.url("img/hum/0_0.png") == "assets/img/hum/0_0.png?v=1795848493",
+        unknown.url("data/game.json") == "assets/data/game.json?v=0"
+      )
+    },
     test("人物帧号照原版动作表：走路第 3 帧、站立循环、死后停在最后一帧") {
       val walk = ActionView(ActKind.Walk, Millis(0), 600, from = Some(Cell(0, 0)))
       assertTrue(

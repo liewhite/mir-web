@@ -9,11 +9,11 @@ import scala.scalajs.js
 import scala.scalajs.js.typedarray.ArrayBuffer
 
 /**
- * 素材地址与下载：assets/ 下的文件（服务端登录后才给），URL 带素材版本（assets/version.json）让浏览器在素材更新后重新下载。
- * 网络会间歇掉线，下载都带重试；404 不重试（素材里本来就没有）。
+ * 素材地址与下载：assets/ 下的文件（服务端登录后才给），URL 带文件所在目录的素材版本（assets/version.json）让浏览器在素材更新后
+ * 重新下载、没变的继续用缓存。网络会间歇掉线，下载都带重试；404 不重试（素材里本来就没有）。
  */
-final class Assets(val version: String):
-  def url(path: String): String = s"assets/$path?v=$version"
+final class Assets(versions: Assets.Versions):
+  def url(path: String): String = s"assets/$path?v=${versions.of(path)}"
 
   def text(path: String): Future[String] = Assets.retry(url(path))(_.text())
 
@@ -42,12 +42,40 @@ object Assets:
   /** 素材里没有这个文件（404）。 */
   final case class Missing(path: String) extends Exception(s"素材里没有 $path")
 
+  /**
+   * 素材版本。服务端按目录给（`{"dirs":{"data":"…","img/hum":"…"}}`，#1420），只改了游戏数据时图的地址不变；
+   * 本机开发页（dev-serve）发的是管线写的静态 version.json（`{"v":…}`），全素材一个版本。
+   */
+  enum Versions:
+    case PerDir(dirs: Map[String, String])
+    case Uniform(v: String)
+
+    /** path 所在目录的版本；页面打开后才加的目录（版本表里没有）用 "0"，服务端对不上版本就每次拿 ETag 问，不会拿到旧图。 */
+    def of(path: String): String = this match
+      case PerDir(dirs) => dirs.getOrElse(Versions.dirOf(path), "0")
+      case Uniform(v)   => v
+
+  object Versions:
+    /** "img/hum/0.json" → "img/hum"；根上的文件 → ""（和服务端 AssetVersion 一致） */
+    def dirOf(path: String): String = path.lastIndexOf('/') match
+      case -1 => ""
+      case i  => path.substring(0, i)
+
+    /** 解 version.json；认不出的格式当版本 "0"（只影响缓存，不影响游戏）。 */
+    def parse(j: js.Dynamic): Versions =
+      if !js.isUndefined(j.dirs) then
+        PerDir(j.dirs.asInstanceOf[js.Dictionary[Any]].iterator.map((k, v) => k -> v.toString).toMap)
+      else if !js.isUndefined(j.v) then Uniform(j.v.toString)
+      else Uniform("0")
+
   /** 读素材版本；拿不到就用 "0"（只影响缓存，不影响游戏）。 */
   def load(): Future[Assets] =
     dom.fetch("assets/version.json", new dom.RequestInit { cache = dom.RequestCache.`no-store` })
       .toFuture
-      .flatMap(r => if r.ok then r.json().toFuture.map(j => j.asInstanceOf[js.Dynamic].v.toString) else Future.successful("0"))
-      .recover(_ => "0")
+      .flatMap(r =>
+        if r.ok then r.json().toFuture.map(j => Versions.parse(j.asInstanceOf[js.Dynamic]))
+        else Future.successful(Versions.Uniform("0")))
+      .recover(_ => Versions.Uniform("0"))
       .map(Assets(_))
 
   def sleep(ms: Int): Future[Unit] =

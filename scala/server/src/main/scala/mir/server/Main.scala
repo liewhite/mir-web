@@ -68,7 +68,7 @@ object Boot:
       _       <- AdminSocket.serve(cfg.adminSocket, game.adminAndWait)
       boardApi = BoardApi(store.board, store.chars, cfg.boardAdmins, cfg.boardQr)
       (took, version) <- assetVer.join
-      _       <- ZIO.logInfo(s"素材版本 $version（算了 ${took.toMillis} 毫秒）")
+      _       <- ZIO.logInfo(s"素材版本 ${version.dirs.size} 个目录，游戏数据 ${version.dirs.getOrElse("data", "-")}（算了 ${took.toMillis} 毫秒）")
       http     = HttpServer(store.accounts, tokens, game, boardApi, cfg.assetsDir, version, cfg.webDir, cfg.liveness.pingEveryMs)
       httpCfg  = Server.Config.default.binding(cfg.host, cfg.port).gracefulShutdownTimeout(GracefulHttpStop)
       env     <- ((ZLayer.succeed(httpCfg) ++ ZLayer.succeed(netty)) >>> WsCompression.server).build
