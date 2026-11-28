@@ -126,5 +126,43 @@ object RepairSpec extends ZIOSpecDefault:
         p.gold == Gold(100_000), far.gold == Gold(100_000),
         p.bag(0).contains(sword), p.bag(2).contains(ring)
       )
+    },
+    test("修复油、战神油（#1412）：修复油减上限 缺的÷30、最多补 5 点；战神油补满不减上限") {
+      val n  = Repair.oiled(RepairKind.Normal, worn).get
+      val n2 = Repair.oiled(RepairKind.Normal, worn.copy(dura = 30_000)).get
+      val sp = Repair.oiled(RepairKind.Special, worn).get
+      assertTrue(
+        n.duraMax == 32_000 - 400, n.dura == 25_000,
+        n2.duraMax == 32_000 - 66, n2.dura == 32_000 - 66,
+        sp.duraMax == 32_000, sp.dura == 32_000,
+        Repair.oiled(RepairKind.Normal, worn.copy(dura = 32_000)).isEmpty,
+        Repair.oiled(RepairKind.Special, worn.copy(dura = 32_000)).isEmpty
+      )
+    },
+    test("双击战神油、修复油修手上武器；没武器、持久满不消耗") {
+      val s = Sim(MapId("0103"))
+      val p = s.join("甲", s.npc("卫家店").cell.step(Dir.Down))
+      p.bag.indices.foreach(p.bag(_) = None)
+      val god    = s.item("战神油")
+      val oil    = s.item("修复油")
+      p.bag(0) = Some(god)
+      p.bag(1) = Some(oil)
+      p.worn.remove(EquipSlot.Weapon)
+      val r0 = s.cmd(p, GameCmd.UseItem(god.uid))
+      p.worn(EquipSlot.Weapon) = s.item("裁决之杖").copy(dura = 0, duraMax = 32_000)
+      s.w.vitals.recalc(p)
+      val dcBroken = p.stats.dc.hi
+      val r1 = s.cmd(p, GameCmd.UseItem(god.uid))
+      val afterGod = p.worn(EquipSlot.Weapon)
+      val r2 = s.cmd(p, GameCmd.UseItem(oil.uid))
+      p.worn(EquipSlot.Weapon) = afterGod.copy(dura = 20_000)
+      val r3 = s.cmd(p, GameCmd.UseItem(oil.uid))
+      assertTrue(
+        refused(r0), !refused(r1), refused(r2), !refused(r3),
+        afterGod.dura == 32_000, afterGod.duraMax == 32_000,
+        p.stats.dc.hi > dcBroken,
+        p.worn(EquipSlot.Weapon).dura == 25_000, p.worn(EquipSlot.Weapon).duraMax == 32_000 - 400,
+        p.bag(0).isEmpty, p.bag(1).isEmpty
+      )
     }
   )

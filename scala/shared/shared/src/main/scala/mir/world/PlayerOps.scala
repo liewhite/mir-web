@@ -228,6 +228,7 @@ object PlayerOps:
             w.roster.transfer(p, Place(w.mapId, c))
           }
         case ItemKind.Scroll(ScrollEffect.Bless) => bless(w, p, uid)
+        case ItemKind.Scroll(ScrollEffect.WeaponRepair(kind)) => oilWeapon(w, p, uid, kind)
         case ItemKind.Scroll(ScrollEffect.Other) => Left("这个暂时用不了")
         case ItemKind.Book(_, level) =>
           for
@@ -263,6 +264,21 @@ object PlayerOps:
         case BlessOil.Outcome.NoEffect =>
           w.out.notice(p, s"无效（${wpn.name.value} 幸运 ${luckLabel(wpn)}）", Tone.System)
       w.vitals.recalc(p)
+      w.out.checkpoint(p)
+
+  /**
+   * 用修复油、战神油修手上的武器（#1412，规则见 Repair.oiled）：没武器、持久已满不消耗；
+   * 成功提示照原版「武器修复成功...」，后面带上现在的持久。持久 0 的武器修好后重算属性。
+   */
+  private def oilWeapon(w: World, p: Player, uid: ItemUid, kind: RepairKind): Result =
+    for
+      wpn   <- p.worn.get(EquipSlot.Weapon).toRight("手上没有武器：要修哪把就先拿在手上")
+      fixed <- Repair.oiled(kind, wpn).toRight(s"${wpn.name.value}的持久是满的，不用修")
+    yield
+      consumeOne(w, p, uid)
+      p.worn(EquipSlot.Weapon) = fixed
+      w.vitals.recalc(p)
+      w.out.notice(p, s"武器修复成功...（${wpn.name.value} 持久 ${Durability.shown(fixed.dura)}/${Durability.shown(fixed.duraMax)}）", Tone.Good)
       w.out.checkpoint(p)
 
   /** 武器上祝福来的幸运减诅咒，如「+3」「-1」 */

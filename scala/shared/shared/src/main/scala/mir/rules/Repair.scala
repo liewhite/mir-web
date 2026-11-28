@@ -69,6 +69,26 @@ object Repair:
   /** 普通修理会让持久上限少多少（千分之一点）。 */
   def maxLoss(kind: RepairKind, it: ItemInstance): Int = it.duraMax - repaired(kind, it).duraMax
 
+  /**
+   * 修复油单次最多补多少持久（千分之一点，即 5 点）：原版 RepairWeapon 的 _MIN(5000, …)。
+   */
+  val OilMaxRestore = 5_000
+
+  /**
+   * 用油修手上的武器（#1412，原版 ObjPlay.pas RepairWeapon / SuperRepairWeapon，物品表 StdMode 3 Shape 9/10）：
+   * - 修复油（Normal）：持久上限先减 缺的 ÷30（和 NPC 普通修理一样），再补，单次最多补 5 点；
+   * - 战神油（Special）：持久直接补满，上限不减。
+   * 持久已满时为空（不生效、不消耗）。原版战神油持久满了也照样吃掉，本服不吃（#1412）。
+   */
+  def oiled(kind: RepairKind, it: ItemInstance): Option[ItemInstance] =
+    Option.when(missing(it) > 0) {
+      kind match
+        case RepairKind.Normal =>
+          val max = it.duraMax - missing(it) / MaxLossDivisor
+          it.copy(dura = math.min(max, it.dura + OilMaxRestore), duraMax = max)
+        case RepairKind.Special => it.copy(dura = it.duraMax)
+    }
+
   private def priceRate(kind: RepairKind): Int = kind match
     case RepairKind.Normal  => 1
     case RepairKind.Special => SpecialPriceRate

@@ -23,6 +23,8 @@ enum ScrollEffect:
   case Town
   /** 祝福油：给手上的武器加幸运（BlessOil） */
   case Bless
+  /** 修复油（Normal）、战神油（Special）：修手上武器的持久（Repair.oiled，#1412） */
+  case WeaponRepair(kind: RepairKind)
   case Other
 
 /** 物品的用途，按 StdMode 分类。 */
@@ -58,6 +60,8 @@ object ItemKind:
         case 2 => ScrollEffect.Random
         case 3 => ScrollEffect.Town
         case 4 => ScrollEffect.Bless
+        case 9  => ScrollEffect.WeaponRepair(RepairKind.Normal)
+        case 10 => ScrollEffect.WeaponRepair(RepairKind.Special)
         case _ => ScrollEffect.Other
       )
     case 4       => Book(Job.values.find(_.code == d.shape), d.dura)

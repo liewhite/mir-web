@@ -1,9 +1,9 @@
 package mir.client.ui
 
 import mir.data.{Catalog, ItemDef, SkillDef, Span}
-import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, LearnedSkill, PoisonKind}
+import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, ItemKind, PotionRules, Pricing, Recovery, Requirement, Rules, ScrollEffect, BlessOil, dressSex}
+import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, ItemKind, PotionRules, Pricing, Recovery, Repair, Requirement, Rules, ScrollEffect, BlessOil, dressSex}
 
 /**
  * 把物品、属性、技能讲成可量化的说明（用户 #1165：所有效果给精确数值）。纯函数，只出文字。
@@ -57,6 +57,17 @@ object Describe:
     case ScrollEffect.Escape => List("使用后立即回到回城点（角色出生的城）")
     case ScrollEffect.Random => List("传送到当前地图上随机一个能站的格子")
     case ScrollEffect.Other  => List("暂时不能使用")
+    case ScrollEffect.WeaponRepair(RepairKind.Normal) =>
+      List(
+        s"修手上拿着的武器：每瓶最多补 ${Durability.shown(Repair.OilMaxRestore)} 点持久",
+        s"持久上限会减少 缺的持久 ÷ ${Repair.MaxLossDivisor}（和铁匠普通修理一样）",
+        "手上没武器、或武器持久是满的时用不了，不消耗"
+      )
+    case ScrollEffect.WeaponRepair(RepairKind.Special) =>
+      List(
+        "修手上拿着的武器：持久直接补满，持久上限不减",
+        "手上没武器、或武器持久是满的时用不了，不消耗"
+      )
     case ScrollEffect.Bless  =>
       import BlessOil.*
       List(
