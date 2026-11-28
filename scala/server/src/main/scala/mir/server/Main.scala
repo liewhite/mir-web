@@ -5,7 +5,7 @@ import mir.data.Catalog
 import mir.server.admin.{AdminCmd, AdminReply, AdminSocket}
 import mir.server.auth.SessionTokens
 import mir.server.game.{GameServer, Headcount, Maps}
-import mir.server.http.{BoardApi, HttpServer}
+import mir.server.http.{AssetVersion, BoardApi, HttpServer, WsCompression}
 import mir.server.store.*
 import mir.server.tools.{Migration, Smoke}
 import zio.{durationInt, Exit, Runtime, Scope, Unsafe, ZEnvironment, ZIO, ZLayer}
@@ -48,6 +48,8 @@ object Boot:
   def start(cfg: ServerConfig): ZIO[Scope, Throwable, Int] =
     for
       _       <- ServeLock.acquire(cfg.dataDir) // 先于开库：已有服务端在跑就到此为止（#1292）
+      // 素材版本要扫一遍素材目录（约 1 秒），和开库、开游戏同时做，不拉长重启时间（#1391）
+      assetVer <- ZIO.attemptBlocking(AssetVersion.of(cfg.assetsDir)).timed.forkScoped
       tokens  <- ZIO.attempt(SessionTokens(cfg.sessionSecret))
       json    <- ZIO.attemptBlocking(Files.readString(cfg.gameJson))
       catalog <- ZIO.fromEither(Catalog.decode(json)).mapError(e => Exception(s"${cfg.gameJson} 解码失败：$e"))
@@ -65,9 +67,11 @@ object Boot:
       stopGame <- ZIO.acquireRelease(ZIO.succeed(GameServer.run(game)))(stop => ZIO.attemptBlocking(stop()).orDie)
       _       <- AdminSocket.serve(cfg.adminSocket, game.adminAndWait)
       boardApi = BoardApi(store.board, store.chars, cfg.boardAdmins, cfg.boardQr)
-      http     = HttpServer(store.accounts, tokens, game, boardApi, cfg.assetsDir, cfg.webDir, cfg.liveness.pingEveryMs)
+      (took, version) <- assetVer.join
+      _       <- ZIO.logInfo(s"素材版本 $version（算了 ${took.toMillis} 毫秒）")
+      http     = HttpServer(store.accounts, tokens, game, boardApi, cfg.assetsDir, version, cfg.webDir, cfg.liveness.pingEveryMs)
       httpCfg  = Server.Config.default.binding(cfg.host, cfg.port).gracefulShutdownTimeout(GracefulHttpStop)
-      env     <- ((ZLayer.succeed(httpCfg) ++ ZLayer.succeed(netty)) >>> Server.customized).build
+      env     <- ((ZLayer.succeed(httpCfg) ++ ZLayer.succeed(netty)) >>> WsCompression.server).build
       server   = env.get[Server]
       // 环境里只有 Scope 时 zio 2.1.27 的 ZEnvironment.prune 会误报缺 Any（测试里环境不空所以不出错），给它空环境
       _       <- server.install(http.routes).provideEnvironment(ZEnvironment.empty)

@@ -87,7 +87,7 @@ public/assets/
   ground/<地图>/      预渲染的地面大块（jpg）
   map/<地图>.bin      地图格子（能不能走、前景、动画、门）
   sound/              音效
-  version.json        素材版本号，浏览器据此判断要不要重新下载
+  version.json        管线写的素材版本号（服务端另按素材目录现算版本，浏览器据此判断要不要重新下载）
 ```
 
 只改了一部分时可以只重跑一部分：`build_assets.py --only maps|libs|ground`；新加了几张地图时 `build_assets.py --maps 6,61,62` 只做这几张（不删别的素材）。

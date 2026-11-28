@@ -69,6 +69,47 @@ object ServerSpec extends ZIOSpecDefault:
         assertTrue(noAuth == 401, bad.isEmpty, me.contains("alice"), asset == 200, again == 304, page == 200, escape != 200, wsNoAuth == 401)
       }
     },
+    test("素材带当前版本的长期缓存、旧版本每次问；WebSocket 协商 permessage-deflate（#1391）") {
+      val cfg = tempConfig()
+      cli(cfg, "account", "add", "alice")("secret1"): Unit
+      withServer(cfg) { http =>
+        val cookie  = http.login("alice", "secret1").get
+        val ver     = http.get("/assets/version.json")
+        val v       = zio.json.JsonDecoder[Map[String, String]].decodeJson(ver.body).toOption.flatMap(_.get("v")).get
+        def cache(q: String) = http.get(s"/assets/data/game.json$q", "Cookie" -> cookie).headers.firstValue("cache-control").get
+        // 两边都压缩：服务端发的第一条（LoggedIn）压缩过；发两条压缩过的坏指令（第二条用到前一条的上下文），服务端解开了才会回「看不懂」
+        val ws = RawWs(http.port, cookie)
+        val (rsv1, first) = ws.next()
+        def refused(): Boolean =
+          Iterator.continually(ws.next()).take(20).exists((_, t) => t.contains("看不懂的指令"))
+        ws.sendCompressed("""{"nope":1}""")
+        val r1 = refused()
+        ws.sendCompressed("""{"nope":2}""")
+        val r2 = refused()
+        ws.close()
+        (ver.headers.firstValue("cache-control").get, v, cache(s"?v=$v"), cache("?v=123"), cache(""),
+          (ws.extensions, rsv1 && first.contains("LoggedIn") && r1 && r2))
+      }.map { case (verCache, v, current, stale, bare, (extensions, rsv1)) =>
+        assertTrue(
+          verCache == "no-store", v == mir.server.http.AssetVersion.of(assets), v.length == 12,
+          current.contains("immutable"), stale == "private, no-cache", bare == "private, no-cache",
+          extensions.contains("permessage-deflate"), rsv1
+        )
+      }
+    },
+    test("素材版本：任一文件变了版本就变，目录经软链也算得到，空目录报错（#1391）") {
+      import mir.server.http.AssetVersion
+      val dir  = Files.createTempDirectory("mir-assetver")
+      val real = Files.createDirectories(dir.resolve("real/img"))
+      val file = Files.writeString(real.resolve("a.json"), "{}")
+      val link = Files.createSymbolicLink(dir.resolve("link"), dir.resolve("real"))
+      val v1   = AssetVersion.of(link)
+      val same = AssetVersion.of(dir.resolve("real"))
+      Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis + 1000))
+      val v2   = AssetVersion.of(link)
+      val empty = scala.util.Try(AssetVersion.of(Files.createDirectories(dir.resolve("empty")))).isFailure
+      assertTrue(v1 == same, v1 != v2, empty)
+    },
     test("登录失败限流") {
       val cfg = tempConfig()
       cli(cfg, "account", "add", "carol")("secret1"): Unit
