@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicLong}
  *   成功 204，每账号每小时 30 条、每 IP 每小时 60 条（超了 429，不记），请求体超过 16KB 413。
  * - `api/board…`：留言板（#1280，见 `BoardApi`），看不用登录，发帖、回复、删除要登录。
  * - `assets/…`：素材，登录后才能取（登录画面本身要用的几个文件除外，见 `LoginScreenAssets`）。`assets/version.json` 回服务端开服时算的
- *   素材版本 `{"v":"…"}`（不缓存）；其余素材地址带 `?v=` 且等于当前版本的长期缓存，否则每次拿 ETag 问（见 `AssetVersion`，#1391）。
+ *   各目录的素材版本 `{"dirs":{"data":"…","img/hum":"…"}}`（不缓存）；其余素材地址带 `?v=` 且等于所在目录当前版本的长期缓存，
+ *   否则每次拿 ETag 问（见 `AssetVersion`，#1391、#1420）。
  *   其余路径是客户端页面（WEB_DIR），不用登录。
  * - 都带 ETag（304），文本类大于 1KB 的 gzip。WebSocket 能协商 permessage-deflate 压缩（见 `WsCompression`）。
  */
@@ -34,7 +35,7 @@ final class HttpServer(
     game: GameServer,
     board: BoardApi,
     assetsDir: Path,
-    assetVersion: String,
+    assetVersion: AssetVersion,
     webDir: Path,
     pingEveryMs: Long
 ):
@@ -72,9 +73,9 @@ final class HttpServer(
       case (Method.GET | Method.HEAD, _) if p == "/assets" || p.startsWith("/assets/") =>
         val rel = req.path.segments.drop(1)
         if session(req).isEmpty && !LoginScreenAssets.allows(rel) then ZIO.succeed(unauthorized)
-        else if rel == Chunk("version.json") then ZIO.succeed(json(Status.Ok, Map("v" -> assetVersion).toJson))
+        else if rel == Chunk("version.json") then ZIO.succeed(json(Status.Ok, Map("dirs" -> assetVersion.dirs).toJson))
         else
-          val cache = if req.queryParam("v").contains(assetVersion) then AssetVersion.Immutable else AssetVersion.Revalidate
+          val cache = if req.queryParam("v").exists(assetVersion.of(rel).contains) then AssetVersion.Immutable else AssetVersion.Revalidate
           StaticFiles.serve(req, assetsDir, rel, cache)
       case (Method.GET | Method.HEAD, _) =>
         val rel = if req.path.segments.isEmpty then Chunk("index.html") else req.path.segments

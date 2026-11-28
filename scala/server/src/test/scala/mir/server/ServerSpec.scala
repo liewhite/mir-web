@@ -69,13 +69,15 @@ object ServerSpec extends ZIOSpecDefault:
         assertTrue(noAuth == 401, bad.isEmpty, me.contains("alice"), asset == 200, again == 304, page == 200, escape != 200, wsNoAuth == 401)
       }
     },
-    test("素材带当前版本的长期缓存、旧版本每次问；WebSocket 协商 permessage-deflate（#1391）") {
+    test("素材带所在目录当前版本的长期缓存、旧版本或别的目录的版本每次问；WebSocket 协商 permessage-deflate（#1391、#1420）") {
       val cfg = tempConfig()
       cli(cfg, "account", "add", "alice")("secret1"): Unit
       withServer(cfg) { http =>
         val cookie  = http.login("alice", "secret1").get
         val ver     = http.get("/assets/version.json")
-        val v       = zio.json.JsonDecoder[Map[String, String]].decodeJson(ver.body).toOption.flatMap(_.get("v")).get
+        val dirs    = zio.json.JsonDecoder[Map[String, Map[String, String]]].decodeJson(ver.body).toOption.flatMap(_.get("dirs")).get
+        val v       = dirs("data")
+        val other   = dirs.collectFirst { case (_, x) if x != v => x }.get
         def cache(q: String) = http.get(s"/assets/data/game.json$q", "Cookie" -> cookie).headers.firstValue("cache-control").get
         // 两边都压缩：服务端发的第一条（LoggedIn）压缩过；发两条压缩过的坏指令（第二条用到前一条的上下文），服务端解开了才会回「看不懂」
         val ws = RawWs(http.port, cookie)
@@ -87,28 +89,35 @@ object ServerSpec extends ZIOSpecDefault:
         ws.sendCompressed("""{"nope":2}""")
         val r2 = refused()
         ws.close()
-        (ver.headers.firstValue("cache-control").get, v, cache(s"?v=$v"), cache("?v=123"), cache(""),
+        (ver.headers.firstValue("cache-control").get, (dirs, v), cache(s"?v=$v"), cache("?v=123"), cache(""), cache(s"?v=$other"),
           (ws.extensions, rsv1 && first.contains("LoggedIn") && r1 && r2))
-      }.map { case (verCache, v, current, stale, bare, (extensions, rsv1)) =>
+      }.map { case (verCache, (dirs, v), current, stale, bare, otherDir, (extensions, rsv1)) =>
         assertTrue(
-          verCache == "no-store", v == mir.server.http.AssetVersion.of(assets), v.length == 12,
-          current.contains("immutable"), stale == "private, no-cache", bare == "private, no-cache",
+          verCache == "no-store", dirs == mir.server.http.AssetVersion.of(assets).dirs, v.length == 12,
+          current.contains("immutable"), stale == "private, no-cache", bare == "private, no-cache", otherDir == "private, no-cache",
           extensions.contains("permessage-deflate"), rsv1
         )
       }
     },
-    test("素材版本：任一文件变了版本就变，目录经软链也算得到，空目录报错（#1391）") {
+    test("素材版本按目录：文件变了只有它所在目录的版本变，目录经软链也算得到，空目录报错（#1391、#1420）") {
       import mir.server.http.AssetVersion
       val dir  = Files.createTempDirectory("mir-assetver")
-      val real = Files.createDirectories(dir.resolve("real/img"))
-      val file = Files.writeString(real.resolve("a.json"), "{}")
-      val link = Files.createSymbolicLink(dir.resolve("link"), dir.resolve("real"))
+      val real = Files.createDirectories(dir.resolve("real"))
+      val data = Files.writeString(Files.createDirectories(real.resolve("data")).resolve("game.json"), "{}")
+      Files.writeString(Files.createDirectories(real.resolve("img/hum")).resolve("0.json"), "{}")
+      Files.writeString(real.resolve("version.json"), "{}")
+      val link = Files.createSymbolicLink(dir.resolve("link"), real)
       val v1   = AssetVersion.of(link)
-      val same = AssetVersion.of(dir.resolve("real"))
-      Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis + 1000))
+      val same = AssetVersion.of(real)
+      Files.setLastModifiedTime(data, java.nio.file.attribute.FileTime.fromMillis(Files.getLastModifiedTime(data).toMillis + 1000))
       val v2   = AssetVersion.of(link)
       val empty = scala.util.Try(AssetVersion.of(Files.createDirectories(dir.resolve("empty")))).isFailure
-      assertTrue(v1 == same, v1 != v2, empty)
+      assertTrue(
+        v1 == same, v1.dirs.keySet == Set("", "data", "img/hum"),
+        v1.of(Seq("img", "hum", "0.json")) == v1.dirs.get("img/hum"), v1.of(Seq("img", "nope", "0.json")).isEmpty,
+        v1.dirs("data") != v2.dirs("data"), v1.dirs("img/hum") == v2.dirs("img/hum"), v1.dirs("") == v2.dirs(""),
+        empty
+      )
     },
     test("登录失败限流") {
       val cfg = tempConfig()
