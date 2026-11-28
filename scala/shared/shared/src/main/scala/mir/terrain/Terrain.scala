@@ -137,3 +137,24 @@ object MeleeReach:
     val dx = b.x - a.x
     val dy = b.y - a.y
     dx == 0 || dy == 0 || math.abs(dx) == math.abs(dy)
+
+/**
+ * 远程出手的视线（用户 11-28 要求弓箭手不隔墙射，原版 DualAxeMonster 不看墙）：
+ * 从 from 到 to 的直线（Bresenham）经过的中间格都要是能走的地面，有一格是墙就挡住。两端本身不算；
+ * 中间站着人或怪不挡。用「能走」而不用「能飞」判墙：有的地图（如 D2000）没标不能飞的格子，墙只标了不能走。
+ */
+object Sight:
+  def clear(from: Cell, to: Cell, ground: Cell => Boolean): Boolean = between(from, to).forall(ground)
+
+  /** 直线经过的中间格（不含两端）。 */
+  def between(from: Cell, to: Cell): List[Cell] =
+    val dx = math.abs(to.x - from.x)
+    val dy = math.abs(to.y - from.y)
+    val sx = Integer.signum(to.x - from.x)
+    val sy = Integer.signum(to.y - from.y)
+    val n  = math.max(dx, dy)
+    // 沿长轴每步走 1 格，短轴按比例四舍五入
+    (1 until n).toList.map { i =>
+      if dx >= dy then Cell(from.x + sx * i, from.y + sy * math.round(i.toDouble * dy / dx).toInt)
+      else Cell(from.x + sx * math.round(i.toDouble * dx / dy).toInt, from.y + sy * i)
+    }

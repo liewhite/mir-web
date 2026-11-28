@@ -362,6 +362,21 @@ object WorldSpec extends ZIOSpecDefault:
         s.run(7000)
         assertTrue(early.contains(p.id), m.target.contains(pet.id))
       },
+      test("远程怪隔着墙不射，走动绕开找视线；没墙就站着射（用户 11-28）") {
+        def shoot(wall: Boolean): (Cell, Boolean) =
+          val flags = new Array[Byte](testMap.width * testMap.height)
+          if wall then (25 to 35).foreach(y => flags(y * testMap.width + 33) = 1) // x = 33 一道墙，挡在中间
+          val s = Sim(World(catalog, testMap, Terrain.fromFlags(testMap.width, testMap.height, flags), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0)))
+          val p = join(s.w, "甲", Cell(30, 30))
+          val m = put(s.w, "掷斧骷髅", Cell(35, 30))
+          m.target = Some(p.id)
+          val before = m.lastAttack
+          s.run(4000)
+          (m.cell, m.lastAttack != before)
+        val (blockedAt, _)     = shoot(wall = true)
+        val (openAt, openShot) = shoot(wall = false)
+        assertTrue(blockedAt != Cell(35, 30), openAt == Cell(35, 30), openShot)
+      },
       test("僵尸（LightingZombi）有目标就一直追着，不按 8 秒换（#1207）") {
         val s   = sim()
         val p   = join(s.w, "甲", Cell(30, 30))
@@ -1216,7 +1231,7 @@ object WorldSpec extends ZIOSpecDefault:
         val refused = s.cmd(p, GameCmd.UseItem(oil2.uid)).exists { case ServerMsg.Refused(_) => true; case _ => false }
         assertTrue(
           used,
-          b.luck + b.curse == 1, // 0 点的武器：必加 1 点幸运，或 1/25 机会被诅咒 1 点
+          b.luck + b.curse == 1, // 0 点的武器：必加 1 点幸运，或 1/100 机会被诅咒 1 点
           refused,
           p.bag.flatten.exists(_.uid == oil2.uid),
           after == before + b.luck - b.curse

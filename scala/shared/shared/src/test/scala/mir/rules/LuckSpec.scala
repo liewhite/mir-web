@@ -41,14 +41,14 @@ object LuckSpec extends ZIOSpecDefault:
         maxOf(r => SpellRules.mcDamage(fire, 3, mc, 0)(using r)) >= SpellRules.mcDamage(fire, 3, mc, 9)(using Rng.lowest)
       )
     },
-    test("祝福油机会：0→1 必成，1→3 是 1/(4+k)，3→7 是 1/(30×max(1,k))，7 封顶") {
+    test("祝福油机会：0→1 必成，1→3 是 1/2，3→7 是 1/(5×max(1,k))，7 封顶") {
       val k = BlessOil.steps(item("裁决之杖"))
       assertTrue(
         BlessOil.odds(0, 6).contains(1),
-        BlessOil.odds(1, 0).contains(4),
-        BlessOil.odds(2, 6).contains(10),
-        BlessOil.odds(3, 0).contains(30),
-        BlessOil.odds(6, 6).contains(180),
+        BlessOil.odds(1, 0).contains(2),
+        BlessOil.odds(2, 6).contains(2),
+        BlessOil.odds(3, 0).contains(5),
+        BlessOil.odds(6, 6).contains(30),
         BlessOil.odds(7, 0).isEmpty,
         k == math.abs(item("裁决之杖").dc.hi - item("裁决之杖").dc.lo) / 5
       )
