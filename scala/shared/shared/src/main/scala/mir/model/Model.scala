@@ -148,3 +148,13 @@ enum PetMode(val label: String):
 
 object PetMode:
   given JsonCodec[PetMode] = EnumCodec.byName(values, _.toString)
+
+/** NPC 修理装备的两种做法（#1411，原版 @repair / @s_repair；价钱和效果见 mir.rules.Repair）。 */
+enum RepairKind(val label: String):
+  /** 普通修理：补满持久，但持久上限按缺的多少减一点 */
+  case Normal  extends RepairKind("修理")
+  /** 特殊修理：价钱是普通的 3 倍，持久上限不减 */
+  case Special extends RepairKind("特殊修理")
+
+object RepairKind:
+  given JsonCodec[RepairKind] = EnumCodec.byName(values, _.toString)

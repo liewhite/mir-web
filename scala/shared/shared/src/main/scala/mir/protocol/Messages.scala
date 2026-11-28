@@ -190,6 +190,11 @@ enum GameCmd:
    * 和服务端此刻算出的不一样（包裹变了）就拒绝，免得收走玩家没看到的东西。
    */
   case RefineWeapon(npc: ActorId, weapon: ItemUid, materials: Set[ItemUid])
+  /**
+   * 修理包裹里或身上穿着的一件装备（#1411，原版 CM_USERREPAIRITEM；价钱客户端按同一套 Repair 规则自己算出来给玩家看，
+   * 服务端按此刻的持久重算、照实收）。
+   */
+  case Repair(npc: ActorId, uid: ItemUid, kind: RepairKind)
 
   // ---- 交易（#1222，原版 CM_DEALTRY / DEALADDITEM / DEALDELITEM / DEALCHGGOLD / DEALEND / DEALCANCEL） ----
   /** 请求和相邻的玩家交易；对方 30 秒内也对我点「交易」就打开交易窗口 */

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{ItemDef, MerchantService}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, Tone}
-import mir.rules.{Charges, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Requirement, Rng, ScrollEffect, Skill, WeaponRefine, BlessOil}
+import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, WeaponRefine, BlessOil}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -56,6 +56,7 @@ object PlayerOps:
     case GameCmd.Deposit(npc, uid, n)   => result(w, p, deposit(w, p, npc, uid, n))
     case GameCmd.Withdraw(npc, uid, n)  => result(w, p, withdraw(w, p, npc, uid, n))
     case GameCmd.RefineWeapon(npc, weapon, materials) => result(w, p, refine(w, p, npc, weapon, materials))
+    case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
     case GameCmd.DealPut(uid, n)        => w.trades.put(p, uid, n)
     case GameCmd.DealTake(uid)          => w.trades.take(p, uid)
@@ -469,6 +470,29 @@ object PlayerOps:
           w.out.notice(p, s"${smith.defn.name}：升级失败，${wpn.name.value}碎了", Tone.Bad)
       w.vitals.recalc(p)
       w.out.checkpoint(p)
+
+  /**
+   * 修理包裹里或身上穿着的一件装备（#1411，规则见 Repair）：按此刻的持久算价钱，金币够就收钱补满持久。
+   * 穿着的修好后重算属性（持久 0 的装备不加属性，修好就又加上了）。
+   */
+  def repair(w: World, p: Player, npc: ActorId, uid: ItemUid, kind: RepairKind): Result =
+    for
+      shop        <- npcFor(w, p, npc, _ => true)
+      (place, it) <- Inventory.carried(p, uid).orElse(p.worn.collectFirst { case (s, it) if it.uid == uid => ItemPlace.Worn(s) -> it })
+                       .toRight("身上没有这件物品")
+      d           <- defOf(w, it)
+      _           <- Repair.refusal(shop.defn, kind, d, it).toLeft(())
+      cost         = Repair.cost(kind, d, it)
+      _           <- Either.cond(p.gold.value >= cost, (), s"金币不够，${kind.label}要 $cost 金币")
+    yield
+      val fixed = Repair.repaired(kind, it)
+      p.gold = p.gold - Gold(cost)
+      put(p, place, Some(fixed))
+      place match
+        case ItemPlace.Worn(_) => w.vitals.recalc(p)
+        case _                 => ()
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"${shop.defn.name}：${d.name.value}${kind.label}好了，花费 $cost 金币，持久 ${Durability.shown(fixed.dura)}/${Durability.shown(fixed.duraMax)}", Tone.Item)
 
   /** 武器碎裂的光效（原版 HumActor.pas DoWeaponBreakEffect：Magic 库 WPEFFECTBASE + 方向×10，5 帧、每帧 120 毫秒） */
   private val WeaponBreakFx = 3750

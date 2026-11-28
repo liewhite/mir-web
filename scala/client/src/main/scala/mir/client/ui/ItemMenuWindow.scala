@@ -45,7 +45,7 @@ final class ItemMenuWindow(ui: ClassicUi) extends Window:
         MenuAction(if it.count > 1 then s"出售（${Pricing.sellUnit(d)}）" else s"出售 ${Pricing.sell(d, 1)} 金币", () => ui.quickSell(it))
       }
       val actions: List[MenuAction] = place match
-        case ItemPlace.Worn(slot) => List(MenuAction("脱下", () => ui.send(GameCmd.Unequip(slot))))
+        case ItemPlace.Worn(slot) => ui.merchant.wornActions(it) :+ MenuAction("脱下", () => ui.send(GameCmd.Unequip(slot)))
         case ItemPlace.Belt(_) =>
           List(MenuAction("使用", () => ui.send(GameCmd.UseItem(it.uid)))) ++ ui.deal.bagActions(it) ++ List(
             MenuAction("放回包裹", () => firstEmpty(m.view.bag).fold(ui.message("包裹满了", Tone.Bad))(i => ui.send(GameCmd.MoveItem(it.uid, ItemPlace.Bag(i)))))

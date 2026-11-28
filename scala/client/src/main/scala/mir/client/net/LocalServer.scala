@@ -67,7 +67,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val strong = if hero then heroOf(base) else base
       val mined  = if miner then minerOf(strong) else strong
       val geared = if gear180 then gear180Of(mined) else mined
-      val data   = startAt.fold(geared)(p => geared.copy(place = p))
+      val worn   = if wornOut then wornOutOf(geared) else geared
+      val data   = startAt.fold(worn)(p => worn.copy(place = p))
       chars :+= CharSummary(id, name, job, sex, data.level) -> data
       deliver(ServerMsg.CharList(chars.map(_._1).toList))
     case SessionCmd.DeleteChar(id) =>
@@ -157,6 +158,21 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     val rest    = gear.filterNot(n => worn.exists(_._2 == n)).flatMap(one)
     val free    = d.bag.indices.filter(d.bag(_).isEmpty)
     d.copy(level = 60, bag = free.zip(rest).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))), worn = d.worn ++ wornMap)
+
+  /**
+   * 地址带 &wornout（#1411，本机看修理用）：新建的角色手拿持久磨光的炼狱、包裹里放一把磨到 20/32 的裁决之杖，10 万金币。
+   * 配 `at=0159,5,11` 生在铁匠铺老板（会特殊修理）身边。
+   */
+  private def wornOut: Boolean = dom.window.location.search.contains("wornout")
+
+  private def wornOutOf(d: CharacterData): CharacterData =
+    def one(n: String, dura: Int) = catalog.item(ItemName(n)).map(it => mir.model.ItemInstance.fresh(uids.next(), it).copy(dura = dura))
+    val free = d.bag.indices.filter(d.bag(_).isEmpty)
+    d.copy(
+      gold = Gold(100_000),
+      worn = d.worn ++ one("炼狱", 0).map(mir.model.EquipSlot.Weapon -> _),
+      bag = free.zip(one("裁决之杖", 20_000).toList).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2)))
+    )
 
   private def enter(data: CharacterData, carried: Carried): Unit =
     world(data.place.map).recoverWith(_ => world(CharacterData.start.map)).foreach { w =>
