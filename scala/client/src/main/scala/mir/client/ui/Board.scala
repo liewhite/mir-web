@@ -315,12 +315,13 @@ final class Board(ui: ClassicUi):
     case m: Look.Monster =>
       ui.catalog.monster(m.kind).map { d =>
         def stats(dc: Span, ac: Span, mac: Span) = s"攻击 ${dc.lo}-${dc.hi}  防御 ${ac.lo}-${ac.hi}  魔防 ${mac.lo}-${mac.hi}"
-        val name = s"${ui.catalog.displayName(d.name).value}  ${d.level} 级"
+        val kind = ui.catalog.displayName(d.name).value
+        val name = s"$kind  ${d.level} 级"
         m.pet match
           case Some(pet) =>
             val resummon = pet.master == me && SpellRules.isSummoned(m.kind)
             TargetCard(
-              s"$name（宝宝）",
+              s"${pet.label(kind)}  ${d.level} 级",
               friend = true,
               stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
             )

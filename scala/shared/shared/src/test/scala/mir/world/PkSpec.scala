@@ -78,7 +78,7 @@ object PkSpec extends ZIOSpecDefault:
       val edge = !s.w.canAttack(a, b) && !s.w.canAttack(b, a)
       s.w.grid.teleportActor(a, Cell(342, 266))
       val pet = put(s.w, "蛤蟆", Cell(343, 266))
-      pet.master = Some(a.id)
+      pet.adopt(a)
       a.pets += pet.id
       assertTrue(
         SafeZone.covers(bichi, Cell(340, 276)), !SafeZone.covers(bichi, Cell(341, 266)),
@@ -131,7 +131,7 @@ object PkSpec extends ZIOSpecDefault:
       val a   = join(s.w, "甲", Cell(30, 30))
       val b   = join(s.w, "乙", Cell(34, 30))
       val pet = put(s.w, "蛤蟆", Cell(31, 30))
-      pet.master = Some(a.id)
+      pet.adopt(a)
       a.pets += pet.id
       val calm = !s.w.isEnemy(pet, b)
       hit(s.w, b, a)
@@ -201,10 +201,10 @@ object PkSpec extends ZIOSpecDefault:
       val b    = join(s.w, "乙", Cell(31, 31))
       val c    = join(s.w, "丙", Cell(40, 40)) // 离得远，半月砍不到
       val petA = put(s.w, "蛤蟆", Cell(29, 31))
-      petA.master = Some(a.id)
+      petA.adopt(a)
       a.pets += petA.id
       val petB = put(s.w, "蛤蟆", Cell(30, 31))
-      petB.master = Some(b.id)
+      petB.adopt(b)
       b.pets += petB.id
       val m = put(s.w, "鸡", Cell(31, 30))
       s.w.vitals.setMaxHp(m, 100_000)
@@ -265,7 +265,7 @@ object PkSpec extends ZIOSpecDefault:
       val red = slain()
       val d   = join(s.w, "丁", Cell(20, 20))
       val pet = put(s.w, "蛤蟆", Cell(21, 20))
-      pet.master = Some(a.id)
+      pet.adopt(a)
       a.pets += pet.id
       hit(s.w, d, a)                          // 丁先打主人，宝宝才去打他
       d.statuses.remove(StatusKind.Brawler)   // 丁不算灰名，宝宝杀他算谋杀
@@ -289,7 +289,7 @@ object PkSpec extends ZIOSpecDefault:
       val b = join(s.w, "乙", Cell(40, 40))
       def tame(name: String, at: Cell) =
         val m = put(s.w, name, at)
-        m.master = Some(a.id)
+        m.adopt(a)
         m.petLevel = 2
         a.pets += m.id
         m

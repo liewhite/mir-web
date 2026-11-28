@@ -979,7 +979,7 @@ object ClientSpec extends ZIOSpecDefault:
       def actor(id: Int, look: Look, at: Cell, dead: Boolean = false) =
         got(ServerMsg.Appear(ActorView(ActorId(id), look, at, Dir.Down, Hp(1), Hp(1), ActionView(ActKind.Stand, Millis(0), 0), dead)))
       def mon(n: String, pet: Option[PetView] = None) = Look.Monster(MonsterName(n), Cover.Open, pet)
-      val pv = PetView(ActorId(1), Span(0, 0), Span(0, 0), Span(0, 0))
+      val pv = PetView(ActorId(1), "我", Span(0, 0), Span(0, 0), Span(0, 0))
       def enter() = got(ServerMsg.EnterMap(ActorId(1), MapId("0"), Cell(10, 10), Dir.Down, Millis(0)))
       enter()
       actor(1, Look.Human("我", Job.Warrior, Sex.Male, 0, None, None), Cell(10, 10))

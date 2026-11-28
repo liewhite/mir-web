@@ -52,8 +52,11 @@ enum Look:
 /**
  * 宝宝（召唤的或诱惑来的）：主人和此刻实际的攻击、防御、魔防（#1232）。召唤的按主人现在的技能等级和道术放大过（#1406），
  * 和怪物表的原值不同，所以要服务端发；变了（如加了防御类法术）随外观变化一起更新。
+ * masterName 是主人的角色名：头顶和锁定卡显示「怪名(主人名)」（#1409）。
  */
-final case class PetView(master: ActorId, dc: Span, ac: Span, mac: Span)
+final case class PetView(master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span):
+  /** 显示的名字：怪名后面括号带主人名，不加空格（原版 TBaseObject.GetShowName：Result + '(' + m_Master.m_sCharName + ')'） */
+  def label(kind: String): String = s"$kind($masterName)"
 
 object PetView:
   given JsonCodec[PetView] = DeriveJsonCodec.gen
