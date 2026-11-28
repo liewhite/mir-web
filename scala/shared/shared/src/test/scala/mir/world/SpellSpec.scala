@@ -113,14 +113,14 @@ object SpellSpec extends ZIOSpecDefault:
           SpellRules.tameChance(0, TameTarget(1500, TameKind.Ordinary)) > 0.005
         )
       },
-      test("诱惑之光能收哪些（#1414）：1500 血及以下都行含不死系、不看等级；boss、练功师、宝箱、稻草人、动物不行") {
+      test("诱惑之光能收哪些（#1414、#1416）：2000 血及以下都行含不死系、不看等级；boss、练功师、宝箱、稻草人、动物不行") {
         def mon(name: String) = catalog.monster(MonsterName(name)).get
         def b(name: String)   = SpellRules.tameBlocker(TameTarget.of(mon(name), mon(name).hp))
         assertTrue(
           // 不死系 1200 血（白野猪等）也能收
           SpellRules.tameBlocker(TameTarget(1200, TameKind.Ordinary)).isEmpty,
-          SpellRules.tameBlocker(TameTarget(1500, TameKind.Ordinary)).isEmpty,
-          SpellRules.tameBlocker(TameTarget(1501, TameKind.Ordinary)).contains("1500 血以上的怪不能诱惑"),
+          SpellRules.tameBlocker(TameTarget(2000, TameKind.Ordinary)).isEmpty,
+          SpellRules.tameBlocker(TameTarget(2001, TameKind.Ordinary)).contains("2000 血以上的怪不能诱惑"),
           mon("触龙神").hp <= 1500 && b("触龙神").isDefined, // boss 血不多也不行
           b("沃玛教主1").isDefined,
           b("暗之牛魔王").isDefined,
@@ -128,9 +128,11 @@ object SpellSpec extends ZIOSpecDefault:
           b("宝箱").isDefined,
           b("稻草人").isDefined,
           b("鸡").isDefined,
-          // 鹰卫 2000 血也能收（#1416），收服概率照血量算
-          mon("鹰卫").hp > 1500 && b("鹰卫").isEmpty,
-          SpellRules.tameChance(3, TameTarget.of(mon("鹰卫"), mon("鹰卫").hp)) < SpellRules.tameChance(3, TameTarget(1500, TameKind.Ordinary)),
+          // 2000 血的鹰卫、血巨人、圣域普通怪能收（#1416），圣域 boss 不行
+          b("鹰卫").isEmpty,
+          b("血巨人0").isEmpty,
+          b("圣域将军").isEmpty,
+          b("圣域教主").isDefined,
           // 高等级低血量：原版挡的高级怪，现在只要血够少就能收
           mon("白野猪").level >= 50 && mon("白野猪").undead != 0 && b("白野猪").isEmpty,
           mon("血僵尸0").level > 60 && b("血僵尸0").isEmpty,
