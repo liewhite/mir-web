@@ -23,7 +23,7 @@ object GameDataSpec extends ZIOSpecDefault:
         d.items.size == 264 + 42 + 20, // + 1.80 新装备补充表（#1312）+ 荣誉勋章 20 种（#1332）
         d.monsters.size == 188 + 7 + 2 + 33 + 1, // + 暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域怪（#1332）、白虎（#1336，召唤的，没有爆率表）
         d.drops.size == 188 + 7 + 2 + 33, // + 魔龙怪爆率（#1314）、暗之魔龙教主、暗之赤月恶魔、圣域怪
-        d.drops.values.map(_.size).sum == 6833 + 309 + 69 * 2 + 195 + 210, // + 魔龙 7 种 + 暗之魔龙教主、暗之赤月恶魔（各同教主 69 行）+ 普通腰带靴子接在老怪后面的 + 圣域
+        d.drops.values.map(_.size).sum == 6833 + 309 + 22 * 3 + 69 * 2 + 195 + 210, // + 魔龙 7 种（低级三种各加沃玛档 22 行，#1413） + 暗之魔龙教主、暗之赤月恶魔（各同教主 69 行）+ 普通腰带靴子接在老怪后面的 + 圣域
         d.displayNames.size == 66,
         d.skills.size == 33,
         d.exp.size == 47,
@@ -144,10 +144,11 @@ object GameDataSpec extends ZIOSpecDefault:
       def tierSize(t: GearTier) = GearTiers.all.count(_._2 == t)
       val belts = Set("布鞋", "兽皮腰带", "鹿皮靴", "铁腰带", "紫绸靴", "青铜腰带", "钢铁腰带")
       assertTrue(
-        // 心灵手镯 #1314 时算祖玛档放进了低级魔龙怪的爆率，#1398 改算沃玛档但掉落没动
-        List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall(m =>
-          catalog.data.drops(MonsterName(m)).filterNot(_.item.value == "心灵手镯").flatMap(r => GearTiers.of(r.item)).toSet == Set(GearTier.Zuma)
-        ),
+        // 低级魔龙怪掉整档祖玛和沃玛（#1314、#1413）
+        List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall { m =>
+          val gear = catalog.data.drops(MonsterName(m)).flatMap(r => GearTiers.of(r.item).map(_ -> r.item)).groupMap(_._1)(_._2)
+          gear.keySet == Set(GearTier.Zuma, GearTier.Woma) && gear.forall((t, items) => items.toSet.size == tierSize(t))
+        },
         List("魔龙力士", "魔龙战将", "魔龙巨蛾").forall(tiers(_) == Set(GearTier.Redmoon, GearTier.Thunder)),
         lord.keySet == Set(GearTier.Thunder, GearTier.Ultimate),
         lord(GearTier.Thunder).toSet.size == tierSize(GearTier.Thunder),
