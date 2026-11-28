@@ -187,7 +187,7 @@ deploy/jvm/deploy.sh
 
 1. 本机打 jar 和客户端，传到服务器上一个新的版本目录 `/opt/mir176/releases/<时间>-<提交>/`（`mir176.jar`、`web/`），素材 `public/assets/` 到 `/opt/mir176/public/assets/`（各版本共用）；这时旧服照常在跑。
 2. 在线备份数据库到 `DATA_DIR/backup/predeploy-<时间>.db`（留 10 份，服务器要装 `sqlite3`）。
-3. **试启动**：用这份备份的副本、另一个端口（`MIR_TRIAL_PORT`，默认 18177，只听 127.0.0.1）、限内存的临时 systemd 单元把新版跑起来：先 `check`（全部角色存档解得开），再开服等 `/healthz`，再 `smoke`（注册一次性账号、建角色、进图）。任何一步不过就中止，旧服没停过。试启动退出时顺便生成类缓存 `mir176.jsa`（加快之后的开服）。
+3. **试启动**：用这份备份的副本、另一个端口（`MIR_TRIAL_PORT`，默认 18177，只听 127.0.0.1）、限内存的临时 systemd 单元把新版跑起来：先 `check`（全部角色存档解得开），再开服等 `/healthz`，再 `smoke`（注册一次性账号、建角色、进图）。任何一步不过就中止，旧服没停过。试启动退出时顺便生成类缓存 `mir176.jsa`（加快之后的开服）。服务器日志里有人在线（或查不到人数）时，试启动自动改在本机跑（把备份拉到本机临时目录，不在服务器上多起一个 JVM 挤线上服）；`MIR_TRIAL_AT=server|local` 可指定。
 4. 装 systemd 单元 [`deploy/jvm/mir176.service`](deploy/jvm/mir176.service)，停旧服 → 软链 `/opt/mir176/current` 指向新版本 → 开服；60 秒内健康检查不过就自动切回上一版。版本目录留最近 3 个。
 5. 核对服务器上的 jar 和本机一致。
 
