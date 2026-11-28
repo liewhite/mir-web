@@ -8,6 +8,8 @@
 #   MIR_TRIAL_AT=local deploy/jvm/deploy.sh
 #                                    服务器内存紧、在旁边试启动会挤线上时用（#1378）：同样上传、备份线上库，
 #                                    但试启动改在本机跑（线上库的备份拉到本机临时目录，试完删掉）；不生成类缓存，新版开服慢几秒
+#                                    不给 MIR_TRIAL_AT 时部署自动选：日志里在线 0 人才在服务器上试，有人或查不到就在本机试
+#                                    （用户 11-28 #1416：49 人在线时在服务器上试启动，可用内存压到 1011MB，余量太薄）；--trial 默认在服务器上
 #
 # 只动 mir176 自己的东西：/opt/mir176、/etc/mir176.env、/etc/systemd/system/mir176.service、/var/lib/mir176，
 # 试启动时临时用 systemd 单元 mir176-trial（及 -check、-smoke）、端口 MIR_TRIAL_PORT（默认 18177，只听 127.0.0.1）、/run/mir176-trial.env。
@@ -36,8 +38,8 @@ JRE=deploy/jvm/jre.tar.gz
 JAR=scala/server/target/scala-3.10.1/mir176.jar
 MODE=${1:-deploy}
 case $MODE in deploy|--dry-run|--trial|--rollback) ;; *) echo "用法：$0 [--dry-run | --trial | --rollback]"; exit 2 ;; esac
-TRIAL_AT=${MIR_TRIAL_AT:-server}   # 试启动在哪跑：server（服务器上、线上库副本）| local（本机、拉下来的线上库副本，#1378）
-case $TRIAL_AT in server|local) ;; *) echo "MIR_TRIAL_AT 只能是 server 或 local"; exit 2 ;; esac
+TRIAL_AT=${MIR_TRIAL_AT:-auto}   # 试启动在哪跑：server（服务器上、线上库副本）| local（本机、拉下来的线上库副本，#1378）| auto（看在线人数，见试启动前）
+case $TRIAL_AT in auto|server|local) ;; *) echo "MIR_TRIAL_AT 只能是 auto、server 或 local"; exit 2 ;; esac
 
 # 服务器上的公共函数：切版本、等健康检查、留备份。部署和回滚都用。
 REMOTE_LIB=$(cat <<'LIB'
@@ -183,6 +185,15 @@ local_trial() {
   echo "试启动通过"
 }
 
+# 有人在线就不在服务器上多起 JVM（用户 11-28 #1416）：在线人数取日志里最后一行「上线/下线 … 在线 N 人」，查不到按有人算。
+if [[ $TRIAL_AT == auto ]]; then
+  if [[ $MODE == --trial ]]; then TRIAL_AT=server
+  else
+    online=$(ssh $H "sudo journalctl -u mir176 --since -1d --no-pager | grep -E '上线|下线' | tail -1" 2>/dev/null | grep -oE '在线 [0-9]+ 人' | grep -oE '[0-9]+' || true)
+    if [[ ${online} == 0 ]]; then TRIAL_AT=server; echo "在线 0 人：在服务器上试启动"
+    else TRIAL_AT=local; echo "在线 ${online:-人数未核实}：在本机试启动（有人在线不在服务器上多起 JVM）"; fi
+  fi
+fi
 if [[ $TRIAL_AT == local ]]; then
 echo "== 本机试启动新版（线上库的副本）"
 local_trial
