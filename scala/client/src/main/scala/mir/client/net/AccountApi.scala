@@ -16,8 +16,11 @@ object AccountApi:
     case Says(text: String)
     case FromServer
 
+  /** 5xx（服务端正在换版）不算没登录，交出 HttpStatus 让调用方重试，免得已登录的人被带到登录画面。 */
   def loggedIn(): Future[Boolean] =
-    dom.fetch("api/me", init(dom.HttpMethod.GET, None)).toFuture.map(_.ok)
+    dom.fetch("api/me", init(dom.HttpMethod.GET, None)).toFuture.flatMap { r =>
+      if r.status >= 500 then Future.failed(HttpStatus("api/me", r.status)) else Future.successful(r.ok)
+    }
 
   /** 退出账号：服务端清会话 cookie。 */
   def logout(): Future[Unit] =

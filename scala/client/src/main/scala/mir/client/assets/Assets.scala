@@ -1,5 +1,6 @@
 package mir.client.assets
 
+import mir.client.net.HttpStatus
 import mir.core.MapId
 import org.scalajs.dom
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
@@ -100,7 +101,7 @@ object Assets:
     def attempt(i: Int): Future[A] =
       dom.fetch(u).toFuture.flatMap { r =>
         if r.status == 404 then Future.failed(Missing(u))
-        else if !r.ok then Future.failed(Exception(s"$u ${r.status}"))
+        else if !r.ok then Future.failed(HttpStatus(u, r.status))
         else read(r).toFuture
       }.recoverWith {
         case m: Missing                => Future.failed(m)
