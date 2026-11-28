@@ -144,7 +144,10 @@ object GameDataSpec extends ZIOSpecDefault:
       def tierSize(t: GearTier) = GearTiers.all.count(_._2 == t)
       val belts = Set("布鞋", "兽皮腰带", "鹿皮靴", "铁腰带", "紫绸靴", "青铜腰带", "钢铁腰带")
       assertTrue(
-        List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall(tiers(_) == Set(GearTier.Zuma)),
+        // 心灵手镯 #1314 时算祖玛档放进了低级魔龙怪的爆率，#1398 改算沃玛档但掉落没动
+        List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall(m =>
+          catalog.data.drops(MonsterName(m)).filterNot(_.item.value == "心灵手镯").flatMap(r => GearTiers.of(r.item)).toSet == Set(GearTier.Zuma)
+        ),
         List("魔龙力士", "魔龙战将", "魔龙巨蛾").forall(tiers(_) == Set(GearTier.Redmoon, GearTier.Thunder)),
         lord.keySet == Set(GearTier.Thunder, GearTier.Ultimate),
         lord(GearTier.Thunder).toSet.size == tierSize(GearTier.Thunder),
