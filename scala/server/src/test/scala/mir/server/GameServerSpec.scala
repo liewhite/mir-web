@@ -25,6 +25,7 @@ object GameServerSpec extends ZIOSpecDefault:
 
   /** 记下发来的消息和是否被关的连接。 */
   private final class FakeLink(val id: LinkId, val account: Account) extends Link:
+    val remote = "203.0.113.9"
     val got    = mutable.ArrayBuffer.empty[ServerMsg]
     var farewell = Option.empty[Farewell]
     def closed: Boolean            = farewell.isDefined
@@ -51,12 +52,14 @@ object GameServerSpec extends ZIOSpecDefault:
     def say(l: Link, cmd: ClientCmd): Unit = { game.post(LinkEvent.Received(l, cmd)); game.step() }
 
   def spec = suite("游戏主循环")(
-    test("页面报来的网络统计和断线经过写成一行日志（#1401），断线按关闭码、后台、卡住判断原因；deploy/jvm/netstats.py 按这些例句解析") {
+    test("页面报来的网络统计和断线经过写成一行日志（#1401；#1418「上线」带来源 IP），断线按关闭码、后台、卡住判断原因；deploy/jvm/netstats.py 按这些例句解析") {
       def rejoin(hidden: Long, stall: Long, atDrop: Boolean, code: Int): NetReport.Rejoined = NetReport.Rejoined(34_200L, hidden, stall, atDrop, 3_100L, code)
       val minute = NetLog.line("bob", Some("阿狸"), Device.Phone, NetReport.Minute(60_000L, Some(RttStats(12, 85L, 240L, 1_200L)), 1, 2, 1_400L, 0L))
       val empty  = NetLog.line("bob", None, Device.Desktop, NetReport.Minute(59_800L, None, 0, 0, 0L, 59_800L))
       val lost   = NetLog.line("bob", Some("阿狸"), Device.Phone, rejoin(0L, 0L, atDrop = false, 1006))
       assertTrue(
+        NetLog.joined("阿狸", "bob", Some(Device.Phone), "203.0.113.9", 42) == "上线 阿狸（bob），手机，来自 203.0.113.9，在线 42 人",
+        NetLog.joined("阿狸", "bob", None, "", 1) == "上线 阿狸（bob），在线 1 人",
         minute == "网络统计 阿狸（bob）：手机，往返 中位 85 毫秒、九成 240、最慢 1200（12 次），没回应 1 次；卡住 2 次、最长 1.4 秒；后台 0.0 秒；统计 60.0 秒",
         empty == "网络统计 bob：电脑，往返 无样本，没回应 0 次；卡住 0 次、最长 0.0 秒；后台 59.8 秒；统计 59.8 秒",
         lost == "断线经过 阿狸（bob）：手机，断前 34.2 秒没收到消息（其间后台 0.0 秒、最长卡住 0.0 秒），发现断开时在前台，断开 3.1 秒后连上，关闭码 1006，判断：网络",
