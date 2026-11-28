@@ -4,7 +4,7 @@ import mir.client.assets.{Assets, SpriteStore}
 import mir.client.audio.Audio
 import mir.client.game.{ClientEnv, Controller, Freshness, GameClient, LoadTimer, LoginForm}
 import mir.client.input.{Input, Joystick}
-import mir.client.net.{AccountApi, LocalServer, NetWatch, WsTransport}
+import mir.client.net.{AccountApi, LocalServer, NetWatch, Retry, WsTransport}
 import mir.client.render.{Renderer, ViewOptions}
 import mir.client.ui.{ClassicUi, Gfx, Insets, Lobby, UiEnv, Viewport}
 import mir.core.*
@@ -42,15 +42,24 @@ object Main:
         form    <- if local then Future.successful(None) else Lobby.ensureLogin()
         loggedIn = dom.window.performance.now()
         _        = Lobby.status("读取游戏数据…")
-        assets  <- Assets.load()
-        text    <- assets.text("data/game.json")
-        catalog <- Catalog.decode(text).fold(e => Future.failed(Exception(s"游戏数据有误：$e")), Future.successful)
+        data    <- Retry.onNetwork(Lobby.retrying)(() => loadData())
+        (assets, text, catalog) = data
         audio   <- Audio.load(assets)
       yield start(catalog, Release.of(text), assets, audio, local, form, loggedIn)
+    // 自动重试过程中的失败不上报，只报最终失败（#1422）
     boot.failed.foreach { e =>
       ErrorReport.caught("启动", e)
-      Lobby.status(s"出错了：${e.getMessage}")
+      if Retry.transient(e) then Lobby.bootFailed("网络不通，自动重试也没连上。检查网络后点「重新加载」", offerReload = true)
+      else Lobby.bootFailed(s"出错了：${e.getMessage}", offerReload = false)
     }
+
+  /** 素材版本、游戏数据（原文和解好的）；数据有误不是网络问题，重试也没用 */
+  private def loadData(): Future[(Assets, String, Catalog)] =
+    for
+      assets  <- Assets.load()
+      text    <- assets.text("data/game.json")
+      catalog <- Catalog.decode(text).fold(e => Future.failed(Exception(s"游戏数据有误：$e")), Future.successful)
+    yield (assets, text, catalog)
 
   /**
    * mine：页面自己的版本（本脚本的提交、通讯格式 + 读到的游戏数据），和服务端的比（#1289）；

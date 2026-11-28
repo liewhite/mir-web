@@ -15,6 +15,7 @@ button:active { filter: brightness(1.3); }
   background: radial-gradient(#2a1d10, #000); z-index: 50; }
 #loading .box { width: min(360px, 92vw); text-align: center; }
 #loading h1 { font-size: 28px; letter-spacing: 4px; color: #ffcf6b; text-shadow: 0 0 12px #a0520e; }
+#loading #reload { margin-top: 16px; padding: 8px 24px; font-size: 16px; }
 /* 登录框上的输入框：位置大小由 LoginScene 按画面缩放设，外观照原版（黑底白字无边框） */
 #login input { position: fixed; z-index: 20; margin: 0; padding: 0 3px; border: none; border-radius: 0; outline: none;
   background: #000; color: #fff; font-family: "SimSun", "宋体", "Songti SC", "PingFang SC", serif; line-height: 1;
