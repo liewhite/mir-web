@@ -19,10 +19,8 @@ final class Bots(w: World):
     var respawnAt: Millis          = Millis.zero
     var corpseGoneAt: Option[Millis] = None
 
-  private val squads: Vector[Squad] =
-    BotSquads.slots(w.mapId).groupBy(s => (s.tier.tier, s.squad)).keys.toVector.sortBy((t, n) => (t.ordinal, n)).map(Squad(_, _))
-  private val seats: Vector[Seat] =
-    BotSquads.slots(w.mapId).toVector.map(s => Seat(s, squads.find(q => q.tier == s.tier.tier && q.index == s.squad).get))
+  private val squads = mutable.ArrayBuffer.empty[Squad]
+  private val seats  = mutable.ArrayBuffer.empty[Seat]
   private val byBot = mutable.Map.empty[ActorId, Seat]
 
   /** 人机在想什么（BotAi 用） */
@@ -39,15 +37,22 @@ final class Bots(w: World):
   /** 人机不进的格子（保护区再外加一个技能射程） */
   private[world] def keepsOut(c: Cell): Boolean = fromDoor(c) <= BotSquads.DoorKeepOut
 
-  /** 开图：每组挑一块离落点远、彼此分开的地盘，三个人刷在那里。 */
-  private[world] def open(): Unit =
-    squads.foreach { q =>
-      val taken = squads.flatMap(_.home)
+  /** 开图：放上这张图的人机位（BotSquads.slots）。 */
+  private[world] def open(): Unit = deploy(BotSquads.slots(w.mapId))
+
+  /** 放一批人机位：每组挑一块离落点远、和已有各组分开的地盘，组里的人刷在那里。 */
+  private[world] def deploy(slots: List[BotSquads.Slot]): Unit =
+    val fresh = slots.groupBy(s => (s.tier.tier, s.squad)).keys.toVector.sortBy((t, n) => (t.ordinal, n)).map(Squad(_, _))
+    fresh.foreach { q =>
+      val taken = (squads ++ fresh).flatMap(_.home)
       val candidates = Iterator.continually(randomCell()).take(200).flatten.toVector
       val far = candidates.filter(fromDoor(_) >= BotSquads.HomeMinFromDoor)
       q.home = (if far.nonEmpty then far else candidates).maxByOption(c => taken.map(_.chebyshev(c)).minOption.getOrElse(0))
     }
-    seats.foreach(s => s.squad.home.orElse(randomCell()).foreach(spawn(s, _)))
+    squads ++= fresh
+    val added = slots.map(s => Seat(s, fresh.find(q => q.tier == s.tier.tier && q.index == s.squad).get))
+    seats ++= added
+    added.foreach(s => s.squad.home.orElse(randomCell()).foreach(spawn(s, _)))
 
   /** 每次 tick：尸体到点清掉（连它的宝宝），空位到点在图上随机一处重刷。 */
   private[world] def run(): Unit = seats.foreach { s =>
@@ -67,7 +72,7 @@ final class Bots(w: World):
 
   /** 同组活着、在图上的人机（含自己） */
   private def mates(q: Squad): Vector[Player] =
-    seats.filter(_.squad eq q).flatMap(_.bot).filter(b => !b.dead && w.present(b))
+    seats.iterator.filter(_.squad eq q).flatMap(_.bot).filter(b => !b.dead && w.present(b)).toVector
 
   /** 本图人机的组（测试、BotAi 看） */
   private[world] def squadOf(p: Player): Option[Squad] = byBot.get(p.id).map(_.squad)
