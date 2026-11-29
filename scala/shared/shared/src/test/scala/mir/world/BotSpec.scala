@@ -16,8 +16,11 @@ object BotSpec extends ZIOSpecDefault:
   private val hall  = MapDef(BotSquads.map, "D2079", "牛魔寺庙大厅测试", Set.empty, 100, 100)
   private val other = MapDef(MapId("T"), "T", "测试", Set.empty, 100, 100)
 
+  /** 大厅现在不开人机（BotSquads.HallOpen，#1441），测试照大厅那套人机位手动放上 */
   private def world(map: MapDef = hall, seed: Long = 7): World =
-    World(catalog, map, Terrain.open(map.width, map.height), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
+    val w = World(catalog, map, Terrain.open(map.width, map.height), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
+    if map.id == BotSquads.map then w.bots.deploy(BotSquads.hallSlots)
+    w
 
   private def run(w: World, ms: Long): Unit = (0L until ms by 50L).foreach { _ =>
     w.tick(w.now + 50)
@@ -56,7 +59,11 @@ object BotSpec extends ZIOSpecDefault:
       val supplies = BotSquads.tiers.flatMap(t => Job.values.toList.flatMap(BotSquads.supplies(t, _))).map(_._1).distinct.filter(catalog.item(_).isEmpty)
       assertTrue(wrong.isEmpty, supplies.isEmpty)
     },
-    test("开图刷出 33 个人机（11 组），名字不重；别的图没有；人机不算真人玩家") {
+    test("大厅现在不开人机（#1441）：开图不刷") {
+      val w = World(catalog, hall, Terrain.open(100, 100), Rng.seeded(7), UidSource.counter(1_000_000), Millis(0))
+      assertTrue(bots(w).isEmpty, !BotSquads.HallOpen)
+    },
+    test("大厅那套人机位放上去是 33 个人机（11 组），名字不重；别的图没有；人机不算真人玩家") {
       val w  = world()
       val bs = bots(w)
       val tiers = bs.groupBy(_.charName.take(2)).view.mapValues(_.size).toMap

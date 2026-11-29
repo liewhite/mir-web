@@ -73,13 +73,22 @@ object BotSquads:
     def name: String = s"${tier.tier.label}${job.label}·${squad + 1}"
 
   /** 这张图上的全部人机位，按档位、组、职业排好 */
-  def slots(m: MapId): List[Slot] =
-    if m != map then Nil
-    else for
+  /** 大厅的全部人机位，按档位、组、职业排好 */
+  val hallSlots: List[Slot] =
+    for
       t   <- tiers
       sq  <- (0 until t.squads).toList
       job <- squadJobs
     yield Slot(t, sq, job)
+
+  /**
+   * 大厅开不开人机：11-29 16:33 上线后人机堵门，用户 17:10 定撤掉大厅人机、人机只用在攻沙巴克（#1441），所以关着。
+   * 人机本身（打法、装备、掉落、门口缓冲区）都留着，攻沙巴克接着用。
+   */
+  val HallOpen: Boolean = false
+
+  /** 开图时这张图刷的人机位 */
+  def slots(m: MapId): List[Slot] = if HallOpen && m == map then hallSlots else Nil
 
   private def n(s: String): ItemName = ItemName(s)
 
