@@ -90,8 +90,8 @@ object MonsterAi:
       if seeks && (kept.isEmpty || searchDue(w, m, b.retarget)) then
         m.lastSearch = w.now
         val range = if m.isGuard then 6 else if master.isDefined then 8 else b.strike match
-          case Strike.Area(r, _) => r
-          case _                 => 7
+          case Strike.Area(r, _, _) => r
+          case _                    => 7
         w.hostility.nearestEnemy(m, range)
       else None
     val target = found.orElse(kept)
@@ -296,12 +296,13 @@ object MonsterAi:
             val pw  = power(w, m)
             (1 to 8).flatMap(k => w.occupants(m.cell.step(dir, k))).distinctBy(_.id).foreach(magical(w, m, _, pw): Unit)
           true
-      case Strike.Area(range, poison) =>
+      case Strike.Area(range, poison, mark) =>
         if d < range && ready(w, m) then
           swing(w, m, Some(t))
           val pw    = power(w, m)
           val delay = if poison then 600 else 200
           w.actorsNow.filter(a => w.isEnemy(m, a) && m.cell.chebyshev(a.cell) < range).foreach { a =>
+            mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(a.cell), blend = false))
             w.afterOn(a, delay) { a =>
               if magical(w, m, a, pw).connected && poison && !a.dead && rng.random(4) == 0 then
                 if rng.random(3) != 0 then poisonGreen(w, a, m, 60_000, 3) else paralyze(w, a, 5000)

@@ -23,6 +23,8 @@ object SpellSpec extends ZIOSpecDefault:
     var notices = Vector.empty[String]
     /** 收到的特效（图库、起始帧） */
     var effects = Vector.empty[(String, Int)]
+    /** 收到的特效全文 */
+    var effectViews = Vector.empty[EffectView]
     var me: Option[ActorId] = None
 
     def flush(): Unit =
@@ -32,6 +34,7 @@ object SpellSpec extends ZIOSpecDefault:
         view = view.applyAll(got)
         notices ++= got.collect { case ServerMsg.Notice(t, _) => t; case ServerMsg.Refused(t) => t }
         effects ++= got.collect { case ServerMsg.Effect(e) => (e.lib, e.start) }
+        effectViews ++= got.collect { case ServerMsg.Effect(e) => e }
       }
 
     def run(ms: Int): Unit = (0 until ms by 50).foreach { _ =>
@@ -615,6 +618,36 @@ object SpellSpec extends ZIOSpecDefault:
           aside.hp == 100_000,
           !near.statuses.has(StatusKind.GreenPoison) && !far.statuses.has(StatusKind.GreenPoison),
           s.effects.contains(("mon18", 821 + 10 * Dir.Right.code))
+        )
+      },
+      test("赤月恶魔、暗之赤月恶魔、千年树妖出手（#1435，原版同一种 TBigHeartMonster）：每个挨打的人（玩家、宝宝）脚下各冒一次 Mon14 410 起 6 帧、每帧 120ms 的地钉；触龙神没有") {
+        /** 放一只这种怪打一个玩家和一只宝宝，返回地钉特效、它们落在哪些格、应落在哪些格 */
+        def spikesOf(name: String) =
+          val s = sim()
+          val p = caster(s, Job.Taoist, List(17), charm = true)
+          s.cast(p, 17, None, p.cell); s.run(3000)
+          val pet = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+          s.w.grid.teleportActor(pet, Cell(26, 30))
+          freeze(pet)
+          s.effectViews = Vector.empty
+          put(s, name, Cell(30, 36))
+          s.run(3000)
+          val spikes = s.effectViews.filter(e => e.lib == "mon14" && e.start == 410)
+          val cells  = spikes.map { e => e.at match { case Anchor.OnCell(c) => c; case Anchor.OnActor(_) => Cell(-1, -1) } }.toSet
+          (spikes, cells, Set(p.cell, pet.cell))
+        val results = List("赤月恶魔", "暗之赤月恶魔", "千年树妖").map(n => n -> spikesOf(n))
+
+        val s2 = sim()
+        val p2 = caster(s2, Job.Taoist, Nil)
+        noRegen(p2)
+        put(s2, "触龙神", Cell(32, 30))
+        s2.run(16_000) // 刚刷出埋着，10 秒后才钻得出、钻出 3 秒才出手
+        assertTrue(
+          results.forall { case (_, (spikes, cells, want)) =>
+            spikes.nonEmpty && spikes.forall(e => e.frames == 6 && e.frameTime == 120 && !e.blend) && cells == want
+          },
+          p2.hp < 100_000,
+          !s2.effects.exists(_._1 == "mon14")
         )
       },
       test("神兽1 连续 60 秒没仗打就钻下去变回小神兽，血按比例、身板按神兽底数") {
