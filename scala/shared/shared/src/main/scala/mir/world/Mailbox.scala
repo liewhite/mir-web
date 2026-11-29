@@ -25,8 +25,9 @@ final class Mailbox(w: World):
   private val saves    = mutable.LinkedHashSet.empty[ActorId]
   private val events   = mutable.ArrayBuffer.empty[Chronicle]
 
+  /** 发给某个玩家；人机（#1440）没有连接，给它的不攒 */
   private[world] def tell(p: Player, msg: ServerMsg): Unit =
-    personal.getOrElseUpdate(p.id, mutable.ArrayBuffer.empty) += msg
+    if !p.isBot then personal.getOrElseUpdate(p.id, mutable.ArrayBuffer.empty) += msg
 
   private[world] def notice(p: Player, text: String, tone: Tone): Unit = tell(p, ServerMsg.Notice(text, tone))
   private[world] def refuse(p: Player, why: String): Unit            = tell(p, ServerMsg.Refused(why))
@@ -55,7 +56,7 @@ final class Mailbox(w: World):
    * 这个玩家要立刻存档（升级、交易成交）：交易双方在同一步里存，免得服务端中途崩溃时一方的存档是交易前、
    * 另一方是交易后（东西变成两份或没了）。
    */
-  private[world] def checkpoint(p: Player): Unit = saves += p.id
+  private[world] def checkpoint(p: Player): Unit = if !p.isBot then saves += p.id // 人机不存档
 
   /** 写进服务端日志的事（#1277） */
   private[world] def chronicle(e: Chronicle): Unit = events += e

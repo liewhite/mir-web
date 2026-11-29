@@ -1,0 +1,184 @@
+package mir.world
+
+import mir.core.*
+import mir.data.*
+import mir.model.*
+import mir.rules.{BotSquads, Pk, Rng}
+import mir.terrain.Terrain
+import mir.testkit.TestFiles
+import zio.test.*
+
+/** 人机（#1440）：牛魔寺庙大厅刷 33 个人机、主动打人、只盯人不打宝宝、杀它给经验掉身上装备不算 PK、10 分钟重刷；诱惑宝宝进不了这张图。 */
+object BotSpec extends ZIOSpecDefault:
+  private lazy val catalog: Catalog =
+    Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
+
+  private val hall  = MapDef(BotSquads.map, "D2079", "牛魔寺庙大厅测试", Set.empty, 100, 100)
+  private val other = MapDef(MapId("T"), "T", "测试", Set.empty, 100, 100)
+
+  private def world(map: MapDef = hall, seed: Long = 7): World =
+    World(catalog, map, Terrain.open(map.width, map.height), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
+
+  private def run(w: World, ms: Long): Unit = (0L until ms by 50L).foreach { _ =>
+    w.tick(w.now + 50)
+    w.flush(): Unit
+  }
+
+  private def join(w: World, name: String, at: Cell, job: Job = Job.Warrior, hp: Int = 100_000): Player =
+    val d = CharacterData.newbie(catalog, name, job, Sex.Male, UidSource.counter(name.hashCode.abs.toLong * 1000))
+    val p = w.player(w.join(d.copy(place = Place(w.mapId, at)))).get
+    p.stats = p.stats.copy(maxHp = hp)
+    p.hp = hp
+    p.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+    p
+
+  private def bots(w: World): Vector[Player] = w.characters.filter(_.isBot)
+
+  /** 把除了 keep 以外的人机挪到地图另一角，测试只和 keep 打交道 */
+  private def isolate(w: World, keep: Player): Unit =
+    bots(w).filterNot(_ eq keep).zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(2 + i % 30, 95 - i / 30)))
+
+  private def clearMonsters(w: World): Unit =
+    w.monsters.filter(_.master.isEmpty).foreach(w.remove)
+
+  def spec = suite("人机（#1440）")(
+    test("装备表里的东西都在数据表里，且穿在对的位置上") {
+      val wrong = for
+        t    <- BotSquads.tiers
+        job  <- Job.values.toList
+        sex  <- Sex.values.toList
+        (slot, name) <- BotSquads.outfit(t.tier, job, sex).toList
+        bad = catalog.item(name) match
+          case None    => Some(s"$name 不在数据表")
+          case Some(d) => Option.when(!mir.rules.ItemKind.slots(mir.rules.ItemKind.of(d)).contains(slot))(s"$name 不能穿在 $slot")
+        if bad.isDefined
+      yield bad.get
+      val supplies = BotSquads.tiers.flatMap(t => Job.values.toList.flatMap(BotSquads.supplies(t, _))).map(_._1).distinct.filter(catalog.item(_).isEmpty)
+      assertTrue(wrong.isEmpty, supplies.isEmpty)
+    },
+    test("开图刷出 33 个人机（11 组），名字不重；别的图没有；人机不算真人玩家") {
+      val w  = world()
+      val bs = bots(w)
+      val tiers = bs.groupBy(_.charName.take(2)).view.mapValues(_.size).toMap
+      val o  = world(other)
+      assertTrue(
+        bs.size == 33, bs.map(_.charName).distinct.size == 33,
+        tiers == Map("沃玛" -> 12, "祖玛" -> 9, "赤月" -> 6, "雷霆" -> 3, "终极" -> 3),
+        bs.forall(b => b.worn.contains(EquipSlot.Weapon) && b.worn.contains(EquipSlot.Dress) && b.hp == b.maxHp),
+        w.players.isEmpty, !w.hasPlayers, bots(o).isEmpty
+      )
+    },
+    test("玩家走近，人机组一起来打他：打出血，不算 PK、不变灰") {
+      val w = world()
+      clearMonsters(w)
+      val p = join(w, "勇士", Cell(50, 50))
+      val squad = bots(w).filter(_.charName.startsWith("沃玛")).take(3)
+      squad.zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(55 + i, 50)))
+      bots(w).filterNot(squad.contains).zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(2 + i % 30, 95 - i / 30)))
+      run(w, 8000)
+      val focus = squad.flatMap(b => w.bots.squadOf(b)).flatMap(_.focus).distinct
+      assertTrue(p.hp < 100_000, focus == Vector(p.id), p.pkPoints == 0, !p.brawler)
+    },
+    test("打死人机：归属者拿到这档经验，身上的装备按档位掉（多次统计在 5% 左右），不涨 PK 值；10 分钟后重刷") {
+      val w = world()
+      clearMonsters(w)
+      val p = join(w, "勇士", Cell(10, 10))
+      val b = bots(w).find(_.charName.startsWith("沃玛战士")).get
+      val name = b.charName
+      isolate(w, b)
+      w.grid.teleportActor(b, Cell(11, 10))
+      val before = p.exp.value + 0L
+      val lv     = p.level
+      w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 10)): Unit
+      w.vitals.damage(b, b.hp, Some(p.id))
+      val gained = p.level > lv || p.exp.value > before
+      run(w, 11_000)
+      val gone = !w.characters.exists(_.charName == name)
+      run(w, BotSquads.RespawnMs)
+      val back = w.characters.exists(c => c.charName == name && !c.dead)
+      assertTrue(b.dead, gained, p.pkPoints == 0, !p.brawler, gone, back)
+    },
+    test("人机掉装备的概率：沃玛档每件 5%") {
+      given Rng = Rng.seeded(3)
+      val t = BotSquads.tiers.head
+      val n = 20_000
+      val hits = (1 to n).count(_ => BotSquads.drops(t))
+      assertTrue(math.abs(hits.toDouble / n - 0.05) < 0.01)
+    },
+    test("被人机杀是普通死亡：不涨谁的 PK 值，日志写人机") {
+      val w = world()
+      clearMonsters(w)
+      val p = join(w, "勇士", Cell(10, 10), hp = 50)
+      val b = bots(w).find(_.charName.startsWith("终极战士")).get
+      isolate(w, b)
+      w.grid.teleportActor(b, Cell(11, 10))
+      p.hp = 1
+      w.vitals.strike(Some(b), p, Blow(Defence.Pierce, 10)): Unit
+      val log = w.flush().chronicle.collect { case c: Chronicle.PlayerSlain => c }
+      assertTrue(p.dead, b.pkPoints == 0, log.map(_.verdict) == Vector(DeathVerdict.Ordinary), log.map(_.by) == Vector(Slayer.Bot(b.charName)))
+    },
+    test("宝宝打人机，人机去打宝宝的主人") {
+      val w = world()
+      clearMonsters(w)
+      val p = join(w, "道长", Cell(10, 10), Job.Taoist)
+      val b = bots(w).find(_.charName.startsWith("沃玛战士")).get
+      isolate(w, b)
+      // 主人在 HelpRange 内、AggroRange 外
+      w.grid.teleportActor(b, Cell(10 + mir.rules.BotTactics.AggroRange + 3, 10))
+      val pet = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, b.cell.step(Dir.Left), 0).get
+      pet.adopt(p)
+      p.pets += pet.id
+      w.vitals.strike(Some(pet), b, Blow(Defence.Pierce, 5)): Unit
+      run(w, 1000)
+      assertTrue(w.bots.squadOf(b).flatMap(_.focus).contains(p.id))
+    },
+    test("一组人机会放技能配合：法师开魔法盾、道士召神兽加防，战士贴上来砍") {
+      val w = world()
+      clearMonsters(w)
+      val p = join(w, "勇士", Cell(50, 50))
+      val squad = bots(w).filter(_.charName.startsWith("赤月")).filter(_.charName.endsWith("·1"))
+      squad.zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(56 + i, 52)))
+      bots(w).filterNot(squad.contains).zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(2 + i % 30, 95 - i / 30)))
+      run(w, 15_000)
+      val wiz = squad.find(_.job == Job.Wizard).get
+      val tao = squad.find(_.job == Job.Taoist).get
+      val war = squad.find(_.job == Job.Warrior).get
+      assertTrue(
+        squad.size == 3, wiz.statuses.has(StatusKind.Shield), tao.pets.nonEmpty,
+        squad.exists(_.statuses.has(StatusKind.ArmorUp)), war.cell.chebyshev(p.cell) <= 2, p.hp < 100_000 - 2000
+      )
+    },
+    test("锁定一个人后，别人来打也不换目标") {
+      val w = world()
+      clearMonsters(w)
+      val a = join(w, "甲", Cell(50, 50))
+      val b = bots(w).find(_.charName.startsWith("祖玛战士")).get
+      isolate(w, b)
+      w.grid.teleportActor(b, Cell(52, 50))
+      run(w, 1000)
+      val first = w.bots.squadOf(b).flatMap(_.focus)
+      val c = join(w, "乙", Cell(53, 51))
+      (1 to 10).foreach { _ =>
+        w.vitals.strike(Some(c), b, Blow(Defence.Pierce, 1)): Unit
+        run(w, 300)
+      }
+      assertTrue(first.contains(a.id), w.bots.squadOf(b).flatMap(_.focus).contains(a.id))
+    },
+    test("诱惑宝宝进不了牛魔寺庙大厅：寄存着，到了别的图回来；图里放不了诱惑之光；召唤的神兽照常进") {
+      val w  = world()
+      val tamed  = PetData(MonsterName("骷髅"), 100, mir.rules.PetBody(100, Span(1, 2), Span(0, 0), Span(0, 0)), 1)
+      val shinsu = PetData(MonsterName("神兽"), 100, mir.rules.PetBody(100, Span(1, 2), Span(0, 0), Span(0, 0)), 1, Some(mir.rules.Summoning(1, 10)))
+      val d  = CharacterData.newbie(catalog, "法师", Job.Wizard, Sex.Male, UidSource.counter(9000))
+      val id = w.join(d.copy(place = Place(w.mapId, Cell(20, 20)), pets = List(tamed, shinsu)))
+      val p  = w.player(id).get
+      val onMap = p.pets.flatMap(w.actor).collect { case m: Monster => m.defn.name.value }.toList
+      val saved = w.snapshot(id).get.pets.map(_.kind.value)
+      val o  = world(other)
+      val q  = o.player(o.join(w.leave(id).get.copy(place = Place(o.mapId, Cell(20, 20))))).get
+      val back = q.pets.flatMap(o.actor).collect { case m: Monster => m.defn.name.value }.toList.sorted
+      p.skills += LearnedSkill(mir.rules.Skill.Tame.id, 3, 0, None)
+      val bull  = w.spawner.spawnMonster(catalog.monster(MonsterName("牛魔斗士")).get, None, Cell(22, 20), 0).get
+      val tame  = Combat.cast(w, p, mir.rules.Skill.Tame.id, SpellTarget(bull.cell, Some(bull)))
+      assertTrue(onMap == List("神兽"), saved.sorted == List("神兽", "骷髅"), back == List("神兽", "骷髅"), tame.isInstanceOf[Outcome.Refused], bull.master.isEmpty)
+    }
+  )

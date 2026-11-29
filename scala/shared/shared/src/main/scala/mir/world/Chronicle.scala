@@ -42,6 +42,8 @@ enum Slayer:
   case Mob(monster: MonsterName)
   /** 别的玩家（或自己） */
   case Human(name: String)
+  /** 人机（#1440） */
+  case Bot(name: String)
   /** 玩家的宝宝；master：主人名，主人不在这张图上为空 */
   case Pet(monster: MonsterName, master: Option[String])
   /** 来源已不在图上（如下毒的走了）或没有来源 */

@@ -123,7 +123,8 @@ final class Placement(w: World):
 
   /** 玩家停在新格上：踩到传送点就传送。 */
   private[world] def arrived(p: Player): Unit =
-    w.catalog.routesByMap.getOrElse(w.mapDef.id, Nil).find(_.at == p.cell).foreach(r => w.roster.transfer(p, Place(r.to, r.target)))
+    // 人机（#1440）只待在自己的图上：踩到传送点不走（它本来也绕开传送点，见 BotAi）
+    if !p.isBot then w.catalog.routesByMap.getOrElse(w.mapDef.id, Nil).find(_.at == p.cell).foreach(r => w.roster.transfer(p, Place(r.to, r.target)))
 
   /** 挨推、冲撞时挪一格（不改动作和朝向，由调用方定）。进不去返回 false。 */
   private[world] def shove(a: Actor, dir: Dir): Boolean =

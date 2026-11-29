@@ -101,6 +101,12 @@ object SpellRules:
   def tameCapBlocker(tamed: Int): Option[String] =
     Option.when(tamed >= TamedMax)(s"诱惑来的宝宝最多 $TamedMax 只")
   /**
+   * 诱惑来的宝宝进不去的图（用户 11-29 #1440 定：牛魔寺庙大厅刷人机，不让法师带一群诱惑宝宝去推）：
+   * 进图时诱惑宝宝寄存在角色身上不出现，离开这张图后在身边放回来（Roster.join）；图里放不了诱惑之光。召唤的骷髅、神兽照常。
+   */
+  val TamedBanned: Set[mir.core.MapId] = Set(BotSquads.map)
+  def tamedBanned(m: mir.core.MapId): Boolean = TamedBanned(m)
+  /**
    * 召唤骷髅、召唤神兽召出的宝宝，同种各最多几只（原版 1 只；用户 11-24 在 #1176 定 3 只，11-27 在 #1374 改成 2 只，骷髅 2 + 神兽 2 一共 4 只）。
    * 已经召出更多的不收走，只是不满上限前不能再召。
    */

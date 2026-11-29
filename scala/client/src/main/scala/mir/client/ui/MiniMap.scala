@@ -20,6 +20,7 @@ object MiniMark:
   /** boss 用爆率那份名单（Rates.bosses），不另立。 */
   def of(look: Look): MiniMark = look match
     case Look.Npc(_)                         => Npc
+    case l if l.isBot                        => Monster // 人机和它的宝宝算怪（#1440）
     case _: Look.Human                       => Player
     case m: Look.Monster if m.pet.isDefined  => Pet
     case m: Look.Monster if Rates.bosses(m.kind) => Boss

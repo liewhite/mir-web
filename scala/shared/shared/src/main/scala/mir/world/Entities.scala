@@ -79,8 +79,12 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] def buffedMac(base: Span): Span = raised(base, statuses.find { case Status.MagicArmorUp(n) => n })
 
 /** 玩家：角色存档里的全部内容 + 在线时才有的战斗状态。 */
-final class Player(id: ActorId, val charName: String, val job: Job, val sex: Sex, val hair: Int, cell: Cell, dir: Dir, now: Millis)
-    extends Actor(id, cell, dir, now):
+final class Player(
+    id: ActorId, val charName: String, val job: Job, val sex: Sex, val hair: Int, cell: Cell, dir: Dir, now: Millis,
+    /** 真人，或服务端 AI 操作的人机（#1440，Bots / BotAi） */
+    val pilot: Pilot = Pilot.Person
+) extends Actor(id, cell, dir, now):
+  def isBot: Boolean = pilot == Pilot.Bot
   private[world] var level: Int  = 1
   private[world] var exp: Exp    = Exp.zero
   private[world] var gold: Gold  = Gold.zero
@@ -108,6 +112,8 @@ final class Player(id: ActorId, val charName: String, val job: Job, val sex: Sex
   private[world] val cooldown: mutable.Map[SkillId, Millis] = mutable.Map.empty
   /** 宝宝 */
   private[world] val pets: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
+  /** 这张图不让进的诱惑宝宝（SpellRules.TamedBanned，#1440）：不出现在图上，存档和换图时照样带着，到了别的图放回来 */
+  private[world] var parkedPets: List[PetData] = Nil
   /** 宝宝模式（#1386）：不存档，换图跟着走（Carried） */
   private[world] var petMode: PetMode = PetMode.Attack
   // 自动功能（AutoPlay）
@@ -147,7 +153,7 @@ final class Player(id: ActorId, val charName: String, val job: Job, val sex: Sex
   /** PK 身份（名字颜色） */
   def standing: PkStanding = Pk.standing(pkPoints, brawler)
   def look: Look   =
-    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing)
+    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot)
 
   def skill(id: SkillId): Option[LearnedSkill] = skills.find(_.id == id)
   def knows(s: Skill): Boolean                 = skill(s.id).isDefined
@@ -208,7 +214,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
   private[world] var owner: Option[PetOwner] = None
   def master: Option[ActorId] = owner.map(_.id)
   /** 认 p 做主人（召唤、诱惑、上线换图带回宝宝） */
-  private[world] def adopt(p: Player): Unit = owner = Some(PetOwner(p.id, p.charName))
+  private[world] def adopt(p: Player): Unit = owner = Some(PetOwner(p.id, p.charName, p.pilot))
   private[world] var petLevel: Int = 0
   /** 召唤出来的：现在的加成（跟着主人技能等级和道术变，#1406；变身时按它重算身板）；野怪、收服的为 None */
   private[world] var summoning: Option[Summoning] = None
@@ -246,10 +252,10 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
     if statuses.has(StatusKind.Seized) then Mood.Seized
     else if statuses.has(StatusKind.Crazy) && master.isEmpty then Mood.Crazy
     else Mood.Calm
-  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac)), mood)
+  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac, o.pilot)), mood)
 
-/** 宝宝的主人：编号、角色名（角色名不会变，认主时记下）。 */
-final case class PetOwner(id: ActorId, name: String)
+/** 宝宝的主人：编号、角色名（角色名不会变，认主时记下）、是不是人机（人机的宝宝也算野怪阵营，#1440）。 */
+final case class PetOwner(id: ActorId, name: String, pilot: Pilot = Pilot.Person)
 
 /** 记的仇：谁、最后一次打它的时刻（守卫记打它的人；玩家记打他的玩家，给宝宝护主用）。 */
 final case class Grudge(by: ActorId, at: Millis)

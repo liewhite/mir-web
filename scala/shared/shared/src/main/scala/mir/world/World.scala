@@ -102,6 +102,7 @@ final class World(
   private[world] val visibility: Visibility     = Visibility(this)
   private[world] val trades: Trades             = Trades(this)
   private[world] val quarry: Quarry             = Quarry(this)
+  private[world] val bots: Bots                 = Bots(this)
 
   // 对外（服务端、测试）开放的查询和进出图
   export grid.{occupant, occupants, canEnter, walkableFor, freeCellNear, randomSpot}
@@ -113,10 +114,15 @@ final class World(
 
   // ---------------- 查询 ----------------
 
-  def players: Iterable[Player] = actors.values.collect { case p: Player => p }
-  def hasPlayers: Boolean       = actors.valuesIterator.exists(_.isInstanceOf[Player])
+  /** 真人玩家（不含人机，#1440）：发消息、算视野、自动功能、降 PK 值都只对他们 */
+  def players: Iterable[Player] = actors.values.collect { case p: Player if !p.isBot => p }
+  /** 图上有没有真人：只有人机的图和空图一样不推进 */
+  def hasPlayers: Boolean       = actors.valuesIterator.exists { case p: Player => !p.isBot; case _ => false }
   def actor(id: ActorId): Option[Actor] = actors.get(id)
+  /** 某个玩家角色（真人或人机：宝宝找主人、归属都按编号查） */
   def player(id: ActorId): Option[Player] = actors.get(id).collect { case p: Player => p }
+  /** 全部玩家角色，含人机（药慢慢回血这类两边都要的） */
+  private[world] def characters: Vector[Player] = actors.values.collect { case p: Player => p }.toVector
   def groundItems: Iterable[GroundItem] = ground.values
   def groundItem(id: GroundId): Option[GroundItem] = ground.get(id)
   private[world] def rngOf: Rng = rng
@@ -179,16 +185,16 @@ final class World(
       val due = timers.filter(_.at <= clock).sortBy(t => (t.at.value, t.seq))
       timers.filterInPlace(_.at > clock)
       due.foreach(_.run())
-      players.toVector.foreach { p =>
-        vitals.drinkPotions(p)
-        justice.decay(p)
-      }
+      characters.foreach(vitals.drinkPotions)
+      players.toVector.foreach(justice.decay)
       spawner.run()
+      bots.run()
       actorsNow.foreach { a =>
         if actors.contains(a.id) then
           a match
-            case m: Monster => MonsterAi.think(this, m)
-            case _          => ()
+            case m: Monster            => MonsterAi.think(this, m)
+            case p: Player if p.isBot  => bots.think(p)
+            case _                     => ()
           vitals.tickPoison(a)
           vitals.tickMending(a)
           vitals.regen(a)
@@ -263,3 +269,4 @@ final class World(
 
   // 开图：放 NPC、守卫（放在类的最后，字段都已初始化）
   spawner.open()
+  bots.open()

@@ -150,6 +150,16 @@ object PetMode:
   given JsonCodec[PetMode] = EnumCodec.byName(values, _.toString)
 
 /**
+ * 角色由谁操作（#1440）：真人玩家，或服务端 AI 操作的人机（牛魔寺庙大厅里穿整套装备的三职业人机组，规则见 mir.rules.BotSquads）。
+ * 人机长得和玩家一样（人形、装备外观），阵营上算野怪：和玩家、玩家的宝宝互为敌人，不和野怪打；不算 PK、不存档。
+ */
+enum Pilot:
+  case Person, Bot
+
+object Pilot:
+  given JsonCodec[Pilot] = EnumCodec.byName(values, _.toString)
+
+/**
  * 攻击模式（#1438，用户 11-29 定照原版：原版 Ctrl+H 发 @AttackMode，ObjPlay.pas CmdChangeAttackMode 按 全体→和平→编组→善恶 循环；
  * 夫妻、师徒、行会三档本服没有这些关系，不做）。谁能打谁见 mir.rules.Pk.allows。存档，新角色和旧存档都是和平。
  * label 是切换后的系统提示里的名字（原版 sAttackModeOf*：「[攻击模式: 全体攻击]」），short 是界面按键上写的。

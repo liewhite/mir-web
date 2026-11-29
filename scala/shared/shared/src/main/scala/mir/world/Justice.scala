@@ -89,11 +89,12 @@ final class Justice(w: World):
    *  - 挨打的是玩家或他的宝宝：按 Pk.brands 让打人的变灰 Pk.FlagMs（原版 SetPKFlag，已灰的重新计时）。
    */
   private[world] def assaulted(victim: Actor, by: Actor): Unit = by match
-    case a: Player if !arena =>
+    case a: Player if !arena && !a.isBot =>
       victim match
         case v: Player if v.id != a.id => v.assailant = Some(Grudge(a.id, w.now))
         case _                         => ()
-      ownerOf(victim).filter(_.id != a.id).foreach { v =>
+      // 打人机和它的宝宝是打怪（#1440），不变灰
+      ownerOf(victim).filter(v => v.id != a.id && !v.isBot).foreach { v =>
         if Pk.brands(v.pkPoints, v.brawler, a.pkPoints) then
           val was = a.brawler
           a.statuses.put(Status.Brawler, w.now + Pk.FlagMs)
@@ -112,7 +113,8 @@ final class Justice(w: World):
     val (verdict, lost) =
       if arena then (DeathVerdict.Arena, Vector.empty)
       else
-        val murderer = by.flatMap(ownerOf).filter(_.id != v.id).filter(_ => !Pk.isRed(v.pkPoints))
+        // 被人机或它的宝宝杀是普通死亡（#1440）
+        val murderer = by.flatMap(ownerOf).filter(k => k.id != v.id && !k.isBot).filter(_ => !Pk.isRed(v.pkPoints))
         val verdict  = murderer.fold(DeathVerdict.Ordinary) { k =>
           if Pk.isMurder(v.pkPoints, v.brawler) then
             setPoints(k, k.pkPoints + Pk.KillPoints)
@@ -128,6 +130,9 @@ final class Justice(w: World):
 
   /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */
   private[world] def petDied(pet: Monster, master: Player, killer: Option[ActorId]): Unit =
+    if !master.isBot then petDiedOfPerson(pet, master, killer)
+
+  private def petDiedOfPerson(pet: Monster, master: Player, killer: Option[ActorId]): Unit =
     val by   = slayer(killer.flatMap(w.actor))
     val name = pet.defn.name.value
     val text = killerText(by, master).fold(s"你的宝宝 $name 死了")(k => s"你的宝宝 $name 被 $k 打死了")
@@ -139,13 +144,14 @@ final class Justice(w: World):
     case Slayer.Mob(m)                                    => Some(m.value)
     case Slayer.Human(n) if n == master.charName          => Some("你自己")
     case Slayer.Human(n)                                  => Some(s"玩家 $n")
+    case Slayer.Bot(n)                                    => Some(s"人机 $n")
     case Slayer.Pet(m, Some(h)) if h == master.charName   => Some(s"你的另一只宝宝 ${m.value}")
     case Slayer.Pet(m, host)                              => Some(s"${host.getOrElse("别人")} 的宝宝 ${m.value}")
     case Slayer.Unknown                                   => None
 
   /** 打死玩家或宝宝的那一下是谁（日志用） */
   private def slayer(by: Option[Actor]): Slayer = by match
-    case Some(p: Player)  => Slayer.Human(p.charName)
+    case Some(p: Player)  => if p.isBot then Slayer.Bot(p.charName) else Slayer.Human(p.charName)
     case Some(m: Monster) => m.master.fold(Slayer.Mob(m.defn.name))(id => Slayer.Pet(m.defn.name, w.player(id).map(_.charName)))
     case Some(_: Npc) | None => Slayer.Unknown
 

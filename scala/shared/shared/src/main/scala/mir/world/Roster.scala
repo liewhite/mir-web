@@ -41,9 +41,16 @@ final class Roster(w: World):
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
     w.out.sound(p.cell, Sounds.spaceIn)
-    val (pets, dropped) = PetData.capTamed(data.pets ++ carried.pets)
+    val (kept, dropped) = PetData.capTamed(data.pets ++ carried.pets)
     if dropped > 0 then
       w.out.notice(p, s"诱惑来的宝宝最多 ${mir.rules.SpellRules.TamedMax} 只，多出的 $dropped 只已经散去", Tone.System)
+    // 诱惑宝宝进不去的图（#1440）：寄存在身上，离开这张图时随存档带走
+    val (pets, parked) =
+      if mir.rules.SpellRules.tamedBanned(w.mapId) then kept.partition(pd => mir.rules.SpellRules.isSummoned(pd.kind))
+      else (kept, Nil)
+    p.parkedPets = parked
+    if parked.nonEmpty then
+      w.out.notice(p, s"诱惑来的宝宝进不了这张地图，${parked.size} 只先寄存着，离开这里就回到你身边", Tone.System)
     pets.foreach { pd =>
       w.catalog.monster(pd.kind).map(petBeside(p, _)).foreach { m =>
         m.adopt(p)
@@ -91,11 +98,11 @@ final class Roster(w: World):
       social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p)
     )
 
-  /** 活着的宝宝：此刻的形态、血、身板、等级。 */
+  /** 活着的宝宝：此刻的形态、血、身板、等级；加上寄存着的诱惑宝宝（#1440）。 */
   private def petsOf(p: Player): List[PetData] =
     p.pets.flatMap(w.actor).collect {
       case m: Monster if !m.dead => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning)
-    }.toList
+    }.toList ++ p.parkedPets
 
   /**
    * 把玩家送到某处：同图直接挪过去（像重新进图），别的图交给服务端。
