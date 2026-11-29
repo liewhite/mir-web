@@ -28,6 +28,8 @@ final case class ViewState(
     settings: CharSettings = CharSettings(),
     /** 宝宝模式（#1386） */
     petMode: PetMode = PetMode.Attack,
+    /** 攻击模式（#1438） */
+    attackMode: AttackMode = AttackMode.Peace,
     /** 组队状态（#1220；换图不清） */
     group: GroupView = GroupView(),
     /** 好友名单（#1221） */
@@ -64,6 +66,7 @@ final case class ViewState(
     case ServerMsg.Sword(s)                 => copy(sword = s)
     case ServerMsg.Settings(s)              => copy(settings = s)
     case ServerMsg.PetMode(m)               => copy(petMode = m)
+    case ServerMsg.AttackMode(m)            => copy(attackMode = m)
     case ServerMsg.Group(g)                 => copy(group = g)
     case ServerMsg.Friends(f)               => copy(friends = f)
     case ServerMsg.Deal(d)                  => copy(deal = d)

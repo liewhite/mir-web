@@ -384,6 +384,7 @@ object ClientSpec extends ZIOSpecDefault:
       val d     = CharacterData.newbie(catalog, "乙", Job.Taoist, Sex.Male, UidSource.counter(5000))
       val other = r.world.join(d.copy(place = Place(r.mapDef.id, Cell(10, 13))))
       val chick = WorldAccess.spawn(r.world, catalog.monster(MonsterName("鸡")).get, Cell(14, 10)).get
+      WorldAccess.attackMode(r.world, r.me, mir.model.AttackMode.All) // 全体攻击才打得到人（#1438）
       r.run(3000) // 过了进图保护（Pk.ArrivalGraceMs）
       val onPlayer = r.ctl.leftClick(Pointing(Cell(10, 13), Some(other)), force = false)
       val playerOnlyLocked = r.client.locked.contains(other) && r.ctl.intent == mir.client.game.Intent.Idle
@@ -461,6 +462,7 @@ object ClientSpec extends ZIOSpecDefault:
       r.join(Cell(10, 10))
       val d     = CharacterData.newbie(catalog, "乙", Job.Taoist, Sex.Male, UidSource.counter(5000))
       val other = r.world.join(d.copy(place = Place(r.mapDef.id, Cell(13, 10))))
+      WorldAccess.attackMode(r.world, r.me, mir.model.AttackMode.All)
       r.run(3000) // 过了进图保护（Pk.ArrivalGraceMs）
       r.ctl.attack()
       val noMonster = r.client.locked.isEmpty
@@ -472,16 +474,24 @@ object ClientSpec extends ZIOSpecDefault:
       val gray = r.client.self.map(_.look).collect { case h: Look.Human => h.pk }.contains(mir.rules.PkStanding.Brawler)
       assertTrue(noMonster, attackable, !r.client.isEnemy(r.client.actor(other).get), hurt, gray)
     },
-    test("同队（#1274）：队友不算能打的，点了只锁定") {
+    test("攻击模式（#1438）：和平模式别的玩家点了只锁定；编组不打队友；全体队友也打；善恶白名只打红名") {
+      import mir.model.AttackMode
       val r = Rig()
       r.join(Cell(10, 10))
       val d     = CharacterData.newbie(catalog, "乙", Job.Taoist, Sex.Male, UidSource.counter(5000))
       val other = r.world.join(d.copy(place = Place(r.mapDef.id, Cell(13, 10))))
       r.run(3000)
-      val before = r.client.actor(other).exists(r.client.canAttack)
+      def can(mode: AttackMode) =
+        WorldAccess.attackMode(r.world, r.me, mode)
+        r.run(100)
+        r.client.view.attackMode == mode && r.client.actor(other).exists(r.client.canAttack)
+      val peace = !can(AttackMode.Peace)
+      val all   = can(AttackMode.All)
+      val good  = !can(AttackMode.RedWhite) // 对方不是红名
       r.client.view = r.client.view.copy(group = mir.protocol.GroupView(members = List("乙")))
-      val mate = r.client.actor(other).get
-      assertTrue(before, r.client.teammate(mate), !r.client.canAttack(mate))
+      val group = !can(AttackMode.Group)
+      val mate  = can(AttackMode.All)
+      assertTrue(peace, all, good, group, mate)
     },
     test("连点攻击键（关着按住攻击）：每刀都被服务端收下，间隔等于攻击间隔（#1321：原来 600 毫秒发一刀、一半被丢、实际 1200）") {
       val r = Rig()

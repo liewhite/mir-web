@@ -40,7 +40,7 @@ final case class Carried(
 )
 
 /**
- * 组队（#1220）在世界这边的样子：队伍本身跨地图、归服务端（mir.social.Social），世界只问「这个人和谁一队」来分打怪经验、判敌我（队友互不伤害，Hostility.allied）。
+ * 组队（#1220）在世界这边的样子：队伍本身跨地图、归服务端（mir.social.Social），世界只问「这个人和谁一队」来分打怪经验、判自己人（Hostility.allied）、攻击模式里的队友（编组模式不打队友，#1438）。
  */
 trait Company:
   /** 和这个角色同队的全部人名（含他自己）；没组队为空 */

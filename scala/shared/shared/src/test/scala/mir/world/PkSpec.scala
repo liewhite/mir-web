@@ -11,7 +11,7 @@ import zio.json.*
 import zio.json.ast.Json
 import zio.test.*
 
-/** PK（#1225）：安全区、灰名、PK 值涨落、红名掉东西、守卫砍红名、宝宝护主、范围技能误伤、同队互不伤害。 */
+/** PK（#1225）：安全区、灰名、PK 值涨落、红名掉东西、守卫砍红名、宝宝护主、范围技能误伤、攻击模式（#1438）。 */
 object PkSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -51,6 +51,7 @@ object PkSpec extends ZIOSpecDefault:
     p.stats = p.stats.copy(maxHp = 100_000)
     p.hp = 100_000
     p.arrivedAt = Millis(-Pk.ArrivalGraceMs) // 过了进图保护（另有一项专测它）
+    p.attackMode = AttackMode.All // 全体攻击：只看安全区、灰名这些规则（攻击模式另有几项专测）
     p
 
   private def put(w: World, name: String, at: Cell): Monster =
@@ -68,7 +69,7 @@ object PkSpec extends ZIOSpecDefault:
     case _             => throw new AssertionError("不是玩家")
 
   def spec = suite("PK（#1225）")(
-    test("安全区（出生点横竖 10 格）里打不了人、也挨不了人打；两人都在区外才能打，打不到自己的宝宝") {
+    test("安全区（出生点横竖 10 格）里打不了人、也挨不了人打；两人都在区外才能打") {
       val s  = sim(bichi)
       val a  = join(s.w, "甲", Cell(330, 270))
       val b  = join(s.w, "乙", Cell(331, 270))
@@ -80,11 +81,14 @@ object PkSpec extends ZIOSpecDefault:
       val pet = put(s.w, "蛤蟆", Cell(343, 266))
       pet.adopt(a)
       a.pets += pet.id
+      s.w.grid.teleportActor(b, Cell(338, 266)) // 回到区内
+      val petSafe = !s.w.harms(b, pet) && !s.w.canAttack(b, pet)
+      s.w.grid.teleportActor(b, Cell(341, 266))
       assertTrue(
         SafeZone.covers(bichi, Cell(340, 276)), !SafeZone.covers(bichi, Cell(341, 266)),
         inside, edge,
         s.w.canAttack(a, b), s.w.harms(a, b), !s.w.isEnemy(a, b), hit(s.w, a, b) == StrikeResult.Wounded(10),
-        !s.w.harms(a, pet), s.w.harms(b, pet)
+        s.w.harms(b, pet), petSafe
       )
     },
     test("先动手打清白的人名字变灰 60 秒；被打的人还手不变灰；旁人看得到名字颜色") {
@@ -182,7 +186,7 @@ object PkSpec extends ZIOSpecDefault:
       s.run(5000)
       assertTrue(s.w.isEnemy(g, red), !s.w.isEnemy(g, yellow), red.hp < 100_000, yellow.hp == 100_000)
     },
-    test("半月弯刀打怪时把旁边不同队的玩家也砍到（不分攻击模式）") {
+    test("全体攻击模式下半月弯刀打怪时把旁边的玩家也砍到") {
       val s = sim()
       val a = join(s.w, "甲", Cell(30, 30))
       val b = join(s.w, "乙", Cell(31, 31))
@@ -195,7 +199,43 @@ object PkSpec extends ZIOSpecDefault:
       Combat.attack(s.w, a, Dir.Right)
       assertTrue(m.hp < m.maxHp, b.hp < 100_000, a.brawler)
     },
-    test("同队互不伤害（#1274）：队友和队友的宝宝打不着、半月不误伤、宝宝不互咬、不变灰；不同队的照打") {
+    test("攻击模式（#1438）：全体都打（含队友、自己的宝宝）；和平只打怪；编组不打队友；善恶白名只打红名、红名只打白名") {
+      val s    = sim(company = party("甲", "乙"))
+      val a    = join(s.w, "甲", Cell(30, 30))
+      val b    = join(s.w, "乙", Cell(31, 30)) // 队友
+      val c    = join(s.w, "丙", Cell(29, 30))
+      val d    = join(s.w, "丁", Cell(30, 31)) // 红名
+      d.pkPoints = 200
+      def pet(owner: Player, at: Cell) =
+        val m = put(s.w, "蛤蟆", at)
+        m.adopt(owner)
+        owner.pets += m.id
+        m
+      val petA = pet(a, Cell(29, 29))
+      val petB = pet(b, Cell(31, 29))
+      val petC = pet(c, Cell(28, 30))
+      val petD = pet(d, Cell(30, 32))
+      val chick = put(s.w, "鸡", Cell(30, 29))
+      def can(mode: AttackMode) =
+        a.attackMode = mode
+        List(b, petB, c, petC, d, petD, petA).map(s.w.canAttack(a, _)) :+ s.w.canAttack(a, chick)
+      val all   = can(AttackMode.All)
+      val peace = can(AttackMode.Peace)
+      val group = can(AttackMode.Group)
+      val good  = can(AttackMode.RedWhite)
+      a.pkPoints = 200
+      val evil  = can(AttackMode.RedWhite)
+      //               队友   队友宝宝 丙     丙宝宝  红名丁 丁宝宝  自己宝宝 鸡
+      assertTrue(
+        all   == List(true,  true,  true,  true,  true,  true,  true,  true),
+        peace == List(false, false, false, false, false, false, false, true),
+        group == List(false, false, true,  true,  true,  true,  false, true),
+        good  == List(false, false, false, false, true,  true,  false, true),
+        evil  == List(true,  true,  true,  true,  false, false, false, true),
+        s.w.allied(a, b), s.w.allied(petA, b)
+      )
+    },
+    test("攻击模式管范围技能和宝宝（#1438）：编组模式半月不误伤队友、宝宝不咬队友；全体模式都伤得到；主人和平模式时宝宝不护主打人") {
       val s    = sim(company = party("甲", "乙"))
       val a    = join(s.w, "甲", Cell(30, 30))
       val b    = join(s.w, "乙", Cell(31, 31))
@@ -208,18 +248,52 @@ object PkSpec extends ZIOSpecDefault:
       b.pets += petB.id
       val m = put(s.w, "鸡", Cell(31, 30))
       s.w.vitals.setMaxHp(m, 100_000)
-      val rules = !s.w.canAttack(a, b) && !s.w.harms(a, b) && !s.w.canAttack(a, petB) && !s.w.harms(petA, b) &&
-        !s.w.isEnemy(petA, petB) && s.w.allied(petA, b) && s.w.canAttack(a, c) && !s.w.allied(a, c)
-      val strikes = hit(s.w, a, b) == StrikeResult.Ignored && hit(s.w, petA, petB) == StrikeResult.Ignored
       a.skills += LearnedSkill(Skill.WideHit.id, 3, 0, None)
       a.wideHitOn = true
       a.mp = 1000
       a.stats = a.stats.copy(dc = mir.data.Span(50, 50), hit = 200)
+      a.attackMode = AttackMode.Group
+      b.attackMode = AttackMode.Group
+      val strikes = hit(s.w, a, b) == StrikeResult.Ignored && hit(s.w, petA, petB) == StrikeResult.Ignored
       Combat.attack(s.w, a, Dir.Right)
       val spared = b.hp == 100_000 && petB.hp == petB.maxHp && m.hp < m.maxHp && !a.brawler
-      // 队友打不着，宝宝护主也不会去咬队友；不同队的丙打了甲，宝宝照咬丙
+      // 丙打了甲：编组模式宝宝照咬丙；队友乙打了甲，编组模式宝宝不咬乙，全体模式咬
       hit(s.w, c, a)
-      assertTrue(rules, strikes, spared, s.w.isEnemy(petA, c), !s.w.isEnemy(petA, b))
+      val bitesC = s.w.isEnemy(petA, c)
+      b.attackMode = AttackMode.All // 乙全体模式才打得到队友甲
+      hit(s.w, b, a)
+      val groupPet = bitesC && !s.w.isEnemy(petA, b)
+      a.attackMode = AttackMode.All
+      val allPet = s.w.isEnemy(petA, b) && !s.w.isEnemy(petA, a)
+      a.attackMode = AttackMode.Peace
+      val peacePet = !s.w.isEnemy(petA, b)
+      a.attackMode = AttackMode.All
+      a.busyUntil = s.w.now
+      val before = (b.hp, petB.hp)
+      Combat.attack(s.w, a, Dir.Right)
+      assertTrue(strikes, spared, groupPet, allPet, peacePet, b.hp < before._1, petB.hp < before._2)
+    },
+    test("Ctrl+H 按 全体→和平→编组→善恶→全体 循环、提示原版文案；存档带着，旧存档和新角色是和平（#1438）") {
+      val s = sim()
+      val a = join(s.w, "甲", Cell(30, 30))
+      s.w.flush(): Unit
+      val seen = (1 to 4).toList.map { _ =>
+        s.w.handle(a.id, GameCmd.CycleAttackMode)
+        val msgs = s.w.flush().messages.getOrElse(a.id, Vector.empty)
+        (a.attackMode, msgs.collect { case ServerMsg.Notice(t, _) => t }, msgs.collect { case ServerMsg.AttackMode(m) => m })
+      }
+      val saved  = s.w.leave(a.id).get
+      val json   = saved.toJson.fromJson[Json].toOption.get
+      val legacy = json match
+        case Json.Obj(fields) => Json.Obj(fields.filterNot(_._1 == "attackMode")).toJson.fromJson[CharacterData]
+        case _                => Left("不是对象")
+      val fresh = CharacterData.newbie(catalog, "乙", Job.Warrior, Sex.Male, UidSource.counter(1))
+      assertTrue(
+        seen.map(_._1) == List(AttackMode.Peace, AttackMode.Group, AttackMode.RedWhite, AttackMode.All),
+        seen.map(_._2) == List(List("[攻击模式: 和平攻击]"), List("[攻击模式: 编组攻击]"), List("[攻击模式: 善恶攻击]"), List("[攻击模式: 全体攻击]")),
+        seen.map(_._3) == seen.map(x => List(x._1)),
+        saved.attackMode == AttackMode.All, legacy.map(_.attackMode) == Right(AttackMode.Peace), fresh.attackMode == AttackMode.Peace
+      )
     },
     test("刚进图、传送的 3 秒内不能打人也不挨人打") {
       val s = sim()

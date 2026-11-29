@@ -31,6 +31,7 @@ final class Roster(w: World):
     p.wideHitOn = data.wideHitOn
     p.social = data.social
     p.pkPoints = math.max(0, data.pkPoints)
+    p.attackMode = data.attackMode
     carried.statuses.foreach(t => p.statuses.put(t.status, t.until))
     p.statuses.until(StatusKind.Paralyzed).foreach(p.busyUntil = _)
     p.potions = carried.potions
@@ -87,7 +88,7 @@ final class Roster(w: World):
       hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir, home = p.home,
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
-      social = p.social, pkPoints = p.pkPoints, pets = petsOf(p)
+      social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p)
     )
 
   /** 活着的宝宝：此刻的形态、血、身板、等级。 */

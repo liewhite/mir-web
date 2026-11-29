@@ -33,6 +33,7 @@ object PlayerOps:
       report(w, p, o)
     case GameCmd.SetSword(art, on) => Combat.setSword(w, p, art, on)
     case GameCmd.SetPetMode(mode)  => setPetMode(w, p, mode)
+    case GameCmd.CycleAttackMode   => cycleAttackMode(w, p)
     case GameCmd.TalkTo(npc) =>
       npcFor(w, p, npc, _ => true).fold(w.out.refuse(p, _), n => w.out.tell(p, ServerMsg.NpcOpened(n.id, n.ref)))
     case GameCmd.PickUp =>
@@ -78,6 +79,11 @@ object PlayerOps:
     if p.petMode != mode then
       p.petMode = mode
       w.out.notice(p, s"宝宝模式：${mode.label}", Tone.Good)
+
+  /** 攻击模式换下一档（#1438，ObjPlay.pas CmdChangeAttackMode：绿字提示「[攻击模式: 全体攻击]」）。 */
+  private def cycleAttackMode(w: World, p: Player): Unit =
+    p.attackMode = p.attackMode.next
+    w.out.notice(p, s"[攻击模式: ${p.attackMode.label}]", Tone.Good)
 
   private def report(w: World, p: Player, o: Outcome): Unit = o match
     case Outcome.Refused(why) => w.out.refuse(p, why)

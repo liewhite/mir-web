@@ -2,6 +2,7 @@ package mir.rules
 
 import mir.core.{Cell, EnumCodec, MapId}
 import mir.data.{MapDef, MapFlag}
+import mir.model.AttackMode
 import zio.json.JsonCodec
 
 /**
@@ -44,6 +45,23 @@ object Pk:
 
   def isRed(points: Int): Boolean = level(points) >= 2
 
+  /**
+   * 攻击模式让不让打（#1438，原版 ObjBase.pas IsAttackTarget 玩家那段 + IsProperTarget 宝宝那段）：
+   * meRed 是出手的玩家自己是不是红名，rival 是挨打的那一方背后的人（打宝宝按它的主人算）。
+   *  - 全体：都能打，队友、自己的宝宝也打得到（用户 11-29 定照原版，推翻 #1274 的「同队无条件互不伤害」）；
+   *  - 和平：只打怪，玩家和任何人的宝宝都不打；
+   *  - 编组：队友（和队友的宝宝）不打，别的都打；
+   *  - 善恶：自己不是红名只打红名，自己是红名只打不是红名的；
+   *  - 自己的宝宝只有全体模式打得到。
+   * 只管玩家和玩家一边（人、宝宝）之间；野怪、守卫任何模式都照打，安全区另看 SafeZone。
+   */
+  def allows(mode: AttackMode, meRed: Boolean, rival: Rival): Boolean = (mode, rival) match
+    case (AttackMode.All, _)                       => true
+    case (_, Rival.Myself)                         => false
+    case (AttackMode.Peace, _)                     => false
+    case (AttackMode.Group, Rival.Other(mate, _))  => !mate
+    case (AttackMode.RedWhite, Rival.Other(_, red)) => meRed != red
+
   def standing(points: Int, brawler: Boolean): PkStanding =
     if isRed(points) then PkStanding.Red
     else if brawler then PkStanding.Brawler
@@ -65,6 +83,13 @@ object Pk:
 
   def deathDrop(points: Int): Option[DeathDrop] =
     Option.when(isRed(points))(DeathDrop(wholeBag = true, wornOdds = if level(points) > 2 then 15 else 30))
+
+/** 挨打的一方背后的人和出手的玩家是什么关系（攻击模式用，Pk.allows）。 */
+enum Rival:
+  /** 自己（打的是自己的宝宝） */
+  case Myself
+  /** 别人：mate 同队，red 红名 */
+  case Other(mate: Boolean, red: Boolean)
 
 /**
  * 安全区（原版 InSafeZone：地图带 SAFE 标记，或离 StartPoint.txt 里的出生点横竖都不超过 Radius 格）。

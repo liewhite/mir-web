@@ -20,3 +20,7 @@ object WorldAccess:
   /** 角色设置（如关掉「按住攻击」）。 */
   def settings(w: World, id: mir.core.ActorId, f: mir.model.CharSettings => mir.model.CharSettings): Unit =
     w.player(id).foreach(p => p.settings = f(p.settings))
+
+  /** 攻击模式（#1438）。 */
+  def attackMode(w: World, id: mir.core.ActorId, mode: mir.model.AttackMode): Unit =
+    w.player(id).foreach(_.attackMode = mode)

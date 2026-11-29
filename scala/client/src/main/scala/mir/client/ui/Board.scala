@@ -2,7 +2,7 @@ package mir.client.ui
 
 import mir.client.input.{ControlMode, Joystick, Pt}
 import mir.core.*
-import mir.model.{Affliction, BodyTint, ItemInstance, ItemPlace, Job, PetMode}
+import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
 import mir.data.Span
 import mir.rules.{Rates, Skill, SpellRules}
@@ -187,12 +187,15 @@ final class Board(ui: ClassicUi):
    * 左上角一排键（TopKeys：传送菜单 #1139、怪物图鉴 #1384、留言板 #1280、更新日志）；按触屏操作件的倍数放大。
    * 有宝宝时末尾再加一个宝宝模式键（#1386，原版 Ctrl+A，手机没键盘靠它）：写着现在的模式，点一下切换；休息时绿色。
    * 宝宝不在身边（设了休息人走远了）也要切得回来，所以休息时总显示。
+   * 攻击模式键（#1438，原版 Ctrl+H，手机没键盘靠它）总在宝宝键前面：写着现在的模式，点一下换下一档；和平时绿色。
    */
   private def drawTopKeys(m: Me): Unit =
     val s       = ui.ctlScale
     val mode    = m.view.petMode
     val petKey  = Option.when(mode == PetMode.Rest || hasPet(m))(TopKey(s"宝宝${mode.label}", UiAction.PetMode, mode == PetMode.Rest))
-    val keys    = TopKeys.map((label, action) => TopKey(label, action, lit = false)) ++ petKey
+    val attack  = m.view.attackMode
+    val atkKey  = TopKey(s"${attack.short}模式", UiAction.AttackMode, attack == AttackMode.Peace)
+    val keys    = TopKeys.map((label, action) => TopKey(label, action, lit = false)) ++ (atkKey +: petKey.toList)
     keys.foldLeft(ui.safe.left + 6) { (x, k) =>
       val w = math.max(TopKeyW, g.width(k.label) + 16)
       val r = Rect(x, ui.safe.top + 6, w * s, TopKeyH * s)

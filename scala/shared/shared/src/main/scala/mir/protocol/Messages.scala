@@ -152,6 +152,8 @@ enum GameCmd:
   case SetSword(art: SwordArt, on: Boolean)
   /** 宝宝模式：进攻或休息（#1386，原版 Ctrl+A / @Rest） */
   case SetPetMode(mode: PetMode)
+  /** 攻击模式换下一档（#1438，原版 Ctrl+H / @AttackMode：服务端按 全体→和平→编组→善恶 循环） */
+  case CycleAttackMode
 
   // ---- 交互 ----
   /** 点 NPC：打开对话 */
@@ -325,6 +327,8 @@ enum ServerMsg:
   case Sword(state: SwordState)
   /** 宝宝模式（#1386）：进图时和切换后发 */
   case PetMode(mode: mir.model.PetMode)
+  /** 攻击模式（#1438）：进图时和切换后发 */
+  case AttackMode(mode: mir.model.AttackMode)
   case Settings(settings: CharSettings)
 
   // ---- 动作结果 ----

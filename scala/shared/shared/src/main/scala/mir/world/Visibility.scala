@@ -59,6 +59,7 @@ final class Visibility(w: World):
       status = selfStatus(p),
       sword = SwordState(p.longHitOn, p.wideHitOn, p.fireReady),
       petMode = p.petMode,
+      attackMode = p.attackMode,
       settings = p.settings
     )
 
@@ -143,6 +144,7 @@ final case class SelfView(
     status: SelfStatus,
     sword: SwordState,
     petMode: PetMode,
+    attackMode: AttackMode,
     settings: CharSettings
 )
 
@@ -159,5 +161,6 @@ object SelfView:
       Option.when(changed(_.status))(ServerMsg.Status(now.status)),
       Option.when(changed(_.sword))(ServerMsg.Sword(now.sword)),
       Option.when(changed(_.petMode))(ServerMsg.PetMode(now.petMode)),
+      Option.when(changed(_.attackMode))(ServerMsg.AttackMode(now.attackMode)),
       Option.when(changed(_.settings))(ServerMsg.Settings(now.settings))
     ).flatten
