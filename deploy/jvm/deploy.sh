@@ -1,5 +1,5 @@
 #!/bin/bash
-# Scala 多人版部署到 kaojiang（#1154；从 Node 单机版切过来在 #1148 做；试启动、留版本、回滚在 #1288 加）。
+# Scala 多人版部署到游戏服（11-30 起是独立 ECS，ssh 别名 mir，#1446；之前在 kaojiang；#1154；从 Node 单机版切过来在 #1148 做；试启动、留版本、回滚在 #1288 加）。
 #
 #   deploy/jvm/deploy.sh             打包 → 上传成新版本 → 在旁边试启动（线上库的副本、另一个端口）→ 通过才停旧服换新版
 #   deploy/jvm/deploy.sh --dry-run   只在本机打包，并在本机用临时库试启动一次、跑冒烟检查，不连服务器
@@ -8,12 +8,12 @@
 #   MIR_TRIAL_AT=local deploy/jvm/deploy.sh
 #                                    服务器内存紧、在旁边试启动会挤线上时用（#1378）：同样上传、备份线上库，
 #                                    但试启动改在本机跑（线上库的备份拉到本机临时目录，试完删掉）；不生成类缓存，新版开服慢几秒
-#                                    不给 MIR_TRIAL_AT 时部署自动选：日志里在线 0 人才在服务器上试，有人或查不到就在本机试
+#                                    不给 MIR_TRIAL_AT 时默认 local（#1446：新服务器 2G 内存没余量）；MIR_TRIAL_AT=auto 时自动选：日志里在线 0 人才在服务器上试，有人或查不到就在本机试
 #                                    （用户 11-28 #1416：49 人在线时在服务器上试启动，可用内存压到 1011MB，余量太薄）；--trial 默认在服务器上
 #
 # 只动 mir176 自己的东西：/opt/mir176、/etc/mir176.env、/etc/systemd/system/mir176.service、/var/lib/mir176，
 # 试启动时临时用 systemd 单元 mir176-trial（及 -check、-smoke）、端口 MIR_TRIAL_PORT（默认 18177，只听 127.0.0.1）、/run/mir176-trial.env。
-# Ingress 不变（k8s.yaml 指向 10.42.0.1:18176，WebSocket 走同一个 Ingress）。
+# 网页入口是服务器上的 Caddy（HTTPS 终结后转 127.0.0.1:18176，WebSocket 同一路，#1446）；脚本不碰它。
 # 服务器上：
 #   /opt/mir176/jre                       JRE 21（第一次从本机上传）
 #   /opt/mir176/releases/<时间>-<提交>/    每次部署一个版本：mir176.jar、web/（客户端页面）、mir176.jsa（类缓存，试启动时生成，#1290）
@@ -22,15 +22,15 @@
 #   /var/lib/mir176/mir.db                账号和角色；backup/ 每天一份留 30 天，另外每次部署、回滚前一份 predeploy-*.db 留 10 份
 #   /opt/mir176/bin/mir176ctl             命令行：mir176ctl account add <账号> 等
 #
-# 部署到别的服务器：用环境变量改目标（默认值就是作者自己的 kaojiang），第一次部署前的准备见 README.md「部署到服务器」。
+# 部署到别的服务器：用环境变量改目标（默认值就是作者自己的服务器 mir），第一次部署前的准备见 README.md「部署到服务器」。
 #   MIR_DEPLOY_HOST    ssh 目标（ssh 配置里的别名或 user@host），登录账号要能免密 sudo
 #   MIR_HEALTH_URL     在服务器上检查服务起来没有的地址（和 /etc/mir176.env 的 HOST、PORT 一致）
 #   MIR_TRIAL_PORT     试启动用的本地端口（默认 18177，要空着）
 #   MIR_JAVA_HOME      本机 JDK 21 的目录
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-H=${MIR_DEPLOY_HOST:-kaojiang}
-HEALTH=${MIR_HEALTH_URL:-http://10.42.0.1:18176/healthz}
+H=${MIR_DEPLOY_HOST:-mir}
+HEALTH=${MIR_HEALTH_URL:-http://127.0.0.1:18176/healthz}
 TRIAL_PORT=${MIR_TRIAL_PORT:-18177}
 export JAVA_HOME=${MIR_JAVA_HOME:-/opt/homebrew/opt/openjdk@21}
 FLOCK=$(command -v flock || echo /opt/homebrew/bin/flock)
@@ -38,7 +38,8 @@ JRE=deploy/jvm/jre.tar.gz
 JAR=scala/server/target/scala-3.10.1/mir176.jar
 MODE=${1:-deploy}
 case $MODE in deploy|--dry-run|--trial|--rollback) ;; *) echo "用法：$0 [--dry-run | --trial | --rollback]"; exit 2 ;; esac
-TRIAL_AT=${MIR_TRIAL_AT:-auto}   # 试启动在哪跑：server（服务器上、线上库副本）| local（本机、拉下来的线上库副本，#1378）| auto（看在线人数，见试启动前）
+# 默认 local（#1446）：新服务器 2 核 2G，线上服占 1G 上下，旁边再起 JVM 试启动没有余量；auto 留给内存大的服务器
+TRIAL_AT=${MIR_TRIAL_AT:-local}   # 试启动在哪跑：server（服务器上、线上库副本）| local（本机、拉下来的线上库副本，#1378）| auto（看在线人数，见试启动前）
 case $TRIAL_AT in auto|server|local) ;; *) echo "MIR_TRIAL_AT 只能是 auto、server 或 local"; exit 2 ;; esac
 
 # 服务器上的公共函数：切版本、等健康检查、留备份。部署和回滚都用。
@@ -203,7 +204,7 @@ echo "== 试启动新版（线上库的副本、127.0.0.1:${TRIAL_PORT}）"
 remote REL="$REL" TRIAL_PORT="$TRIAL_PORT" MODE="$MODE" <<'R'
 d=$OPT/releases/$REL
 T=$DATA/trial
-# 试启动别挤线上（#1359）：kaojiang 2 核 3.5G 没有 swap，线上服和 k3s（muliao 的公网入口、Traefik）已占大半内存。
+# 试启动别挤线上（#1359，当时在 kaojiang）：kaojiang 2 核 3.5G 没有 swap，线上服和 k3s（muliao 的公网入口、Traefik）已占大半内存。
 # 11-26 晚高峰试启动把整机挤到内存吃紧，k3s 卡住、Traefik 被重启，线上 34 人连接全断。所以：
 #  - 试启动的几个 JVM 都用最省的配置（小堆、Serial GC、只用 C1 编译），CPU/IO 优先级最低，各自限内存，超了只杀它自己；
 #  - 开始前看整机可用内存，不够就不试（也就不换版）；

@@ -23,5 +23,5 @@ if [[ -n "$name" ]]; then
 else
   filter=cat
 fi
-ssh -o ConnectTimeout=10 "${MIR_DEPLOY_HOST:-kaojiang}" \
+ssh -o ConnectTimeout=10 "${MIR_DEPLOY_HOST:-mir}" \
   "out=\$(sudo journalctl -u mir176 --since -${days}d --no-pager -o short-iso | grep -F '玩家死亡：' | $filter); if [ -n \"\$out\" ]; then echo \"\$out\"; else echo '最近 $days 天没有${name:+ ${name} 的}玩家死亡记录（11-26 #1338 部署后才开始记）'; fi"

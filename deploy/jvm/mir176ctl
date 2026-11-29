@@ -1,5 +1,5 @@
 #!/bin/bash
-# kaojiang 上的命令行（以 mir176 用户、带 /etc/mir176.env 的环境跑服务端 jar）：
+# 游戏服服务器上的命令行（以 mir176 用户、带 /etc/mir176.env 的环境跑服务端 jar）：
 #   mir176ctl account add <账号>       然后输入密码（或 echo 密码 | mir176ctl account add <账号>）
 #   mir176ctl account passwd <账号>
 #   mir176ctl account list
