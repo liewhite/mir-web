@@ -1067,5 +1067,20 @@ object ClientSpec extends ZIOSpecDefault:
         three.take(5 * min).map(_.spentAt) == Some(Vector(1 * min, 2 * min, 5 * min)), // 第一次滑出去了
         Resync.CloseCode >= 4000 && Resync.CloseCode <= 4999
       )
+    },
+    test("人机名字（#1445）：加「[人机]」、用不同于任何 PK 身份和宝宝的颜色；它的宝宝跟主人；真人不变") {
+      import mir.client.render.Renderer
+      import mir.rules.PkStanding
+      val person: Look.Human = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, PkStanding.Red)
+      val bot    = person.copy(name = "李四", pk = PkStanding.Clean, pilot = Pilot.Bot)
+      val pet    = PetView(ActorId(1), "李四", Span(1, 2), Span(1, 2), Span(1, 2), Pilot.Bot)
+      val pkColors = PkStanding.values.map(Renderer.pkColor).toSet
+      assertTrue(
+        Renderer.humanName(person) == ("张三" -> Renderer.pkColor(PkStanding.Red)),
+        Renderer.humanName(bot) == ("[人机]李四" -> Renderer.BotNameColor),
+        Renderer.petName(pet, "骷髅") == ("[人机]骷髅(李四)" -> Renderer.BotNameColor),
+        Renderer.petName(pet.copy(pilot = Pilot.Person), "骷髅") == ("骷髅(李四)" -> Renderer.PetNameColor),
+        !pkColors.contains(Renderer.BotNameColor) && Renderer.BotNameColor != Renderer.PetNameColor
+      )
     }
   )
