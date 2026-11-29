@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{BotTactics, ItemKind, Rng, SafeZone, Skill, SpellRules}
+import mir.rules.{BotSquads, BotTactics, ItemKind, Rng, SafeZone, Skill, SpellRules}
 import mir.terrain.{MeleeReach, Path, Reach}
 import mir.world.skills.Amulets
 
@@ -19,17 +19,17 @@ import mir.world.skills.Amulets
  * 打法：战士贴身或刺杀位出刀、开烈火、身边两个以上敌人开半月、隔两三格直线时野蛮冲撞；
  * 法师开魔法盾、和目标保持 3 格以上（被贴身先放抗拒火环再退）、扎堆放冰咆哮/爆裂火焰、目标脚下放火墙、平时雷电术；
  * 道士召神兽、给组里缺血的治愈、给组里的人加神圣战甲术和幽灵盾、给目标补红绿毒、平时灵魂火符，同样保持距离；
- * 血低于一半喝慢回的药，低于两成用万年雪霜、喝完了就边退边打（道士先隐身）。没目标时跟着组里第一个人，第一个人随便走走。
- * 人机不进安全区、不踩传送点（allowed）。
+ * 血低于一半喝慢回的药，低于两成用万年雪霜、喝完了就边退边打（道士先隐身）。没目标时跟着组里第一个人，第一个人回本组地盘。
+ * 人机不进安全区、不踩传送点、不进门口缓冲区（allowed）；门口保护区里的玩家不打（valid，用户 11-29 #1440：堵门）。
  */
 object BotAi:
   import BotTactics.*
 
   private val PathNodes = 2000
 
-  /** 人机能站的格子：不在安全区、不是传送点 */
+  /** 人机能站的格子：不在安全区、不是传送点、不在门口缓冲区（Bots.keepsOut） */
   def allowed(w: World, c: Cell): Boolean =
-    !SafeZone.covers(w.mapDef, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
+    !SafeZone.covers(w.mapDef, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c) && !w.bots.keepsOut(c)
 
   def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
@@ -45,15 +45,15 @@ object BotAi:
           else focus.foreach(t => retreat(w, p, t.cell): Unit)
         else
           p.job match
-            case Job.Warrior => warrior(w, p, focus, mates)
-            case Job.Wizard  => wizard(w, p, focus, mates)
-            case Job.Taoist  => taoist(w, p, focus, mates)
+            case Job.Warrior => warrior(w, p, squad, focus, mates)
+            case Job.Wizard  => wizard(w, p, squad, focus, mates)
+            case Job.Taoist  => taoist(w, p, squad, focus, mates)
 
   // ---------------- 选目标（全组一起） ----------------
 
-  /** 能当目标的：活着、在本图、不在安全区、没隐身的真人玩家或真人的宝宝 */
+  /** 能当目标的：活着、在本图、不在安全区和门口保护区、没隐身的真人玩家或真人的宝宝 */
   private def valid(w: World, t: Actor): Boolean =
-    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !t.statuses.has(StatusKind.Invisible) && (t match
+    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !w.bots.sheltered(t.cell) && !t.statuses.has(StatusKind.Invisible) && (t match
       case q: Player  => !q.isBot
       case m: Monster => m.master.flatMap(w.player).exists(!_.isBot)
       case _: Npc     => false)
@@ -132,22 +132,23 @@ object BotAi:
 
   // ---------------- 各职业 ----------------
 
-  private def warrior(w: World, p: Player, focus: Option[Actor], mates: Vector[Player]): Unit = focus match
-    case None => idle(w, p, mates)
+  private def warrior(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit = focus match
+    case None => idle(w, p, squad, mates)
     case Some(t) =>
-      val reach = Reach.of(p.longHitOn, p.knows(Skill.LongHit))
+      // 烈火、攻杀蓄好了这一刀只打正前方一格（Combat.swing 先挑它们，不出刺杀），要贴身才砍得到
+      val reach = if p.fireReady || p.powerHitReady then Reach.Adjacent else Reach.of(p.longHitOn, p.knows(Skill.LongHit))
       val d     = p.cell.chebyshev(t.cell)
       if MeleeReach.canStrike(reach, p.cell, t.cell, w.terrain.walkable) then
         p.wideHitOn = foesAround(w, p) >= 2
-        if !p.fireReady then cast(w, p, Skill.FireSword, None): Unit
+        if !p.fireReady && d == 1 then cast(w, p, Skill.FireSword, None): Unit
         Combat.attack(w, p, p.cell.dirTo(t.cell)): Unit
       else if (d == 2 || d == 3) && inLine(p.cell, t.cell) && cast(w, p, Skill.Rush, Some(t)) then ()
       else follow(w, p, MeleeReach.path(reach, walkable(w, p), w.terrain.walkable, p.cell, t.cell, PathNodes), run = d > 2, t.cell)
 
-  private def wizard(w: World, p: Player, focus: Option[Actor], mates: Vector[Player]): Unit =
+  private def wizard(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
     if !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None) then ()
     else focus match
-      case None => idle(w, p, mates)
+      case None => idle(w, p, squad, mates)
       case Some(t) =>
         val d = p.cell.chebyshev(t.cell)
         if d <= 1 && cast(w, p, Skill.Repel, None) then ()
@@ -162,7 +163,7 @@ object BotAi:
               cast(w, p, Skill.Thunder, Some(t)) || cast(w, p, Skill.FireBall, Some(t))
           if !done && w.now >= p.busyUntil then approach(w, p, t.cell)
 
-  private def taoist(w: World, p: Player, focus: Option[Actor], mates: Vector[Player]): Unit =
+  private def taoist(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
     val shinsu = p.pets.flatMap(w.actor).count(a => !a.dead)
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     val hurt   = mates.filter(m => inRange(m) && m.mending.isEmpty && m.hp * 100 < m.maxHp * HealPct).minByOption(m => m.hp.toDouble / m.maxHp)
@@ -174,7 +175,7 @@ object BotAi:
         bare.exists(m => cast(w, p, Skill.HolyArmor, Some(m))) ||
         unwarded.exists(m => cast(w, p, Skill.SoulShield, Some(m)))
     if !support then focus match
-      case None => idle(w, p, mates)
+      case None => idle(w, p, squad, mates)
       case Some(t) =>
         val d = p.cell.chebyshev(t.cell)
         if d < KeepMin && retreat(w, p, t.cell) then ()
@@ -224,13 +225,20 @@ object BotAi:
       .headOption
       .exists(d => (ok(p.cell.step(d, 2)) && w.grid.move(p, d, run = true)) || w.grid.move(p, d, run = false))
 
-  /** 没目标：跟着组里第一个人，第一个人偶尔走两步 */
-  private def idle(w: World, p: Player, mates: Vector[Player]): Unit =
+  /**
+   * 没目标：组里第一个人回本组地盘（Squad.home，离门口远），在地盘 HomeLeash 格内偶尔走两步；其他人跟着第一个人。
+   * 地盘没挑出来（地图太小）就原地闲逛。
+   */
+  private def idle(w: World, p: Player, squad: Squad, mates: Vector[Player]): Unit =
     val rng: Rng = w.rngOf
     mates.headOption.filter(_.id != p.id) match
       case Some(lead) if p.cell.chebyshev(lead.cell) > Regroup => approach(w, p, lead.cell)
       case Some(_)                                             => ()
       case None =>
-        if rng.random(100) < 5 then
-          val d = Dir.fromCode(rng.random(8))
-          if walkable(w, p)(p.cell.step(d)) then w.grid.move(p, d, run = false): Unit
+        squad.home match
+          case Some(home) if p.cell.chebyshev(home) > BotSquads.HomeLeash => approach(w, p, home)
+          case home =>
+            if rng.random(100) < 5 then
+              val d    = Dir.fromCode(rng.random(8))
+              val next = p.cell.step(d)
+              if walkable(w, p)(next) && home.forall(_.chebyshev(next) <= BotSquads.HomeLeash) then w.grid.move(p, d, run = false): Unit

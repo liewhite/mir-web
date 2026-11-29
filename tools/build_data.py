@@ -55,6 +55,10 @@ MAZE_TITLES = {"石墓阵", "祖玛阁"}
 DEEPEST = {"D505", "D2076", "D1004"}
 # 魔龙：到魔龙谷为止，龙源血路、魔龙血域自己走（用户 11-26）；幻境到五层（用户 11-26）
 DEEPEST |= {"64", "H005"}
+# 传送菜单另加的落点（不按 DEEPEST 那套自动推）：组名 -> [(名字, 图, x, y)]，接在那组最后。
+# 牛魔寺庙六层通大厅的门口（用户 11-29 #1440 要「直接传送到牛七层门口」：大厅刷人机，大家把大厅叫七层）：
+# 门在 (255,255)/(255,256)，落点往左上 3 格的空地，走两步进门；六层本身没有 boss。
+EXTRA_TELEPORTS = {"牛魔寺庙": [("牛魔寺庙大厅门口", "D2078", 253, 252)]}
 # 刷 boss 也照列的图：幻境每层的 boss 是本服随机位置加的（#1317），不算 boss 层；用户点名传到五层
 BOSS_OK = {"H002", "H003", "H004", "H005"}
 # 迷宫门照原版改的地方（Mir176 数据表与 1.76 服务端 MapInfo 不同处；核对见 #1315）：(图, x, y) -> (去的图, x, y)
@@ -212,6 +216,8 @@ def teleports(cat: dict, walk: Walk) -> list[dict]:
             seen.add(titles[m])
             x, y = landing(m)
             out.append({"group": group, "name": titles[m], "map": m, "x": x, "y": y})
+        for name, m, x, y in EXTRA_TELEPORTS.get(group, []):
+            out.append({"group": group, "name": name, "map": m, "x": x, "y": y})
     return out
 
 
