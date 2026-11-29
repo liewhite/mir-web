@@ -1,6 +1,6 @@
 [Unit]
 Description=Mir 1.76 multiplayer server (Scala, issue #1148)
-After=network-online.target k3s.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

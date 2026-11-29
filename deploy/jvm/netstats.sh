@@ -26,7 +26,7 @@ while getopts "H:b:a:r" o; do
 done
 [[ "${hours}" =~ ^[0-9]+$ ]] || { echo "小时数要是整数：${hours}"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
-lines=$(ssh -o ConnectTimeout=10 "${MIR_DEPLOY_HOST:-kaojiang}" \
+lines=$(ssh -o ConnectTimeout=10 "${MIR_DEPLOY_HOST:-mir}" \
   "sudo journalctl -u mir176 --since -${hours}h --no-pager -o short-iso | grep -E '网络统计 |断线经过 |毫秒没有消息，按掉线处理' || true
    sudo journalctl -u mir176 --since -$((hours + 24))h --no-pager -o short-iso | grep -E '上线 .*，来自 ' || true")
 ipdb="${HOME}/.cache/mir176/ip2region_v4.xdb"
