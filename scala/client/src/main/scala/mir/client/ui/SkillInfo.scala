@@ -249,7 +249,7 @@ object SkillInfo:
         }
         List(
           say(s"诱惑一只怪当宝宝，最远 $R 格"),
-          note("收服的宝宝不限只数，下线后跟着存档，再上线还在"),
+          note(s"诱惑来的宝宝最多 ${SpellRules.TamedMax} 只（召唤的不算），下线后跟着存档"),
           note(s"最大血量 ${SpellRules.TameMaxHp} 及以下的怪都能诱惑（不死系也行），不看怪物等级"),
           note("诱惑不了：boss、练功师、宝箱、稻草人，鸡鹿羊狼这类动物"),
           say("对血 300 以下的怪，每放一次：")

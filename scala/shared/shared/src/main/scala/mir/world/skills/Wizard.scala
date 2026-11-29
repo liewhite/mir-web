@@ -144,8 +144,13 @@ object Wizard:
       target match
         case Some(m: Monster) if m.master.contains(p.id) => Effect.Fail("已经是你的宝宝了")
         case Some(m: Monster) if w.isEnemy(p, m) =>
-          val t = SpellRules.TameTarget.of(m.defn, m.maxHp)
-          run(inReach(m.cell).flatMap(_ => SpellRules.tameBlocker(t).map(Effect.Fail(_)).toLeft(())).map { _ =>
+          val t     = SpellRules.TameTarget.of(m.defn, m.maxHp)
+          val tamed = p.pets.flatMap(w.actor).count {
+            case pet: Monster => !pet.dead && !SpellRules.isSummoned(pet.defn.name)
+            case _            => false
+          }
+          val blocker = SpellRules.tameCapBlocker(tamed).orElse(SpellRules.tameBlocker(t))
+          run(inReach(m.cell).flatMap(_ => blocker.map(Effect.Fail(_)).toLeft(())).map { _ =>
             c.fx("magic", 1570, 10, 80, Anchor.OnActor(m.id))
             val name = displayName(m)
             SpellRules.tame(lv, t) match

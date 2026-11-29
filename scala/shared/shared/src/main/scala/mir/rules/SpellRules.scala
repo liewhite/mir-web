@@ -92,9 +92,14 @@ object SpellRules:
   /** 群体治疗术、集体隐身术、困魔咒：目标周围几格 */
   val GroupRadius = 1
   /**
-   * 诱惑之光收服的宝宝不限只数：原版 MagTammingCount 限 5 只，用户 11-27 在 #1383 定取消上限。
+   * 诱惑之光收服的宝宝最多几只（原版 MagTammingCount 5 只；用户 11-27 在 #1383 取消上限，11-29 在 #1431 改定 6 只）。
+   * 只算诱惑来的，召唤的（isSummoned）不占名额；已经收了更多的不收走，只是不满上限前不能再诱惑。
    * 能收哪些怪见 TameMaxHp（原版的 50 级上限 MagTammingLevel 用户 11-28 在 #1414 去掉）。
    */
+  val TamedMax = 6
+  /** 已有 tamed 只诱惑来的宝宝时，诱惑之光为什么一定放不了（放之前提示，不扣蓝）；None 表示还有名额。 */
+  def tameCapBlocker(tamed: Int): Option[String] =
+    Option.when(tamed >= TamedMax)(s"诱惑来的宝宝最多 $TamedMax 只")
   /**
    * 召唤骷髅、召唤神兽召出的宝宝，同种各最多几只（原版 1 只；用户 11-24 在 #1176 定 3 只，11-27 在 #1374 改成 2 只，骷髅 2 + 神兽 2 一共 4 只）。
    * 已经召出更多的不收走，只是不满上限前不能再召。

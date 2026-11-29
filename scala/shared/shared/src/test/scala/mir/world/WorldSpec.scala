@@ -791,7 +791,8 @@ object WorldSpec extends ZIOSpecDefault:
         val map   = testMap.copy(width = 60, height = 5)
         val w     = World(catalog, map, Terrain.fromFlags(60, 5, flags), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))
         val body  = mir.rules.PetBody(500, Span(20, 30), Span(11, 12), Span(13, 14))
-        val pets  = List.fill(30)(PetData(MonsterName("蛤蟆"), 400, body, 0))
+        // 用召唤的骷髅：诱惑来的上线只留 6 只（#1431）
+        val pets  = List.fill(30)(PetData(mir.rules.SpellRules.SkeletonPet, 400, body, 0))
         val d     = CharacterData.newbie(catalog, "甲", Job.Taoist, Sex.Male, UidSource.counter(7_000))
         val p     = w.player(w.join(d.copy(place = Place(w.mapId, Cell(30, 2)), pets = pets))).get
         val got   = p.pets.toList.flatMap(w.actor)

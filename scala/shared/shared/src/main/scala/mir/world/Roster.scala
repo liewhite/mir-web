@@ -40,7 +40,10 @@ final class Roster(w: World):
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
     w.out.sound(p.cell, Sounds.spaceIn)
-    (data.pets ++ carried.pets).foreach { pd =>
+    val (pets, dropped) = PetData.capTamed(data.pets ++ carried.pets)
+    if dropped > 0 then
+      w.out.notice(p, s"诱惑来的宝宝最多 ${mir.rules.SpellRules.TamedMax} 只，多出的 $dropped 只已经散去", Tone.System)
+    pets.foreach { pd =>
       w.catalog.monster(pd.kind).map(petBeside(p, _)).foreach { m =>
         m.adopt(p)
         m.petLevel = pd.level
