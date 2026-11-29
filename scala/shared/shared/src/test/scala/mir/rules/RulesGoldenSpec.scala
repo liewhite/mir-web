@@ -149,6 +149,6 @@ object RulesGoldenSpec extends ZIOSpecDefault:
         }
       }
       val diffs = (want.keySet ++ got.keySet).filter(m => want.getOrElse(m, Nil) != got.getOrElse(m, Nil))
-      assertTrue(golden.drops.size == 6833 + 309 + 22 * 3 + 23 * 3 + 69 * 2 + 195 + 210, diffs.isEmpty) // + 1.80 爆率（#1314，低级魔龙怪加沃玛档 #1413、赤月档 #1440）、暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域（#1332）
+      assertTrue(golden.drops.size == 6833 + 309 + 22 * 3 + 12 * 3 + 69 * 2 + 195 + 210, diffs.isEmpty) // + 1.80 爆率（#1314，低级魔龙怪加沃玛档 #1413、赤月头盔首饰 #1440）、暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域（#1332）
     }
   )
