@@ -23,7 +23,7 @@ object GameDataSpec extends ZIOSpecDefault:
         d.items.size == 264 + 42 + 20, // + 1.80 新装备补充表（#1312）+ 荣誉勋章 20 种（#1332）
         d.monsters.size == 188 + 7 + 2 + 33 + 1, // + 暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域怪（#1332）、白虎（#1336，召唤的，没有爆率表）
         d.drops.size == 188 + 7 + 2 + 33, // + 魔龙怪爆率（#1314）、暗之魔龙教主、暗之赤月恶魔、圣域怪
-        d.drops.values.map(_.size).sum == 6833 + 309 + 22 * 3 + 23 * 3 + 69 * 2 + 195 + 210, // + 魔龙 7 种（低级三种各加沃玛档 22 行 #1413、赤月档 23 行 #1440） + 暗之魔龙教主、暗之赤月恶魔（各同教主 69 行）+ 普通腰带靴子接在老怪后面的 + 圣域
+        d.drops.values.map(_.size).sum == 6833 + 309 + 22 * 3 + 12 * 3 + 69 * 2 + 195 + 210, // + 魔龙 7 种（低级三种各加沃玛档 22 行 #1413、赤月头盔首饰 12 行 #1440） + 暗之魔龙教主、暗之赤月恶魔（各同教主 69 行）+ 普通腰带靴子接在老怪后面的 + 圣域
         d.displayNames.size == 66,
         d.skills.size == 33,
         d.exp.size == 47,
@@ -137,7 +137,7 @@ object GameDataSpec extends ZIOSpecDefault:
       )
     },
     test("1.80 爆率（#1314）：低级魔龙怪掉祖玛档、高级掉赤月和雷霆档、教主掉雷霆和终极全套；普通腰带靴子有老怪掉") {
-      import mir.model.GearTier
+      import mir.model.{EquipSlot, GearTier}
       import mir.rules.GearTiers
       def tiers(m: String): Set[GearTier] =
         catalog.data.drops(MonsterName(m)).flatMap(r => GearTiers.of(r.item)).toSet
@@ -146,10 +146,15 @@ object GameDataSpec extends ZIOSpecDefault:
       def tierSize(t: GearTier) = GearTiers.all.count(_._2 == t)
       val belts = Set("布鞋", "兽皮腰带", "鹿皮靴", "铁腰带", "紫绸靴", "青铜腰带", "钢铁腰带")
       assertTrue(
-        // 低级魔龙怪掉整档祖玛、沃玛、赤月（#1314、#1413、#1440）
+        // 低级魔龙怪掉整档祖玛、沃玛（#1314、#1413），赤月档只掉头盔和首饰、不掉武器衣服（#1440，11-30 用户改）
         List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall { m =>
           val gear = catalog.data.drops(MonsterName(m)).flatMap(r => GearTiers.of(r.item).map(_ -> r.item)).groupMap(_._1)(_._2)
-          gear.keySet == Set(GearTier.Zuma, GearTier.Woma, GearTier.Redmoon) && gear.forall((t, items) => items.toSet.size == tierSize(t))
+          val redmoonJewels = GearTiers.all.collect {
+            case (n, GearTier.Redmoon) if catalog.item(n).exists(d => !mir.rules.ItemKind.slots(mir.rules.ItemKind.of(d)).exists(Set(EquipSlot.Weapon, EquipSlot.Dress))) => n
+          }.toSet
+          gear.keySet == Set(GearTier.Zuma, GearTier.Woma, GearTier.Redmoon) &&
+          gear(GearTier.Zuma).toSet.size == tierSize(GearTier.Zuma) && gear(GearTier.Woma).toSet.size == tierSize(GearTier.Woma) &&
+          redmoonJewels.size == 12 && gear(GearTier.Redmoon).toSet == redmoonJewels
         },
         List("魔龙力士", "魔龙战将", "魔龙巨蛾").forall(tiers(_) == Set(GearTier.Redmoon, GearTier.Thunder)),
         lord.keySet == Set(GearTier.Thunder, GearTier.Ultimate),
