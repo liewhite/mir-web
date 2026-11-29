@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.Catalog
 import mir.model.*
-import mir.rules.{Charges, PetBody, Summoning}
+import mir.rules.{Charges, PetBody, SpellRules, Summoning}
 import zio.json.*
 
 /** 某张地图上的某一格。 */
@@ -107,6 +107,17 @@ object StarterKit:
 final case class PetData(kind: MonsterName, hp: Int, body: PetBody, level: Int, summoning: Option[Summoning] = None)
 
 object PetData:
+  /**
+   * 诱惑来的宝宝只留 SpellRules.TamedMax 只（用户 11-29 在 #1431 定：上线时多出来的直接去掉）。
+   * 留哪几只用户没指定，默认留最强的：按最大血量，一样的按宝宝等级；召唤的不算、全留。返回（留下的保持原顺序，去掉的只数）。
+   */
+  def capTamed(pets: List[PetData]): (List[PetData], Int) =
+    // 按下标挑：同种同血同级的宝宝是相等的值，不能按值去重
+    val indexed = pets.zipWithIndex
+    val dropped = indexed.filterNot((pd, _) => SpellRules.isSummoned(pd.kind))
+      .sortBy((pd, _) => (-pd.body.hp, -pd.level)).drop(SpellRules.TamedMax).map(_._2).toSet
+    (indexed.collect { case (pd, i) if !dropped(i) => pd }, dropped.size)
+
   private given JsonCodec[PetBody]   = DeriveJsonCodec.gen
   private given JsonCodec[Summoning] = DeriveJsonCodec.gen
   given JsonCodec[PetData]           = DeriveJsonCodec.gen

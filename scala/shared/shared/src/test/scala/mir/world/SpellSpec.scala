@@ -171,17 +171,24 @@ object SpellSpec extends ZIOSpecDefault:
         p.pets.size == 4
       )
     },
-    test("诱惑之光不限只数（#1383）：能收第 7 只；下线存档带着宝宝，再上线在身边放回来，血和等级照旧") {
+    test("诱惑之光最多 6 只（#1431）：满了再放直接提示、不扣蓝；下线存档带着宝宝，再上线在身边放回来，血和等级照旧") {
       val s = sim()
       val p = caster(s, Job.Wizard, List(20))
       def mine = p.pets.flatMap(s.w.actor).collect { case m: Monster if !m.dead => m }.toList
       var tries = 0
-      while mine.size < 7 && tries < 200 do
+      while mine.size < SpellRules.TamedMax && tries < 200 do
         tries += 1
         val cat = put(s, "多钩猫", s.w.freeCellNear(Cell(33, 30)).get)
         pin(cat)
         s.cast(p, 20, Some(cat), cat.cell); s.run(1500)
         if !cat.master.contains(p.id) && !cat.dead then s.w.remove(cat)
+      val extra = put(s, "多钩猫", s.w.freeCellNear(Cell(33, 30)).get)
+      pin(extra)
+      s.run(3000)
+      val mp = p.mp
+      s.cast(p, 20, Some(extra), extra.cell); s.run(1500)
+      val blocked = !extra.master.contains(p.id) && p.mp == mp && s.notices.exists(_.contains(s"诱惑来的宝宝最多 ${SpellRules.TamedMax} 只"))
+      s.w.remove(extra)
       val before = mine.map(m => (m.defn.name, m.hp, m.petLevel)).sortBy(_.toString)
       val data   = s.w.leave(p.id).get
       val s2     = sim(2)
@@ -189,11 +196,39 @@ object SpellSpec extends ZIOSpecDefault:
       val p2     = s2.w.player(id2).get
       val after  = p2.pets.flatMap(s2.w.actor).collect { case m: Monster => (m.defn.name, m.hp, m.petLevel) }.toList.sortBy(_.toString)
       assertTrue(
-        before.size == 7,
-        !s.notices.exists(_.contains("宝宝最多")),
-        data.pets.size == 7,
+        SpellRules.TamedMax == 6,
+        before.size == 6,
+        blocked,
+        data.pets.size == 6,
         after == before,
         p2.pets.flatMap(s2.w.actor).forall(a => a.cell.chebyshev(p2.cell) <= 3)
+      )
+    },
+    test("存档里诱惑宝宝超过 6 只（#1431）：上线只留最大血量最高的 6 只（同血按等级），召唤的不算，有提示") {
+      val s    = sim()
+      val p    = caster(s, Job.Wizard, List(20))
+      val data = s.w.leave(p.id).get
+      def pd(name: String, hp: Int, level: Int) =
+        PetData(MonsterName(name), hp, PetBody.of(catalog.monster(MonsterName(name)).get).copy(hp = hp), level)
+      val same    = List.fill(3)(pd("多钩猫", 300, 3))
+      val strong  = List(pd("多钩猫", 900, 0), pd("多钩猫", 500, 1), pd("多钩猫", 500, 2))
+      val weak    = List(pd("多钩猫", 300, 1), pd("多钩猫", 100, 3))
+      val skel    = List.fill(2)(pd(SpellRules.SkeletonPet.value, 200, 3))
+      val pets    = weak.take(1) ++ same ++ skel ++ strong ++ weak.drop(1)
+      val (kept, dropped) = PetData.capTamed(pets)
+      val s2 = sim(2)
+      val p2 = s2.w.player(s2.w.join(data.copy(pets = pets))).get
+      s2.me = Some(p2.id)
+      s2.flush()
+      val onMap = p2.pets.flatMap(s2.w.actor).collect { case m: Monster => (m.defn.name.value, m.maxHp) }.toList
+      assertTrue(
+        dropped == 2,
+        kept.filterNot(k => SpellRules.isSummoned(k.kind)).map(k => (k.body.hp, k.level)).sorted ==
+          List((300, 3), (300, 3), (300, 3), (500, 1), (500, 2), (900, 0)),
+        kept.count(k => SpellRules.isSummoned(k.kind)) == 2,
+        onMap.size == 8,
+        onMap.count(_._1 == SpellRules.SkeletonPet.value) == 2,
+        s2.notices.exists(_.contains("多出的 2 只已经散去"))
       )
     },
     test("白虎（#1336）：道士 47 级召唤骷髅召出骷髅，48 级召出白虎；白虎数值、成长、节奏同大神兽，贴身物理攻击，和骷髅共用 2 只名额") {
