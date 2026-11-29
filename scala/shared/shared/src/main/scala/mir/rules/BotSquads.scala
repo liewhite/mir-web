@@ -23,6 +23,17 @@ object BotSquads:
   val RespawnMs: Long = 10 * 60_000L
 
   /**
+   * 门口缓冲区（用户 11-29 #1440 定：上线后人机堵在入口落点，进图就死）：
+   * 离进图落点 DoorSafe 格以内的玩家人机不打（追着的人进去了就放下）；人机自己离落点 DoorKeepOut 格以内不进——
+   * 比保护区再远一个技能射程，玩家也没法站在保护区里放技能白打人机。距离按切比雪夫。
+   */
+  val DoorSafe: Int    = 15
+  val DoorKeepOut: Int = DoorSafe + SpellRules.CastRange + 1
+  /** 每组的地盘（开图时挑，尽量彼此分开）离落点至少这么远；没目标时回地盘，离地盘 HomeLeash 格内闲逛 */
+  val HomeMinFromDoor: Int = 30
+  val HomeLeash: Int       = 8
+
+  /**
    * 一档人机：几组、多少级、打死给多少经验、身上每件装备掉落的概率（万分之几）、带几瓶药。
    * hpPotions / mpPotions 是慢回的强效金创药 / 强效魔法药，snow 是急救的万年雪霜（一下回 100 血 100 蓝）。
    */

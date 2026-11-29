@@ -82,11 +82,11 @@ object BotSpec extends ZIOSpecDefault:
     test("打死人机：归属者拿到这档经验，身上的装备按档位掉（多次统计在 5% 左右），不涨 PK 值；10 分钟后重刷") {
       val w = world()
       clearMonsters(w)
-      val p = join(w, "勇士", Cell(10, 10))
+      val p = join(w, "勇士", Cell(70, 70))
       val b = bots(w).find(_.charName.startsWith("沃玛战士")).get
       val name = b.charName
       isolate(w, b)
-      w.grid.teleportActor(b, Cell(11, 10))
+      w.grid.teleportActor(b, Cell(71, 70))
       val before = p.exp.value + 0L
       val lv     = p.level
       w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 10)): Unit
@@ -108,10 +108,10 @@ object BotSpec extends ZIOSpecDefault:
     test("被人机杀是普通死亡：不涨谁的 PK 值，日志写人机") {
       val w = world()
       clearMonsters(w)
-      val p = join(w, "勇士", Cell(10, 10), hp = 50)
+      val p = join(w, "勇士", Cell(70, 70), hp = 50)
       val b = bots(w).find(_.charName.startsWith("终极战士")).get
       isolate(w, b)
-      w.grid.teleportActor(b, Cell(11, 10))
+      w.grid.teleportActor(b, Cell(71, 70))
       p.hp = 1
       w.vitals.strike(Some(b), p, Blow(Defence.Pierce, 10)): Unit
       val log = w.flush().chronicle.collect { case c: Chronicle.PlayerSlain => c }
@@ -120,11 +120,11 @@ object BotSpec extends ZIOSpecDefault:
     test("宝宝打人机，人机去打宝宝的主人") {
       val w = world()
       clearMonsters(w)
-      val p = join(w, "道长", Cell(10, 10), Job.Taoist)
+      val p = join(w, "道长", Cell(70, 70), Job.Taoist)
       val b = bots(w).find(_.charName.startsWith("沃玛战士")).get
       isolate(w, b)
       // 主人在 HelpRange 内、AggroRange 外
-      w.grid.teleportActor(b, Cell(10 + mir.rules.BotTactics.AggroRange + 3, 10))
+      w.grid.teleportActor(b, Cell(70 + mir.rules.BotTactics.AggroRange + 3, 70))
       val pet = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, b.cell.step(Dir.Left), 0).get
       pet.adopt(p)
       p.pets += pet.id
@@ -147,6 +147,27 @@ object BotSpec extends ZIOSpecDefault:
         squad.size == 3, wiz.statuses.has(StatusKind.Shield), tao.pets.nonEmpty,
         squad.exists(_.statuses.has(StatusKind.ArmorUp)), war.cell.chebyshev(p.cell) <= 2, p.hp < 100_000 - 2000
       )
+    },
+    test("门口缓冲区（#1440 堵门）：各组地盘离落点远；保护区里的玩家人机不打、追进去就放下；人机不进缓冲区") {
+      val w = world()
+      val door = Cell(14, 14)
+      val homesFar = bots(w).forall(_.cell.chebyshev(door) > BotSquads.DoorKeepOut)
+      val p = join(w, "新人", door)
+      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false) // 别让测试角色自己走出去打
+      run(w, 50) // 有人进图后刷怪点刷一轮再清掉，10 分钟内不再补，牛魔怪不来捣乱
+      clearMonsters(w)
+      val b = bots(w).find(_.charName.startsWith("终极战士")).get
+      isolate(w, b)
+      w.grid.teleportActor(b, Cell(14 + BotSquads.DoorKeepOut + 1, 14))
+      w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit // 在保护区里挨了打也不进来
+      run(w, 8000)
+      val safe = p.hp == 100_000 && w.bots.squadOf(b).flatMap(_.focus).isEmpty
+      val stayedOut = bots(w).forall(x => x.cell.chebyshev(door) > BotSquads.DoorKeepOut)
+      // 玩家走出保护区就挨打
+      w.grid.teleportActor(b, Cell(14 + BotSquads.DoorKeepOut + 1, 14))
+      w.grid.teleportActor(p, Cell(14 + BotSquads.DoorKeepOut + 3, 14))
+      run(w, 5000)
+      assertTrue(homesFar, safe, stayedOut, p.hp < 100_000)
     },
     test("锁定一个人后，别人来打也不换目标") {
       val w = world()

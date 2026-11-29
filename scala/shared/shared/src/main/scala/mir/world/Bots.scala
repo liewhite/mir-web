@@ -28,12 +28,27 @@ final class Bots(w: World):
   /** 人机在想什么（BotAi 用） */
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
-  /** 开图：每组挑图上随机一处，三个人站在一起。 */
+  /** 进图落点：别的图传进来的门的落点、传送菜单的落点（门口缓冲区以它们为中心） */
+  private lazy val doors: Vector[Cell] =
+    (w.catalog.data.routes.filter(_.to == w.mapId).map(_.target) ++ w.catalog.data.teleports.filter(_.map == w.mapId).map(_.at)).distinct.toVector
+
+  private def fromDoor(c: Cell): Int = doors.map(_.chebyshev(c)).minOption.getOrElse(Int.MaxValue)
+
+  /** 这格在门口保护区里：站在这里的玩家人机不打 */
+  private[world] def sheltered(c: Cell): Boolean = fromDoor(c) <= BotSquads.DoorSafe
+
+  /** 人机不进的格子（保护区再外加一个技能射程） */
+  private[world] def keepsOut(c: Cell): Boolean = fromDoor(c) <= BotSquads.DoorKeepOut
+
+  /** 开图：每组挑一块离落点远、彼此分开的地盘，三个人刷在那里。 */
   private[world] def open(): Unit =
-    seats.groupBy(_.squad).toVector.sortBy((q, _) => (q.tier.ordinal, q.index)).foreach { (_, members) =>
-      val at = randomCell()
-      members.foreach(s => at.foreach(spawn(s, _)))
+    squads.foreach { q =>
+      val taken = squads.flatMap(_.home)
+      val candidates = Iterator.continually(randomCell()).take(200).flatten.toVector
+      val far = candidates.filter(fromDoor(_) >= BotSquads.HomeMinFromDoor)
+      q.home = (if far.nonEmpty then far else candidates).maxByOption(c => taken.map(_.chebyshev(c)).minOption.getOrElse(0))
     }
+    seats.foreach(s => s.squad.home.orElse(randomCell()).foreach(spawn(s, _)))
 
   /** 每次 tick：尸体到点清掉（连它的宝宝），空位到点在图上随机一处重刷。 */
   private[world] def run(): Unit = seats.foreach { s =>
@@ -130,6 +145,8 @@ final class Squad(val tier: GearTier, val index: Int):
   private[world] var focusSince: Millis = Millis.zero
   /** 上次全组重新挑目标的时刻（几个人共用一次判断） */
   private[world] var decidedAt: Millis = Millis(-1)
+  /** 地盘：没目标时回这里（开图时挑，离门口远，#1440） */
+  private[world] var home: Option[Cell] = None
 
 /** 一个人机此刻的心思：下次想事的时刻、归属、上次喝药。 */
 final class BotMind(born: Millis):

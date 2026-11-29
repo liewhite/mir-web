@@ -28,7 +28,7 @@ object GameDataSpec extends ZIOSpecDefault:
         d.skills.size == 33,
         d.exp.size == 47,
         d.monsterActions.size == 38,
-        d.teleports.size == 119, // 魔龙一组到魔龙谷、幻境到五层（用户 11-26）
+        d.teleports.size == 120, // 魔龙一组到魔龙谷、幻境到五层（用户 11-26）；牛魔寺庙大厅门口（#1440）
         d.regions.size == 29 // 有怪的地区（含 6 座城外的野地），怪物图鉴按它分（#1384）
       )
     },
@@ -92,7 +92,7 @@ object GameDataSpec extends ZIOSpecDefault:
         (1 to Leveling.LinearFrom).forall(lv => catalog.expToNext(lv).isDefined),
         catalog.displayName(MonsterName("僵尸10")) == MonsterName("僵尸1"),
         catalog.teleport(TeleportRef(0)).map(_.name).contains("比奇省"),
-        catalog.teleport(TeleportRef(119)).isEmpty,
+        catalog.teleport(TeleportRef(120)).isEmpty,
         catalog.merchant(MerchantRef(0)).map(_.name).contains("卫家店"),
         catalog.merchant(MerchantRef(-1)).isEmpty
       )
@@ -109,7 +109,9 @@ object GameDataSpec extends ZIOSpecDefault:
         toBoss == List("M001", "H001", "H002", "H003", "H004", "H005"),
         !wild.exists(t => t.name == "石墓阵" || t.name == "祖玛阁"),
         Set("D505", "D2076", "D1004", "D715").subsetOf(listed),
-        Set("D5072", "D2078", "D10052", "D716").intersect(listed).isEmpty,
+        Set("D5072", "D10052", "D716").intersect(listed).isEmpty,
+        // 六层只列通大厅的门口一处（用户 11-29 #1440）
+        wild.filter(_.map.value == "D2078").map(t => (t.name, t.x, t.y)) == List(("牛魔寺庙大厅门口", 253, 252)),
         zumaMaze.map(_.to).contains(MapId("D5062"))
       )
     },
