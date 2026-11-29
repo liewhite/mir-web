@@ -72,7 +72,7 @@ object BestiaryText:
     case Strike.Hold                 => "不出手"
     case Strike.Missile(r, _, poison) => s"远程 $r 格（物理）" + (if poison then "，可能中绿毒" else "")
     case Strike.Lightning            => "放 8 格电光（魔法），一条线上都挨打"
-    case Strike.Area(r, poison)      => s"打周围 ${r - 1} 格内所有人（魔法）" + (if poison then "，可能中毒、麻痹" else "")
+    case Strike.Area(r, poison, _)   => s"打周围 ${r - 1} 格内所有人（魔法）" + (if poison then "，可能中毒、麻痹" else "")
     case Strike.Explode              => "贴身自爆"
     case Strike.Warp                 => "瞬移过去砍"
     case Strike.Spawn(child, _)      => s"不攻击，放出${child.value}"

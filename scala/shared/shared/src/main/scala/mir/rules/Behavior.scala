@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.MonsterName
-import mir.data.{MissileFx, MonsterDef, MonsterLook}
+import mir.data.{GroundFx, MissileFx, MonsterDef, MonsterLook}
 
 /**
  * 怪物行为的描述：按数据表的 Race（服务端怪物类型）决定怎么出招、会不会藏起来、能不能动、附加本领。
@@ -30,8 +30,11 @@ enum Strike:
   case Missile(range: Int, fly: Option[MissileFx], poison: Boolean = false)
   /** 朝目标方向放一道 8 格电光，线上的都挨打；目标太近会后退（僵尸 LightingZombi） */
   case Lightning
-  /** 打范围内所有敌人（赤月恶魔 BigHeart；触龙神 CentipedeKing 附带中毒、麻痹） */
-  case Area(range: Int, poison: Boolean)
+  /**
+   * 打范围内所有敌人（赤月恶魔 BigHeart；触龙神 CentipedeKing 附带中毒、麻痹）；
+   * mark：出手时在每个挨打的人脚下放的特效（赤月恶魔、千年树妖的地钉，触龙神没有）。
+   */
+  case Area(range: Int, poison: Boolean, mark: Option[GroundFx] = None)
   /** 贴身自爆（爆裂蜘蛛 ExplosionSpider），活 60 秒也会自爆 */
   case Explode
   /**
@@ -105,6 +108,12 @@ object Behavior:
   /** 祖玛教主召唤的小怪 */
   val zumaMinions: Vector[MonsterName] = Vector("祖玛卫士", "祖玛雕像", "祖玛弓箭手", "楔蛾").map(MonsterName(_))
 
+  /**
+   * 赤月恶魔（race 115 TBigHeartMonster，千年树妖、暗之赤月恶魔同类）出手时每个挨打的人脚下冒的地钉：服务端 ObjMon2.pas
+   * AttackTarget 对每个目标发 RM_10205 type 1 → 客户端 ClMain.pas DrawEffectHum type 1 = Mon14 410 起 6 帧、每帧 120ms（#1435）。
+   */
+  val BigHeartSpike: GroundFx = GroundFx("mon14", 410, 6, 120)
+
   /** 数据表 Race → 行为（WorldServer.MonGen.cs CreateMonster）。没列出的按普通近战。 */
   def of(d: MonsterDef): Behavior = d.race match
     case 11 | 12      => Behavior(Strike.Warp, retarget = Retarget.Never)
@@ -124,7 +133,7 @@ object Behavior:
     case 102           => Behavior(Strike.Split(0), hiding = Hiding.Statue(wakeAll = false), extras = List(Extra.SummonZuma))
     case 103           => Behavior(Strike.Spawn(MonsterName("蝙蝠"), below = false), rooted = true)
     case 107           => Behavior(Strike.Area(6, poison = true), hiding = Hiding.Centipede, rooted = true, retarget = Retarget.EachAttack)
-    case 115           => Behavior(Strike.Area(16, poison = false), rooted = true)
+    case 115           => Behavior(Strike.Area(16, poison = false, mark = Some(BigHeartSpike)), rooted = true)
     case 116           => Behavior(Strike.Spawn(MonsterName("爆裂蜘蛛"), below = true), rooted = true)
     case 117           => Behavior(Strike.Explode)
     case 113           => Behavior(Strike.Hold, extras = List(Extra.Shapeshift(SpellRules.ShinsuWarrior, ShiftWhen.Engaged)))

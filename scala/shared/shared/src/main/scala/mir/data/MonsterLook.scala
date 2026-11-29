@@ -8,6 +8,9 @@ final case class MissileFx(lib: String, base: Int, stride: Int, frames: Int, eig
   def frameFrom(from: Cell, to: Cell): Int =
     base + stride * (if eightDirs then from.dirTo(to).code else from.dir16(to))
 
+/** 画在某一格上、不跟人走的一次性特效：图库、起始帧、帧数、每帧毫秒（原版 TNormalDrawEffect，不半透明）。 */
+final case class GroundFx(lib: String, start: Int, frames: Int, frameTime: Int)
+
 /**
  * 攻击时身上的特效（原版 TGasKuDeGi.LoadSurface 等）：图库、起始帧（方向间隔 10）；
  * dir16：按 16 方向朝目标；extra：比攻击动作多放几帧；frames：固定帧数（不跟攻击动作走）；
