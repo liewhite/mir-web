@@ -42,6 +42,7 @@ object ChronicleLog:
 
   private def judged(v: DeathVerdict): String = v match
     case DeathVerdict.Arena       => "竞技地图不算 PK"
+    case DeathVerdict.Siege       => "攻沙巴克战死，不算 PK"
     case DeathVerdict.Murder      => "算谋杀（凶手 PK 值涨）"
     case DeathVerdict.SelfDefense => "死者先动手，凶手正当防卫"
     case DeathVerdict.Ordinary    => "不算 PK"

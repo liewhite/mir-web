@@ -150,7 +150,7 @@ object PetMode:
   given JsonCodec[PetMode] = EnumCodec.byName(values, _.toString)
 
 /**
- * 角色由谁操作（#1440）：真人玩家，或服务端 AI 操作的人机（牛魔寺庙大厅里穿整套装备的三职业人机组，规则见 mir.rules.BotSquads）。
+ * 角色由谁操作（#1440）：真人玩家，或服务端 AI 操作的人机（穿整套装备的三职业人机组，规则见 mir.rules.BotSquads；11-29 起只用在攻沙巴克 #1441）。
  * 人机长得和玩家一样（人形、装备外观），阵营上算野怪：和玩家、玩家的宝宝互为敌人，不和野怪打；不算 PK、不存档。
  */
 enum Pilot:
@@ -158,6 +158,21 @@ enum Pilot:
 
 object Pilot:
   given JsonCodec[Pilot] = EnumCodec.byName(values, _.toString)
+
+/**
+ * 攻沙巴克（#1441）里站哪一边：攻方或守方。参战的真人、这场的人机和他们的宝宝头上都带着（Look.banner）；
+ * 两边互为敌人，只和对面打（不看攻击模式、不算 PK）；带旗的人机不理不参战的人，不参战的人也打不到它（Look.hostile）。
+ */
+enum Banner(val label: String):
+  case Attack extends Banner("攻方")
+  case Defend extends Banner("守方")
+
+  def opposite: Banner = this match
+    case Attack => Defend
+    case Defend => Attack
+
+object Banner:
+  given JsonCodec[Banner] = EnumCodec.byName(values, _.toString)
 
 /**
  * 攻击模式（#1438，用户 11-29 定照原版：原版 Ctrl+H 发 @AttackMode，ObjPlay.pas CmdChangeAttackMode 按 全体→和平→编组→善恶 循环；

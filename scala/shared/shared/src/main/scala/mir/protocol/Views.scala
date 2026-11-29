@@ -20,7 +20,9 @@ enum Look:
       dress: Option[ItemName],
       pk: PkStanding = PkStanding.Clean,
       /** 人机（#1440）：阵营算野怪，见 side */
-      pilot: Pilot = Pilot.Person
+      pilot: Pilot = Pilot.Person,
+      /** 攻沙巴克里站哪边（#1441），不参战为空：见 hostile */
+      banner: Option[Banner] = None
   )
   /** 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人和实际攻防（野怪没有）；mood 是被定住/发狂（名字变色） */
   case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], mood: Mood = Mood.Calm)
@@ -53,6 +55,12 @@ enum Look:
     case m: Monster => m.cover == Cover.Open
     case _          => true
 
+  /** 攻沙巴克里站哪边（#1441）：参战的真人、这场的人机，和他们的宝宝（跟主人）；不参战为空 */
+  def camp: Option[Banner] = this match
+    case h: Human   => h.banner
+    case m: Monster => m.pet.flatMap(_.banner)
+    case _: Npc     => None
+
   /** 人机或人机的宝宝（#1440）：不算 PK（打它、被它打都是打怪），客户端不给它组队、私聊、交易键 */
   def isBot: Boolean = this match
     case h: Human   => h.pilot == Pilot.Bot
@@ -64,7 +72,11 @@ enum Look:
  * 和怪物表的原值不同，所以要服务端发；变了（如加了防御类法术）随外观变化一起更新。
  * masterName 是主人的角色名：头顶和锁定卡显示「怪名(主人名)」（#1409）。
  */
-final case class PetView(master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, pilot: Pilot = Pilot.Person):
+final case class PetView(
+    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, pilot: Pilot = Pilot.Person,
+    /** 主人在攻沙巴克里站哪边（#1441） */
+    banner: Option[Banner] = None
+):
   /** 显示的名字：怪名后面括号带主人名，不加空格（原版 TBaseObject.GetShowName：Result + '(' + m_Master.m_sCharName + ')'） */
   def label(kind: String): String = s"$kind($masterName)"
 
@@ -77,9 +89,18 @@ object Look:
   /**
    * 长这样的 a 会不会把长这样的 b 当目标：a 的阵营打 b 的阵营（有方向，Side.attacks）、b 露在外面。
    * 服务端结算和客户端选目标共用；死活、是不是同一个由调用方看（外观里没有）。
+   * 攻沙巴克（#1441）先看旗：两边都带旗时只看是不是对面；带旗的人机（和它的宝宝）只打对面、谁也不打它，
+   * 所以不参战的人、野怪、守卫和这场的人机互不相干；参战的真人对野怪照常。
    */
   def hostile(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
-    b.exposed && ((a.side(isGuard), b) match
+    b.exposed && ((a.camp, b.camp) match
+      case (Some(x), Some(y))       => x != y
+      case (Some(_), _) if a.isBot  => false
+      case (_, Some(_)) if b.isBot  => false
+      case _                        => bySide(a, b, isGuard))
+
+  private def bySide(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
+    ((a.side(isGuard), b) match
       // 守卫见了红名就砍（#1225，原版 SuperGuard.Run / GuardUnit.IsProperTarget：PKLevel >= 2）
       case (Some(Side.Guards), h: Human) => h.pk == PkStanding.Red
       case (Some(x), _)                  => b.side(isGuard).exists(Side.attacks(x, _))
@@ -300,3 +321,12 @@ enum SwordArt:
 
 object SwordArt:
   given JsonCodec[SwordArt] = EnumCodec.byName(values, _.toString)
+
+/**
+ * 攻沙巴克（#1441）这一场在参战的人眼里的样子：我是哪边、几点结束（服务端时钟）、攻方站住皇宫的计时到几点算赢（没在计时为空）、
+ * 我方和对方还剩几个活着的（真人加人机）。参战期间变了才发，出局、结束后发空。
+ */
+final case class SiegeView(side: Banner, endsAt: Millis, holdUntil: Option[Millis], allies: Int, foes: Int)
+
+object SiegeView:
+  given JsonCodec[SiegeView] = DeriveJsonCodec.gen

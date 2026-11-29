@@ -36,6 +36,8 @@ final case class ViewState(
     friends: List[FriendView] = Nil,
     /** 交易窗口（#1222；换图时清掉：人一走服务端就取消了） */
     deal: Option[DealView] = None,
+    /** 攻沙巴克（#1441）：参战期间这一场的样子（换图不清：皇宫和盟重来回走） */
+    siege: Option[SiegeView] = None,
     /** 服务端时钟与本地时钟之差（EnterMap / Pong 时更新由客户端算，这里只记服务端给的时刻） */
     serverNow: Option[Millis] = None
 ):
@@ -70,6 +72,7 @@ final case class ViewState(
     case ServerMsg.Group(g)                 => copy(group = g)
     case ServerMsg.Friends(f)               => copy(friends = f)
     case ServerMsg.Deal(d)                  => copy(deal = d)
+    case ServerMsg.Siege(v)                 => copy(siege = v)
     case ServerMsg.Pong(_, server)          => copy(serverNow = Some(server))
     // 一次性的事、会话消息：不改状态
     case ServerMsg.LoggedIn(_, _, _, _) | ServerMsg.CharList(_) | ServerMsg.Kicked(_) | ServerMsg.Effect(_) | ServerMsg.Sound(_, _) |

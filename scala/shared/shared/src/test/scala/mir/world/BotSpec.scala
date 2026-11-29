@@ -8,7 +8,7 @@ import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
 
-/** 人机（#1440）：牛魔寺庙大厅刷 33 个人机、主动打人、只盯人不打宝宝、杀它给经验掉身上装备不算 PK、10 分钟重刷；诱惑宝宝进不了这张图。 */
+/** 人机（#1440）：牛魔寺庙大厅刷 33 个人机、主动打人、只盯人不打宝宝、杀它给经验掉身上装备不算 PK、10 分钟重刷（诱惑宝宝寄存移到攻沙巴克，见 SiegeSpec）。 */
 object BotSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -143,7 +143,7 @@ object BotSpec extends ZIOSpecDefault:
       val w = world()
       clearMonsters(w)
       val p = join(w, "勇士", Cell(50, 50))
-      val squad = bots(w).filter(_.charName.startsWith("赤月")).filter(_.charName.endsWith("·1"))
+      val squad = bots(w).filter(_.charName.startsWith("赤月")).filter(_.charName.endsWith("·8"))
       squad.zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(56 + i, 52)))
       bots(w).filterNot(squad.contains).zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(2 + i % 30, 95 - i / 30)))
       run(w, 15_000)
@@ -191,22 +191,5 @@ object BotSpec extends ZIOSpecDefault:
         run(w, 300)
       }
       assertTrue(first.contains(a.id), w.bots.squadOf(b).flatMap(_.focus).contains(a.id))
-    },
-    test("诱惑宝宝进不了牛魔寺庙大厅：寄存着，到了别的图回来；图里放不了诱惑之光；召唤的神兽照常进") {
-      val w  = world()
-      val tamed  = PetData(MonsterName("骷髅"), 100, mir.rules.PetBody(100, Span(1, 2), Span(0, 0), Span(0, 0)), 1)
-      val shinsu = PetData(MonsterName("神兽"), 100, mir.rules.PetBody(100, Span(1, 2), Span(0, 0), Span(0, 0)), 1, Some(mir.rules.Summoning(1, 10)))
-      val d  = CharacterData.newbie(catalog, "法师", Job.Wizard, Sex.Male, UidSource.counter(9000))
-      val id = w.join(d.copy(place = Place(w.mapId, Cell(20, 20)), pets = List(tamed, shinsu)))
-      val p  = w.player(id).get
-      val onMap = p.pets.flatMap(w.actor).collect { case m: Monster => m.defn.name.value }.toList
-      val saved = w.snapshot(id).get.pets.map(_.kind.value)
-      val o  = world(other)
-      val q  = o.player(o.join(w.leave(id).get.copy(place = Place(o.mapId, Cell(20, 20))))).get
-      val back = q.pets.flatMap(o.actor).collect { case m: Monster => m.defn.name.value }.toList.sorted
-      p.skills += LearnedSkill(mir.rules.Skill.Tame.id, 3, 0, None)
-      val bull  = w.spawner.spawnMonster(catalog.monster(MonsterName("牛魔斗士")).get, None, Cell(22, 20), 0).get
-      val tame  = Combat.cast(w, p, mir.rules.Skill.Tame.id, SpellTarget(bull.cell, Some(bull)))
-      assertTrue(onMap == List("神兽"), saved.sorted == List("神兽", "骷髅"), back == List("神兽", "骷髅"), tame.isInstanceOf[Outcome.Refused], bull.master.isEmpty)
     }
   )

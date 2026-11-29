@@ -18,7 +18,9 @@ final case class Outbox(
     /** 要立刻存档的玩家（升级、交易成交；交易双方一起存） */
     checkpoints: Set[ActorId] = Set.empty,
     /** 要写进服务端日志的事（boss 刷出、死亡，#1277） */
-    chronicle: Vector[Chronicle] = Vector.empty
+    chronicle: Vector[Chronicle] = Vector.empty,
+    /** 离开本图去别的图的人机（攻沙巴克里从盟重冲进皇宫，#1441）：服务端交给目的地图的 admitBot */
+    botsLeaving: Vector[BotTransfer] = Vector.empty
 )
 
 /** 一个玩家换图：存档（位置已是目的地）、跟着走的不进存档的东西。 */
@@ -50,6 +52,17 @@ object Company:
   /** 没有组队这回事（测试、本机单人） */
   val Alone: Company = _ => Nil
 
+/**
+ * 攻沙巴克（#1441）在世界这边的样子：一场跨盟重和皇宫两张图，归服务端的裁判（mir.siege.Siege），世界只问「这个真人现在站哪边」，
+ * 每步开头照它给玩家插旗、拔旗（World.refreshBanners）。人机的旗是放出来时定的，不问它。
+ */
+trait Muster:
+  def bannerOf(name: String): Option[Banner]
+
+object Muster:
+  /** 没有攻城这回事（测试、本机） */
+  val Nobody: Muster = _ => None
+
 object World:
   /** 视野：玩家能看到身边多少格以内（切比雪夫距离） */
   val ViewRange = 14
@@ -75,7 +88,8 @@ final class World(
     rng: Rng,
     uids: UidSource,
     start: Millis,
-    private[world] val company: Company = Company.Alone
+    private[world] val company: Company = Company.Alone,
+    private[world] val muster: Muster = Muster.Nobody
 ):
   import World.*
   private[world] given Rng = rng
@@ -118,6 +132,8 @@ final class World(
   def players: Iterable[Player] = actors.values.collect { case p: Player if !p.isBot => p }
   /** 图上有没有真人：只有人机的图和空图一样不推进 */
   def hasPlayers: Boolean       = actors.valuesIterator.exists { case p: Player => !p.isBot; case _ => false }
+  /** 要不要推进：有真人，或有攻沙巴克的人机（守军要回防、攻方要往皇宫冲，就算这张图上没真人，#1441） */
+  def awake: Boolean            = hasPlayers || bots.enlisted
   def actor(id: ActorId): Option[Actor] = actors.get(id)
   /** 某个玩家角色（真人或人机：宝宝找主人、归属都按编号查） */
   def player(id: ActorId): Option[Player] = actors.get(id).collect { case p: Player => p }
@@ -179,7 +195,8 @@ final class World(
   /** 推进到 to（不会倒退）。没有玩家的图什么也不做（时钟照走）。 */
   def tick(to: Millis): Unit =
     if to > clock then clock = to
-    if hasPlayers then
+    if awake then
+      refreshBanners()
       actorsNow.foreach(conditions.expire)
       hostility.refresh()
       val due = timers.filter(_.at <= clock).sortBy(t => (t.at.value, t.seq))
@@ -207,6 +224,41 @@ final class World(
       }
       ground.values.toVector.foreach(g => if clock - g.droppedAt > ItemKeepMs then ground.remove(g.id): Unit)
       trades.settle()
+
+  // ---------------- 攻沙巴克（#1441） ----------------
+
+  /**
+   * 照裁判给真人插旗、拔旗，宝宝跟主人。刚插上旗的把诱惑来的宝宝寄存起来（不进战场，用户 11-29 17:34），
+   * 刚拔掉旗的（出局、打完）放回身边。
+   */
+  private[world] def refreshBanners(): Unit =
+    players.toVector.foreach { p =>
+      val now = muster.bannerOf(p.charName)
+      if now != p.banner then
+        p.banner = now
+        if now.isDefined then roster.parkTamed(p) else roster.releaseParked(p)
+    }
+    monsters.foreach(m => m.master.flatMap(player).foreach(o => m.banner = o.banner))
+
+  /** 把本图的一个真人送到某处（攻沙巴克开打时传进战场）：同图直接挪，别的图经 Outbox.departures 交给服务端。 */
+  def relocate(id: ActorId, to: Place): Unit =
+    player(id).filter(!_.isBot).foreach(roster.transfer(_, to))
+
+  /** 放一批攻沙巴克的人机（见 Bots.enlist） */
+  def enlistBots(side: Banner, squads: Vector[SiegeSquad]): Unit = bots.enlist(side, squads)
+
+  /** 别的图冲过来的人机在本图落地 */
+  def admitBot(t: BotTransfer): Unit = bots.admit(t)
+
+  /** 攻沙巴克打完：本图这场的人机连宝宝全部清掉 */
+  def dismissBots(): Unit = bots.dismiss()
+
+  /** 攻方进了皇宫：守外围的人机沿路回防皇宫（用户 17:33） */
+  def raiseAlarm(): Unit = bots.fallBack()
+
+  /** 本图带旗、活着、在图上的人（真人加人机，不算宝宝）按哪边数 */
+  def census: Map[Banner, Int] =
+    characters.iterator.filter(p => !p.dead).flatMap(_.banner).toVector.groupBy(identity).view.mapValues(_.size).toMap
 
   // ---------------- 地上的东西 ----------------
 
