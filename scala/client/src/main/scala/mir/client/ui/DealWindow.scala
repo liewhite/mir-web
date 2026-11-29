@@ -118,7 +118,7 @@ object DealWindow:
   /** 发起交易的对象：锁定的玩家，否则身边（相邻）最近的玩家。 */
   def partner(ui: ClassicUi, m: Me): Option[ActorId] =
     def human(id: ActorId) = ui.client.actor(id).exists(a => a.id != m.actor.id && (a.look match
-      case _: Look.Human => true
+      case h: Look.Human => !h.isBot
       case _             => false))
     ui.client.locked.filter(human).orElse(
       ui.client.actors.filter(a => human(a.id) && a.cell.chebyshev(m.actor.cell) <= TradeRules.OpenRange)

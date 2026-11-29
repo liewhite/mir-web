@@ -66,8 +66,10 @@ final class Vitals(w: World):
             val shape = src.collect { case p: Player => p }.flatMap(weaponShape)
             w.out.sound(m.cell, Sounds.struckBody(shape))
             if m.hp > 0 then w.out.sound(m.cell, Sounds.monster(m.defn.appr, Sounds.MonsterCry.Struck))
-          case p: Player if p.hp > 0 => w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womStruck else Sounds.manStruck)
-          case _                     => ()
+          case p: Player =>
+            if p.isBot then src.flatMap(w.justice.ownerOf).foreach(w.bots.struck(p, _))
+            if p.hp > 0 then w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womStruck else Sounds.manStruck)
+          case _ => ()
         w.out.nearby(target.cell, ServerMsg.Damage(target.id, dmg, source))
         if target.hp <= 0 then
           target.hp = 0
@@ -152,6 +154,11 @@ final class Vitals(w: World):
           w.justice.petDied(m, o, killer)
         }
         MonsterAi.onDeath(w, m)
+      case p: Player if p.isBot =>
+        w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
+        p.intent = Intent.Idle
+        p.potions = Nil
+        w.bots.slain(p)
       case p: Player =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.intent = Intent.Idle
@@ -189,7 +196,7 @@ final class Vitals(w: World):
    * （含他自己）不止一人时，经验按人数加成后按等级分；否则他一人全拿。
    * （原版这里把横坐标判了两次、漏判纵坐标，这里横竖都判。）
    */
-  private def killExp(killer: Player, exp: Exp): Unit =
+  private[world] def killExp(killer: Player, exp: Exp): Unit =
     val mates = w.company.mates(killer.charName).toSet
     val near  = w.players.filter(p => mates(p.charName) && !p.dead && p.cell.chebyshev(killer.cell) <= GroupRules.ShareRange).toVector
     GroupRules.share(exp, near.map(_.level)) match

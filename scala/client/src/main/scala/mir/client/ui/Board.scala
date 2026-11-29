@@ -256,7 +256,8 @@ final class Board(ui: ClassicUi):
       g.text("×", close.x + 11, close.y + 4, "#f88", bold = true)
       ui.button(Button(close, () => ui.ctl.unlock()))
       a.look match
-        case h: Look.Human if h.name != m.name => drawPlayerKeys(m, a.id, h.name, Rect(x, r.y + r.h + 2, TargetW, 24))
+        // 人机（#1440）不组队、不私聊、不交易
+        case h: Look.Human if h.name != m.name && !h.isBot => drawPlayerKeys(m, a.id, h.name, Rect(x, r.y + r.h + 2, TargetW, 24))
         case _                                 => ()
 
   /** 锁定别的玩家时信息卡下面的一排键，平分 row 的宽。 */
@@ -314,6 +315,8 @@ final class Board(ui: ClassicUi):
    * 自己召唤的再提醒属性跟着自己的道术和技能等级变（#1406）。
    */
   private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
+    case h: Look.Human if h.isBot =>
+      Some(TargetCard(s"${h.name}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
     case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
       ui.catalog.monster(m.kind).map { d =>

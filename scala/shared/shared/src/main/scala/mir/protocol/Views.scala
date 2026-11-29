@@ -18,7 +18,9 @@ enum Look:
       hair: Int,
       weapon: Option[ItemName],
       dress: Option[ItemName],
-      pk: PkStanding = PkStanding.Clean
+      pk: PkStanding = PkStanding.Clean,
+      /** 人机（#1440）：阵营算野怪，见 side */
+      pilot: Pilot = Pilot.Person
   )
   /** 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人和实际攻防（野怪没有）；mood 是被定住/发狂（名字变色） */
   case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], mood: Mood = Mood.Calm)
@@ -27,7 +29,9 @@ enum Look:
 
   /** 阵营（NPC 没有）；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
   def side(isGuard: MonsterName => Boolean): Option[Side] = this match
+    case h: Human if h.pilot == Pilot.Bot   => Some(Side.Wild)
     case _: Human                           => Some(Side.Players)
+    case m: Monster if m.pet.exists(_.pilot == Pilot.Bot) => Some(Side.Wild)
     case m: Monster if m.master.isDefined   => Some(Side.Players)
     case m: Monster if isGuard(m.kind)      => Some(Side.Guards)
     case m: Monster if m.mood == Mood.Crazy => Some(Side.Crazy)
@@ -49,12 +53,18 @@ enum Look:
     case m: Monster => m.cover == Cover.Open
     case _          => true
 
+  /** 人机或人机的宝宝（#1440）：不算 PK（打它、被它打都是打怪），客户端不给它组队、私聊、交易键 */
+  def isBot: Boolean = this match
+    case h: Human   => h.pilot == Pilot.Bot
+    case m: Monster => m.pet.exists(_.pilot == Pilot.Bot)
+    case _: Npc     => false
+
 /**
  * 宝宝（召唤的或诱惑来的）：主人和此刻实际的攻击、防御、魔防（#1232）。召唤的按主人现在的技能等级和道术放大过（#1406），
  * 和怪物表的原值不同，所以要服务端发；变了（如加了防御类法术）随外观变化一起更新。
  * masterName 是主人的角色名：头顶和锁定卡显示「怪名(主人名)」（#1409）。
  */
-final case class PetView(master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span):
+final case class PetView(master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, pilot: Pilot = Pilot.Person):
   /** 显示的名字：怪名后面括号带主人名，不加空格（原版 TBaseObject.GetShowName：Result + '(' + m_Master.m_sCharName + ')'） */
   def label(kind: String): String = s"$kind($masterName)"
 
@@ -83,6 +93,7 @@ object Look:
    */
   def duel(map: MapDef, a: Look, aCell: Cell, b: Look, bCell: Cell): Boolean =
     val kinds = (a, b) match
+      case _ if a.isBot || b.isBot => false // 人机（#1440）是怪，不走 PK
       case (_: Human, _: Human)   => true
       case (_: Human, m: Monster) => m.master.isDefined
       case _                      => false

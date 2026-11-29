@@ -36,6 +36,7 @@ object ChronicleLog:
   private def slayer(s: Slayer): String = s match
     case Slayer.Mob(m)       => s"怪物「${m.value}」"
     case Slayer.Human(n)     => s"玩家「$n」"
+    case Slayer.Bot(n)       => s"人机「$n」"
     case Slayer.Pet(m, host) => s"${host.getOrElse("（主人不在图上）")}的宝宝「${m.value}」"
     case Slayer.Unknown      => "不明来源（如下毒的人已离开）"
 

@@ -142,6 +142,7 @@ object Wizard:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       target match
+        case _ if SpellRules.tamedBanned(w.mapId) => Effect.Fail("这张地图里不能诱惑宝宝")
         case Some(m: Monster) if m.master.contains(p.id) => Effect.Fail("已经是你的宝宝了")
         case Some(m: Monster) if w.isEnemy(p, m) =>
           val t     = SpellRules.TameTarget.of(m.defn, m.maxHp)

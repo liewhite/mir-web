@@ -1,0 +1,236 @@
+package mir.world
+
+import mir.core.*
+import mir.model.Job
+import mir.rules.{BotTactics, ItemKind, Rng, SafeZone, Skill, SpellRules}
+import mir.terrain.{MeleeReach, Path, Reach}
+import mir.world.skills.Amulets
+
+/**
+ * 人机怎么打（#1440）：每个人机隔 BotTactics.ThinkMs 想一次，用和真人一样的规则出手（Combat.attack / Combat.cast、PlayerOps.useItem、
+ * Placement.move），所以伤害、冷却、耗蓝、护身符、施法动作都和玩家一样，不作弊。
+ *
+ * 选目标（用户 11-29 15:52 补充「尽量不被遛、只打人」）：
+ *  - 一组共用一个目标（Squad.focus），只挑玩家：身边 AggroRange 格内的、或刚打了组里谁的（宝宝打的算它的主人）；
+ *    先挑残血的，再按法师、带宝宝的道士、其他；
+ *  - 锁定后不轻易换：目标跑远了接着追，被别人打也不换；只有目标死了、离开本图、进了安全区或隐身了才放下，
+ *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
+ *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
+ * 打法：战士贴身或刺杀位出刀、开烈火、身边两个以上敌人开半月、隔两三格直线时野蛮冲撞；
+ * 法师开魔法盾、和目标保持 3 格以上（被贴身先放抗拒火环再退）、扎堆放冰咆哮/爆裂火焰、目标脚下放火墙、平时雷电术；
+ * 道士召神兽、给组里缺血的治愈、给组里的人加神圣战甲术和幽灵盾、给目标补红绿毒、平时灵魂火符，同样保持距离；
+ * 血低于一半喝慢回的药，低于两成用万年雪霜、喝完了就边退边打（道士先隐身）。没目标时跟着组里第一个人，第一个人随便走走。
+ * 人机不进安全区、不踩传送点（allowed）。
+ */
+object BotAi:
+  import BotTactics.*
+
+  private val PathNodes = 2000
+
+  /** 人机能站的格子：不在安全区、不是传送点 */
+  def allowed(w: World, c: Cell): Boolean =
+    !SafeZone.covers(w.mapDef, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
+
+  def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
+    if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
+      mind.nextThink = w.now + ThinkMs + w.rngOf.random(100)
+      decide(w, squad, mates)
+      val focus = squad.focus.flatMap(w.actor).filter(valid(w, _))
+      // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
+      p.intent = focus.fold(Intent.Idle)(t => Intent.Hunt(t.id, once = false))
+      drink(w, p, mind)
+      if w.now >= p.busyUntil then
+        if fleeing(w, p) && focus.exists(t => p.cell.chebyshev(t.cell) <= 2) then
+          if p.job == Job.Taoist && !p.statuses.has(StatusKind.Invisible) && cast(w, p, Skill.Invisible, None) then ()
+          else focus.foreach(t => retreat(w, p, t.cell): Unit)
+        else
+          p.job match
+            case Job.Warrior => warrior(w, p, focus, mates)
+            case Job.Wizard  => wizard(w, p, focus, mates)
+            case Job.Taoist  => taoist(w, p, focus, mates)
+
+  // ---------------- 选目标（全组一起） ----------------
+
+  /** 能当目标的：活着、在本图、不在安全区、没隐身的真人玩家或真人的宝宝 */
+  private def valid(w: World, t: Actor): Boolean =
+    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !t.statuses.has(StatusKind.Invisible) && (t match
+      case q: Player  => !q.isBot
+      case m: Monster => m.master.flatMap(w.player).exists(!_.isBot)
+      case _: Npc     => false)
+
+  private def decide(w: World, squad: Squad, members: Vector[Player]): Unit =
+    if squad.decidedAt != w.now then
+      squad.decidedAt = w.now
+      def near(a: Actor, r: Int) = members.exists(_.cell.chebyshev(a.cell) <= r)
+      // 刚打了组里谁的（看过就清掉，下次只认新挨的打）
+      val hitters = members.flatMap { b =>
+        val h = b.lastHitBy.flatMap(w.actor)
+        b.lastHitBy = None
+        h
+      }
+      val avengers = hitters.flatMap(w.justice.ownerOf).collect { case q: Player if valid(w, q) && near(q, HelpRange) => q }
+      val nearby   = w.players.filter(q => valid(w, q) && near(q, AggroRange)).toVector
+      val people   = (avengers ++ nearby).distinctBy(_.id)
+      val pets     = hitters.collect { case m: Monster if valid(w, m) => m }
+      def set(t: Actor): Unit =
+        if !squad.focus.contains(t.id) then
+          squad.focus = Some(t.id)
+          squad.focusSince = w.now
+      squad.focus.flatMap(w.actor).filter(valid(w, _)) match
+        case Some(t: Player) =>
+          // 锁定了人：过了冷却、身边有更残的人才换
+          if w.now - squad.focusSince >= SwitchCooldownMs then
+            people.find(q => q.id != t.id && near(q, SwitchNear) && lowHp(q) && !lowHp(t)).foreach(set)
+        case Some(_) =>
+          // 打着宝宝：一有人就换去打人
+          best(members, people).foreach(set)
+        case None =>
+          best(members, people).orElse(pets.headOption) match
+            case Some(t) => set(t)
+            case None    => squad.focus = None
+
+  private def lowHp(a: Actor): Boolean = a.hp * 100 < a.maxHp * SwitchLowHpPct
+
+  /** 先残血，再法师、带宝宝的道士、其他，最后按离组里最近的人的距离 */
+  private def best(members: Vector[Player], people: Vector[Player]): Option[Player] =
+    def rank(q: Player): Int = q.job match
+      case Job.Wizard                     => 0
+      case Job.Taoist if q.pets.nonEmpty  => 1
+      case _                              => 2
+    def dist(q: Player): Int = members.map(_.cell.chebyshev(q.cell)).minOption.getOrElse(Int.MaxValue)
+    people.minByOption(q => (if lowHp(q) then 0 else 1, rank(q), dist(q)))
+
+  // ---------------- 喝药 ----------------
+
+  private def hpPct(p: Player): Int = p.hp * 100 / math.max(1, p.maxHp)
+
+  /** 血太少、急救药喝完了：边退边打 */
+  private def fleeing(w: World, p: Player): Boolean =
+    hpPct(p) < FleeHpPct && potion(w, p)(k => k.instant && k.hp > 0).isEmpty
+
+  /** 包裹里第一瓶合要求的药 */
+  private def potion(w: World, p: Player)(want: ItemKind.Potion => Boolean): Option[ItemUid] =
+    p.bag.iterator.flatten.find { it =>
+      w.catalog.item(it.name).map(ItemKind.of).exists {
+        case k: ItemKind.Potion => want(k)
+        case _                  => false
+      }
+    }.map(_.uid)
+
+  private def drink(w: World, p: Player, mind: BotMind): Unit =
+    if w.now - mind.lastPotion >= PotionGapMs then
+      val healing = p.potions.exists(_.hpPerTick > 0)
+      val manaing = p.potions.exists(_.mpPerTick > 0)
+      val pick =
+        if hpPct(p) < FleeHpPct then potion(w, p)(k => k.instant && k.hp > 0).orElse(Option.when(!healing)(potion(w, p)(k => !k.instant && k.hp > 0)).flatten)
+        else if hpPct(p) < PotionHpPct && !healing then potion(w, p)(k => !k.instant && k.hp > 0)
+        else if p.mp * 100 < p.stats.maxMp * ManaPct && !manaing then potion(w, p)(k => !k.instant && k.mp > 0)
+        else None
+      pick.foreach { uid =>
+        if PlayerOps.useItem(w, p, uid).isRight then mind.lastPotion = w.now
+      }
+
+  // ---------------- 各职业 ----------------
+
+  private def warrior(w: World, p: Player, focus: Option[Actor], mates: Vector[Player]): Unit = focus match
+    case None => idle(w, p, mates)
+    case Some(t) =>
+      val reach = Reach.of(p.longHitOn, p.knows(Skill.LongHit))
+      val d     = p.cell.chebyshev(t.cell)
+      if MeleeReach.canStrike(reach, p.cell, t.cell, w.terrain.walkable) then
+        p.wideHitOn = foesAround(w, p) >= 2
+        if !p.fireReady then cast(w, p, Skill.FireSword, None): Unit
+        Combat.attack(w, p, p.cell.dirTo(t.cell)): Unit
+      else if (d == 2 || d == 3) && inLine(p.cell, t.cell) && cast(w, p, Skill.Rush, Some(t)) then ()
+      else follow(w, p, MeleeReach.path(reach, walkable(w, p), w.terrain.walkable, p.cell, t.cell, PathNodes), run = d > 2, t.cell)
+
+  private def wizard(w: World, p: Player, focus: Option[Actor], mates: Vector[Player]): Unit =
+    if !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None) then ()
+    else focus match
+      case None => idle(w, p, mates)
+      case Some(t) =>
+        val d = p.cell.chebyshev(t.cell)
+        if d <= 1 && cast(w, p, Skill.Repel, None) then ()
+        else if d < KeepMin && retreat(w, p, t.cell) then ()
+        else if d > SpellRules.CastRange then approach(w, p, t.cell)
+        else
+          val crowd = w.actorsNow.count(a => a.cell.chebyshev(t.cell) <= SpellRules.BlastRadius && valid(w, a))
+          val burnt = w.activeFields.exists(_.cell == t.cell)
+          val done =
+            (crowd >= 2 && (cast(w, p, Skill.IceStorm, Some(t)) || cast(w, p, Skill.FireBang, Some(t)))) ||
+              (!burnt && d >= 2 && cast(w, p, Skill.FireWall, Some(t))) ||
+              cast(w, p, Skill.Thunder, Some(t)) || cast(w, p, Skill.FireBall, Some(t))
+          if !done && w.now >= p.busyUntil then approach(w, p, t.cell)
+
+  private def taoist(w: World, p: Player, focus: Option[Actor], mates: Vector[Player]): Unit =
+    val shinsu = p.pets.flatMap(w.actor).count(a => !a.dead)
+    def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
+    val hurt   = mates.filter(m => inRange(m) && m.mending.isEmpty && m.hp * 100 < m.maxHp * HealPct).minByOption(m => m.hp.toDouble / m.maxHp)
+    val bare   = mates.find(m => inRange(m) && !m.statuses.has(StatusKind.ArmorUp))
+    val unwarded = mates.find(m => inRange(m) && !m.statuses.has(StatusKind.MagicArmorUp))
+    val support =
+      (shinsu < Shinsu && cast(w, p, Skill.SummonShinsu, None)) ||
+        hurt.exists(m => cast(w, p, Skill.Healing, Some(m))) ||
+        bare.exists(m => cast(w, p, Skill.HolyArmor, Some(m))) ||
+        unwarded.exists(m => cast(w, p, Skill.SoulShield, Some(m)))
+    if !support then focus match
+      case None => idle(w, p, mates)
+      case Some(t) =>
+        val d = p.cell.chebyshev(t.cell)
+        if d < KeepMin && retreat(w, p, t.cell) then ()
+        else if d > SpellRules.CastRange then approach(w, p, t.cell)
+        else
+          val done =
+            (Amulets.canAddPoison(w, p, t) && cast(w, p, Skill.Poisoning, Some(t))) || cast(w, p, Skill.SoulFireBall, Some(t))
+          if !done && w.now >= p.busyUntil then approach(w, p, t.cell)
+
+  // ---------------- 出手与走位 ----------------
+
+  /** 放一个技能（目标为空是对自己），放出去了返回 true；没学会、冷却中、没蓝没符都是 false */
+  private def cast(w: World, p: Player, s: Skill, target: Option[Actor]): Boolean =
+    p.knows(s) && Combat.cast(w, p, s.id, SpellTarget(target.fold(p.cell)(_.cell), target)) == Outcome.Done
+
+  /** 身边一圈能打到的敌人（玩家和玩家的宝宝） */
+  private def foesAround(w: World, p: Player): Int =
+    Dir.values.iterator.flatMap(d => w.occupants(p.cell.step(d))).count(a => valid(w, a))
+
+  private def inLine(a: Cell, b: Cell): Boolean =
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    dx == 0 || dy == 0 || math.abs(dx) == math.abs(dy)
+
+  private def walkable(w: World, p: Player)(c: Cell): Boolean = w.walkableFor(p)(c) && allowed(w, c)
+
+  /** 走到 to 身边 */
+  private def approach(w: World, p: Player, to: Cell): Unit =
+    follow(w, p, Path.find(walkable(w, p), p.cell, to, PathNodes, adjacent = true), run = p.cell.chebyshev(to) > 2, to)
+
+  /** 沿路走一步；路的前两步同方向且 run 时跑两格。走不了就转过去等一下。 */
+  private def follow(w: World, p: Player, path: Option[List[Dir]], run: Boolean, to: Cell): Unit =
+    val moved = path match
+      case Some(a :: b :: _) if run && a == b => w.grid.move(p, a, run = true) || w.grid.move(p, a, run = false)
+      case Some(a :: _)                       => w.grid.move(p, a, run = false)
+      case _                                  => false
+    if !moved then
+      w.grid.face(p, p.cell.dirTo(to))
+      p.busyUntil = w.now + 200
+
+  /** 往离 from 最远的方向退（能跑就跑），退不动返回 false */
+  private def retreat(w: World, p: Player, from: Cell): Boolean =
+    val ok = walkable(w, p)
+    Dir.values.toVector
+      .filter(d => ok(p.cell.step(d)))
+      .sortBy(d => (-p.cell.step(d).chebyshev(from), -p.cell.step(d).manhattan(from)))
+      .headOption
+      .exists(d => (ok(p.cell.step(d, 2)) && w.grid.move(p, d, run = true)) || w.grid.move(p, d, run = false))
+
+  /** 没目标：跟着组里第一个人，第一个人偶尔走两步 */
+  private def idle(w: World, p: Player, mates: Vector[Player]): Unit =
+    val rng: Rng = w.rngOf
+    mates.headOption.filter(_.id != p.id) match
+      case Some(lead) if p.cell.chebyshev(lead.cell) > Regroup => approach(w, p, lead.cell)
+      case Some(_)                                             => ()
+      case None =>
+        if rng.random(100) < 5 then
+          val d = Dir.fromCode(rng.random(8))
+          if walkable(w, p)(p.cell.step(d)) then w.grid.move(p, d, run = false): Unit
