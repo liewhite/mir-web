@@ -52,6 +52,11 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] var mending: Option[Mending] = None
   /** 上次自然回复的时刻（Vitals.regen） */
   private[world] var lastRegen: Millis = now
+  /**
+   * 攻沙巴克里站哪边（#1441）：真人由 World.refreshBanners 照裁判（Muster）插拔，人机放出来时定下，
+   * 宝宝跟主人；不参战为空。外观里带着，敌我按它判（Look.hostile）。
+   */
+  private[world] var banner: Option[Banner] = None
 
   def maxHp: Int
   def look: Look
@@ -112,7 +117,7 @@ final class Player(
   private[world] val cooldown: mutable.Map[SkillId, Millis] = mutable.Map.empty
   /** 宝宝 */
   private[world] val pets: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
-  /** 这张图不让进的诱惑宝宝（SpellRules.TamedBanned，#1440）：不出现在图上，存档和换图时照样带着，到了别的图放回来 */
+  /** 寄存的诱惑宝宝（攻沙巴克参战期间不进战场，#1441）：不出现在图上，存档和换图时照样带着，出局或打完放回来 */
   private[world] var parkedPets: List[PetData] = Nil
   /** 宝宝模式（#1386）：不存档，换图跟着走（Carried） */
   private[world] var petMode: PetMode = PetMode.Attack
@@ -153,7 +158,7 @@ final class Player(
   /** PK 身份（名字颜色） */
   def standing: PkStanding = Pk.standing(pkPoints, brawler)
   def look: Look   =
-    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot)
+    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, banner)
 
   def skill(id: SkillId): Option[LearnedSkill] = skills.find(_.id == id)
   def knows(s: Skill): Boolean                 = skill(s.id).isDefined
@@ -252,7 +257,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
     if statuses.has(StatusKind.Seized) then Mood.Seized
     else if statuses.has(StatusKind.Crazy) && master.isEmpty then Mood.Crazy
     else Mood.Calm
-  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac, o.pilot)), mood)
+  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac, o.pilot, banner)), mood)
 
 /** 宝宝的主人：编号、角色名（角色名不会变，认主时记下）、是不是人机（人机的宝宝也算野怪阵营，#1440）。 */
 final case class PetOwner(id: ActorId, name: String, pilot: Pilot = Pilot.Person)

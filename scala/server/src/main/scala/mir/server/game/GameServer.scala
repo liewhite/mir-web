@@ -75,7 +75,9 @@ final class GameServer(
     headcount: Option[Headcount] = None,
     freezer: Freezer = Freezer.Off,
     /** 本服的版本（登录时发给页面比，#1289）；测试里没有 game.json 原文就用空数据 */
-    release: Release = Release.of("")
+    release: Release = Release.of(""),
+    /** 攻沙巴克的裁判（#1441，和 Maps 里的世界共用同一个：世界经它问谁站哪边） */
+    siege: mir.siege.Siege = mir.siege.Siege()
 ):
   import GameServer.*
 
@@ -121,6 +123,12 @@ final class GameServer(
 
   def onlineCount: Int = online.size
 
+  private val siegeHall = SiegeHall(siege, maps)
+
+  /** 按名字找在线角色在哪张图（攻沙巴克用） */
+  private def locate(name: String): Option[siegeHall.Whereabouts] =
+    online.values.find(_.name == name).flatMap(o => maps.opened(o.map).map(siegeHall.Whereabouts(_, o.actor)))
+
   /** 在线角色的账号名（日志用） */
   private def accountOf(charName: String): Option[String] =
     online.values.find(_.name == charName).map(_.conn.link.account.name)
@@ -136,7 +144,7 @@ final class GameServer(
         c.link.close(Farewell.Dropped)
       }
     }
-    val active = maps.loaded.filter(w => w.hasPlayers || touched.contains(w.mapId)).toVector
+    val active = maps.loaded.filter(w => w.awake || touched.contains(w.mapId)).toVector
     touched.clear()
     active.foreach(w => guard(s"推进地图 ${w.mapId}")(w.tick(now)))
     val departures = active.flatMap { w =>
@@ -146,6 +154,11 @@ final class GameServer(
         o.messages.foreach((actor, msgs) => byActor.get((w.mapId, actor)).flatMap(online.get).foreach(on => msgs.foreach(on.conn.link.send)))
         // 升级、交易成交的人立刻存档（交易双方在这里一起存；同一步换了图的已不在图上，由下面换图存档）
         o.checkpoints.foreach(actor => byActor.get((w.mapId, actor)).flatMap(online.get).foreach(on => w.snapshot(on.actor).foreach(save(on.id, _))))
+        // 攻沙巴克里冲进别的图的人机（#1441）：交给目的地图
+        o.botsLeaving.foreach(t => guard(s"人机换图 ${t.data.name}")(maps.get(t.data.place.map).foreach { to =>
+          to.admitBot(t)
+          touched += to.mapId
+        }))
         o.departures.flatMap(d => byActor.remove((w.mapId, d.player)).flatMap(online.get).map(_ -> d))
       }
     }
@@ -153,6 +166,7 @@ final class GameServer(
       save(o.id, d.data)
       enter(o, d.data, d.carried)
     })
+    guard("攻沙巴克")(post(siegeHall.step(now, locate)))
     if now - lastSave >= saveEveryMs then
       lastSave = now
       online.values.foreach(o => snapshot(o).foreach(save(o.id, _)))
@@ -234,6 +248,15 @@ final class GameServer(
             c.playing.flatMap(online.get) match
               case Some(o) => post(social.handle(o.name, s, directory))
               case None    => c.link.send(ServerMsg.Refused("还没进入游戏"))
+          case SiegeCmd.EnlistSiege(side) =>
+            c.playing.flatMap(online.get) match
+              case Some(o) =>
+                siegeHall.enlist(o.name, side, social.mates(o.name), locate, now) match
+                  case Right((letters, maps)) =>
+                    touched ++= maps
+                    post(letters)
+                  case Left(why) => c.link.send(ServerMsg.Refused(why))
+              case None => c.link.send(ServerMsg.Refused("还没进入游戏"))
       }
 
   /** 公告：发给全部连接（含还在选人的），回话里列出游戏里在线的角色（部署前看有没有人在玩）；boss：列各 boss 刷怪点现状（#1277）。 */

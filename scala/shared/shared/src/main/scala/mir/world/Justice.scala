@@ -106,12 +106,13 @@ final class Justice(w: World):
    * 玩家 v 死了（Vitals.kill 调，killer 是最后一下的来源）：
    *  - 凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
    *  - v 是红名：照 Pk.deathDrop 掉东西（不管是谁杀的，被守卫、怪杀也掉）。
-   * 竞技地图里都不算。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
+   * 竞技地图里、攻沙巴克参战时（#1441）都不算。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
   private[world] def died(v: Player, killer: Option[ActorId]): Unit =
     val by = killer.flatMap(w.actor)
     val (verdict, lost) =
       if arena then (DeathVerdict.Arena, Vector.empty)
+      else if v.banner.isDefined then (DeathVerdict.Siege, Vector.empty) // 攻沙巴克战死（#1441）：出局，不算 PK、不掉东西
       else
         // 被人机或它的宝宝杀是普通死亡（#1440）
         val murderer = by.flatMap(ownerOf).filter(k => k.id != v.id && !k.isBot).filter(_ => !Pk.isRed(v.pkPoints))

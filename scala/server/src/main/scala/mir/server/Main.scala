@@ -59,11 +59,12 @@ object Boot:
       _       <- ZIO.addFinalizer(stopLog(stopT0, "网络已停，关库"))
       clock    = () => Millis(java.lang.System.currentTimeMillis())
       social   = mir.social.Social()
-      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social)
+      siege    = mir.siege.Siege()
+      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, siege)
       game     = GameServer(catalog, maps, store.chars, store.uids, Some(Backups(store.db, cfg.backupDir)), clock,
                    idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social,
                    headcount = Some(Headcount(() => store.accounts.count(), clock())), freezer = store.frozen,
-                   release = mir.protocol.Release.of(json))
+                   release = mir.protocol.Release.of(json), siege = siege)
       stopGame <- ZIO.acquireRelease(ZIO.succeed(GameServer.run(game)))(stop => ZIO.attemptBlocking(stop()).orDie)
       _       <- AdminSocket.serve(cfg.adminSocket, game.adminAndWait)
       boardApi = BoardApi(store.board, store.chars, cfg.boardAdmins, cfg.boardQr)

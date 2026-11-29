@@ -40,9 +40,10 @@ object GameServerSpec extends ZIOSpecDefault:
     val char  = store.chars.list(acc.id).headOption.getOrElse(
       store.chars.create(acc.id, CharacterData.newbie(catalog, "阿狸", Job.Warrior, Sex.Male, store.uids)).fold(e => throw AssertionError(e), identity))
     val social = Social()
-    val maps  = Maps(catalog, assets, store.uids, () => now, social)
+    val siege = mir.siege.Siege()
+    val maps  = Maps(catalog, assets, store.uids, () => now, social, siege)
     val game  = GameServer(catalog, maps, store.chars, store.uids, None, () => now,
-      social = social, headcount = Some(Headcount(() => store.accounts.count(), now)), freezer = freezer)
+      social = social, headcount = Some(Headcount(() => store.accounts.count(), now)), freezer = freezer, siege = siege)
     def advance(ms: Long): Unit = { now = now + ms; game.step() }
     def connect(n: Long): FakeLink =
       val l = FakeLink(LinkId(n), acc)
@@ -160,6 +161,66 @@ object GameServerSpec extends ZIOSpecDefault:
         back == (2, grouped, true, false, false),
         stillThere == 2, gone == 1
       )
+    },
+    test("攻沙巴克（#1441）：没组队、不是队长报不了名；队长报攻方，全队传到城门外、城里放 2 倍人机、收到这一场的样子；同时第二场不行；全队下线就输、人机清掉") {
+      val f  = Fixture()
+      val c2 = f.store.chars.create(f.acc.id, CharacterData.newbie(catalog, "阿乙", Job.Taoist, Sex.Female, f.store.uids))
+        .fold(e => throw AssertionError(e), identity)
+      val a = f.connect(1)
+      val b = f.connect(2)
+      f.say(a, SessionCmd.EnterGame(f.char.id))
+      f.say(b, SessionCmd.EnterGame(c2.id))
+      def refusals(l: FakeLink) = l.got.collect { case ServerMsg.Refused(t) => t }
+      f.say(a, SiegeCmd.EnlistSiege(Banner.Attack))
+      val alone = refusals(a).lastOption
+      f.say(b, SocialCmd.AllowGroup(true))
+      f.say(a, SocialCmd.CreateGroup("阿乙"))
+      f.say(b, SiegeCmd.EnlistSiege(Banner.Attack))
+      val notLeader = refusals(b).lastOption
+      f.say(a, SiegeCmd.EnlistSiege(Banner.Attack))
+      f.advance(50)
+      val maps  = List(a, b).map(_.got.collect { case ServerMsg.EnterMap(_, m, c, _, _) => (m, c) }.last)
+      val city  = f.maps.opened(mir.rules.SiegeRules.CityMap).get
+      val bots  = city.census.get(Banner.Defend)
+      val people = city.census.get(Banner.Attack)
+      f.advance(50)
+      val views = a.got.collect { case ServerMsg.Siege(v) => v }.lastOption.flatten
+      f.say(b, SiegeCmd.EnlistSiege(Banner.Defend))
+      val busy = refusals(b).lastOption
+      f.game.post(LinkEvent.Closed(a)); f.game.post(LinkEvent.Closed(b))
+      f.advance(5_000)
+      val after = (f.siege.running, city.census.get(Banner.Defend))
+      f.store.db.close()
+      assertTrue(
+        alone.exists(_.contains("组好队")), notLeader.exists(_.contains("队长")),
+        maps.forall((m, c) => m == mir.rules.SiegeRules.CityMap && c.chebyshev(mir.rules.SiegeRules.AttackStart) <= 6),
+        bots.contains(4), people.contains(2), views.exists(v => v.side == Banner.Attack && v.allies == 2 && v.foes == 4),
+        busy.contains("正在攻城，请稍后"), after == (false, None)
+      )
+    },
+    test("攻沙巴克（#1441）在真地图上：攻城的人机从城门外沿路走到皇宫门口、进皇宫；回防的守军也走得进去") {
+      val f      = Fixture()
+      val rules  = mir.rules.SiegeRules
+      val city   = f.maps.get(rules.CityMap).toOption.get
+      val palace = f.maps.get(rules.PalaceMap).toOption.get
+      val inside = mir.world.BotOrder.Hold(rules.PalaceHeart, 40)
+      val crew   = Vector(GearTier.Woma -> Job.Warrior, GearTier.Woma -> Job.Wizard, GearTier.Woma -> Job.Taoist)
+      city.enlistBots(Banner.Attack, Vector(mir.world.SiegeSquad(0, crew, rules.AttackStart, mir.world.BotOrder.March(rules.Approach, rules.PalaceMap, rules.MarchReach, inside))))
+      val post = rules.Posts.head
+      city.enlistBots(Banner.Defend, Vector(mir.world.SiegeSquad(1, crew, post, mir.world.BotOrder.Hold(post, rules.PostLeash,
+        Some(mir.world.BotOrder.March(rules.fallBack(post), rules.PalaceMap, rules.MarchReach, inside))))))
+      // 守军先叫回防（不然两边在城门打起来），攻方跟在后面冲
+      city.raiseAlarm()
+      var t = 0L
+      while t < 240_000L && palace.census.values.sum < 6 do
+        t += 50
+        f.now = f.now + 50
+        List(city, palace).foreach { w =>
+          w.tick(f.now)
+          w.flush().botsLeaving.foreach(palace.admitBot)
+        }
+      f.store.db.close()
+      assertTrue(palace.census.getOrElse(Banner.Attack, 0) + palace.census.getOrElse(Banner.Defend, 0) >= 5)
     },
     test("交易成交：不等 30 秒定时存档，双方存档里就是交易后的样子") {
       val f  = Fixture()

@@ -41,7 +41,8 @@ final class Board(ui: ClassicUi):
     // 叠在底栏上方：左边摇杆、右边攻击键（底栏上沿 40 像素是透明的装饰，往上再让 16 像素）
     val top = ui.H - Height - 16
     val s   = ui.ctlScale
-    drawTarget(m, ui.safe.top + 6)
+    val siegeH = m.view.siege.fold(0.0)(v => drawSiege(v, ui.safe.top + 4))
+    drawTarget(m, ui.safe.top + 6 + siegeH)
     ui.controls match
       case ControlMode.Touch =>
         drawStick(Pt(ui.safe.left + Joystick.Radius * s + 30, top - Joystick.Radius * s))
@@ -50,6 +51,22 @@ final class Board(ui: ClassicUi):
         drawSkills(m, attack)
       case ControlMode.Classic => ()
     drawTopKeys(m)
+
+  /**
+   * 攻沙巴克（#1441）参战期间顶上正中的一行：哪边、剩多久、两边还剩几个；攻方站住皇宫时加一段倒计时。返回占的高度。
+   */
+  private def drawSiege(v: mir.protocol.SiegeView, top: Double): Double =
+    val now = ui.client.serverNow
+    def clock(ms: Long): String =
+      val secs = math.max(0L, (ms + 999) / 1000)
+      f"${secs / 60}%d:${secs % 60}%02d"
+    val hold = v.holdUntil.fold("")(t => s" · 攻方站住皇宫 ${clock(t.value - now.value)}")
+    val text = s"攻沙巴克 · 你是${v.side.label} · 剩 ${clock(v.endsAt.value - now.value)} · 我方 ${v.allies} / 对方 ${v.foes}$hold"
+    val w    = g.width(text) + 16
+    val r    = Rect(math.round((ui.W - w) / 2).toDouble, top, w, 20)
+    g.frame(r, "rgba(10,7,3,.8)", if v.holdUntil.isDefined then "#d33" else "#c9a060")
+    g.text(text, r.x + 8, r.y + 4, "#ffe08a", bold = true)
+    r.h + 4
 
   // ---------------- 底栏 ----------------
 

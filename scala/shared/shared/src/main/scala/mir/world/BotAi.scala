@@ -34,8 +34,8 @@ object BotAi:
   def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
       mind.nextThink = w.now + ThinkMs + w.rngOf.random(100)
-      decide(w, squad, mates)
-      val focus = squad.focus.flatMap(w.actor).filter(valid(w, _))
+      decide(w, p, squad, mates)
+      val focus = squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.intent = focus.fold(Intent.Idle)(t => Intent.Hunt(t.id, once = false))
       drink(w, p, mind)
@@ -51,32 +51,44 @@ object BotAi:
 
   // ---------------- 选目标（全组一起） ----------------
 
-  /** 能当目标的：活着、在本图、不在安全区和门口保护区、没隐身的真人玩家或真人的宝宝 */
-  private def valid(w: World, t: Actor): Boolean =
+  /**
+   * 能当目标的：活着、在本图、不在安全区和门口保护区、没隐身的真人玩家或真人的宝宝，而且是我的敌人
+   * （攻沙巴克的人机只打对面带旗的，#1441，Look.hostile）。
+   */
+  private def valid(w: World, me: Player, t: Actor): Boolean =
     !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !w.bots.sheltered(t.cell) && !t.statuses.has(StatusKind.Invisible) && (t match
       case q: Player  => !q.isBot
       case m: Monster => m.master.flatMap(w.player).exists(!_.isBot)
-      case _: Npc     => false)
+      case _: Npc     => false) && w.isEnemy(me, t)
 
-  private def decide(w: World, squad: Squad, members: Vector[Player]): Unit =
+  private def near(members: Vector[Player], a: Actor, r: Int): Boolean = members.exists(_.cell.chebyshev(a.cell) <= r)
+
+  /** 这组的打法让不让打 t（#1441）：守岗的只打离岗位近的，往前冲的只打身边的 */
+  private def reaches(squad: Squad, members: Vector[Player], t: Actor): Boolean = squad.order match
+    case BotOrder.Roam                 => true
+    case BotOrder.Hold(post, leash, _) => post.chebyshev(t.cell) <= leash
+    case BotOrder.March(_, _, reach, _) => near(members, t, reach)
+
+  private def decide(w: World, me: Player, squad: Squad, members: Vector[Player]): Unit =
     if squad.decidedAt != w.now then
       squad.decidedAt = w.now
-      def near(a: Actor, r: Int) = members.exists(_.cell.chebyshev(a.cell) <= r)
+      def near(a: Actor, r: Int) = BotAi.near(members, a, r)
+      def valid(t: Actor) = BotAi.valid(w, me, t) && reaches(squad, members, t)
       // 刚打了组里谁的（看过就清掉，下次只认新挨的打）
       val hitters = members.flatMap { b =>
         val h = b.lastHitBy.flatMap(w.actor)
         b.lastHitBy = None
         h
       }
-      val avengers = hitters.flatMap(w.justice.ownerOf).collect { case q: Player if valid(w, q) && near(q, HelpRange) => q }
-      val nearby   = w.players.filter(q => valid(w, q) && near(q, AggroRange)).toVector
+      val avengers = hitters.flatMap(w.justice.ownerOf).collect { case q: Player if valid(q) && near(q, HelpRange) => q }
+      val nearby   = w.players.filter(q => valid(q) && near(q, AggroRange)).toVector
       val people   = (avengers ++ nearby).distinctBy(_.id)
-      val pets     = hitters.collect { case m: Monster if valid(w, m) => m }
+      val pets     = hitters.collect { case m: Monster if valid(m) => m }
       def set(t: Actor): Unit =
         if !squad.focus.contains(t.id) then
           squad.focus = Some(t.id)
           squad.focusSince = w.now
-      squad.focus.flatMap(w.actor).filter(valid(w, _)) match
+      squad.focus.flatMap(w.actor).filter(valid) match
         case Some(t: Player) =>
           // 锁定了人：过了冷却、身边有更残的人才换
           if w.now - squad.focusSince >= SwitchCooldownMs then
@@ -155,7 +167,7 @@ object BotAi:
         else if d < KeepMin && retreat(w, p, t.cell) then ()
         else if d > SpellRules.CastRange then approach(w, p, t.cell)
         else
-          val crowd = w.actorsNow.count(a => a.cell.chebyshev(t.cell) <= SpellRules.BlastRadius && valid(w, a))
+          val crowd = w.actorsNow.count(a => a.cell.chebyshev(t.cell) <= SpellRules.BlastRadius && valid(w, p, a))
           val burnt = w.activeFields.exists(_.cell == t.cell)
           val done =
             (crowd >= 2 && (cast(w, p, Skill.IceStorm, Some(t)) || cast(w, p, Skill.FireBang, Some(t)))) ||
@@ -164,13 +176,18 @@ object BotAi:
           if !done && w.now >= p.busyUntil then approach(w, p, t.cell)
 
   private def taoist(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
-    val shinsu = p.pets.flatMap(w.actor).count(a => !a.dead)
+    // 召满骷髅（48 级起白虎）和神兽各 SpellRules.SummonsEach 只（用户 11-29 17:35 #1441），死了补召
+    def have(slot: MonsterName) = p.pets.flatMap(w.actor).count {
+      case m: Monster => !m.dead && SpellRules.summonedAs(m.defn.name).contains(slot)
+      case _          => false
+    }
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     val hurt   = mates.filter(m => inRange(m) && m.mending.isEmpty && m.hp * 100 < m.maxHp * HealPct).minByOption(m => m.hp.toDouble / m.maxHp)
     val bare   = mates.find(m => inRange(m) && !m.statuses.has(StatusKind.ArmorUp))
     val unwarded = mates.find(m => inRange(m) && !m.statuses.has(StatusKind.MagicArmorUp))
     val support =
-      (shinsu < Shinsu && cast(w, p, Skill.SummonShinsu, None)) ||
+      (have(SpellRules.SkeletonPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonSkeleton, None)) ||
+        (have(SpellRules.ShinsuPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonShinsu, None)) ||
         hurt.exists(m => cast(w, p, Skill.Healing, Some(m))) ||
         bare.exists(m => cast(w, p, Skill.HolyArmor, Some(m))) ||
         unwarded.exists(m => cast(w, p, Skill.SoulShield, Some(m)))
@@ -193,7 +210,7 @@ object BotAi:
 
   /** 身边一圈能打到的敌人（玩家和玩家的宝宝） */
   private def foesAround(w: World, p: Player): Int =
-    Dir.values.iterator.flatMap(d => w.occupants(p.cell.step(d))).count(a => valid(w, a))
+    Dir.values.iterator.flatMap(d => w.occupants(p.cell.step(d))).count(a => valid(w, p, a))
 
   private def inLine(a: Cell, b: Cell): Boolean =
     val dx = b.x - a.x
@@ -226,19 +243,35 @@ object BotAi:
       .exists(d => (ok(p.cell.step(d, 2)) && w.grid.move(p, d, run = true)) || w.grid.move(p, d, run = false))
 
   /**
-   * 没目标：组里第一个人回本组地盘（Squad.home，离门口远），在地盘 HomeLeash 格内偶尔走两步；其他人跟着第一个人。
-   * 地盘没挑出来（地图太小）就原地闲逛。
+   * 没目标：组里第一个人按这组的打法走，其他人跟着第一个人。
+   *  - 闲逛、守岗：回地盘或岗位（Squad.home），在 HomeLeash 格内偶尔走两步（地盘没挑出来就原地闲逛）；
+   *  - 往前冲（#1441）：走向下一个路点，到了 2 格内就换下一个；路点走完就走到通往目的图的门旁边（Bots.breach 把人送过去）。
    */
   private def idle(w: World, p: Player, squad: Squad, mates: Vector[Player]): Unit =
     val rng: Rng = w.rngOf
     mates.headOption.filter(_.id != p.id) match
       case Some(lead) if p.cell.chebyshev(lead.cell) > Regroup => approach(w, p, lead.cell)
-      case Some(_)                                             => ()
+      case Some(lead) =>
+        // 往前冲的不等第一个人：跟紧了也接着往前（不然第一个人一过门，后面的人就停在原地）
+        squad.order match
+          case BotOrder.March(_, _, _, _) if p.cell.chebyshev(lead.cell) > 2 => approach(w, p, lead.cell)
+          case BotOrder.March(Nil, to, _, _)                                  => toGate(w, p, to)
+          case _                                                               => ()
       case None =>
-        squad.home match
-          case Some(home) if p.cell.chebyshev(home) > BotSquads.HomeLeash => approach(w, p, home)
-          case home =>
-            if rng.random(100) < 5 then
-              val d    = Dir.fromCode(rng.random(8))
-              val next = p.cell.step(d)
-              if walkable(w, p)(next) && home.forall(_.chebyshev(next) <= BotSquads.HomeLeash) then w.grid.move(p, d, run = false): Unit
+        squad.order match
+          case m @ BotOrder.March(next :: rest, _, _, _) =>
+            if p.cell.chebyshev(next) <= 2 then squad.order = m.copy(waypoints = rest)
+            else approach(w, p, next)
+          case BotOrder.March(Nil, to, _, _) => toGate(w, p, to)
+          case _ =>
+            squad.home match
+              case Some(home) if p.cell.chebyshev(home) > BotSquads.HomeLeash => approach(w, p, home)
+              case home =>
+                if rng.random(100) < 5 then
+                  val d    = Dir.fromCode(rng.random(8))
+                  val next = p.cell.step(d)
+                  if walkable(w, p)(next) && home.forall(_.chebyshev(next) <= BotSquads.HomeLeash) then w.grid.move(p, d, run = false): Unit
+
+  /** 走到通往 to 那张图的最近一扇门旁边 */
+  private def toGate(w: World, p: Player, to: MapId): Unit =
+    w.catalog.routesByMap.getOrElse(w.mapId, Nil).filter(_.to == to).map(_.at).minByOption(_.chebyshev(p.cell)).foreach(approach(w, p, _))

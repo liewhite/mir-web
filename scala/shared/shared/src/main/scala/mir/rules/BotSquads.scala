@@ -13,7 +13,8 @@ import mir.model.{EquipSlot, GearTier, Job, Sex}
  *  - 组数（越高档越少）：沃玛 4、祖玛 3、赤月 2、雷霆 1、终极 1，共 11 组 33 人；死后 10 分钟在图上随机位置重刷；
  *  - 掉落：只掉身上穿的装备，每件独立判：沃玛 5%、祖玛 4%、赤月 3%、雷霆 2.5%、终极 2%，不乘爆率倍率、没有 boss 保底；
  *  - 经验（实际拿到的，已含 ×100，不再乘 Rates.exp）：沃玛 20 万、祖玛 30 万、赤月 50 万、雷霆 80 万、终极 120 万。
- * 用户没定、这里自己定的（难度旋钮）：各档人机等级、带的药量、技能都 3 级、道士带 1 只神兽、反应延迟（BotTactics）。
+ * 用户没定、这里自己定的（难度旋钮）：各档人机等级、带的药量、技能都 3 级、反应延迟（BotTactics）。
+ * 道士照玩家的上限召满骷髅（48 级起是白虎）和神兽各 SpellRules.SummonsEach 只，死了有符有蓝就补召（用户 11-29 17:35 #1441）。
  */
 object BotSquads:
   /** 刷人机的地图：牛魔寺庙大厅 */
@@ -67,19 +68,21 @@ object BotSquads:
   /** 一组人机：先战士、再法师、再道士 */
   val squadJobs: List[Job] = List(Job.Warrior, Job.Wizard, Job.Taoist)
 
-  /** 一个人机位：第几档的第几组、什么职业（重刷时还是这个位） */
+  /** 一个人机位：几档、第几组（组号在一张图里不重复）、什么职业（大厅的重刷时还是这个位） */
   final case class Slot(tier: Tier, squad: Int, job: Job):
     /** 头顶的名字：档位 + 职业 + 组号，带「·」，玩家起不了这种名字（角色名只许汉字字母数字下划线），不会和真人重名 */
     def name: String = s"${tier.tier.label}${job.label}·${squad + 1}"
 
-  /** 这张图上的全部人机位，按档位、组、职业排好 */
-  /** 大厅的全部人机位，按档位、组、职业排好 */
+  /** 某档的数（攻沙巴克按档位配人机时用，#1441） */
+  def tierOf(t: GearTier): Tier = tiers.find(_.tier == t).getOrElse(tiers.head)
+
+  /** 大厅的全部人机位，按档位、组、职业排好（组号全图连着编） */
   val hallSlots: List[Slot] =
-    for
-      t   <- tiers
-      sq  <- (0 until t.squads).toList
-      job <- squadJobs
-    yield Slot(t, sq, job)
+    val squads = for
+      t  <- tiers
+      sq <- (0 until t.squads).toList
+    yield t
+    squads.zipWithIndex.flatMap((t, key) => squadJobs.map(job => Slot(t, key, job)))
 
   /**
    * 大厅开不开人机：11-29 16:33 上线后人机堵门，用户 17:10 定撤掉大厅人机、人机只用在攻沙巴克（#1441），所以关着。
@@ -175,7 +178,7 @@ object BotSquads:
     case Job.Wizard =>
       List(Skill.FireBall, Skill.Repel, Skill.Thunder, Skill.FireWall, Skill.FireBang, Skill.IceStorm, Skill.MagicShield)
     case Job.Taoist =>
-      List(Skill.Healing, Skill.Poisoning, Skill.SoulFireBall, Skill.SoulShield, Skill.HolyArmor, Skill.Invisible, Skill.SummonShinsu)
+      List(Skill.Healing, Skill.Poisoning, Skill.SoulFireBall, Skill.SoulShield, Skill.HolyArmor, Skill.Invisible, Skill.SummonSkeleton, Skill.SummonShinsu)
 
   val SkillLevel = 3
 
@@ -213,7 +216,5 @@ object BotTactics:
   val KeepMin: Int = 3
   /** 没目标时离同组的人超过这么远就往回走 */
   val Regroup: Int = 6
-  /** 道士带几只神兽 */
-  val Shinsu: Int = 1
   /** 治愈队友：血低于这个百分比 */
   val HealPct: Int = 70
