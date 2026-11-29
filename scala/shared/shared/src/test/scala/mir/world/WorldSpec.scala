@@ -1517,7 +1517,7 @@ object WorldSpec extends ZIOSpecDefault:
         assertTrue(
           born.contains(Chronicle.BossSpawned(tiger, m.cell)),
           spot.at == Cell(13, 14), spot.alive.size == 1,
-          died == Vector(Chronicle.BossSlain(tiger, m.cell, Some("甲"), Some("甲"), Some(Millis(50 + 60 * 60_000L)))),
+          died == Vector(Chronicle.BossSlain(tiger, m.cell, Some("甲"), Some("甲"), Some(Millis(50 + 15 * 60_000L)))), // 虎卫 15 分钟刷（用户 11-30 #1451）
           eagle.bossSpots.exists(s => s.monster == MonsterName("鹰卫") && s.at == Cell(175, 246)),
           Rates.rankOf(tiger) == MonsterRank.Common, Rates.rankOf(MonsterName("鹰卫")) == MonsterRank.Common,
           Rates.respawnMinutes(tiger, 300) == 300 // boss 才封顶 2 小时

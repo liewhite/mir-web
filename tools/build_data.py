@@ -78,10 +78,16 @@ SPAWN_FIXES = {
     # 取往上 4 格的 (175,246)：周围 5×5 格都能走，从白日门落点 (322,475) 走得到（约 300 步）
     ("12", "鹰卫", 175, 250): (175, 246, 2),
 }
+# 刷新时间（分钟）照本服改的怪：(图, 怪) -> 分钟，这张图里这种怪的刷怪点全改；boss 另有 Rates.bossRespawnMaxMinutes 封顶
+SPAWN_MINUTES = {
+    # 鹰卫（丛林迷宫）、虎卫（虎卫堂）：数据表 60 分钟，用户 11-30 定改 15 分钟（#1451）
+    ("12", "鹰卫"): 15,
+    ("1002", "虎卫"): 15,
+}
 
 
 def fixed_spawns(cat: dict) -> list[dict]:
-    """数据表的刷怪点，套上 SPAWN_FIXES；每条都得对上数据表里的一个刷怪点，对不上（数据表变了）就报错。"""
+    """数据表的刷怪点，套上 SPAWN_FIXES 和 SPAWN_MINUTES；每条都得对上数据表里的刷怪点，对不上（数据表变了）就报错。"""
     def key(s: dict) -> tuple:
         return (s["map"], s["monster"], s["x"], s["y"])
     out = []
@@ -89,9 +95,13 @@ def fixed_spawns(cat: dict) -> list[dict]:
         if (fix := SPAWN_FIXES.get(key(s))) is not None:
             x, y, radius = fix
             s = s | {"x": x, "y": y, "radius": radius}
+        if (minutes := SPAWN_MINUTES.get((s["map"], s["monster"]))) is not None:
+            s = s | {"minutes": minutes}
         out.append(s)
     if missing := set(SPAWN_FIXES) - {key(s) for s in cat["spawns"]}:
         raise SystemExit(f"SPAWN_FIXES 对不上数据表的刷怪点：{sorted(missing)}")
+    if missing := set(SPAWN_MINUTES) - {(s["map"], s["monster"]) for s in cat["spawns"]}:
+        raise SystemExit(f"SPAWN_MINUTES 对不上数据表的刷怪点：{sorted(missing)}")
     return out
 
 

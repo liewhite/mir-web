@@ -19,7 +19,7 @@ object FixedSpawnSpec extends ZIOSpecDefault:
   private val spot   = Cell(175, 246)
 
   def spec = suite("丛林迷宫鹰卫固定位置刷（#1403，11-28 改到地图正中心）")(
-    test("刷怪表：只有一个鹰卫刷怪点，在地图正中心附近 (175,246) 半径 2；只数、刷新时间照原表") {
+    test("刷怪表：只有一个鹰卫刷怪点，在地图正中心附近 (175,246) 半径 2；只数照原表，刷新 15 分钟（原表 60，用户 11-30 改，#1451）") {
       val eagles = catalog.data.spawns.filter(s => s.map == jungle && s.monster == MonsterName("鹰卫"))
       val map    = catalog.map(jungle).getOrElse(throw new AssertionError("没有丛林迷宫"))
       assertTrue(
@@ -27,7 +27,7 @@ object FixedSpawnSpec extends ZIOSpecDefault:
         eagles.head.at == spot,
         eagles.head.radius == 2,
         eagles.head.count == 1,
-        eagles.head.minutes == 60,
+        eagles.head.minutes == 15,
         math.abs(spot.x - map.width / 2) <= 5 && math.abs(spot.y - map.height / 2) <= 5
       )
     },
