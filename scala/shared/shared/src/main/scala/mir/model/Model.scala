@@ -149,6 +149,23 @@ enum PetMode(val label: String):
 object PetMode:
   given JsonCodec[PetMode] = EnumCodec.byName(values, _.toString)
 
+/**
+ * 攻击模式（#1438，用户 11-29 定照原版：原版 Ctrl+H 发 @AttackMode，ObjPlay.pas CmdChangeAttackMode 按 全体→和平→编组→善恶 循环；
+ * 夫妻、师徒、行会三档本服没有这些关系，不做）。谁能打谁见 mir.rules.Pk.allows。存档，新角色和旧存档都是和平。
+ * label 是切换后的系统提示里的名字（原版 sAttackModeOf*：「[攻击模式: 全体攻击]」），short 是界面按键上写的。
+ */
+enum AttackMode(val label: String, val short: String):
+  case All      extends AttackMode("全体攻击", "全体")
+  case Peace    extends AttackMode("和平攻击", "和平")
+  case Group    extends AttackMode("编组攻击", "编组")
+  case RedWhite extends AttackMode("善恶攻击", "善恶")
+
+  /** 按一下 Ctrl+H 换到的下一档（原版 Inc(m_btAttatckMode)，到头回全体） */
+  def next: AttackMode = AttackMode.fromOrdinal((ordinal + 1) % AttackMode.values.length)
+
+object AttackMode:
+  given JsonCodec[AttackMode] = EnumCodec.byName(values, _.toString)
+
 /** NPC 修理装备的两种做法（#1411，原版 @repair / @s_repair；价钱和效果见 mir.rules.Repair）。 */
 enum RepairKind(val label: String):
   /** 普通修理：补满持久，但持久上限按缺的多少减一点 */

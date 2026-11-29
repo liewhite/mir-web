@@ -76,14 +76,15 @@ object Look:
       case _                             => false)
 
   /**
-   * PK（#1225）：编号 aId、长这样的 a 能不能打 b——a 是玩家，b 是别的玩家或别人的宝宝（自己的宝宝不打）。
-   * 不分攻击模式（用户定）；队友打不着（#1274）不在这里看（外观里没有组队），由调用方另加：Hostility.allied / GameClient.teammate；双方都要在安全区外（原版 IsProtectTarget；打宝宝看宝宝站在哪，同原版 IsProperTarget）。
-   * 服务端结算（Justice.duel）和客户端锁定攻击（GameClient.canAttack）共用。
+   * PK（#1225）：长这样的 a 在地形上打不打得到 b——a 是玩家，b 是玩家或宝宝（含自己的），双方都在安全区外
+   * （原版 IsProtectTarget；打宝宝看宝宝站在哪，同原版 IsProperTarget）。
+   * 攻击模式（#1438，Pk.allows：队友、红名、自己的宝宝）要知道组队和宝宝主人的名字颜色，外观里没有，由调用方另加：
+   * 服务端 Justice.duel、客户端 GameClient.canAttack。
    */
-  def duel(map: MapDef, a: Look, aId: ActorId, aCell: Cell, b: Look, bCell: Cell): Boolean =
+  def duel(map: MapDef, a: Look, aCell: Cell, b: Look, bCell: Cell): Boolean =
     val kinds = (a, b) match
       case (_: Human, _: Human)   => true
-      case (_: Human, m: Monster) => m.master.exists(_ != aId)
+      case (_: Human, m: Monster) => m.master.isDefined
       case _                      => false
     kinds && !SafeZone.covers(map, aCell) && !SafeZone.covers(map, bCell)
 

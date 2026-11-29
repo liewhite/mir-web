@@ -42,6 +42,8 @@ final case class CharacterData(
     social: SocialPrefs = SocialPrefs(),
     /** PK 值（#1225；旧存档没有这个字段算 0） */
     pkPoints: Int = 0,
+    /** 攻击模式（#1438；新角色和旧存档都是和平） */
+    attackMode: AttackMode = AttackMode.Peace,
     /**
      * 活着的宝宝（诱惑的、召唤的）：用户 11-27 在 #1383 定下线宝宝不消失，跟着存档，再上线在身边放回来（离线时不留在图上）。
      * 换图、顶号、停服也都靠它带过去。旧存档没有这个字段算没有宝宝。

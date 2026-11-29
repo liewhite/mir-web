@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.MapFlag
 import mir.model.*
 import mir.protocol.{Look, Tone}
-import mir.rules.{Pk, Rng, SafeZone}
+import mir.rules.{Pk, Rival, Rng, SafeZone}
 
 /**
  * PK（#1225，规则在 mir.rules.Pk / SafeZone，照原版 M2Server）：谁能打谁（玩家之间、玩家和别人的宝宝）、
@@ -24,11 +24,33 @@ final class Justice(w: World):
     case _: Npc     => None
 
   /**
-   * 玩家 a 能不能打 b（玩家之间、玩家打别人的宝宝，双方都在安全区外）：规则在 Look.duel，客户端同一条；
+   * 玩家 a 能不能打 b（玩家之间、玩家打宝宝，双方都在安全区外）：地形上的规则在 Look.duel、攻击模式在 Pk.allows，客户端同两条；
    * 服务端另加一条：双方任一方刚进图、传送 Pk.ArrivalGraceMs 内不算（原版 IsProtectTarget，免得在传送点堵人；客户端不知道别人几时到的，打了也白打）。
    */
   private[world] def duel(a: Actor, b: Actor): Boolean =
-    Look.duel(w.mapDef, a.look, a.id, a.cell, b.look, b.cell) && !justArrived(a) && !justArrived(b)
+    Look.duel(w.mapDef, a.look, a.cell, b.look, b.cell) && !justArrived(a) && !justArrived(b) &&
+      (a match
+        case p: Player => permits(p, b)
+        case _         => false)
+
+  /** 玩家 p 的攻击模式让不让打 b 那一方（玩家或宝宝，#1438）。 */
+  private[world] def permits(p: Player, b: Actor): Boolean =
+    Pk.allows(p.attackMode, Pk.isRed(p.pkPoints), rivalOf(p, b))
+
+  /**
+   * b 背后的人和 p 的关系：自己（自己的宝宝），或别人（同不同队、红不红名）。
+   * 主人不在本图的宝宝按外观上的主人名认队友，红名认不出算不是。
+   */
+  private def rivalOf(p: Player, b: Actor): Rival =
+    def mate(name: String) = w.company.mates(p.charName).contains(name)
+    ownerOf(b) match
+      case Some(o) if o.id == p.id => Rival.Myself
+      case Some(o)                 => Rival.Other(mate(o.charName), Pk.isRed(o.pkPoints))
+      case None =>
+        val host = b.look match
+          case m: Look.Monster => m.pet.map(_.masterName)
+          case _               => None
+        Rival.Other(host.exists(mate), red = false)
 
   private def justArrived(a: Actor): Boolean = a match
     case p: Player => w.now - p.arrivedAt < Pk.ArrivalGraceMs
@@ -37,7 +59,8 @@ final class Justice(w: World):
   /**
    * 宝宝 pet 会不会去打 b（b 是别的玩家或别人的宝宝；原版 IsAttackTarget 有主人那一段）：
    * 主人最近 Grudge.Ms 内挨过 b 那边的人打、主人正打着 b 或 b 的主人、b 正打着主人或主人的宝宝、b 正打着这只宝宝；
-   * b 在安全区里不打。b 是野怪、守卫的另归 Look.hostile / Hostility.guardVsPet 管。
+   * b 在安全区里不打；主人的攻击模式不让打的也不打（#1438，如主人和平模式时宝宝不碍人、编组模式不碍队友）。
+   * b 是野怪、守卫的另归 Look.hostile / Hostility.guardVsPet 管。
    */
   private[world] def petDefends(pet: Monster, b: Actor): Boolean =
     (for
@@ -48,7 +71,7 @@ final class Justice(w: World):
       val hunted    = huntOf(master).exists(t => t == b.id || t == rival.id)
       val mine      = (id: ActorId) => id == master.id || id == pet.id || master.pets.contains(id)
       val threat    = targetOf(b).exists(mine)
-      !inSafeZone(b) && (hitMaster || hunted || threat)
+      !inSafeZone(b) && permits(master, b) && (hitMaster || hunted || threat)
     ).getOrElse(false)
 
   /** 玩家正打着谁（按住攻击或持续施法的目标） */

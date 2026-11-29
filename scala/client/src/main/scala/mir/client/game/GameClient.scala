@@ -6,7 +6,7 @@ import mir.client.render.*
 import mir.core.*
 import mir.data.Catalog
 import mir.model.{GearTier, ItemBonus}
-import mir.rules.{GearTiers, Pace, Rates, Rules, Skill, SkillUse, Upgrade}
+import mir.rules.{GearTiers, Pace, Pk, PkStanding, Rates, Rival, Rules, Skill, SkillUse, Upgrade}
 import mir.protocol.*
 import mir.view.ViewState
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
@@ -289,22 +289,31 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
 
   /**
    * 锁定了能亲手打的：敌人，加上守卫（#1205，同原版；服务端同一条规则 Look.attackable），
-   * 加上安全区外的别的玩家和别人的宝宝（PK，#1225，服务端 Justice.duel 同一条 Look.duel + SafeZone）。
-   * 自动找怪仍只找 isEnemy，不会自己挑上人；队友和队友的宝宝不能打（#1274，服务端 Hostility.allied），点了只锁定。
+   * 加上安全区外、攻击模式允许的玩家和宝宝（PK，#1225 / #1438，服务端 Justice.duel 同两条 Look.duel + Pk.allows）。
+   * 自动找怪仍只找 isEnemy，不会自己挑上人；攻击模式不让打的（如和平模式下的人）点了只锁定。
    */
   def canAttack(a: ActorView): Boolean =
-    !a.dead && !teammate(a) && self.exists { me =>
+    !a.dead && self.exists { me =>
       me.id != a.id && (Look.attackable(me.look, a.look, catalog.isGuard) ||
-        view.map.flatMap(catalog.map).exists(Look.duel(_, me.look, me.id, me.cell, a.look, a.cell)))
+        view.map.flatMap(catalog.map).exists(Look.duel(_, me.look, me.cell, a.look, a.cell)) && modeAllows(me, a))
     }
 
-  /** 同队的（#1274）：队友本人，或主人是队友的宝宝（主人要在视野里才认得出名字；认不出就当不是，服务端照样挡下）。 */
-  def teammate(a: ActorView): Boolean =
-    val owner = a.look.master.fold(Option(a))(actor)
-    owner.map(_.look).exists {
-      case h: Look.Human => view.group.members.contains(h.name)
+  /**
+   * 自己的攻击模式让不让打 a（玩家或宝宝，#1438，和服务端 Justice.permits 同一条 Pk.allows）。
+   * 宝宝按主人算：队友看外观上的主人名，红名要主人在视野里才认得出（认不出当不是，服务端照样为准）。
+   */
+  private def modeAllows(me: ActorView, a: ActorView): Boolean =
+    def red(v: ActorView) = v.look match
+      case h: Look.Human => h.pk == PkStanding.Red
       case _             => false
-    }
+    val rival = a.look match
+      case m: Look.Monster => m.pet match
+        case Some(p) if p.master == me.id => Rival.Myself
+        case Some(p)                      => Rival.Other(view.group.members.contains(p.masterName), actor(p.master).exists(red))
+        case None                         => Rival.Other(mate = false, red = false)
+      case h: Look.Human   => Rival.Other(view.group.members.contains(h.name), red(a))
+      case _: Look.Npc     => Rival.Other(mate = false, red = false)
+    Pk.allows(view.attackMode, red(me), rival)
 
   /** 自己人（治疗、加防的对象）：活着的别的玩家和宝宝（所有玩家都算；和服务端 SpellCtx.isFriend 同一口径）。 */
   def isFriend(a: ActorView): Boolean =

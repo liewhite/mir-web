@@ -130,6 +130,8 @@ final class Player(id: ActorId, val charName: String, val job: Job, val sex: Sex
   // PK（#1225，规则见 mir.rules.Pk，由 Justice 改）
   /** PK 值（存档） */
   private[world] var pkPoints: Int = 0
+  /** 攻击模式（#1438，存档；规则见 Pk.allows） */
+  private[world] var attackMode: AttackMode = AttackMode.Peace
   /** 下一次在线降 PK 值的时刻 */
   private[world] var pkDecayAt: Millis = now + Pk.DecayMs
   /** 最近打了我的玩家和时刻（宝宝护主用，原版 Master.LastHiter） */
