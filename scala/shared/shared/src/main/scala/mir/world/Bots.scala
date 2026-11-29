@@ -29,10 +29,9 @@ final class Bots(w: World):
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
   /** 进图落点：别的图传进来的门的落点、传送菜单的落点（门口缓冲区以它们为中心） */
-  private lazy val doors: Vector[Cell] =
-    (w.catalog.data.routes.filter(_.to == w.mapId).map(_.target) ++ w.catalog.data.teleports.filter(_.map == w.mapId).map(_.at)).distinct.toVector
+  private lazy val doors: Vector[Cell] = BotSquads.doors(w.catalog.data, w.mapId)
 
-  private def fromDoor(c: Cell): Int = doors.map(_.chebyshev(c)).minOption.getOrElse(Int.MaxValue)
+  private def fromDoor(c: Cell): Int = BotSquads.fromDoor(doors, c)
 
   /** 这格在门口保护区里：站在这里的玩家人机不打 */
   private[world] def sheltered(c: Cell): Boolean = fromDoor(c) <= BotSquads.DoorSafe

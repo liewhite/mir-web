@@ -29,6 +29,14 @@ object BotSquads:
    */
   val DoorSafe: Int    = 15
   val DoorKeepOut: Int = DoorSafe + SpellRules.CastRange + 1
+
+  /** 这张图的进图落点（别的图传进来的门的落点、传送菜单的落点）；不刷人机的图为空。服务端判定和客户端画分界线共用。 */
+  def doors(d: mir.data.GameData, m: MapId): Vector[mir.core.Cell] =
+    if m != map then Vector.empty
+    else (d.routes.filter(_.to == m).map(_.target) ++ d.teleports.filter(_.map == m).map(_.at)).distinct.toVector
+
+  /** 离最近的落点几格（切比雪夫）；没有落点为 Int.MaxValue */
+  def fromDoor(doors: Vector[mir.core.Cell], c: mir.core.Cell): Int = doors.map(_.chebyshev(c)).minOption.getOrElse(Int.MaxValue)
   /** 每组的地盘（开图时挑，尽量彼此分开）离落点至少这么远；没目标时回地盘，离地盘 HomeLeash 格内闲逛 */
   val HomeMinFromDoor: Int = 30
   val HomeLeash: Int       = 8
