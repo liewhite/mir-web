@@ -1266,6 +1266,14 @@ object SpellSpec extends ZIOSpecDefault:
       test("身边 1 只怪加 1 个玩家：只数怪，不出半月、不砍到人") {
         val r = smartWide(monsters = List(Cell(31, 30)), bystander = Some(Cell(30, 31)))
         assertTrue(r.mpSpent == 0, r.hurt == List(true), r.bystanderHurt == Some(false))
+      },
+      test("正前方空、隔一格有怪、身边 2 只怪、开着刺杀：出刺杀打到隔一格那只，不出半月（#1444）") {
+        val r = smartWide(monsters = List(Cell(32, 30), Cell(31, 31), Cell(30, 31)), longHit = true)
+        assertTrue(r.mpSpent == 0, r.hurt == List(true, false, false))
+      },
+      test("身边第二只还埋在地下：不算，普通砍（#1444）") {
+        val r = smartWide(monsters = List(Cell(31, 30), Cell(30, 31)), buried = Set(1))
+        assertTrue(r.mpSpent == 0, r.hurt == List(true, false))
       }
     ),
     suite("刺杀站位（#1264）")(
@@ -1285,17 +1293,20 @@ object SpellSpec extends ZIOSpecDefault:
 
   /** 战士在 (30,30) 朝右（第一只怪在正前方）砍一刀；半月手动开关关着，看智能半月出不出 */
   private def smartWide(
-      monsters: List[Cell], mp: Int = 100_000, learned: Boolean = true, on: Boolean = true, bystander: Option[Cell] = None
+      monsters: List[Cell], mp: Int = 100_000, learned: Boolean = true, on: Boolean = true, bystander: Option[Cell] = None,
+      longHit: Boolean = false, buried: Set[Int] = Set.empty
   ): WideResult =
     val s = sim()
-    val p = caster(s, Job.Warrior, if learned then List(25) else Nil)
+    val p = caster(s, Job.Warrior, (if learned then List(25) else Nil) ++ (if longHit then List(12) else Nil))
     p.wideHitOn = false
+    p.longHitOn = longHit
     p.settings = p.settings.copy(smartWideHit = on)
     p.stats = p.stats.copy(dc = Span(50, 50), hit = 1000)
     p.mp = mp
-    val ms = monsters.map { c =>
+    val ms = monsters.zipWithIndex.map { (c, i) =>
       val m = put(s, "半兽人", c)
       pin(m)
+      if buried(i) then m.cover = Cover.Buried
       m.maxHpNow = 1_000_000
       m.hp = 1_000_000
       m
