@@ -1,6 +1,7 @@
 package mir.client.ui
 
 import mir.client.input.{ControlMode, Joystick, Pt}
+import mir.client.render.Renderer
 import mir.core.*
 import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
@@ -333,7 +334,7 @@ final class Board(ui: ClassicUi):
    */
   private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
     case h: Look.Human if h.isBot =>
-      Some(TargetCard(s"${h.name}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
+      Some(TargetCard(s"${Renderer.humanName(h)._1}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
     case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
       ui.catalog.monster(m.kind).map { d =>
@@ -344,8 +345,8 @@ final class Board(ui: ClassicUi):
           case Some(pet) =>
             val resummon = pet.master == me && SpellRules.isSummoned(m.kind)
             TargetCard(
-              s"${pet.label(kind)}  ${d.level} 级",
-              friend = true,
+              s"${Renderer.petName(pet, kind)._1}  ${d.level} 级",
+              friend = !m.isBot, // 人机的宝宝是敌人（#1445）
               stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
             )
           case None =>

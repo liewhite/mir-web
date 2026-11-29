@@ -4,7 +4,7 @@ import mir.client.assets.{Assets, LoadCache, Loaded, MapData, Sprite, SpriteStor
 import mir.client.assets.MapData.{GroundBlock, UnitX, UnitY}
 import mir.core.*
 import mir.data.{Catalog, GateLook}
-import mir.model.{ActKind, Affliction, Aura, BodyTint, Cover, FieldKind, Mood}
+import mir.model.{ActKind, Affliction, Aura, BodyTint, Cover, FieldKind, Mood, Pilot}
 import mir.protocol.*
 import mir.rules.{BotSquads, GearTiers, ItemKind, PkStanding}
 import org.scalajs.dom
@@ -376,9 +376,11 @@ final class Renderer(
           val ratio = if a.maxHp.value <= 0 then 0.0 else math.max(0.0, math.min(1.0, a.hp.value.toDouble / a.maxHp.value))
           ctx.fillStyle = "rgba(0,0,0,.6)"
           ctx.fillRect(x - 16, y - 62, 32, 4)
+          // 血条：野怪和人机（含人机的宝宝，#1445）红，玩家、宝宝、NPC 绿
           ctx.fillStyle = a.look match
             case Look.Monster(_, _, None, _) => "#e74c3c"
-            case _                        => "#2ecc71"
+            case l if l.isBot                => "#e74c3c"
+            case _                           => "#2ecc71"
           ctx.fillRect(x - 16, y - 62, math.round(32 * ratio).toDouble, 4)
     }
     if s.options.showItemNames then
@@ -414,17 +416,19 @@ final class Renderer(
     }
 
   private def nameOf(a: ActorView, targeted: Boolean, o: ViewOptions): Option[(String, String)] = a.look match
-    case h: Look.Human => Some(h.name -> Renderer.pkColor(h.pk))
+    case h: Look.Human => Some(Renderer.humanName(h))
     case Look.Npc(ref) => catalog.merchant(ref).map(_.name -> "#7fdcff")
     case Look.Monster(kind, _, pet, mood) =>
-      // 名字颜色：宝宝绿、发狂红（原版 0xF9）、被定住蓝紫（原版 0x7D，MonsterObject.GetChrColor）
-      val color = (pet, mood) match
-        case (Some(_), _)        => "#9cff8a"
-        case (None, Mood.Crazy)  => "#ff4040"
-        case (None, Mood.Seized) => "#a8a0ff"
-        case (None, Mood.Calm)   => "#ffffff"
       val base = catalog.displayName(kind).value
-      Option.when(targeted || o.showMonsterNames || mood != Mood.Calm)(pet.fold(base)(_.label(base)) -> color)
+      // 名字颜色：宝宝绿（人机的宝宝跟主人用人机色，#1445）、发狂红（原版 0xF9）、被定住蓝紫（原版 0x7D，MonsterObject.GetChrColor）
+      val tag = pet match
+        case Some(p) => Renderer.petName(p, base)
+        case None =>
+          mood match
+            case Mood.Crazy  => base -> "#ff4040"
+            case Mood.Seized => base -> "#a8a0ff"
+            case Mood.Calm   => base -> "#ffffff"
+      Option.when(targeted || o.showMonsterNames || mood != Mood.Calm)(tag)
 
   private def text(str: String, x: Double, y: Double, color: String): Unit =
     ctx.fillStyle = "#000"
@@ -454,6 +458,25 @@ object Renderer:
   val UpgradeItemColor = "#ff7cf5"
   /** 沃玛 / 祖玛 / 赤月装（#1301，mir.rules.GearTiers，不分职业）：橙色；比身上强的仍用粉紫 */
   val TierItemColor = "#ff9a2e"
+
+  /**
+   * 人机的头顶名字（用户 11-29 #1445「不然分不清敌我」）：前面加「[人机]」，用品红色。品红是原版名字颜色里没有的
+   * （原版白=普通、灰=灰名、黄/红=PK 值，本服宝宝绿、NPC 青、被定住蓝紫），所以和 PK 名字颜色不混。
+   * 攻沙巴克里对手永远是人机（SiegeRules），真人之间不用再分。
+   */
+  val BotTag       = "[人机]"
+  val BotNameColor = "#ff5cd6"
+  val PetNameColor = "#9cff8a"
+
+  /** 玩家头顶的名字和颜色：真人按 PK 身份上色，人机加前缀用人机色 */
+  def humanName(h: Look.Human): (String, String) = h.pilot match
+    case Pilot.Person => h.name -> pkColor(h.pk)
+    case Pilot.Bot    => s"$BotTag${h.name}" -> BotNameColor
+
+  /** 宝宝头顶的名字和颜色：「怪名(主人名)」，人机的宝宝也加前缀、跟主人用人机色 */
+  def petName(p: PetView, kind: String): (String, String) = p.pilot match
+    case Pilot.Person => p.label(kind) -> PetNameColor
+    case Pilot.Bot    => s"$BotTag${p.label(kind)}" -> BotNameColor
 
   /** 玩家名字颜色按 PK 身份（#1225，原版 btPKFlagNameColor $2F 灰、btPKLevel1NameColor $FB 黄、btPKLevel2NameColor $F9 红） */
   def pkColor(s: PkStanding): String = s match
