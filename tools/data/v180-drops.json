@@ -307,6 +307,144 @@
     "numerator": 10,
     "denominator": 13330,
     "amount": 1
+   },
+   {
+    "item": "圣战头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天魔神甲",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战宝甲",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神披风",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "霓裳羽衣",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊道袍",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天师长袍",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "屠龙",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "嗜魂法杖",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "龙牙",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "怒斩",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "逍遥扇",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
    }
   ],
   "魔龙破甲兵": [
@@ -615,6 +753,144 @@
     "numerator": 10,
     "denominator": 13330,
     "amount": 1
+   },
+   {
+    "item": "圣战头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天魔神甲",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战宝甲",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神披风",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "霓裳羽衣",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊道袍",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天师长袍",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "屠龙",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "嗜魂法杖",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "龙牙",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "怒斩",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "逍遥扇",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
    }
   ],
   "魔龙射手": [
@@ -922,6 +1198,144 @@
     "item": "记忆戒指",
     "numerator": 10,
     "denominator": 13330,
+    "amount": 1
+   },
+   {
+    "item": "圣战头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊头盔",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊项链",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊手镯",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊戒指",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天魔神甲",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "圣战宝甲",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "法神披风",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "霓裳羽衣",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天尊道袍",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "天师长袍",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "屠龙",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "嗜魂法杖",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "龙牙",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "怒斩",
+    "numerator": 10,
+    "denominator": 40000,
+    "amount": 1
+   },
+   {
+    "item": "逍遥扇",
+    "numerator": 10,
+    "denominator": 40000,
     "amount": 1
    }
   ],
