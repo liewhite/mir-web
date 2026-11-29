@@ -116,6 +116,19 @@ object FrozenSpec extends ZIOSpecDefault:
       val extra = (0 until s.count + 3).toList.map(n => FrozenMonster(key, Cell(2 + n % 50, 2 + n / 50), Dir.Down, 1))
       assertTrue(w.thaw(FrozenMap(extra, Nil, Nil)) == (s.count, 0))
     },
+    test("数据表把刷新间隔改短了（#1437）：快照里更晚的补怪时刻提前到「现在 + 新间隔」，更早的照旧") {
+      val (s, i) = catalog.data.spawns.zipWithIndex.find((s, _) => s.map == bossMap.id && catalog.monster(s.monster).isDefined).get
+      val interval = Rates.respawnMinutes(s.monster, s.minutes) * 60_000L
+      /** 快照里这个刷怪点的补怪时刻是 at，接上后的补怪时刻 */
+      def thawed(at: Millis): Option[Millis] =
+        val w = world(Millis(1_000), 1)
+        w.thaw(FrozenMap(Nil, Nil, List(FrozenRefill(SpawnKey(i, s.monster, s.at), at)))): Unit
+        w.spawner.nextRefill(i)
+      assertTrue(
+        thawed(Millis(1_000) + interval + 3 * 3_600_000L).contains(Millis(1_000) + interval),
+        thawed(Millis(6_000)).contains(Millis(6_000))
+      )
+    },
     test("角色带的（宝宝、状态、药、PK 计时）转成 JSON 再读回来一样") {
       val c = Carried(
         pets = List(PetData(MonsterName("神兽"), 321, PetBody(500, Span(10, 20), Span(3, 4), Span(5, 6)), 2, Some(Summoning(3, 40)))),

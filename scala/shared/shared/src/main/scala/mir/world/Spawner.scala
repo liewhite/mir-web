@@ -31,8 +31,11 @@ final class Spawner(w: World, start: Millis):
           val alive = livingOf(i).size
           val born  = (alive until math.min(s.count, alive + 40)).flatMap(_ => refillOne(d, i, s))
           if Watch(s.monster) then born.foreach(m => w.out.chronicle(Chronicle.BossSpawned(m.defn.name, m.cell)))
-          due(i) = w.now + math.max(1, Rates.respawnMinutes(s.monster, s.minutes)) * 60_000L
+          due(i) = w.now + intervalMs(s)
   }
+
+  /** 刷怪点的补怪间隔（毫秒）：刷怪表的分钟数，boss 按 Rates.respawnMinutes 封顶 */
+  private def intervalMs(s: SpawnDef): Long = math.max(1, Rates.respawnMinutes(s.monster, s.minutes)) * 60_000L
 
   /** 刷怪点 i 刷出来、还活着的怪 */
   private def livingOf(i: Int): Vector[Monster] = w.eachActor.collect { case m: Monster if m.spawn.contains(i) && !m.dead => m }.toVector
@@ -62,7 +65,9 @@ final class Spawner(w: World, start: Millis):
    */
   private[world] def thaw(monsters: List[FrozenMonster], refills: List[FrozenRefill]): Int =
     val current = Spawner.matchSlots(monsters.map(_.spawn) ++ refills.map(_.spawn), spawns.map((s, i) => keyOf(s, i)))
-    refills.foreach(r => current.get(r.spawn.index).foreach(due(_) = r.at))
+    // 数据表把间隔改短了（如 #1437 魔龙怪 4 小时 → 1 小时）：快照里的补怪时刻不晚于「现在 + 新间隔」
+    val defOf = spawns.map((s, i) => i -> s).toMap
+    refills.foreach(r => current.get(r.spawn.index).foreach(i => due(i) = Ordering[Millis].min(r.at, w.now + intervalMs(defOf(i)))))
     // 数据表把某个刷怪点的只数改少了：只放回新的只数
     val capped = monsters.flatMap(m => current.get(m.spawn.index).map(_ -> m)).groupBy(_._1).toList.flatMap { (i, ms) =>
       ms.take(spawns.find(_._2 == i).fold(0)(_._1.count))
