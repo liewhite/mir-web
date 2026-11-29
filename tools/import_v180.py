@@ -73,6 +73,10 @@ SKIP = {"魔龙石碑"}
 # 龙源血路刷少量（用户 11-26）：GeeM2 每种 10 只改成 3 只。图 -> 每条刷怪的数量（None 照 GeeM2）
 HIGH_NAMES = {"魔龙巨蛾", "魔龙力士", "魔龙战将"}
 HIGH_MAPS: dict[str, int | None] = {"66": None, "65": 3}
+# 刷新间隔（分钟）：用户 11-29 在 #1437 定高级魔龙怪 1 小时（GeeM2 巨蛾 2 小时、力士战将 4 小时）、
+# 魔龙小怪 10 分钟（GeeM2 每图另有一批 2 小时的精英批次）；魔龙教主照 GeeM2，再受 Rates 的 boss 封顶 2 小时。
+LOW_NAMES = {"魔龙刀兵", "魔龙破甲兵", "魔龙射手"}
+RESPAWN_MINUTES = {**{n: 60 for n in HIGH_NAMES}, **{n: 10 for n in LOW_NAMES}}
 
 # 魔龙城的 NPC（GeeM2 merchant.txt 的位置和外观）：卖的东西照盟重对应的店（数据表里已有的物品、本服已定的价钱），
 # GeeM2 的货单是它自己改过的（祖玛装、1.85 物品），不用。
@@ -133,7 +137,7 @@ def main() -> None:
                 continue
             count = HIGH_MAPS[f[0]] or count
         spawns.append({"map": f[0], "x": int(f[1]), "y": int(f[2]), "monster": name,
-                       "radius": int(f[4]), "count": count, "minutes": int(f[6])})
+                       "radius": int(f[4]), "count": count, "minutes": RESPAWN_MINUTES.get(name, int(f[6]))})
 
     shops = {(m["map"], m["name"]): m for m in cat["merchants"]}
     merchants = []

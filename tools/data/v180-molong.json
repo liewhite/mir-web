@@ -1578,7 +1578,7 @@
    "monster": "魔龙射手",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "6",
@@ -1587,7 +1587,7 @@
    "monster": "魔龙刀兵",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "6",
@@ -1596,7 +1596,7 @@
    "monster": "魔龙破甲兵",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "61",
@@ -1632,7 +1632,7 @@
    "monster": "魔龙刀兵",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "61",
@@ -1641,7 +1641,7 @@
    "monster": "魔龙破甲兵",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "61",
@@ -1650,7 +1650,7 @@
    "monster": "魔龙射手",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "611",
@@ -1686,7 +1686,7 @@
    "monster": "魔龙刀兵",
    "radius": 100,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "611",
@@ -1695,7 +1695,7 @@
    "monster": "魔龙破甲兵",
    "radius": 100,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "611",
@@ -1704,7 +1704,7 @@
    "monster": "魔龙射手",
    "radius": 100,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "62",
@@ -1740,7 +1740,7 @@
    "monster": "魔龙刀兵",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "62",
@@ -1749,7 +1749,7 @@
    "monster": "魔龙破甲兵",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "62",
@@ -1758,7 +1758,7 @@
    "monster": "魔龙射手",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "621",
@@ -1794,7 +1794,7 @@
    "monster": "魔龙刀兵",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "621",
@@ -1803,7 +1803,7 @@
    "monster": "魔龙破甲兵",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "621",
@@ -1812,7 +1812,7 @@
    "monster": "魔龙射手",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "612",
@@ -1848,7 +1848,7 @@
    "monster": "魔龙刀兵",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "612",
@@ -1857,7 +1857,7 @@
    "monster": "魔龙破甲兵",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "612",
@@ -1866,7 +1866,7 @@
    "monster": "魔龙射手",
    "radius": 250,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "622",
@@ -1902,7 +1902,7 @@
    "monster": "魔龙刀兵",
    "radius": 150,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "622",
@@ -1911,7 +1911,7 @@
    "monster": "魔龙破甲兵",
    "radius": 150,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "622",
@@ -1920,7 +1920,7 @@
    "monster": "魔龙射手",
    "radius": 150,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "613",
@@ -1956,7 +1956,7 @@
    "monster": "魔龙刀兵",
    "radius": 100,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "613",
@@ -1965,7 +1965,7 @@
    "monster": "魔龙破甲兵",
    "radius": 100,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "613",
@@ -1974,7 +1974,7 @@
    "monster": "魔龙射手",
    "radius": 100,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "63",
@@ -2010,7 +2010,7 @@
    "monster": "魔龙刀兵",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "63",
@@ -2019,7 +2019,7 @@
    "monster": "魔龙破甲兵",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "63",
@@ -2028,7 +2028,7 @@
    "monster": "魔龙射手",
    "radius": 200,
    "count": 2,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "632",
@@ -2091,7 +2091,7 @@
    "monster": "魔龙刀兵",
    "radius": 100,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "632",
@@ -2100,7 +2100,7 @@
    "monster": "魔龙破甲兵",
    "radius": 100,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "632",
@@ -2109,7 +2109,7 @@
    "monster": "魔龙射手",
    "radius": 100,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "631",
@@ -2172,7 +2172,7 @@
    "monster": "魔龙刀兵",
    "radius": 100,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "631",
@@ -2181,7 +2181,7 @@
    "monster": "魔龙破甲兵",
    "radius": 100,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "631",
@@ -2190,7 +2190,7 @@
    "monster": "魔龙射手",
    "radius": 100,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "64",
@@ -2226,7 +2226,7 @@
    "monster": "魔龙刀兵",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "64",
@@ -2235,7 +2235,7 @@
    "monster": "魔龙破甲兵",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "64",
@@ -2244,7 +2244,7 @@
    "monster": "魔龙射手",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "65",
@@ -2280,7 +2280,7 @@
    "monster": "魔龙刀兵",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "65",
@@ -2289,7 +2289,7 @@
    "monster": "魔龙破甲兵",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "65",
@@ -2298,7 +2298,7 @@
    "monster": "魔龙射手",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "65",
@@ -2307,7 +2307,7 @@
    "monster": "魔龙巨蛾",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 60
   },
   {
    "map": "65",
@@ -2316,7 +2316,7 @@
    "monster": "魔龙力士",
    "radius": 150,
    "count": 3,
-   "minutes": 240
+   "minutes": 60
   },
   {
    "map": "65",
@@ -2325,7 +2325,7 @@
    "monster": "魔龙战将",
    "radius": 150,
    "count": 3,
-   "minutes": 240
+   "minutes": 60
   },
   {
    "map": "66",
@@ -2361,7 +2361,7 @@
    "monster": "魔龙刀兵",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "66",
@@ -2370,7 +2370,7 @@
    "monster": "魔龙破甲兵",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "66",
@@ -2379,7 +2379,7 @@
    "monster": "魔龙射手",
    "radius": 150,
    "count": 3,
-   "minutes": 120
+   "minutes": 10
   },
   {
    "map": "66",
@@ -2388,7 +2388,7 @@
    "monster": "魔龙巨蛾",
    "radius": 150,
    "count": 20,
-   "minutes": 120
+   "minutes": 60
   },
   {
    "map": "66",
@@ -2397,7 +2397,7 @@
    "monster": "魔龙力士",
    "radius": 150,
    "count": 20,
-   "minutes": 240
+   "minutes": 60
   },
   {
    "map": "66",
@@ -2406,7 +2406,7 @@
    "monster": "魔龙战将",
    "radius": 150,
    "count": 20,
-   "minutes": 240
+   "minutes": 60
   },
   {
    "map": "66",
