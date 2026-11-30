@@ -18,7 +18,9 @@ final case class GlobalRates(
     /** 怪掉的东西只给归属者和他的队友捡的时间（毫秒） */
     lootWardMs: Long,
     /** 召唤骷髅没仗打、往主人身边赶时每格最多多少毫秒 */
-    petCatchUpMs: Int
+    petCatchUpMs: Int,
+    /** 高级装备：要求这个等级及以上（或要求攻击/魔法/道术）的装备，boss 等档位的保底按它认 */
+    highEquipLevel: Int
 )
 
 object GlobalRates:
@@ -33,7 +35,8 @@ object GlobalRates:
     "tame"            -> (1L, 1_000L),
     "maxDropsPerKill" -> (1L, 100L),
     "lootWardMs"      -> (0L, 3_600_000L),
-    "petCatchUpMs"    -> (100L, 5_000L)
+    "petCatchUpMs"    -> (100L, 5_000L),
+    "highEquipLevel"  -> (1L, 1_000L)
   )
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
@@ -55,6 +58,7 @@ object GlobalRates:
       tame = int("tame").toInt,
       maxDropsPerKill = int("maxDropsPerKill").toInt,
       lootWardMs = int("lootWardMs"),
-      petCatchUpMs = int("petCatchUpMs").toInt
+      petCatchUpMs = int("petCatchUpMs").toInt,
+      highEquipLevel = int("highEquipLevel").toInt
     )
     r.result(rates)

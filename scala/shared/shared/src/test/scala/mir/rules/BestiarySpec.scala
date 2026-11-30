@@ -2,6 +2,7 @@ package mir.rules
 
 import mir.core.*
 import mir.data.*
+import mir.model.MonsterRank
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -56,7 +57,7 @@ object BestiarySpec extends ZIOSpecDefault:
       val d    = catalog.monster(MonsterName("沃玛教主")).get
       assertTrue(
         find("沃玛寺庙", "沃玛教主").stats.walkMs.contains(Rates.walkMs(d.name, d.walkSpeed)),
-        find("沃玛寺庙", "沃玛教主").stats.walkMs.exists(_ <= Rates.bossWalkMs),
+        find("沃玛寺庙", "沃玛教主").stats.walkMs.exists(_ <= mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get),
         moon.stats.walkMs.isEmpty,
         zuma.stats.exp == Exp(zuma.monster.exp.toLong * Rates.exp),
         zuma.stats.hp == zuma.monster.hp

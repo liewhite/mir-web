@@ -1,6 +1,7 @@
 package mir.client.ui
 
-import mir.rules.{Behavior, Extra, Hiding, MonsterRank, Strike}
+import mir.model.MonsterRank
+import mir.rules.{Behavior, Extra, Hiding, Strike}
 import mir.rules.Bestiary.{Entry, Haunt, Loot, Section, Spread}
 
 /**

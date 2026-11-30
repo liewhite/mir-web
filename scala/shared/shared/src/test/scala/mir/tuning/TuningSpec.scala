@@ -1,7 +1,9 @@
 package mir.tuning
 
 import mir.data.Catalog
-import mir.rules.Rates
+import mir.core.MonsterName
+import mir.model.MonsterRank
+import mir.rules.{Rates, Respawn}
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -22,6 +24,11 @@ object TuningSpec extends ZIOSpecDefault:
     }.mkString("\n"))
   private def setRate(k: String, v: String) = setRates(k -> v)
   private def spellVs(edit: String => String) = good.updated(SpellVsTable.File, edit(good(SpellVsTable.File)))
+  private def ranks(edit: String => String)   = good.updated(MonsterRanks.File, edit(good(MonsterRanks.File)))
+  private def tiers(edit: String => String)   = good.updated(TierTable.File, edit(good(TierTable.File)))
+  /** 把档位规则表里某档那一行换成这些格子（不管表里现在是多少） */
+  private def setTier(label: String, cells: String*) =
+    tiers(_.split("\n", -1).map(l => if l.startsWith(s"$label\t") then (label +: cells).mkString("\t") else l).mkString("\n"))
 
   def spec = suite("数值表（#1452）")(
     test("内置表解得开、和游戏数据对得上") {
@@ -30,7 +37,7 @@ object TuningSpec extends ZIOSpecDefault:
     // 迁移时确认和原来的代码常量一样（行为零变化）；以后改表里的数，这里跟着改，算一次确认
     test("全局倍率是表里写的那些") {
       assertTrue(
-        Tables.builtin.rates == GlobalRates(exp = 100, drop = 20, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300)
+        Tables.builtin.rates == GlobalRates(exp = 100, drop = 20, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300, highEquipLevel = 20)
       )
     },
     test("技能伤害比例：雷电术、疾光电影打不死 150%，地狱雷光不死 100%、其余 10%，没写的 100%") {
@@ -52,6 +59,53 @@ object TuningSpec extends ZIOSpecDefault:
         t(Job.Warrior) == JobBonus(bodyPct = 180, spellPct = 100, hitSpeed = 3),
         t(Job.Wizard) == JobBonus(bodyPct = 100, spellPct = 150, hitSpeed = 0),
         t(Job.Taoist) == JobBonus.Plain
+      )
+    },
+    test("怪物档位名单：和迁移前的 Rates.bosses（25 个）、Respawn.elites（15 个）一样，没写的是普通") {
+      val t = Tables.builtin.ranks
+      def names(s: String) = s.split(" ").map(MonsterName(_)).toSet
+      val bosses = names(
+        "沃玛教主 祖玛教主 千年树妖 石墓尸王 牛魔王 赤月恶魔 双头金刚 双头血魔 黄泉教主 虹魔教主 " +
+          "暗之沃玛教主 暗之牛魔王 暗之双头金刚 暗之双头血魔 暗之黄泉教主 暗之虹魔教主 魔龙教主 暗之魔龙教主 暗之赤月恶魔 " +
+          "圣域血魔 圣域金刚 圣域修罗 圣域教主 圣域魔魂 圣域牛魔王"
+      )
+      val elites = names(
+        "白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 沃玛战将 虹魔猪卫 虹魔猪卫0 尸王 楔蛾 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将"
+      )
+      assertTrue(
+        bosses.size == 25, elites.size == 15,
+        t.named(MonsterRank.Boss) == bosses, t.named(MonsterRank.Elite) == elites, t.ranks.size == 40,
+        t(MonsterName("沃玛教主1")) == MonsterRank.Common, // 带数字后缀的变体不跟着本名（和迁移前一样）
+        t(MonsterName("虎卫")) == MonsterRank.Common
+      )
+    },
+    test("怪物档位规则：boss 刷新 30 分钟（定爆率时 120）、走路 333 毫秒、高级装备保底 10%；精英刷新 30 分钟；普通照原版") {
+      val t = Tables.builtin.tiers
+      assertTrue(
+        t(MonsterRank.Boss) == TierRule(Some(30), Some(120), Some(333), Some(0.1)),
+        t(MonsterRank.Elite) == TierRule(Some(30), None, None, None),
+        t(MonsterRank.Common) == TierRule.Plain,
+        TierRule.Plain.dropScale(360) == 1.0, TierRule.Plain.respawnMinutes(360) == 360, TierRule.Plain.walkMs(800) == 800
+      )
+    },
+    test("怪物档位表：不认识的档位、重复、缺档、超范围、怪名写错都不要，错误一次列全") {
+      val badRank  = errs(ranks(_ + "虎卫\t大王\t\n"))
+      val dupName  = errs(ranks(_ + "沃玛教主\t精英\t\n"))
+      val typo     = Tables.load(ranks(_ + "沃玛教猪\tboss\t\n"), catalog).left.getOrElse(Nil)
+      val noRow    = errs(tiers(_.split("\n").filterNot(_.startsWith("普通\t")).mkString("\n")))
+      val dupTier  = errs(tiers(_ + "boss\t60\t\t\t\t\n"))
+      val range    = errs(setTier("boss", "0", "120", "20", "150", ""))
+      val notNum   = errs(setTier("精英", "半小时", "", "", "", ""))
+      val badCol   = errs(tiers(_.replace("\t高级装备保底%\t", "\t保底\t")))
+      assertTrue(
+        badRank.exists(_.contains("不认识的档位「大王」")),
+        dupName.exists(_.contains("怪 沃玛教主 写了 2 行")),
+        typo == List("monster-ranks.tsv：游戏数据里没有怪「沃玛教猪」"),
+        noRow.exists(_.contains("缺档位 普通")),
+        dupTier.exists(_.contains("档位 boss 写了 2 行")),
+        range.count(_.contains("超出允许范围")) == 3, // 刷新 0、走路 20、保底 150
+        notNum.exists(_.contains("不是整数")),
+        badCol.exists(_.contains("列名要是"))
       )
     },
     test("百分比四舍五入和迁移前的 floor(v × 倍数 + 0.5) 一样") {
@@ -119,5 +173,21 @@ object TuningSpec extends ZIOSpecDefault:
       val during = Rates.exp
       Tuning.install(Tables.builtin)
       assertTrue(during == before * 2, Rates.exp == before)
+    },
+    test("换档位表后刷新、爆率系数、走路、名单立刻读新值，换回来复原") {
+      val zuma  = MonsterName("祖玛教主")
+      val pig   = MonsterName("白野猪")
+      val edited = setTier("boss", "60", "120", "500", "20", "")
+      val moved  = edited.updated(MonsterRanks.File, edited(MonsterRanks.File).replace("白野猪\t精英", "白野猪\tboss"))
+      def snapshot = (Respawn.minutes(zuma, 180), Respawn.dropScale(zuma, 180), Rates.walkMs(MonsterName("沃玛教主"), 800), Rates.rankOf(pig), Rates.bosses(pig))
+      val before = snapshot
+      Tuning.install(Tables.decode(moved).toOption.get)
+      val during = snapshot
+      Tuning.install(Tables.builtin)
+      assertTrue(
+        before == (30, 0.25, 333, MonsterRank.Elite, false),
+        during == (60, 0.5, 500, MonsterRank.Boss, true),
+        snapshot == before
+      )
     }
   )

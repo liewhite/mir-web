@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{MonsterRank, Pace, Rates, Respawn, Rng, Strike}
+import mir.rules.{Pace, Rates, Respawn, Rng, Strike}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState
@@ -207,7 +207,7 @@ object WorldSpec extends ZIOSpecDefault:
           case _                                                       => false
         s.run(30_000)
         val crazy = (k.extras, k.attackInterval, k.walkInterval) match
-          case (Vector(ExtraState.CowKing(_, Rage.Crazy, _, _)), 500, w) => w == math.min(400, Rates.bossWalkMs)
+          case (Vector(ExtraState.CowKing(_, Rage.Crazy, _, _)), 500, w) => w == math.min(400, mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get)
           case _                                                       => false
         assertTrue(ready, crazy)
       },
@@ -231,9 +231,9 @@ object WorldSpec extends ZIOSpecDefault:
         val plain = gaps("沃玛战士")
         val table = catalog.monster(MonsterName("沃玛战士")).get.walkSpeed
         assertTrue(
-          catalog.monster(MonsterName("沃玛教主")).get.walkSpeed > Rates.bossWalkMs,
+          catalog.monster(MonsterName("沃玛教主")).get.walkSpeed > mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get,
           boss.size >= 4,
-          boss.forall(g => g >= Rates.bossWalkMs && g <= 350),
+          boss.forall(g => g >= mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get && g <= 350),
           plain.nonEmpty,
           plain.forall(_ >= table),
           Rates.walkMs(MonsterName("赤月恶魔"), 0) == 0

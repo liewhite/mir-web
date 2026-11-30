@@ -1,6 +1,7 @@
 package mir.client.ui
 
-import mir.rules.{Bestiary, MonsterRank}
+import mir.model.MonsterRank
+import mir.rules.Bestiary
 import mir.rules.Bestiary.{Entry, Section}
 
 /**

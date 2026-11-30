@@ -2,17 +2,14 @@ package mir.rules
 
 import mir.core.{Exp, MonsterName}
 import mir.data.{DropDef, ItemDef, SkillDef}
-import mir.model.Job
-
-/** 爆率上怪分两档：普通怪和 boss（数据表没有这个标记，名单见 Rates.bosses）。 */
-enum MonsterRank:
-  case Common, Boss
+import mir.model.{Job, MonsterRank}
 
 /**
  * 倍率（用户 11-23 在 #1137 定：大幅降低升级难度、大幅提高爆率、每只怪能爆什么不变；爆率 11-24 在 #1241 改定）。
  * 原版数值在 game.json 里不动，只在这里换算。照 TS 版 game/src/world/rates.ts 移植。
- * 全局倍数（经验、爆率、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路）#1452 起在数值表 tables/rates.tsv（数值和谁哪天定的都写在表里），
- * 这里只是按名字取现在生效的那份（mir.tuning.Tuning）；其余的还在代码里，逐张迁入表。
+ * 全局倍数（经验、爆率、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路、高级装备等级）#1452 起在数值表 tables/rates.tsv，
+ * 怪的档位（boss/精英名单）在 tables/monster-ranks.tsv、各档的刷新封顶/走路加快/高级装备保底在 tables/monster-tiers.tsv
+ * （数值和谁哪天定的都写在表里），这里只是按名字取现在生效的那份（mir.tuning.Tuning）；其余的还在代码里，逐张迁入表。
  */
 object Rates:
   private def t = mir.tuning.Tuning.current.rates
@@ -20,35 +17,16 @@ object Rates:
   def exp: Int = t.exp
   /** 掉落概率倍数（所有怪、所有物品），最高 100%（表 rates.tsv） */
   def drop: Int = t.drop
-  /** boss 掉高级装备（要求 20 级以上，或要求攻击/魔法/道术）的概率下限；普通怪没有保底（#1241） */
-  val bossHighEquipMin: Double = 0.1
-  val highEquipLevel: Int      = 20
-  /**
-   * 爆率算 boss 的怪（用户 11-24 在 #1241 定手写名单）：教主和王及其「暗之」版本；守卫、城墙不算。
-   * 新加 boss 往这里补（TS 版 rates.ts 的 BOSSES 同步）。
-   */
-  val bosses: Set[MonsterName] = Set(
-    "沃玛教主", "祖玛教主", "千年树妖", "石墓尸王", "牛魔王", "赤月恶魔", "双头金刚", "双头血魔", "黄泉教主", "虹魔教主",
-    "暗之沃玛教主", "暗之牛魔王", "暗之双头金刚", "暗之双头血魔", "暗之黄泉教主", "暗之虹魔教主",
-    "魔龙教主",   // 1.80 魔龙血域（#1313）
-    "暗之魔龙教主", // 幻境十层，本服加（用户 11-26，#1329）
-    "暗之赤月恶魔", // 幻境十层，本服加（用户 11-26，#1331）
-    // 圣域四档怪（用户 11-26，#1332）：血 12000、攻 200~300
-    "圣域血魔", "圣域金刚", "圣域修罗", "圣域教主", "圣域魔魂", "圣域牛魔王"
-  ).map(MonsterName(_))
-  def rankOf(m: MonsterName): MonsterRank = if bosses(m) then MonsterRank.Boss else MonsterRank.Common
-  // 刷新间隔封顶和随之打折的爆率见 Respawn（11-30 #1471 起按怪配表，取代 #1262 的 boss 最长 2 小时）
-  /**
-   * boss（Rates.bosses）走路每格最多多少毫秒（用户 11-26 在 #1333 定：所有 boss 移动加快，接近人的跑步速度）。
-   * 人跑步 2 格 600 毫秒＝每秒 3.3 格；boss 取它的九成左右：每格 333 毫秒，服务端 50 毫秒一步取整后实际每格约 350 毫秒＝每秒约 2.9 格，
-   * 追得上走路的人（每秒 1.7 格），跑步的人能慢慢拉开。数据表更快的照数据表；本来不走的（走路间隔 0、原地不动的）照旧不动。
-   */
-  val bossWalkMs: Int = 333
+  /** 高级装备：要求这个等级及以上（或要求攻击/魔法/道术）的装备（表 rates.tsv） */
+  def highEquipLevel: Int = t.highEquipLevel
+  /** 怪的档位（表 monster-ranks.tsv；没写的是普通） */
+  def rankOf(m: MonsterName): MonsterRank = mir.tuning.Tuning.current.ranks(m)
+  /** 现在算 boss 的怪（表 monster-ranks.tsv 里档位写 boss 的） */
+  def bosses: Set[MonsterName] = mir.tuning.Tuning.current.ranks.named(MonsterRank.Boss)
+  // 刷新间隔封顶和随之打折的爆率见 Respawn（按档位查表 monster-tiers.tsv）
 
-  /** 怪平时的走路间隔（毫秒）：数据表的 WALK_SPD，boss 再封顶 bossWalkMs */
-  def walkMs(m: MonsterName, tableMs: Int): Int = rankOf(m) match
-    case MonsterRank.Boss   => math.min(tableMs, bossWalkMs)
-    case MonsterRank.Common => tableMs
+  /** 怪平时的走路间隔（毫秒）：数据表的 WALK_SPD，再按档位封顶（表 monster-tiers.tsv，boss 加快 #1333） */
+  def walkMs(m: MonsterName, tableMs: Int): Int = mir.tuning.Tuning.current.tierOf(m).walkMs(tableMs)
   /** 怪掉的东西只给归属者和他的队友捡的时间（毫秒，表 rates.tsv），见 Ward */
   def lootWardMs: Long = t.lootWardMs
   /** 召唤骷髅没仗打、往主人身边赶时每格最多多少毫秒（表 rates.tsv），打怪追怪照原版公式 SpellRules.skeletonWalkMs */
@@ -84,18 +62,18 @@ object Rates:
   /** 职业白送的攻速档（表 jobs.tsv）。 */
   def jobHitSpeed(job: Job): Int = jobBonus(job).hitSpeed
 
-  /** 一行爆率实际的掉落概率（0..1）：原版 × drop；boss 的高级装备至少 bossHighEquipMin。item 为空表示金币。 */
-  def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef]): Double = dropChance(rank, d, item, t)
-  /** 同上，按给定的一份全局倍率算（和 TS 版对照时用 TS 的倍率） */
-  def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef], g: mir.tuning.GlobalRates): Double =
+  /** 一行爆率实际的掉落概率（0..1）：原版 × drop；高级装备按档位保底（表 monster-tiers.tsv）。item 为空表示金币。 */
+  def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef]): Double =
+    dropChance(mir.tuning.Tuning.current.tiers(rank), d, item, t)
+  /** 同上，按给定的档位规则和全局倍率算（和 TS 版对照时用 TS 的倍率） */
+  def dropChance(tier: mir.tuning.TierRule, d: DropDef, item: Option[ItemDef], g: mir.tuning.GlobalRates): Double =
     val scaled = math.min(1.0, d.numerator.toDouble / d.denominator * g.drop)
-    rank match
-      case MonsterRank.Boss if item.exists(isHighEquip) => math.max(scaled, bossHighEquipMin)
-      case _                                           => scaled
+    if item.exists(isHighEquip(_, g)) then tier.floorHighEquip(scaled) else scaled
 
   /** 打死一只怪给的经验：数据表经验 × 复活折扣（复活一次减半），取整后乘经验倍数。 */
   def killExp(baseExp: Int, scale: Double): Exp = Exp(math.floor(baseExp * scale).toLong * exp)
 
-  def isHighEquip(d: ItemDef): Boolean = ItemKind.of(d) match
-    case ItemKind.Equip(_) => d.need != 0 || d.needLevel >= highEquipLevel
+  def isHighEquip(d: ItemDef): Boolean = isHighEquip(d, t)
+  def isHighEquip(d: ItemDef, g: mir.tuning.GlobalRates): Boolean = ItemKind.of(d) match
+    case ItemKind.Equip(_) => d.need != 0 || d.needLevel >= g.highEquipLevel
     case _                 => false

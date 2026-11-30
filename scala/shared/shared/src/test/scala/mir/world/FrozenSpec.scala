@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{MonsterRank, PetBody, Rates, Respawn, Rng, Summoning, Ward}
+import mir.rules.{PetBody, Rates, Respawn, Rng, Summoning, Ward}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.world.FrozenCodecs.given

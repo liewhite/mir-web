@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{MonsterRank, Rates, Rng}
+import mir.rules.{Rates, Rng}
 import mir.terrain.{Reachable, Terrain}
 import mir.testkit.TestFiles
 import zio.test.*

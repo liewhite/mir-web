@@ -292,7 +292,7 @@ object SpellRules:
     n == "练功师" || n == "宝箱" || n.contains("稻草人")
 
   /**
-   * 诱惑之光不收的 boss：Rates.bosses，加上它们带数字后缀的变体（如沃玛教主1），再加触龙神（Rates.bosses 里没有它，
+   * 诱惑之光不收的 boss：Rates.bosses（数值表 monster-ranks.tsv 里的 boss），加上它们带数字后缀的变体（如沃玛教主1），再加触龙神（Rates.bosses 里没有它，
    * 爆率按普通怪算，但它是猪洞 boss，用户 11-28 在 #1414 定不能诱惑）。
    */
   def isTameBoss(name: MonsterName): Boolean =
