@@ -48,12 +48,7 @@ object PetTable:
       r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
     s.rows.groupBy(_(BreedCol)).collect { case (k, rows) if rows.size > 1 => r.fail(s"$File：宝宝 $k 写了 ${rows.size} 行（第 ${rows.map(_.line).mkString("、")} 行）") }
     // 百分数最多一位小数，存成千分数
-    def permille(row: Sheet.Row, col: String, lo: Double, hi: Double): Int =
-      val v = Sheet.decimal(row, File, col, lo, hi).flatMap { pct =>
-        val k = math.round(pct * 10)
-        Either.cond(math.abs(pct * 10 - k) < 1e-6, k.toInt, s"$File 第 ${row.line} 行「$col」：$pct 最多写一位小数")
-      }
-      r.take(v, 0)
+    def permille(row: Sheet.Row, col: String, lo: Double, hi: Double): Int = r.take(Sheet.tenths(row, File, col, lo, hi), 0)
     def stat(row: Sheet.Row, base: String, sc: String) = StatGrowth(permille(row, base, 10, 500), permille(row, sc, 0, 20))
     val rows = s.rows.flatMap { row =>
       PetBreed.values.find(_.label == row(BreedCol)) match

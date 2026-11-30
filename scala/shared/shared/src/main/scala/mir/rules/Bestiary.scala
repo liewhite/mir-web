@@ -183,7 +183,7 @@ object Bestiary:
   def loot(c: Catalog, d: MonsterDef, scales: List[Double]): List[Loot] =
     val perScale = (if scales.isEmpty then List(1.0) else scales).map(lootAt(c, d, _))
     perScale.flatten.groupMap(_._1)(_._2).toList
-      .map((i, ps) => Loot(i, GearTiers.all.get(i.name), ps.max, ps.min))
+      .map((i, ps) => Loot(i, GearTiers.of(i.name), ps.max, ps.min))
       .sortBy(l => (l.isBook, l.tier.fold(1)(_ => 0), -l.tier.fold(-1)(_.ordinal), -l.chance, l.item.name.value))
 
   /** 爆率系数为 scale 时各件列出的东西打死一只掉的概率 */

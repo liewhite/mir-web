@@ -25,7 +25,7 @@ object PurchaseSpec extends ZIOSpecDefault:
       val price  = Pricing.buy(potion)
       assertTrue(
         Purchase.most(potion, Gold(price * 50), emptyBelt, emptyBag) == 50,
-        Purchase.most(potion, Gold(price * 5000), emptyBelt, emptyBag) == Purchase.MaxPerBuy,
+        Purchase.most(potion, Gold(price * 5000), emptyBelt, emptyBag) == Purchase.maxPerBuy,
         // 包裹、快捷栏全满，但身上已有一叠：并进去，照样能买
         Purchase.most(potion, Gold(price * 7), fullBelt.updated(0, inst("金创药(小量)")), fullBag) == 7,
         Purchase.most(potion, Gold(price * 7), fullBelt, fullBag) == 0,

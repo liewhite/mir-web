@@ -9,8 +9,8 @@ import mir.model.ItemInstance
  * 能买几个 = 一次上限、金币够几个、身上放得下几个 三者取小；服务端照这个校验，超了就拒绝（不擅自少买）。
  */
 object Purchase:
-  /** 一次最多买几个 */
-  val MaxPerBuy: Int = 999
+  /** 一次最多买几个（表 rates.tsv 的 maxPerBuy） */
+  def maxPerBuy: Int = mir.tuning.Tuning.current.rates.maxPerBuy
 
   /** 买 n 个一共多少金币（Long：贵东西乘数量会超 Int） */
   def cost(d: ItemDef, n: Int): Long = Pricing.buy(d).toLong * n
@@ -33,11 +33,11 @@ object Purchase:
 
   /** 这次最多能买几个（0 = 一个也买不了） */
   def most(d: ItemDef, gold: Gold, belt: Seq[Option[ItemInstance]], bag: Seq[Option[ItemInstance]]): Int =
-    MaxPerBuy.min(affordable(d, gold)).min(room(d, belt, bag))
+    maxPerBuy.min(affordable(d, gold)).min(room(d, belt, bag))
 
   /** 为什么买不了 n 个；买得了是 None。 */
   def refusal(d: ItemDef, n: Int, gold: Gold, belt: Seq[Option[ItemInstance]], bag: Seq[Option[ItemInstance]]): Option[String] =
-    if n < 1 || n > MaxPerBuy then Some(s"一次只能买 1–$MaxPerBuy 个")
+    if n < 1 || n > maxPerBuy then Some(s"一次只能买 1–$maxPerBuy 个")
     else if cost(d, n) > gold.value.toLong then
       Some(if n == 1 then "金币不够" else s"金币不够，只够买 ${affordable(d, gold)} 个")
     else

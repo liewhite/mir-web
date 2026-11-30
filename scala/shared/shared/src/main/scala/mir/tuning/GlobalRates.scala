@@ -28,7 +28,17 @@ final case class GlobalRates(
     /** 诱惑之光能收的怪最大血量上限（含） */
     tameMaxHp: Int,
     /** 道士这个等级起「召唤骷髅」召出白虎 */
-    whiteTigerLevel: Int
+    whiteTigerLevel: Int,
+    /** 武器店升级武器：首饰点数每点加几个百分点（基础成功率在 refine.tsv） */
+    refineJewelPct: Int,
+    /** 武器店升级武器：成功率最高多少 % */
+    refineMaxChance: Int,
+    /** 祝福油每瓶先有 1/这个数 的机会反被诅咒 */
+    blessCurseOdds: Int,
+    /** 挖矿：有矿的矿壁每挖一下 1/这个数 的机会出一块矿石 */
+    mineOdds: Int,
+    /** 商店一次最多买几个 */
+    maxPerBuy: Int
 )
 
 object GlobalRates:
@@ -48,7 +58,12 @@ object GlobalRates:
     "tamedMax"        -> (0L, 100L),
     "summonsEach"     -> (1L, 20L),
     "tameMaxHp"       -> (1L, 10_000_000L),
-    "whiteTigerLevel" -> (1L, 10_000L)
+    "whiteTigerLevel" -> (1L, 10_000L),
+    "refineJewelPct"  -> (0L, 100L),
+    "refineMaxChance" -> (0L, 100L),
+    "blessCurseOdds"  -> (1L, 1_000_000L),
+    "mineOdds"        -> (1L, 10_000L),
+    "maxPerBuy"       -> (1L, 100_000L)
   )
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
@@ -75,6 +90,11 @@ object GlobalRates:
       tamedMax = int("tamedMax").toInt,
       summonsEach = int("summonsEach").toInt,
       tameMaxHp = int("tameMaxHp").toInt,
-      whiteTigerLevel = int("whiteTigerLevel").toInt
+      whiteTigerLevel = int("whiteTigerLevel").toInt,
+      refineJewelPct = int("refineJewelPct").toInt,
+      refineMaxChance = int("refineMaxChance").toInt,
+      blessCurseOdds = int("blessCurseOdds").toInt,
+      mineOdds = int("mineOdds").toInt,
+      maxPerBuy = int("maxPerBuy").toInt
     )
     r.result(rates)
