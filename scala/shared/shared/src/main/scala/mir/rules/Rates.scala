@@ -9,7 +9,7 @@ import mir.model.{Job, MonsterRank}
  * 原版数值在 game.json 里不动，只在这里换算。照 TS 版 game/src/world/rates.ts 移植。
  * 全局倍数（经验、爆率、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路、高级装备等级）#1452 起在数值表 tables/rates.tsv，
  * 怪的档位（boss/精英名单）在 tables/monster-ranks.tsv、各档的刷新封顶/走路加快/高级装备保底在 tables/monster-tiers.tsv
- * （数值和谁哪天定的都写在表里），这里只是按名字取现在生效的那份（mir.tuning.Tuning）；其余的还在代码里，逐张迁入表。
+ * （数值和谁哪天定的都写在表里），这里只是按名字取现在生效的那份（mir.tuning.Tuning）。本服改过的数都在 tables/，这里剩下的是照原版的数和机制。
  */
 object Rates:
   private def t = mir.tuning.Tuning.current.rates

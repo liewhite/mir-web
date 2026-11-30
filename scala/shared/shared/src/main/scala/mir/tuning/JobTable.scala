@@ -42,6 +42,9 @@ object JobTable:
           r.fail(s"$File 第 ${row.line} 行：不认识的职业「${row(JobCol)}」（只有${Job.values.map(_.label).mkString("、")}）")
           None
         case Some(job) =>
+          // 战士没有走攻击技能公式（mcDamage/scDamage）的技能，填了不生效还会让面板误写（#1452 审查）
+          if job == Job.Warrior && row(SpellCol).nonEmpty && row(SpellCol) != "100" then
+            r.fail(s"$File 第 ${row.line} 行：战士没有攻击技能，「$SpellCol」要留空")
           Some(job -> JobBonus(cell(row, BodyCol, 10, 1000, 100), cell(row, SpellCol, 10, 1000, 100), cell(row, SpeedCol, 0, 15, 0)))
     }
     // 每个职业都要写一行（少一行就整份不要，免得删错一行战士变回原版；不加成就留空格子）
