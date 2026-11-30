@@ -71,13 +71,35 @@ object Describe:
         "手上没武器、或武器持久是满的时用不了，不消耗"
       )
     case ScrollEffect.Bless  =>
-      import BlessOil.*
       List(
-        s"给手上拿着的武器加 1 点幸运，最多加到 +$MaxLuck；手上没武器用不了",
-        s"武器现在 0 点：必成；1、2 点：${MidOdds} 瓶里约中 1 次；3 点：${HighFactor}×k 瓶里约中 1 次，之后每高 1 点再多 ${decimal(HighStepHalves / 2.0)}×k 瓶（${MaxLuck - 1} 点时 ${odds(MaxLuck - 1, 1).fold("")(c => decimal(c.oneIn))}×k 瓶）（k = 武器攻击上下限之差 ÷ 5，最少按 1 算）",
-        s"每瓶有 1/$CurseOdds 机会反被诅咒：武器幸运 −1，没有幸运就加 1 点诅咒；有诅咒时下一瓶先去掉诅咒",
+        s"给手上拿着的武器加 1 点幸运，最多加到 +${BlessOil.maxLuck}；手上没武器用不了",
+        s"武器现在 ${blessLadder}（k = 武器攻击上下限之差 ÷ 5，最少按 1 算）",
+        s"每瓶有 1/${BlessOil.curseOdds} 机会反被诅咒：武器幸运 −1，没有幸运就加 1 点诅咒；有诅咒时下一瓶先去掉诅咒",
         "幸运让普攻、攻击魔法、灵魂火符、治愈术更常打出上限（见属性面板）"
       )
+
+  /**
+   * 祝福油各幸运点加 1 点的机会（现读 bless-oil.tsv）：连着几点机会写法相同的并成一段，
+   * 如「0 点：必成；1、2 点：2 瓶里约中 1 次；3–8 点：依次 5、7.5、…、17.5×k 瓶里约中 1 次」。
+   */
+  private def blessLadder: String =
+    val steps = mir.tuning.Tuning.current.blessOil.steps.toList.zipWithIndex
+    def sure(s: mir.tuning.BlessStep) = s.tenths == 10 && !s.scaled
+    val runs = steps.foldRight(List.empty[List[(mir.tuning.BlessStep, Int)]]) {
+      case (x, (run @ (y :: _)) :: rest) if sure(x._1) == sure(y._1) && x._1.scaled == y._1.scaled => (x :: run) :: rest
+      case (x, acc)                                                                                => List(x) :: acc
+    }
+    runs.map { run =>
+      val (first, last) = (run.head._2, run.last._2)
+      val points = if first == last then s"$first 点" else if last == first + 1 then s"$first、$last 点" else s"$first–$last 点"
+      val k      = if run.head._1.scaled then "×k" else ""
+      val values = run.map(r => decimal(r._1.tenths / 10.0))
+      val odds =
+        if sure(run.head._1) then "必成"
+        else if values.distinct.size == 1 then s"${values.head}$k 瓶里约中 1 次"
+        else s"依次 ${values.mkString("、")}$k 瓶里约中 1 次"
+      s"$points：$odds"
+    }.mkString("；")
 
   private def potionLines(hp: Int, mp: Int, instant: Boolean): List[Line] =
     def what(f: Int => Int) =
@@ -183,7 +205,7 @@ object Describe:
     else
       List(
         Line("拿在手上、在矿区朝矿壁攻击就是挖矿（攻击键自动对着身边的矿壁一直挖）"),
-        Line(s"每挖一下 1/${Mining.ChipOdds} 机会出一块矿石；一处矿壁挖空了要换地方，过 ${Mining.RefillMs / 60_000} 分钟才再长出来", Tint.Dim)
+        Line(s"每挖一下 1/${Mining.chipOdds} 机会出一块矿石；一处矿壁挖空了要换地方，过 ${Mining.RefillMs / 60_000} 分钟才再长出来", Tint.Dim)
       )
 
   /** 矿石（#1286）：纯度存在持久里。 */

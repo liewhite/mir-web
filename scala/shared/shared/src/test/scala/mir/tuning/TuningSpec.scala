@@ -3,7 +3,9 @@ package mir.tuning
 import mir.data.Catalog
 import mir.core.MonsterName
 import mir.model.{MonsterRank, PetBreed}
-import mir.rules.{Rates, Respawn, SpellRules}
+import mir.core.ItemName
+import mir.model.GearTier
+import mir.rules.{BlessOil, GearTiers, Mining, Purchase, Rates, Respawn, SpellRules, WeaponRefine}
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -39,7 +41,8 @@ object TuningSpec extends ZIOSpecDefault:
       assertTrue(
         Tables.builtin.rates == GlobalRates(
           exp = 100, drop = 20, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300, highEquipLevel = 20,
-          tamedMax = 6, summonsEach = 2, tameMaxHp = 2000, whiteTigerLevel = 48
+          tamedMax = 6, summonsEach = 2, tameMaxHp = 2000, whiteTigerLevel = 48,
+          refineJewelPct = 2, refineMaxChance = 95, blessCurseOdds = 100, mineOdds = 2, maxPerBuy = 999
         )
       )
     },
@@ -83,6 +86,73 @@ object TuningSpec extends ZIOSpecDefault:
         shield(_ + "1\t50\t400\t\n").exists(_.contains("技能等级 1 写了 2 行")),
         shield(_ + "4\t80\t1000\t\n").exists(_.contains("要是 0～3")),
         shield(t => drop("2\t")(t) + "\n2\t150\t0\t\n").count(_.contains("超出允许范围")) == 2
+      )
+    },
+    test("武器升级、祝福油：和迁移前的 WeaponRefine.LevelChance、BlessOil 公式逐级一样（#1477）") {
+      val oldLevels = Vector(80, 70, 40, 30, 20, 15, 10)
+      def oldLevel(level: Int) = oldLevels(math.max(0, math.min(level, oldLevels.size) - 1))
+      // 迁移前：0→1 必成，1→3 是 1/2，3 点起 (10 + 5 × (幸运 − 3)) × max(1, k) 次里中 2 次，9 封顶
+      def oldOil(luck: Int, k: Int): Option[Double] =
+        if luck >= 9 then None
+        else if luck < 1 then Some(1.0)
+        else if luck < 3 then Some(2.0)
+        else Some((10 + 5 * (luck - 3)) * math.max(1, k) / 2.0)
+      assertTrue(
+        Tables.builtin.refine.levels == oldLevels,
+        (-1 to 30).forall(l => WeaponRefine.levelChance(l) == oldLevel(l)),
+        WeaponRefine.jewelPct == 2, WeaponRefine.maxChance == 95,
+        BlessOil.maxLuck == 9, BlessOil.curseOdds == 100,
+        (0 to 12).forall(l => (0 to 12).forall(k => BlessOil.odds(l, k).map(_.oneIn) == oldOil(l, k))),
+        Mining.chipOdds == 2, Purchase.maxPerBuy == 999
+      )
+    },
+    test("装备档位：和迁移前的 GearTiers.all（102 件）一样（#1477）") {
+      def names(t: GearTier, s: String) = s.split(" ").map(n => ItemName(n) -> t)
+      val old = (
+        names(GearTier.Woma, "炼狱 魔杖 银蛇 幽灵项链 龙之戒指 幽灵手套 生命项链 红宝石戒指 思贝儿手镯 天珠项链 铂金戒指 心灵手镯 虹魔项链 虹魔手镯 虹魔戒指 魔血项链 魔血手镯 魔血戒指 记忆头盔 记忆项链 记忆手镯 记忆戒指") ++
+          names(GearTier.Zuma, "裁决之杖 骨玉权杖 无极棍 龙纹剑 血饮 绿色项链 骑士手镯 力量戒指 恶魔铃铛 龙之手镯 紫碧螺 灵魂项链 三眼手镯 泰坦戒指 阎罗手套 黑铁头盔 战神盔甲(男) 战神盔甲(女) 恶魔长袍(男) 恶魔长袍(女) 幽灵战衣(男) 幽灵战衣(女)") ++
+          names(GearTier.Redmoon, "屠龙 嗜魂法杖 龙牙 怒斩 逍遥扇 圣战头盔 圣战项链 圣战手镯 圣战戒指 法神头盔 法神项链 法神手镯 法神戒指 天尊头盔 天尊项链 天尊手镯 天尊戒指 天魔神甲 圣战宝甲 法神披风 霓裳羽衣 天尊道袍 天师长袍") ++
+          names(GearTier.Thunder, "雷霆战甲(男) 雷霆战甲(女) 雷霆项链 雷霆护腕 雷霆战戒 雷霆腰带 雷霆战靴 烈焰魔衣(男) 烈焰魔衣(女) 烈焰项链 烈焰护腕 烈焰魔戒 烈焰腰带 烈焰魔靴 光芒道袍(男) 光芒道袍(女) 光芒项链 光芒护腕 光芒道戒 光芒腰带 光芒道靴") ++
+          names(GearTier.Ultimate, "开天 镇天 玄天 凤天魔甲 凰天魔衣 战神项链 战神手镯 战神戒指 圣魔项链 圣魔手镯 圣魔戒指 真魂项链 真魂手镯 真魂戒指")
+      ).toMap
+      assertTrue(old.size == 102, Tables.builtin.gearTiers.tiers == old, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
+    },
+    test("武器升级表、祝福油表、装备档位表：跳号、重复、超范围、空表、是否写错、两位小数、档位或物品名写错都不要，错误一次列全") {
+      def edit(f: String)(e: String => String) = good.updated(f, e(good(f)))
+      def drop(prefix: String)(t: String)       = t.split("\n").filterNot(_.startsWith(prefix)).mkString("\n")
+      def refine(e: String => String)           = errs(edit(RefineTable.File)(e))
+      def oil(e: String => String)              = errs(edit(BlessOilTable.File)(e))
+      def gear(e: String => String)             = errs(edit(GearTierTable.File)(e))
+      val headOnly = (t: String) => t.split("\n").filter(l => l.startsWith("#") || l.startsWith("升到第几级")).mkString("\n")
+      val typo     = Tables.load(edit(GearTierTable.File)(_ + "屠龙刀\t赤月\t\n"), catalog).left.getOrElse(Nil)
+      assertTrue(
+        refine(drop("3\t")).exists(_.contains("要从 1 起连续写，缺 3")),
+        refine(_ + "2\t60\t\n").exists(_.contains("2 写了 2 行")),
+        refine(_ + "0\t90\t\n").exists(_.contains("要是 1～100 的整数")),
+        refine(t => drop("7\t")(t) + "\n7\t120\t\n").exists(_.contains("超出允许范围")),
+        refine(headOnly).exists(_.contains("至少要写一行")),
+        oil(t => drop("8\t")(t) + "\n8\t17.25\t对\t\n").count(e => e.contains("一位小数") || e.contains("要写「是」或「否」")) == 2,
+        oil(drop("4\t")).exists(_.contains("缺 4")),
+        oil(_.replace("\t乘武器档k\t", "\t乘k\t")).exists(_.contains("列名要是")),
+        gear(_ + "钢铁腰带\t金\t\n").exists(_.contains("不认识的档位「金」")),
+        gear(_ + "屠龙\t祖玛\t\n").exists(_.contains("装备 屠龙 写了 2 行")),
+        typo == List("gear-tiers.tsv：游戏数据里没有物品「屠龙刀」")
+      )
+    },
+    test("换武器升级、祝福油、装备档位表后规则立刻读新值，换回来复原（#1477）") {
+      val edited = good
+        .updated(RefineTable.File, good(RefineTable.File).replace("\n1\t80\t", "\n1\t50\t"))
+        .updated(BlessOilTable.File, good(BlessOilTable.File).split("\n").filterNot(l => l.startsWith("7\t") || l.startsWith("8\t")).mkString("\n"))
+        .updated(GearTierTable.File, good(GearTierTable.File).replace("\n屠龙\t赤月\t", "\n屠龙\t祖玛\t"))
+      def snapshot = (WeaponRefine.levelChance(1), BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))
+      val before = snapshot
+      Tuning.install(Tables.decode(edited).toOption.get)
+      val during = snapshot
+      Tuning.install(Tables.builtin)
+      assertTrue(
+        before == (80, 9, Some(15.0), Some(GearTier.Redmoon)),
+        during == (50, 7, None, Some(GearTier.Zuma)),
+        snapshot == before
       )
     },
     test("技能伤害比例：雷电术、疾光电影打不死 150%，地狱雷光不死 100%、其余 10%，没写的 100%") {

@@ -13,8 +13,8 @@ import mir.model.{ItemBonus, ItemInstance, Job}
  * - 首饰：每件的攻击/魔法/道术（下限+上限，手镯再 +1）各取最高的两件，最高的 ÷5 加第二的 ÷3，得出三项点数；
  *   点数最高的一项就是这次往哪项升（Attempt）。并列时（含不带首饰）本服改为：并列里有升级人职业的主属性就升它（战士攻击、法师魔法、道士道术），
  *   否则道术 > 魔法 > 攻击。原版本意是三项都一样时随机选（n1C:=Random(3)），但后判的盖前面的，实际总是道术（用户 11-25 定修掉）。
- * - 成功率（本服改，用户 11-25 定「+1、+2 比较容易，+3 以上开始变得困难」）：按这次要升到第几级查 LevelChance，
- *   再加首饰点数 × JewelBonus（点数最多算 11），封顶 MaxChance。等级 = 武器已有的攻击+魔法+道术附加合计（打怪爆的极品附加也算）。
+ * - 成功率（本服改，数值和谁哪天定的在数值表）：按这次要升到第几级查 refine.tsv 的基础成功率，
+ *   再加首饰点数 × rates.tsv 的 refineJewelPct（点数最多算 11），封顶 refineMaxChance。等级 = 武器已有的攻击+魔法+道术附加合计（打怪爆的极品附加也算）。
  *   每次成功只加 1（原版成功率 > 63% 时有小机会一次 +2/+3，会跳过难的级别，去掉）。
  *   失败武器碎掉（原版）。等级到了 MaxPoints，不论成败都碎（原版）。
  * - 原版升道术时成功率用的是魔法点数（GetBackupgWeapon 里 n90:=_MIN(11,btMc)），本服改用道术点数（用户 11-25 定）。
@@ -24,11 +24,10 @@ object WeaponRefine:
   val Price     = 10000
   val MaxPoints = 20
   val TopOres   = 5
-  /** 升到第 1、2、3… 级的基础成功率（%），更高的按最后一项 */
-  val LevelChance: Vector[Int] = Vector(80, 70, 40, 30, 20, 15, 10)
-  /** 首饰点数每点加几个百分点（点数最多算 11） */
-  val JewelBonus = 2
-  val MaxChance  = 95
+  /** 首饰点数每点加几个百分点（点数最多算 11；表 rates.tsv） */
+  def jewelPct: Int = mir.tuning.Tuning.current.rates.refineJewelPct
+  /** 成功率最高多少 %（表 rates.tsv） */
+  def maxChance: Int = mir.tuning.Tuning.current.rates.refineMaxChance
   val BlackIron: ItemName = Mining.Ore.BlackIron.item
 
   /** 原版 ITEM_ACCESSORY（LocalDB.pas）：这些 StdMode 的物品都会被收走 */
@@ -93,8 +92,8 @@ object WeaponRefine:
     case Aspect.Mc => r.mc
     case Aspect.Sc => r.sc
 
-  /** 升到第 level 级（从 1 起）的基础成功率 */
-  def levelChance(level: Int): Int = LevelChance(math.max(0, math.min(level, LevelChance.size) - 1))
+  /** 升到第 level 级（从 1 起）的基础成功率（表 refine.tsv，比最后一行高的按最后一行） */
+  def levelChance(level: Int): Int = mir.tuning.Tuning.current.refine.chance(level)
 
   /** job：升级的人的职业（只在点数并列时起作用）；weapon：要升的武器（定升到第几级） */
   def attempt(r: Recipe, job: Job, weapon: ItemInstance): Attempt =
@@ -102,7 +101,7 @@ object WeaponRefine:
     val tied   = Aspect.values.filter(pointsOf(r, _) == best).toList
     val aspect = if tied.contains(mainAspect(job)) then mainAspect(job) else tied.maxBy(_.ordinal)
     val n      = math.min(11, pointsOf(r, aspect))
-    Attempt(aspect, math.min(MaxChance, levelChance(points(weapon) + 1) + n * JewelBonus))
+    Attempt(aspect, math.min(maxChance, levelChance(points(weapon) + 1) + n * jewelPct))
 
   /** 武器已有的攻击+魔法+道术附加 */
   def points(weapon: ItemInstance): Int = weapon.bonus match
