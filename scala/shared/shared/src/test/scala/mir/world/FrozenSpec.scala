@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{MonsterRank, PetBody, Rates, Rng, Summoning, Ward}
+import mir.rules.{MonsterRank, PetBody, Rates, Respawn, Rng, Summoning, Ward}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.world.FrozenCodecs.given
@@ -118,7 +118,7 @@ object FrozenSpec extends ZIOSpecDefault:
     },
     test("数据表把刷新间隔改短了（#1437）：快照里更晚的补怪时刻提前到「现在 + 新间隔」，更早的照旧") {
       val (s, i) = catalog.data.spawns.zipWithIndex.find((s, _) => s.map == bossMap.id && catalog.monster(s.monster).isDefined).get
-      val interval = Rates.respawnMinutes(s.monster, s.minutes) * 60_000L
+      val interval = Respawn.minutes(s.monster, s.minutes) * 60_000L
       /** 快照里这个刷怪点的补怪时刻是 at，接上后的补怪时刻 */
       def thawed(at: Millis): Option[Millis] =
         val w = world(Millis(1_000), 1)

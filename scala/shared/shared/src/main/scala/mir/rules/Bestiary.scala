@@ -100,19 +100,24 @@ object Bestiary:
     /** 分散在几处 */
     case Spots(n: Int)
 
-  /** 一张图里刷这种怪：一共保持几只、补怪间隔（分钟，几个刷怪点不同时是区间；boss 已按 Rates.respawnMinutes 封顶） */
+  /** 一张图里刷这种怪：一共保持几只、补怪间隔（分钟，几个刷怪点不同时是区间；已按 Respawn 的表封顶） */
   final case class Haunt(map: MapDef, count: Int, minutes: Span, spread: Spread)
 
   /**
-   * 打死一只掉这件装备或技能书的概率：已乘 Rates.drop、算上 boss 保底和每只最多掉 10 件的挤占（DropRules.keptOdds）；
-   * 同一件写了几行的按各行独立合起来算（近似）。
+   * 打死一只掉这件装备或技能书的概率：已乘 Rates.drop、算上 boss 保底、刷怪点的爆率系数（Respawn.dropScale）和每只最多掉 10 件的挤占（DropRules.keptOdds）；
+   * 同一件写了几行的按各行独立合起来算（近似）。这一栏里各刷怪点系数不同时，chance 是最高的、lowest 是最低的，相同时两者相等。
    */
-  final case class Loot(item: ItemDef, tier: Option[GearTier], chance: Double):
-    /** 大约几只出一件 */
-    def oneIn: Int = math.max(1, math.round(1 / chance).toInt)
+  final case class Loot(item: ItemDef, tier: Option[GearTier], chance: Double, lowest: Double):
+    /** 大约几只出一件（按最高的概率） */
+    def oneIn: Int = Loot.oneIn(chance)
+    /** 按最低的概率大约几只出一件 */
+    def oneInAtMost: Int = Loot.oneIn(lowest)
     def isBook: Boolean = ItemKind.of(item) match
       case ItemKind.Book(_, _) => true
       case _                   => false
+
+  object Loot:
+    private def oneIn(p: Double): Int = math.max(1, math.round(1 / p).toInt)
 
   /** 按 Shelves 整理全部栏目；地区名对不上的栏目跳过（测试保证不会） */
   def build(c: Catalog): List[Section] =
@@ -134,7 +139,8 @@ object Bestiary:
 
   private def entry(c: Catalog, d: MonsterDef, spawns: List[SpawnDef]): Entry =
     val behavior = Behavior.of(d)
-    Entry(d, c.displayName(d.name), Rates.rankOf(d.name), body(d, behavior), behavior, haunts(c, spawns), loot(c, d))
+    val scales   = spawns.map(s => Respawn.dropScale(s.monster, s.minutes)).distinct
+    Entry(d, c.displayName(d.name), Rates.rankOf(d.name), body(d, behavior), behavior, haunts(c, spawns), loot(c, d, scales))
 
   def body(d: MonsterDef, b: Behavior): Body =
     val walks = !b.rooted && d.walkSpeed > 0
@@ -157,7 +163,7 @@ object Bestiary:
     spawns.map(_.map).distinct.flatMap { id =>
       c.map(id).map { m =>
         val here    = spawns.filter(_.map == id)
-        val minutes = here.map(s => Rates.respawnMinutes(s.monster, s.minutes))
+        val minutes = here.map(s => Respawn.minutes(s.monster, s.minutes))
         Haunt(m, here.map(_.count).sum, Span(minutes.min, minutes.max), spread(m, here))
       }
     }
@@ -170,16 +176,25 @@ object Bestiary:
         case List(one) => Spread.Around(one)
         case many      => Spread.Spots(many.size)
 
-  /** 装备和技能书（药、金币、杂物不列）：有档位的装备在前（高档在前），再其余装备、书，各自常见的在前 */
-  def loot(c: Catalog, d: MonsterDef): List[Loot] =
+  /**
+   * 装备和技能书（药、金币、杂物不列）：有档位的装备在前（高档在前），再其余装备、书，各自常见的在前。
+   * scales 是这一栏里刷这种怪的各刷怪点的爆率系数（空当 1）。
+   */
+  def loot(c: Catalog, d: MonsterDef, scales: List[Double]): List[Loot] =
+    val perScale = (if scales.isEmpty then List(1.0) else scales).map(lootAt(c, d, _))
+    perScale.flatten.groupMap(_._1)(_._2).toList
+      .map((i, ps) => Loot(i, GearTiers.all.get(i.name), ps.max, ps.min))
+      .sortBy(l => (l.isBook, l.tier.fold(1)(_ => 0), -l.tier.fold(-1)(_.ordinal), -l.chance, l.item.name.value))
+
+  /** 爆率系数为 scale 时各件列出的东西打死一只掉的概率 */
+  private def lootAt(c: Catalog, d: MonsterDef, scale: Double): List[(ItemDef, Double)] =
     val rank = Rates.rankOf(d.name)
-    val rows = c.drops(d.name).filterNot(_.isGold).flatMap(r => c.item(r.item).map(i => (r, i, Rates.dropChance(rank, r, Some(i)))))
+    val rows = c.drops(d.name).filterNot(_.isGold).flatMap(r => c.item(r.item).map(i => (r, i, Rates.dropChance(rank, r, Some(i)) * scale)))
     rows.zip(DropRules.keptOdds(rows))
       .collect { case ((_, i, _), p) if listed(i) && p > 0 => i -> p }
       .groupMap(_._1)(_._2)
       .toList
-      .map((i, ps) => Loot(i, GearTiers.all.get(i.name), 1 - ps.map(1 - _).product))
-      .sortBy(l => (l.isBook, l.tier.fold(1)(_ => 0), -l.tier.fold(-1)(_.ordinal), -l.chance, l.item.name.value))
+      .map((i, ps) => i -> (1 - ps.map(1 - _).product))
 
   /** 图鉴列的物品：装备（不含没有属性的照明物）和技能书 */
   private def listed(i: ItemDef): Boolean = ItemKind.of(i) match

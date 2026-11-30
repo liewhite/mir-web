@@ -12,6 +12,7 @@ final class Catalog(val data: GameData):
   val mapsById: Map[MapId, MapDef]              = data.maps.map(m => m.id -> m).toMap
   private val merchantsVec: Vector[MerchantDef] = data.merchants.toVector
   private val teleportsVec: Vector[TeleportDef] = data.teleports.toVector
+  private val spawnsVec: Vector[SpawnDef]       = data.spawns.toVector
   val routesByMap: Map[MapId, List[RouteDef]]   = data.routes.groupBy(_.from)
   val spawnsByMap: Map[MapId, List[SpawnDef]]   = data.spawns.groupBy(_.map)
   val guardsByMap: Map[MapId, List[GuardDef]]   = data.guards.groupBy(_.map)
@@ -25,6 +26,8 @@ final class Catalog(val data: GameData):
   def map(id: MapId): Option[MapDef]                 = mapsById.get(id)
   def merchant(r: MerchantRef): Option[MerchantDef] = merchantsVec.lift(r.index)
   def teleport(r: TeleportRef): Option[TeleportDef] = teleportsVec.lift(r.index)
+  /** 刷怪点（game.json spawns 的下标，即 Monster.spawn） */
+  def spawn(index: Int): Option[SpawnDef]          = spawnsVec.lift(index)
   def drops(name: MonsterName): List[DropDef]        = data.drops.getOrElse(name, Nil)
 
   /** 怪物的动作表；没有动作表名或表里没有时为 None。 */

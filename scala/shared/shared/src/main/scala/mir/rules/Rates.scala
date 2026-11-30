@@ -34,13 +34,7 @@ object Rates:
     "圣域血魔", "圣域金刚", "圣域修罗", "圣域教主", "圣域魔魂", "圣域牛魔王"
   ).map(MonsterName(_))
   def rankOf(m: MonsterName): MonsterRank = if bosses(m) then MonsterRank.Boss else MonsterRank.Common
-  /** boss 刷新间隔最长几分钟（用户 11-25 在 #1262 定：最长 2 小时）；刷怪表里更短的不变，普通怪不变 */
-  val bossRespawnMaxMinutes: Int = 120
-
-  /** 刷怪点实际的补怪间隔（分钟）：刷怪表的分钟数，boss 再封顶 bossRespawnMaxMinutes。 */
-  def respawnMinutes(m: MonsterName, tableMinutes: Int): Int = rankOf(m) match
-    case MonsterRank.Boss   => math.min(tableMinutes, bossRespawnMaxMinutes)
-    case MonsterRank.Common => tableMinutes
+  // 刷新间隔封顶和随之打折的爆率见 Respawn（11-30 #1471 起按怪配表，取代 #1262 的 boss 最长 2 小时）
   /**
    * boss（Rates.bosses）走路每格最多多少毫秒（用户 11-26 在 #1333 定：所有 boss 移动加快，接近人的跑步速度）。
    * 人跑步 2 格 600 毫秒＝每秒 3.3 格；boss 取它的九成左右：每格 333 毫秒，服务端 50 毫秒一步取整后实际每格约 350 毫秒＝每秒约 2.9 格，

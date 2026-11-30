@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.data.{MonsterDef, SpawnDef}
-import mir.rules.{Behavior, Rates, Watch}
+import mir.rules.{Behavior, Respawn, Watch}
 
 import scala.collection.mutable
 
@@ -34,8 +34,8 @@ final class Spawner(w: World, start: Millis):
           due(i) = w.now + intervalMs(s)
   }
 
-  /** 刷怪点的补怪间隔（毫秒）：刷怪表的分钟数，boss 按 Rates.respawnMinutes 封顶 */
-  private def intervalMs(s: SpawnDef): Long = math.max(1, Rates.respawnMinutes(s.monster, s.minutes)) * 60_000L
+  /** 刷怪点的补怪间隔（毫秒）：刷怪表的分钟数，按 Respawn 的表封顶 */
+  private def intervalMs(s: SpawnDef): Long = math.max(1, Respawn.minutes(s.monster, s.minutes)) * 60_000L
 
   /** 刷怪点 i 刷出来、还活着的怪 */
   private def livingOf(i: Int): Vector[Monster] = w.eachActor.collect { case m: Monster if m.spawn.contains(i) && !m.dead => m }.toVector
