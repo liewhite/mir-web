@@ -17,6 +17,7 @@ object AutoPlay:
   def run(w: World, p: Player): Unit =
     if !p.dead then
       autoPotion(w, p)
+      fleeRandom(w, p)
       if w.now >= p.busyUntil then autoCast(w, p)
       if w.now >= p.busyUntil then
         p.intent match
@@ -123,6 +124,22 @@ object AutoPlay:
         case Left(why) =>
           p.autoFlyPausedUntil = w.now + AutoRules.RandomRetryMs
           w.out.refuse(p, s"自动随机停了：$why（${AutoRules.RandomRetryMs / 1000} 秒后再试）")
+
+  /**
+   * 血少自动随机（用户 11-30 #1482：「挂机加一个选项，血量低于多少自动使用随机」）：喝完药血还低于设定的百分比就用一张随机传送卷飞走，
+   * 不要求开着自动打怪；安全区里不飞。飞完隔 AutoRules.FleeGapMs 才会再飞（落地还在挨打就再飞）；
+   * 飞不了（没卷）提示一次，RandomRetryMs 后再试。
+   */
+  private def fleeRandom(w: World, p: Player): Unit =
+    val pct = p.settings.fleeHpPercent
+    if pct > 0 && p.hp * 100 < p.stats.maxHp * pct && w.now >= p.fleeNextAt && !w.justice.inSafeZone(p) then
+      randomScroll(w, p).toRight("包里没有随机传送卷").flatMap(PlayerOps.useItem(w, p, _)) match
+        case Right(_) =>
+          p.fleeNextAt = w.now + AutoRules.FleeGapMs
+          p.intent = Intent.Idle
+        case Left(why) =>
+          p.fleeNextAt = w.now + AutoRules.RandomRetryMs
+          w.out.refuse(p, s"血少自动随机没飞：$why（${AutoRules.RandomRetryMs / 1000} 秒后再试）")
 
   /** 身上（快捷栏、包裹）的随机传送卷；没有就取一包随机传送卷包（用它就是拆开） */
   private def randomScroll(w: World, p: Player): Option[ItemUid] =

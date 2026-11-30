@@ -25,6 +25,9 @@ object AutoRules:
    */
   val RandomQuietMs = 3000
 
+  /** 血少自动随机（#1482）飞走后隔多久才再飞：落地后先喝药，还在挨打、血没回上来再飞 */
+  val FleeGapMs = 3000
+
   /** 自动随机飞不了（没有随机传送卷、这张图不让随机）时，提示一次后隔多久再试 */
   val RandomRetryMs = 60_000
 

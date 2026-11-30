@@ -76,6 +76,7 @@ object SettingRow:
       GameTier("装备只捡："),
       GamePercent("血低于多少喝普通红药（金创药，慢慢回）", _.autoHpPercent, (s, v) => s.copy(autoHpPercent = v)),
       GamePercent("血低于多少喝救急药（太阳水类，一口回）", _.rescueHpPercent, (s, v) => s.copy(rescueHpPercent = v)),
+      GamePercent("血低于多少用随机卷飞走（安全区不飞）", _.fleeHpPercent, (s, v) => s.copy(fleeHpPercent = v)),
       GamePercent("蓝低于多少喝蓝药（没蓝药时用太阳水类）", _.autoMpPercent, (s, v) => s.copy(autoMpPercent = v))
     ),
     SettingTab.Display -> List(

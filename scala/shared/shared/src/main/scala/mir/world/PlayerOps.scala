@@ -67,7 +67,7 @@ object PlayerOps:
     case GameCmd.SetSkillKey(skill, key) => result(w, p, setSkillKey(p, skill, key))
     case GameCmd.UpdateSettings(s) =>
       def pct(v: Int) = v.max(0).min(100)
-      p.settings = s.copy(autoHpPercent = pct(s.autoHpPercent), rescueHpPercent = pct(s.rescueHpPercent), autoMpPercent = pct(s.autoMpPercent))
+      p.settings = s.copy(autoHpPercent = pct(s.autoHpPercent), rescueHpPercent = pct(s.rescueHpPercent), fleeHpPercent = pct(s.fleeHpPercent), autoMpPercent = pct(s.autoMpPercent))
     case GameCmd.Say(text) => say(w, p, text)
     case GameCmd.Inspect(target) =>
       inspect(w, p, target).fold(w.out.refuse(p, _), v => w.out.tell(p, ServerMsg.Inspected(v)))

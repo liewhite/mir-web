@@ -136,6 +136,8 @@ final class Player(
   private[world] var autoFlewAt: Option[Millis] = None
   /** 自动随机飞不了（没卷、这张图不让随机）之后，到这个时刻前不再试 */
   private[world] var autoFlyPausedUntil: Millis = Millis.zero
+  /** 血少自动随机（#1482）到这个时刻前不再飞（刚飞过或刚发现没卷）；不存档 */
+  private[world] var fleeNextAt: Millis = Millis.zero
   /** 上次因为出手（攻击、放技能）现身的时刻：自动隐身等一会儿再补，不在打架时来回隐身 */
   private[world] var revealedAt: Option[Millis] = None
   /** 还在回血回蓝的普通药（可以叠着喝） */
