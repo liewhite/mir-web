@@ -92,22 +92,28 @@ object RulesGoldenSpec extends ZIOSpecDefault:
       case Requirement.Sc(_)    => "sc"
     Json.Obj("stat" -> Json.Str(stat), "value" -> Json.Num(r.value))
 
+  /** TS 版的全局倍率（公式对照用；本服现在的在数值表里，可以不同） */
+  private lazy val tsRates = mir.tuning.Tables.builtin.rates.copy(
+    exp = golden.rates.exp, drop = golden.rates.drop, maxDropsPerKill = golden.rates.maxDropsPerKill, skillTrain = golden.rates.skillTrain)
+
   def spec = suite("规则与 TS 版一致")(
-    test("倍率（rates.ts）") {
-      val scala = TsRates(
-        Rates.exp, Rates.drop, Rates.bossHighEquipMin, Rates.highEquipLevel,
-        Rates.maxDropsPerKill, Rates.warriorBody, Rates.skillTrain
+    // 经验、爆率、每只最多掉几件、熟练度 #1452 起在数值表 tables/rates.tsv，可以不跟 TS 版一样；这里只比还在代码里的，
+    // 公式对照（熟练度、爆率）喂 TS 版的倍率算
+    test("倍率（rates.ts）：还在代码里的那几个") {
+      assertTrue(
+        golden.rates.bossHighEquipMin == Rates.bossHighEquipMin,
+        golden.rates.highEquipLevel == Rates.highEquipLevel,
+        golden.rates.warriorBody == Rates.warriorBody
       )
-      assertTrue(golden.rates == scala)
     },
-    test("技能各级熟练度是原表的 1/100（向上取整、至少 1）") {
+    test("技能各级熟练度是原表的 1/skillTrain（向上取整、至少 1）") {
       val fire = catalog.data.skills.find(_.name == "火球术").get
       val bad  = for
         d <- catalog.data.skills
         l <- 0 to 2
-        if Rates.trainNeed(d, l) != math.max(1, math.ceil(d.train(l) / 100.0).toInt)
+        if Rates.trainNeed(d, l, tsRates) != math.max(1, math.ceil(d.train(l).toDouble / golden.rates.skillTrain).toInt)
       yield (d.name, l)
-      assertTrue((0 to 2).map(Rates.trainNeed(fire, _)) == Seq(5, 15, 30), bad.isEmpty)
+      assertTrue((0 to 2).map(Rates.trainNeed(fire, _, tsRates)) == Seq(5, 15, 30), bad.isEmpty)
     },
     test("等级基础属性：三职业 1–60 级") {
       val diffs = for
@@ -145,7 +151,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
       val want = golden.drops.groupBy(_.monster).view.mapValues(_.collect { case c if keep(c.item) => (c.item, c.chance) }).toMap
       val got = catalog.data.drops.map { (m, rs) =>
         m -> rs.collect { case d if d.isGold || keep(d.item) =>
-          (d.item, Rates.dropChance(Rates.rankOf(m), d, if d.isGold then None else catalog.item(d.item)))
+          (d.item, Rates.dropChance(Rates.rankOf(m), d, if d.isGold then None else catalog.item(d.item), tsRates))
         }
       }
       val diffs = (want.keySet ++ got.keySet).filter(m => want.getOrElse(m, Nil) != got.getOrElse(m, Nil))
