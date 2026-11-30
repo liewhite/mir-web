@@ -858,7 +858,7 @@ object ClientSpec extends ZIOSpecDefault:
         SettingRow.stepPercent(40, up = true) == 45
       )
     },
-    test("页面和服务端版本（#1242、#1289）：同一版照常；只有提交不同能接着玩；通讯格式或数据不同马上刷新；为这一版刷新过还对不上就不再刷") {
+    test("页面和服务端版本（#1242、#1289）：同一版照常；只有提交不同能接着玩；通讯格式或数据不同马上刷新；为这一版刷新过还对不上就不再刷，不兼容的停住（#1486）") {
       val mine = Release("aaa", "w1", "d1")
       def server(commit: String, wire: String = "w1", data: String = "d1") = Release(commit, wire, data)
       assertTrue(
@@ -868,15 +868,22 @@ object ClientSpec extends ZIOSpecDefault:
         Freshness.judge(mine, server("bbb", wire = "w2"), None) == Freshness.Reload,
         Freshness.judge(mine, server("bbb", data = "d2"), None) == Freshness.Reload,
         Freshness.judge(mine, server("bbb", wire = "w2"), Some("ccc")) == Freshness.Reload,
-        Freshness.judge(mine, server("bbb", wire = "w2"), Some("bbb")) == Freshness.Stuck,
+        Freshness.judge(mine, server("bbb", wire = "w2"), Some("bbb")) == Freshness.Stranded,
+        Freshness.judge(mine, server("bbb", data = "d2"), Some("bbb")) == Freshness.Stranded,
         Freshness.judge(mine, server("bbb"), Some("bbb")) == Freshness.Stuck
       )
     },
-    test("连上后先比版本再进游戏（#1289）：要马上刷新就不进游戏也不进选人，免得把停服时留着的宝宝领了又丢；同一版照常") {
+    test("连上后先比版本再进游戏（#1289）：要马上刷新就不进游戏也不进选人，免得把停服时留着的宝宝领了又丢；刷不成新版又不兼容的也不进、并断开（#1486）；同一版照常") {
       var logins = 0
+      var closed = 0
       def run(verdict: Freshness, resume: Option[CharId]): (Int, Boolean) =
         logins = 0
+        closed = 0
         val c = GameClient(catalog, ClientEnv(() => 0.0, _ => Future.never, (_, _, _) => (), _ => verdict))
+        c.connect(new mir.client.net.Transport:
+          def send(cmd: ClientCmd): Unit = ()
+          def close(): Unit = closed += 1
+        )
         c.ui = new UiEvents:
           export UiEvents.Ignore.{loggedIn as _, *}
           def loggedIn(account: String): Unit = logins += 1
@@ -889,7 +896,10 @@ object ClientSpec extends ZIOSpecDefault:
       assertTrue(
         run(Freshness.Current, None) == (1, false), run(Freshness.Reload, None) == (0, false), run(Freshness.Stuck, None) == (1, false),
         run(Freshness.Current, playing) == (0, true), run(Freshness.Reload, playing) == (0, false),
-        run(Freshness.Stale, playing) == (0, true), run(Freshness.Stuck, playing) == (0, true)
+        run(Freshness.Stale, playing) == (0, true), run(Freshness.Stuck, playing) == (0, true),
+        closed == 0,
+        run(Freshness.Stranded, None) == (0, false), closed == 1,
+        run(Freshness.Stranded, playing) == (0, false), closed == 1
       )
     },
     test("加载耗时每页各报一次（#1327）：连上时报登录、读数据，第一次进图可玩时报选人停留、进图、整页；断线重连、换图不再报（#1345 人输入和下载分开）") {

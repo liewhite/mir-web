@@ -31,9 +31,12 @@ object Main:
   /** sessionStorage（只在本标签页）：上次为服务端哪一版刷新过页面、刷新前在玩哪个角色（#1242） */
   val ReloadedForKey = "mir176.reloadedFor"
   val ResumeKey      = "mir176.resume"
+  /** 为新版刷新时加在网址上的参数（值是服务端提交，#1486） */
+  val FreshParam     = "r"
 
   def main(args: Array[String]): Unit =
     val local = new dom.URLSearchParams(dom.window.location.search).has("local")
+    cleanUrl()
     if !local then ErrorReport.install()
     Lobby.status("读取游戏数据…")
     // 素材要登录后才给，先登录再读数据（旧版留下的 cookie 新服务端不认，也会走到登录表单）
@@ -189,16 +192,40 @@ object Main:
     val verdict = Freshness.judge(mine, server, reloadedFor) match
       case Freshness.Stale if playing.isEmpty => Freshness.Reload
       case v                                  => v
-    if verdict == Freshness.Reload then reload(server.commit, playing)
+    verdict match
+      case Freshness.Reload => reload(server.commit, playing)
+      // 刷新过还是旧脚本：不该发生，报给服务端核实是哪种浏览器（#1486；走 HTTP 报错，不吃通讯格式）
+      case Freshness.Stuck | Freshness.Stranded =>
+        ErrorReport.notice(s"页面为新版刷新过仍是旧脚本（$verdict）", s"页面 ${mine.commit} 服务端 ${server.commit} 通讯格式/数据${if mine.compatible(server) then "兼容" else "不兼容"}")
+        if verdict == Freshness.Stranded then
+          Lobby.mustReload(
+            "游戏已更新，但浏览器还在用旧版页面，进不了游戏。请点「重新加载」；还不行就手动刷新：" +
+              "手机微信点右上角「···」选「刷新」，电脑版微信点窗口上方的刷新按钮，或复制网址到浏览器里打开。",
+            () => reload(server.commit, playing)
+          )
+      case Freshness.Current | Freshness.Stale => ()
     verdict
 
-  /** 刷新页面：记下为服务端哪个提交刷的（刷完还对不上就是 Stuck）和在玩的角色（刷完接着进）。 */
+  /**
+   * 刷新页面：记下为服务端哪个提交刷的（刷完还对不上就是 Stuck/Stranded）和在玩的角色（刷完接着进）。
+   * 不用 location.reload()：网址带上「?r=新提交-此刻」（每次都不同）当成另一个页面打开，不守 no-cache 的内置浏览器（微信电脑版，#1486）也只能重新取页面，
+   * 页面里的 main.js 地址又带着服务端的提交（见服务端 IndexPage），脚本也是新取的。启动后由 cleanUrl 把 r 去掉。
+   */
   private def reload(forCommit: String, playing: Option[CharId]): Unit =
     val store = dom.window.sessionStorage
     store.setItem(ReloadedForKey, forCommit)
     playing.foreach(id => store.setItem(ResumeKey, id.value.toString))
     Lobby.status("游戏已更新，正在刷新…")
-    dom.window.location.reload()
+    val url = new dom.URL(dom.window.location.href)
+    url.searchParams.set(FreshParam, s"$forCommit-${js.Date.now().toLong}")
+    dom.window.location.replace(url.href)
+
+  /** 去掉刷新时加的 ?r=（不重开页面）：之后手动刷新、收藏网址都是干净的地址 */
+  private def cleanUrl(): Unit =
+    val url = new dom.URL(dom.window.location.href)
+    if url.searchParams.has(FreshParam) then
+      url.searchParams.delete(FreshParam)
+      dom.window.history.replaceState(dom.window.history.state, "", url.href)
 
   /** 取出刷新前在玩的角色（取一次就删，之后手动刷新照常回选人）。 */
   private def takeResume(): Option[CharId] =

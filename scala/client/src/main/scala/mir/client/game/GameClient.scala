@@ -21,7 +21,7 @@ final case class ClientEnv(
     loadMap: MapId => Future[MapData],
     /** 播音效：编号、声源格（None 是自己身上）、自己所在格 */
     sound: (Int, Option[Cell], Option[Cell]) => Unit,
-    /** 服务端发来它的版本：判断页面过没过时，要马上刷新的这里就刷新（#1242、#1289）；测试里默认同一版 */
+    /** 服务端发来它的版本：判断页面过没过时，要马上刷新的这里就刷新、刷不成新版的这里显示提示画面（#1242、#1289、#1486）；测试里默认同一版 */
     serverRelease: Release => Freshness = _ => Freshness.Current,
     /** 现在刷新页面换服务端这个提交的新版（Stale 等到切画面时调，#1289）；调之前已告诉服务端别下线角色 */
     refresh: String => Unit = _ => (),
@@ -219,6 +219,10 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
             update = PendingUpdate.Idle
             ui.notice("游戏已更新，请手动刷新页面", Tone.Bad)
             proceed()
+          case Freshness.Stranded =>
+            // 旧脚本看不懂新版的消息（#1486）：不进游戏、不选人，断开连接免得收到看不懂的消息又断线重连；提示画面由入口显示
+            update = PendingUpdate.Idle
+            transport.foreach(_.close())
       case ServerMsg.CharList(chars)        =>
         env.load.foreach(_.listed(local))
         ui.charList(chars)

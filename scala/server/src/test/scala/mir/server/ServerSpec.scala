@@ -69,6 +69,22 @@ object ServerSpec extends ZIOSpecDefault:
         assertTrue(noAuth == 401, bad.isEmpty, me.contains("alice"), asset == 200, again == 304, page == 200, escape != 200, wsNoAuth == 401)
       }
     },
+    test("首页里的脚本地址带上本构建的提交，ETag 跟着提交（#1486：换版后不守 no-cache 的浏览器也拿不到旧脚本）") {
+      val cfg  = tempConfig()
+      val real = assets.getParent.getParent.resolve("scala/client/web/index.html")
+      Files.copy(real, cfg.webDir.resolve("index.html"), java.nio.file.StandardCopyOption.REPLACE_EXISTING): Unit
+      withServer(cfg) { http =>
+        val root  = http.get("/")
+        val etag  = root.headers.firstValue("etag").get
+        val again = http.get("/", "If-None-Match" -> etag).statusCode
+        (root.body, root.headers.firstValue("cache-control").get, etag, again, http.get("/index.html").body)
+      }.map { case (body, cache, etag, again, named) =>
+        assertTrue(
+          body.contains(s"src=\"js/main.js?v=${Build.commit}\""), !body.contains("src=\"js/main.js\""),
+          cache == "private, no-cache", etag.contains(Build.commit), again == 304, named == body
+        )
+      }
+    },
     test("素材带所在目录当前版本的长期缓存、旧版本或别的目录的版本每次问；WebSocket 协商 permessage-deflate（#1391、#1420）") {
       val cfg = tempConfig()
       cli(cfg, "account", "add", "alice")("secret1"): Unit
