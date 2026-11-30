@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.core.ItemName
 import mir.data.{ItemDef, Span}
-import mir.model.{CharSettings, GearTier, Job, PickupFloor}
+import mir.model.{GearTier, Job, PickupFloor, PickupTiers}
 
 /**
  * 哪件装备算沃玛 / 祖玛 / 赤月 / 雷霆 / 终极装（#1301，自动捡装备的档位滑条、「出现好装备」提示、图鉴、攻城人机用）。
@@ -14,16 +14,20 @@ object GearTiers:
   /** 现在入档的全部装备（表 gear-tiers.tsv） */
   def all: Map[ItemName, GearTier] = mir.tuning.Tuning.current.gearTiers.tiers
 
-  /** 自动捡装备时这件过不过档位门槛（「全部」都过）。 */
-  def passes(name: ItemName, floor: PickupFloor): Boolean =
-    floor.tier.forall(f => of(name).exists(_.atLeast(f)))
+  /** 自动捡装备时这件过不过某一挡档位门槛。 */
+  def passes(name: ItemName, floor: PickupFloor): Boolean = floor.admits(of(name))
 
   /**
-   * 设了档位（不是「全部」）时自动捡这件：过档位门槛，且不是别的职业的装备（用户 11-26 定，留言板 #26：
-   * 道士设沃玛档在幻境捡了一包战神盔甲、恶魔长袍）。「全部」照旧什么装备都捡。
+   * 这件装备看矩阵里哪一行（#1485，用户 11-30 定按职业分行）：归哪个职业看哪行；谁都用得上的（幽灵手套、凤天魔甲）
+   * 看自己职业那行——自己能穿，和 #1355 起「通用的照本职业档位捡」一致。
    */
-  def picks(d: ItemDef, floor: PickupFloor, job: Job): Boolean =
-    passes(d.name, floor) && (floor.tier.isEmpty || jobOf(d).forall(_ == job))
+  def floorFor(d: ItemDef, tiers: PickupTiers, me: Job): PickupFloor = tiers(jobOf(d).getOrElse(me))
+
+  /**
+   * 自动捡这件装备：过它所属职业那一行的档位（#1485）。之前（#1355，留言板 #26 道士在幻境捡了一包战神盔甲）
+   * 是设了档位就一律不捡别的职业的，现在想这样把那一行设成「不捡」。
+   */
+  def picks(d: ItemDef, tiers: PickupTiers, me: Job): Boolean = passes(d.name, floorFor(d, tiers, me))
 
   /**
    * 装备归哪个职业（用户 11-26 定，留言板 #26），None 是谁都用得上：
@@ -45,6 +49,8 @@ object GearTiers:
           case (true, false, false) => Some(Job.Warrior)
           case _                    => None
 
-  /** 地上出现这件要不要在聊天栏提示：达到设置里的档位（「全部」时按沃玛），返回它的档位。 */
-  def worthAnnouncing(name: ItemName, s: CharSettings): Option[GearTier] =
-    of(name).filter(_.atLeast(s.pickupTier.tier.getOrElse(GearTier.Woma)))
+  /**
+   * 地上出现这件要不要在聊天栏提示：入档且过它所属职业那一行的档位（「全部」入档的都提示，「不捡」不提示），返回它的档位。
+   */
+  def worthAnnouncing(d: ItemDef, tiers: PickupTiers, me: Job): Option[GearTier] =
+    of(d.name).filter(t => floorFor(d, tiers, me).admits(Some(t)))

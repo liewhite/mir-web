@@ -14,14 +14,17 @@ object RulesSpec extends ZIOSpecDefault:
     suite("装备档位（#1301）")(
       test("名单里的名字都是数据表里的装备；档位门槛、提示门槛") {
         val unknown = GearTiers.all.keys.filterNot(n => catalog.item(n).exists(d => ItemKind.pickupKind(d) == PickupKind.Equip))
-        val s       = CharSettings(pickupTier = PickupFloor.All)
+        def d(n: String) = catalog.item(ItemName(n)).get
+        val all     = PickupTiers.uniform(PickupFloor.All)
         assertTrue(
           unknown.isEmpty,
           GearTiers.of(ItemName("血饮")).contains(GearTier.Zuma), GearTiers.of(ItemName("逍遥扇")).contains(GearTier.Redmoon),
           GearTiers.passes(ItemName("铁剑"), PickupFloor.All), !GearTiers.passes(ItemName("铁剑"), PickupFloor.Woma),
           GearTiers.passes(ItemName("屠龙"), PickupFloor.Zuma), !GearTiers.passes(ItemName("炼狱"), PickupFloor.Zuma),
-          GearTiers.worthAnnouncing(ItemName("炼狱"), s).contains(GearTier.Woma), GearTiers.worthAnnouncing(ItemName("铁剑"), s).isEmpty,
-          GearTiers.worthAnnouncing(ItemName("裁决之杖"), s.copy(pickupTier = PickupFloor.Redmoon)).isEmpty
+          !GearTiers.passes(ItemName("屠龙"), PickupFloor.Off), GearTiers.passes(ItemName("开天"), PickupFloor.Ultimate),
+          GearTiers.worthAnnouncing(d("炼狱"), all, Job.Taoist).contains(GearTier.Woma), GearTiers.worthAnnouncing(d("铁剑"), all, Job.Warrior).isEmpty,
+          GearTiers.worthAnnouncing(d("裁决之杖"), PickupTiers(), Job.Warrior).isEmpty,
+          GearTiers.worthAnnouncing(d("屠龙"), PickupTiers(warrior = PickupFloor.Off), Job.Taoist).isEmpty
         )
       },
       test("装备归哪个职业（#1355）：先看穿戴要求，只要求等级的看加的属性，魔法道术都加或都不加的谁都算") {
@@ -35,11 +38,15 @@ object RulesSpec extends ZIOSpecDefault:
         )
         assertTrue(cases.forall((n, _) => known(n)), cases.forall((n, j) => job(n) == j))
       },
-      test("设了档位跳过别的职业的装备，「全部」不分职业（#1355）") {
-        val d = catalog.item(ItemName("战神盔甲(男)")).get
+      test("按装备所属职业那一行的档位捡，谁都能穿的按自己职业那行（#1485）") {
+        val armor = catalog.item(ItemName("战神盔甲(男)")).get // 战士、祖玛
+        val glove = catalog.item(ItemName("幽灵手套")).get    // 通用、沃玛
+        val t     = PickupTiers(warrior = PickupFloor.Zuma, wizard = PickupFloor.Woma, taoist = PickupFloor.Off)
         assertTrue(
-          GearTiers.picks(d, PickupFloor.Woma, Job.Warrior), !GearTiers.picks(d, PickupFloor.Woma, Job.Taoist),
-          GearTiers.picks(d, PickupFloor.All, Job.Taoist), !GearTiers.picks(d, PickupFloor.Redmoon, Job.Warrior)
+          GearTiers.picks(armor, t, Job.Warrior), GearTiers.picks(armor, t, Job.Taoist), GearTiers.picks(armor, t, Job.Wizard),
+          !GearTiers.picks(armor, t.updated(Job.Warrior, PickupFloor.Redmoon), Job.Warrior),
+          !GearTiers.picks(glove, t, Job.Warrior), GearTiers.picks(glove, t, Job.Wizard), !GearTiers.picks(glove, t, Job.Taoist),
+          GearTiers.floorFor(glove, t, Job.Wizard) == PickupFloor.Woma, GearTiers.floorFor(armor, t, Job.Taoist) == PickupFloor.Zuma
         )
       }
     ),

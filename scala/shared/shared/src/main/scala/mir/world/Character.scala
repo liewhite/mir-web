@@ -5,6 +5,7 @@ import mir.data.Catalog
 import mir.model.*
 import mir.rules.{Charges, PetBody, SpellRules, Summoning}
 import zio.json.*
+import zio.json.ast.Json
 
 /** 某张地图上的某一格。 */
 final case class Place(map: MapId, cell: Cell)
@@ -54,7 +55,18 @@ final case class CharacterData(
   def allItems: List[ItemInstance] = bag.flatten.toList ++ belt.flatten ++ worn.values ++ storage
 
 object CharacterData:
-  given JsonCodec[CharacterData] = DeriveJsonCodec.gen
+  private val derived: JsonCodec[CharacterData] = DeriveJsonCodec.gen
+
+  /** 解码时顺带把 #1485 之前不分职业的捡装备档位升级成按职业的（要知道职业，见 CharSettings.upgradeTier）。 */
+  given JsonCodec[CharacterData] = JsonCodec(
+    derived.encoder,
+    JsonDecoder[Json.Obj].mapOrFail { o =>
+      for
+        d   <- derived.decoder.fromJsonAST(o)
+        set <- o.get("settings").collect { case s: Json.Obj => s }.fold[Either[String, Option[PickupTiers]]](Right(None))(CharSettings.upgradeTier(_, d.job))
+      yield set.fold(d)(t => d.copy(settings = d.settings.copy(pickupTiers = t)))
+    }
+  )
 
   /** 新人出生点：比奇省（与 TS 版 main.ts START 一致） */
   val start: Place = Place(MapId("0"), Cell(333, 272))

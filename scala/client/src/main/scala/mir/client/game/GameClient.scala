@@ -239,12 +239,16 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
     view.actors.values.foreach(sighted)
 
   /**
-   * 视野里出现了达到设置档位的装备（不分职业、不分谁打的，#1301）：聊天栏提示一句，同一件只提示一次。
-   * 门槛是自动捡的档位滑条（不管开没开自动捡），「全部」时按沃玛。
+   * 视野里出现了达到设置档位的装备（不分谁打的，#1301）：聊天栏提示一句，同一件只提示一次。
+   * 门槛是自动捡装备那张「职业 × 档位」表里这件所属职业那一行（#1485，不管开没开自动捡）。
    */
   private def spotted(g: GroundView): Unit = g.thing match
     case GroundThing.Item(n, _) if arrived && !announced(g.id) =>
-      GearTiers.worthAnnouncing(n, view.settings).foreach { tier =>
+      (for
+        me   <- wearer
+        d    <- catalog.item(n)
+        tier <- GearTiers.worthAnnouncing(d, view.settings.pickupTiers, me.job)
+      yield tier).foreach { tier =>
         announced += g.id
         ui.notice(GameClient.dropHint(n, tier, g.cell), Tone.Item)
       }

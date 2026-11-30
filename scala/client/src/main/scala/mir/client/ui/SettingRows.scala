@@ -1,7 +1,7 @@
 package mir.client.ui
 
 import mir.client.render.ViewOptions
-import mir.model.{CharSettings, PickupKind}
+import mir.model.{CharSettings, Job, PickupKind}
 import mir.rules.{AutoRules, SpellRules, SwordRules}
 
 /** 设置窗的一页 */
@@ -26,15 +26,18 @@ enum SettingRow(val label: String):
   case GamePercent(text: String, get: CharSettings => Int, set: (CharSettings, Int) => CharSettings) extends SettingRow(text)
   /** 一行里几个小勾选（自动捡哪几类） */
   case GameChecks(text: String, boxes: List[SettingCheck]) extends SettingRow(text)
-  /** 自动捡装备的档位滑条（#1301）：「全部」加各档，只在开了自动捡、勾了「装备」时显示 */
-  case GameTier(text: String) extends SettingRow(text)
+  /**
+   * 自动捡装备「职业 × 档位」表的一行（#1301 的滑条，#1485 起每个职业一行）：「全部」、各档、「不捡」，
+   * 管归这个职业的装备（谁都能穿的看自己职业那行）。只在开了自动捡、勾了「装备」时显示
+   */
+  case GameTier(text: String, job: Job) extends SettingRow(text)
   /** desktopOnly：只对鼠标有意义，触屏设备不显示 */
   case LocalToggle(text: String, get: ViewOptions => Boolean, set: (ViewOptions, Boolean) => ViewOptions, desktopOnly: Boolean = false)
       extends SettingRow(text)
 
   /** 这一行现在显不显示：档位滑条跟着「自动捡」和「装备」两个勾选，只管鼠标的行触屏不显示，其余常显 */
   def shown(s: CharSettings, touch: Boolean): Boolean = this match
-    case GameTier(_)                 => s.autoPickup && s.pickupKinds(PickupKind.Equip)
+    case GameTier(_, _)              => s.autoPickup && s.pickupKinds(PickupKind.Equip)
     case LocalToggle(_, _, _, true)  => !touch
     case _                           => true
 
@@ -44,6 +47,14 @@ final case class SettingCheck(label: String, get: CharSettings => Boolean, set: 
 object SettingRow:
   /** 挂机页底下的说明（#1483：挂机在页面里算，用户 11-30 定不支持脱机挂机） */
   val AutoPlayNote = "挂机只在游戏页面开着、在前台时生效：锁屏、切到后台、断线时停下（自动喝药也停）"
+
+  /**
+   * 捡装备表某一行的行尾说明（#1485，一行放不下两句，分在两行）：自己职业那行注明通用装备也按它，
+   * 别的职业里排在前面的那行注明比身上强的不管档位都捡（用户 11-25 定，Pilot.worth）。
+   */
+  def tierNote(row: Job, me: Job): Option[String] =
+    if row == me then Some("本职业，通用的也按这行")
+    else Option.when(Job.values.find(_ != me).contains(row))("比身上强的不管档位都捡")
 
   /** 百分比一次调多少、最大多少 */
   val PercentStep = 5
@@ -77,7 +88,9 @@ object SettingRow:
       GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
       GameChecks("捡：", PickupKind.values.toList.map(k =>
         SettingCheck(k.label, _.pickupKinds(k), (s, v) => s.copy(pickupKinds = if v then s.pickupKinds + k else s.pickupKinds - k)))),
-      GameTier("装备只捡："),
+      GameTier("战士装备：", Job.Warrior),
+      GameTier("法师装备：", Job.Wizard),
+      GameTier("道士装备：", Job.Taoist),
       GamePercent("血低于多少喝普通红药（金创药，慢慢回）", _.autoHpPercent, (s, v) => s.copy(autoHpPercent = v)),
       GamePercent("血低于多少喝救急药（太阳水类，一口回）", _.rescueHpPercent, (s, v) => s.copy(rescueHpPercent = v)),
       GamePercent("血低于多少用随机卷飞走（安全区不飞）", _.fleeHpPercent, (s, v) => s.copy(fleeHpPercent = v)),

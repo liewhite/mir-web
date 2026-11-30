@@ -344,8 +344,8 @@ object Pilot:
     }.minByOption(g => s.me.cell.chebyshev(g.cell))
 
   /**
-   * 自动捡物要不要这件：捡得起（保护期内只有归属者和队友）、设置里勾了这一类，且包裹放得下。装备还要过档位门槛（#1301），
-   * 设了档位时还跳过别的职业的装备（GearTiers.picks）；但比身上同部位那件强的（Upgrade.gain）不管什么档都捡（用户 11-25 定）。
+   * 自动捡物要不要这件：捡得起（保护期内只有归属者和队友）、设置里勾了这一类，且包裹放得下。装备还要过它所属职业那一行的
+   * 档位门槛（#1301、#1485，GearTiers.picks）；但比身上同部位那件强的（Upgrade.gain）不管什么档都捡（用户 11-25 定）。
    */
   private def worth(s: Sight, g: GroundView): Boolean =
     val set = s.view.settings
@@ -358,7 +358,7 @@ object Pilot:
         yield
           val kind = ItemKind.pickupKind(d)
           def upgrade = Upgrade.gain(Upgrade.Wearer(job, sex, s.view.worn), d, bonus, s.catalog.item).isDefined
-          set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTier, job) || upgrade) &&
+          set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTiers, job) || upgrade) &&
             Room.has(s.view.bag, s.view.belt, d)
         ).getOrElse(false))
 

@@ -1307,6 +1307,22 @@ object WorldSpec extends ZIOSpecDefault:
           p.belt.flatten.filter(_.name == pot.name).map(_.count).toList == List(3)
         )
       },
+      test("#1485 前的存档（设置里一条不分职业的捡装备档位）升级：原档位给本职业那行，别的职业赤月；新存档原样读回") {
+        import zio.json.*
+        val base = CharacterData.newbie(catalog, "甲", Job.Wizard, Sex.Male, UidSource.counter(1))
+        val cur  = "\"pickupTiers\":" + base.settings.pickupTiers.toJson
+        val json = base.toJson
+        def old(floor: String) =
+          json.replace(cur, s"\"pickupTier\":\"$floor\"").fromJson[CharacterData].map(_.settings.pickupTiers)
+        val mine = base.copy(settings = base.settings.copy(pickupTiers = PickupTiers(PickupFloor.Off, PickupFloor.All, PickupFloor.Thunder)))
+        assertTrue(
+          json.contains(cur),
+          old("Zuma") == Right(PickupTiers(PickupFloor.Redmoon, PickupFloor.Zuma, PickupFloor.Redmoon)),
+          old("All") == Right(PickupTiers(wizard = PickupFloor.All)),
+          old("Bogus").isLeft,
+          mine.toJson.fromJson[CharacterData] == Right(mine)
+        )
+      },
       test("不限重量：1 级人物包里塞 20 件重盔甲还能再拿，只有格子满了才拿不了") {
         val s     = sim()
         val p     = join(s.w, "甲", Cell(30, 30), tough = false)

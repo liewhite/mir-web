@@ -11,8 +11,8 @@ import mir.protocol.GameCmd
 final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
   import ui.g
 
-  /** 档位滑条上相邻两挡隔多宽 */
-  private val TierGap = 56.0
+  /** 档位滑条上相邻两挡隔多宽（#1485 起多了「不捡」一挡，收窄一点放得下行尾说明） */
+  private val TierGap = 48.0
 
   /** 当前分页（通用 / 战士 / 法师 / 道士） */
   private var tab: SettingTab = SettingTab.General
@@ -60,28 +60,34 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
           boxes.foldLeft(x0 + g.width(row.label) + 4) { (x, b) =>
             x + checkAt(x, b.label, b.get(s), 0)(ui.send(GameCmd.UpdateSettings(b.set(s, !b.get(s)))))
           }: Unit
-        case SettingRow.GameTier(_) =>
-          // 档位滑条（#1301）：一条轨道上几个挡，点哪挡滑块就到哪；选中的挡往右亮起来（该档及以上）
+        case SettingRow.GameTier(_, job) =>
+          // 档位滑条（#1301，#1485 起每个职业一行）：一条轨道上几个挡，点哪挡滑块就到哪；选中的挡往右亮起来（该档及以上）
           val s     = m.view.settings
           val x0    = o.x + 52
           val tx    = x0 + g.width(row.label) + 12
           val cy    = ly + rowH / 2
           val stops = PickupFloor.values.toList
-          val at    = stops.indexOf(s.pickupTier).max(0)
+          val at    = stops.indexOf(s.pickupTiers(job)).max(0)
+          val mine  = job == m.job
           def sx(i: Int): Double = tx + i * TierGap
-          g.text(row.label, x0, ly + mid + 1)
+          g.text(row.label, x0, ly + mid + 1, if mine then "#ffe08a" else "#fff", bold = mine)
+          // 亮的是选中的那挡及右边各档；「不捡」不算档位，只在选中它时亮
+          def lit(i: Int): Boolean = i == at || i > at && stops(i) != PickupFloor.Off
           // 轨道画在相邻两挡的文字之间（不压字）
           (0 until stops.size - 1).foreach { i =>
             val x1 = sx(i) + 9 + g.width(stops(i).label) + 3
-            g.rect(x1, cy - 1, sx(i + 1) - 7 - x1, 3, if i >= at then "#ffb040" else "#5a4a30")
+            g.rect(x1, cy - 1, sx(i + 1) - 7 - x1, 3, if i >= at && lit(i + 1) then "#ffb040" else "#5a4a30")
           }
           stops.zipWithIndex.foreach { (floor, i) =>
-            val on = i >= at
+            val on = lit(i)
             g.circle(sx(i), cy, if i == at then 6 else 3, if i == at then "#ffe08a" else if on then "#ffb040" else "#5a4a30", Some("#000"))
             g.text(floor.label, sx(i) + 9, ly + mid + 1, if on then "#ffe08a" else "#909090", bold = i == at)
-            ui.hit(Rect(sx(i) - 8, ly, TierGap, rowH - 1))(ui.send(GameCmd.UpdateSettings(s.copy(pickupTier = floor))))
+            ui.hit(Rect(sx(i) - 8, ly, TierGap, rowH - 1))(ui.send(GameCmd.UpdateSettings(s.copy(pickupTiers = s.pickupTiers.updated(job, floor)))))
           }
-          g.text(if at == 0 then "（什么装备都捡）" else "及以上（比身上强的照捡）", sx(stops.size - 1) + TierGap - 12, ly + mid + 1, "#c0c0c0")
+          // 行尾说明：本职业那行注明通用装备也按它，别的职业的第一行注明比身上强的照捡（一行放不下两句）
+          val note = SettingRow.tierNote(job, m.job)
+          val end  = sx(stops.size - 1) + 9 + g.width(stops.last.label) + 10
+          note.foreach(g.text(_, end, ly + mid + 1, "#c0c0c0"))
         case SettingRow.LocalToggle(_, get, set, _) =>
           val o2 = ui.options
           check(get(o2))(ui.env.saveOptions(set(o2, !get(o2))))
@@ -96,7 +102,9 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
           ui.hit(Rect(vx - 4, ly, 20, rowH - 1))(ui.send(GameCmd.UpdateSettings(set(s, SettingRow.stepPercent(v, up = false)))))
           ui.hit(Rect(vx + 58, ly, 20, rowH - 1))(ui.send(GameCmd.UpdateSettings(set(s, SettingRow.stepPercent(v, up = true)))))
     }
-    UiAction.help(ui.controls).zipWithIndex.foreach((line, i) => g.text(line, o.x + 30, o.y + sh - 56 + 16 * i, "#c0c0c0"))
+    // 键位说明：挂机页行多（#1485 捡装备分成三行），那页不显示
+    if tab != SettingTab.AutoPlay then
+      UiAction.help(ui.controls).zipWithIndex.foreach((line, i) => g.text(line, o.x + 30, o.y + sh - 56 + 16 * i, "#c0c0c0"))
     // 本机素材库（#1424）：去过的地图存在本机，再进不用重下
     val stored = AssetCache.Usage.current.fold("")(mb => s"，现占约 ${if mb >= 1024 then f"${mb / 1024.0}%.1fGB" else s"${mb}MB"}")
     // 挂机页换成挂机的前提（#1483：挂机在页面里算，用户 11-30 定不支持脱机挂机）
