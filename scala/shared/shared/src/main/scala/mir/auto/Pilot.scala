@@ -72,7 +72,11 @@ final case class Pilot(
     collecting: Map[GroundId, Millis] = Map.empty,
     /** 下一次闲着挑事做（找怪、找东西要寻路，不用每帧都找） */
     nextLook: Millis = Millis.zero,
-    awaiting: Option[(Echo, Millis)] = None
+    awaiting: Option[(Echo, Millis)] = None,
+    /** 刚发出的自动技能和发出时刻：等自己进施法动作的回音，确认服务端放出来了（#1489） */
+    castSent: Option[(Skill, Millis)] = None,
+    /** 上一次发出后没等到回音的自动技能（服务端正忙丢掉了，或没符等静默不行）：再没回音就照原间隔重试 */
+    unechoed: Set[Skill] = Set.empty
 ):
   /** 玩家亲手走动、亲手打：挂机手上的事放下，1 秒内不自动走动 */
   def handMoved(now: Millis): Pilot = copy(chore = Chore.Idle, manualUntil = now + Pilot.ManualQuietMs, awaiting = None)
@@ -81,7 +85,7 @@ final case class Pilot(
   def struck(by: ActorId): Pilot = copy(hitBy = Some(by))
 
   /** 换了图（含同图传送）、死了：手上的事都放下 */
-  def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, collecting = Map.empty, awaiting = None)
+  def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, collecting = Map.empty, awaiting = None, castSent = None)
 
 object Pilot:
   import AutoRules.{CastRetryMs, HealBelowPercent, HealRetryMs, ReHideAfterMs}
@@ -119,7 +123,9 @@ object Pilot:
   def step(s: Sight, m: Pilot, hand: Hand): (Pilot, Vector[Order]) =
     if s.me.dead then (m.reset, Vector.empty)
     else
-      val t0 = Turn(m.copy(collecting = m.collecting.filter((_, at) => s.now - at < EchoMs), awaiting = m.awaiting.filter((_, at) => s.now - at < EchoMs)))
+      val t0 = Turn(
+        castEcho(s, m.copy(collecting = m.collecting.filter((_, at) => s.now - at < EchoMs), awaiting = m.awaiting.filter((_, at) => s.now - at < EchoMs)))
+      )
       val t1 = flee(s, potions(s, t0))
       val t2 = if s.ready && !t1.acted then autoCast(s, t1, hand) else t1
       val t3 = if s.ready && !t2.acted && hand == Hand.Free then chore(s, t2) else t2
@@ -396,8 +402,25 @@ object Pilot:
       .flatMap(a => a.aim(s, t.m, hand).map(a.skill -> _))
       .nextOption()
       .fold(t) { case (skill, (target, cell)) =>
-        t.act(Order.Cast(skill, target, cell, quiet = true)).mind(m => m.copy(tried = m.tried.updated(skill, s.now)))
+        t.act(Order.Cast(skill, target, cell, quiet = true))
+          .mind(m => m.copy(tried = m.tried.updated(skill, s.now), castSent = Some(skill -> s.now)))
       }
+
+  /**
+   * 自动技能发出去后看回音（#1489）：EchoMs 内自己进了施法动作就是放出来了；没有就是服务端丢掉了
+   * （客户端以为空了、服务端还在忙，或没符这类静默的不行）。头一回没回音马上可以再试，不白等 retryMs；
+   * 连着没回音（多半是没符）才照原间隔，免得每次都空占一个出手。
+   */
+  private def castEcho(s: Sight, m: Pilot): Pilot = m.castSent match
+    case Some((skill, at)) if s.me.action.kind == ActKind.Spell && at - s.me.action.startedAt <= EchoLagMs =>
+      m.copy(castSent = None, unechoed = m.unechoed - skill)
+    case Some((skill, at)) if s.now - at >= EchoMs =>
+      if m.unechoed(skill) then m.copy(castSent = None)
+      else m.copy(castSent = None, unechoed = m.unechoed + skill, tried = m.tried - skill)
+    case _ => m
+
+  /** 服务端施法动作的开始时刻可能比客户端发出时刻早一点（对时误差、服务端按上一步的时刻处理） */
+  private val EchoLagMs = 200L
 
   /**
    * 自动治愈术的对象：施法范围内自己这边的（自己、队友、自己和队友的宝宝）里，
@@ -429,10 +452,10 @@ object Pilot:
 
   /** 自动召唤：这种宝宝不满 SummonsEach 只（变了身的大神兽也算神兽；看得见的才算，离太远的宝宝会自己飞回主人身边） */
   private def shortOf(pet: MonsterName)(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =
-    val have = s.actors.count(_.look match
+    val have = s.actors.count(a => !a.dead && (a.look match
       case Look.Monster(kind, _, Some(pv), _) => pv.master == s.me.id && SpellRules.summonedAs(kind).contains(pet)
       case _                                  => false
-    )
+    ))
     if have < SpellRules.SummonsEach then onSelf(s) else None
 
   /** 自动隐身：没隐身、不在安全区（不白费护身符）、没在打、上次出手已过 ReHideAfterMs */

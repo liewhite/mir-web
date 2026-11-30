@@ -47,8 +47,9 @@ enum LeftClick:
 /**
  * 输入意图 → 游戏指令（照 TS 版 game/controller.ts）。
  * 手机操作（用户 #1140）：摇杆走跑；点怪只锁定，攻击键/技能打锁定的目标；点 NPC 走过去对话；点地上物品走过去捡。
- * 挂机（自动喝药、打怪、捡物、还手、自动技能、持续施法，#1483 起在客户端算）每帧接在亲手的意图后面推进（mir.auto.Pilot），
- * 亲手在做事时让着亲手的；页面在前台才跑。
+ * 挂机（自动喝药、打怪、捡物、还手、自动技能、持续施法，#1483 起在客户端算）每帧先于亲手的意图推进（mir.auto.Pilot）：
+ * 喝药、血少随机、自动技能排在亲手的一刀、一步前面（#1489，和 #1483 前服务端 AutoPlay 一样），
+ * 自己打怪、捡东西、走动让着亲手的；页面在前台才跑。
  */
 final class Controller(client: GameClient):
   import Controller.*
@@ -250,6 +251,13 @@ final class Controller(client: GameClient):
 
   def update(): Unit = client.self.filter(!_.dead).foreach { me =>
     val now = client.serverNow
+    autopilot(me, now)
+    // 挂机这一帧放了技能，动作节奏就占上了，下面亲手的出手、迈步要等它做完；self 可能变了，取最新的
+    client.self.filter(!_.dead).foreach(byHand(_, now))
+  }
+
+  /** 亲手的意图推进一步：出手、迈步前都看动作节奏（client.walk 自己看）。 */
+  private def byHand(me: ActorView, now: Millis): Unit =
     intent match
       case Intent.Idle             => ()
       case Intent.Stick(dir, run)  => client.walk(dir, run): Unit
@@ -291,12 +299,10 @@ final class Controller(client: GameClient):
           case Travel.Step.Next(rest, toward) =>
             intent = Intent.GoTo(rest)
             approach(me.cell, toward, adjacent = false)
-    autopilot(me, now)
-  }
 
   /**
-   * 挂机走一步（#1483）：亲手在做事（走、对话、挖矿、亲手打）时挂机放下手上的事、1 秒内不自动走动，
-   * 只喝药、放自动技能；闲着才自己打怪、捡东西、随机。
+   * 挂机走一步（#1483），在亲手的意图之前（#1489）：亲手在做事（走、对话、挖矿、亲手打）时挂机放下手上的事、
+   * 1 秒内不自动走动，只喝药、放自动技能（放了就先放它，亲手的等下一个动作）；闲着才自己打怪、捡东西、随机。
    */
   private def autopilot(me: ActorView, now: Millis): Unit =
     val hand = intent match
@@ -304,12 +310,9 @@ final class Controller(client: GameClient):
       case Intent.Fight(t)  => Hand.Busy(Some(t))
       case _                => Hand.Busy(None)
     if hand != Hand.Free then client.pilot = client.pilot.handMoved(now)
-    // 这一帧亲手已经出过手、迈过步，self 和节奏都变了，取最新的
-    client.self.filter(!_.dead).foreach { fresh =>
-      val (next, orders) = Pilot.step(ClientSight(client, fresh, now), client.pilot, hand)
-      client.pilot = next
-      orders.foreach(perform)
-    }
+    val (next, orders) = Pilot.step(ClientSight(client, me, now), client.pilot, hand)
+    client.pilot = next
+    orders.foreach(perform)
 
   /** 照挂机的指令发（和手动操作同一条指令） */
   private def perform(o: Order): Unit = o match

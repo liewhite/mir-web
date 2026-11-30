@@ -255,6 +255,41 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.run(4000)
         val fired = r.sent.exists { case GameCmd.Cast(id, _, _, true) => id == SkillId(26); case _ => false }
         assertTrue(fired, m.hp < 100_000, p.settings.autoFireSword)
+      },
+      test("自动技能排在亲手动作前面（#1489）：按住攻击打怪、一直走时，宝宝不满照样补召唤，补完接着打") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(17), charm = true)
+        r.settings(_.copy(autoSummonSkeleton = true, autoHunt = false))
+        val m = r.sturdy(Cell(31, 30))
+        r.run(100)
+        r.client.locked = Some(m.id)
+        r.ctl.attack()
+        r.run(5000)
+        val fighting = r.ctl.intent == Intent.Fight(m.id)
+        val summoned = p.pets.size
+        def strikes  = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        val before   = strikes
+        r.run(2000)
+        val struck = strikes > before
+        // 宝宝都收掉，摇杆一直走着也照补
+        p.pets.flatMap(r.w.actor).collect { case pet: Monster => pet }.foreach(r.w.vitals.killWithoutReward)
+        r.ctl.stick(Dir.Left, run = false)
+        r.run(8000)
+        val alive = p.pets.flatMap(r.w.actor).count(!_.dead)
+        assertTrue(fighting, summoned == SpellRules.SummonsEach, struck, alive == SpellRules.SummonsEach, p.cell.x < 30)
+      },
+      test("自动技能被服务端忙丢掉（没回音）马上重试，不白等 3 秒（#1489）") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(31))
+        // 服务端还忙着一秒：客户端以为空了发出魔法盾，服务端静默丢掉
+        p.busyFor(r.w.now, 1000)
+        r.settings(_.copy(autoMagicShield = true))
+        r.run(1000)
+        val dropped = !p.statuses.has(StatusKind.Shield) &&
+          r.sent.exists { case GameCmd.Cast(id, _, _, true) => id == SkillId(31); case _ => false }
+        // 以前要等 CastRetryMs（3 秒）才再试，现在等不到回音（EchoMs 1.5 秒）就重试
+        val took = r.until(4000)(p.statuses.has(StatusKind.Shield))
+        assertTrue(dropped, p.statuses.has(StatusKind.Shield), took < 1500)
       }
     ),
     suite("自动打怪、捡物、随机")(
