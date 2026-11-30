@@ -95,7 +95,13 @@ object RulesGoldenSpec extends ZIOSpecDefault:
 
   /** TS 版的全局倍率（公式对照用；本服现在的在数值表里，可以不同） */
   private lazy val tsRates = mir.tuning.Tables.builtin.rates.copy(
-    exp = golden.rates.exp, drop = golden.rates.drop, maxDropsPerKill = golden.rates.maxDropsPerKill, skillTrain = golden.rates.skillTrain)
+    exp = golden.rates.exp, drop = golden.rates.drop, maxDropsPerKill = golden.rates.maxDropsPerKill, skillTrain = golden.rates.skillTrain,
+    highEquipLevel = golden.rates.highEquipLevel)
+
+  /** TS 版的档位规则（爆率对照用：只有 boss 高级装备保底；boss 名单和本服现在的 monster-ranks.tsv 共用） */
+  private def tsTier(r: MonsterRank): mir.tuning.TierRule = r match
+    case MonsterRank.Boss => mir.tuning.TierRule.Plain.copy(highEquipFloor = Some(golden.rates.bossHighEquipMin))
+    case _                => mir.tuning.TierRule.Plain
 
   /** TS 版的职业倍率（只有战士的攻防魔防和攻速；本服现在的在 jobs.tsv） */
   private def tsJob(j: Job): mir.tuning.JobBonus = j match
@@ -103,14 +109,8 @@ object RulesGoldenSpec extends ZIOSpecDefault:
     case _           => mir.tuning.JobBonus.Plain
 
   def spec = suite("规则与 TS 版一致")(
-    // 经验、爆率、每只最多掉几件、熟练度、战士加成 #1452 起在数值表 tables/，可以不跟 TS 版一样；这里只比还在代码里的，
-    // 公式对照（熟练度、爆率、人物属性）喂 TS 版的倍率算
-    test("倍率（rates.ts）：还在代码里的那几个") {
-      assertTrue(
-        golden.rates.bossHighEquipMin == Rates.bossHighEquipMin,
-        golden.rates.highEquipLevel == Rates.highEquipLevel
-      )
-    },
+    // 经验、爆率、每只最多掉几件、熟练度、战士加成、boss 保底和高级装备等级 #1452 起在数值表 tables/，可以不跟 TS 版一样；
+    // 公式对照（熟练度、爆率、人物属性、是否高级装备）喂 TS 版的倍率算
     test("技能各级熟练度是原表的 1/skillTrain（向上取整、至少 1）") {
       val fire = catalog.data.skills.find(_.name == "火球术").get
       val bad  = for
@@ -137,7 +137,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
           Option.when(tsKind(ItemKind.of(d)) != c.kind)(s"${c.name} 用途"),
           Option.when(ItemEffects.of(d) != c.effects)(s"${c.name} 加成"),
           Option.when(tsRequirement(Requirement.of(d)) != c.requirement)(s"${c.name} 要求"),
-          Option.when(Rates.isHighEquip(d) != c.highEquip)(s"${c.name} 高级装备")
+          Option.when(Rates.isHighEquip(d, tsRates) != c.highEquip)(s"${c.name} 高级装备")
         ).flatten
       }
       assertTrue(golden.items.size == catalog.data.items.size, diffs.isEmpty)
@@ -156,7 +156,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
       val want = golden.drops.groupBy(_.monster).view.mapValues(_.collect { case c if keep(c.item) => (c.item, c.chance) }).toMap
       val got = catalog.data.drops.map { (m, rs) =>
         m -> rs.collect { case d if d.isGold || keep(d.item) =>
-          (d.item, Rates.dropChance(Rates.rankOf(m), d, if d.isGold then None else catalog.item(d.item), tsRates))
+          (d.item, Rates.dropChance(tsTier(Rates.rankOf(m)), d, if d.isGold then None else catalog.item(d.item), tsRates))
         }
       }
       val diffs = (want.keySet ++ got.keySet).filter(m => want.getOrElse(m, Nil) != got.getOrElse(m, Nil))

@@ -232,7 +232,7 @@ object RulesSpec extends ZIOSpecDefault:
       },
       test("boss 和精英怪刷新最长 30 分钟，表里更快的点和别的怪照表（#1471）") {
         def m(n: String) = MonsterName(n)
-        val capped = catalog.data.spawns.filter(s => Respawn.caps.contains(s.monster)).map(s => Respawn.minutes(s.monster, s.minutes))
+        val capped = catalog.data.spawns.filter(s => Rates.rankOf(s.monster) != MonsterRank.Common).map(s => Respawn.minutes(s.monster, s.minutes))
         assertTrue(
           Respawn.minutes(m("赤月恶魔"), 360) == 30,
           Respawn.minutes(m("祖玛教主"), 180) == 30,
@@ -240,10 +240,7 @@ object RulesSpec extends ZIOSpecDefault:
           Respawn.minutes(m("沃玛战将"), 3) == 3,   // 本来更快的点不动
           Respawn.minutes(m("楔蛾"), 8) == 8,
           Respawn.minutes(m("祖玛卫士3"), 360) == 360, // 不在表里
-          capped.max == 30,
-          Rates.bosses.forall(Respawn.caps.contains),
-          // 名单里的名字都是数据表里有的怪
-          Respawn.caps.keySet.forall(n => catalog.monster(n).isDefined)
+          capped.max == 30
         )
       },
       test("爆率按刷新变快的比例降：boss 按原先封顶 120 分钟算，精英按刷怪表算，快的点不变（#1471）") {

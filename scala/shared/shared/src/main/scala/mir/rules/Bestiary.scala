@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.core.{Cell, Exp, MapId, MonsterName}
 import mir.data.{Catalog, ItemDef, MapDef, MonsterDef, SpawnDef, Span}
-import mir.model.GearTier
+import mir.model.{GearTier, MonsterRank}
 
 /**
  * 怪物图鉴（#1384，用户 11-27 定）：沃玛寺庙及更高级地图里的每种怪，身板、刷在哪、多久刷、掉什么装备和书。

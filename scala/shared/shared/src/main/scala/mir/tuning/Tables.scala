@@ -10,11 +10,20 @@ import scala.collection.mutable.ListBuffer
  * 换的时候先整份解码、校验，有一处不对就整份不要、接着用旧的。客户端登录时从服务端拿同一份原文（ServerMsg.Tables），说明和面板跟着变。
  * 加一张表：写一个解码器（照 GlobalRates / SpellVsTable / JobTable），在 Tables 里加一个字段、在 FileNames 和 Tables.decode 里接上，tables/ 下放文件。
  */
-final case class Tables(files: Map[String, String], rates: GlobalRates, spellVs: SpellVsTable, jobs: JobTable)
+final case class Tables(
+    files: Map[String, String],
+    rates: GlobalRates,
+    spellVs: SpellVsTable,
+    jobs: JobTable,
+    ranks: MonsterRanks,
+    tiers: TierTable
+):
+  /** 这只怪所在档位的规则 */
+  def tierOf(m: mir.core.MonsterName): TierRule = tiers(ranks(m))
 
 object Tables:
   /** 一份表必须正好是这些文件 */
-  val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File)
+  val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, MonsterRanks.File, TierTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -24,12 +33,15 @@ object Tables:
     val rates   = table(GlobalRates.File, GlobalRates.decode)
     val spellVs = table(SpellVsTable.File, SpellVsTable.decode)
     val jobs    = table(JobTable.File, JobTable.decode)
-    val errs    = extra ++ List(rates, spellVs, jobs).flatMap(_.left.getOrElse(Nil))
+    val ranks   = table(MonsterRanks.File, MonsterRanks.decode)
+    val tiers   = table(TierTable.File, TierTable.decode)
+    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
-    else for r <- rates; s <- spellVs; j <- jobs yield Tables(files, r, s, j)
+    else for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers yield Tables(files, r, s, j, k, t)
 
   /** 和游戏数据对一遍（表里写的技能名、怪名在 game.json 里有）；空表示没问题。 */
-  def check(t: Tables, catalog: Catalog): List[String] = SpellVsTable.check(t.spellVs, catalog)
+  def check(t: Tables, catalog: Catalog): List[String] =
+    SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog)
 
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =

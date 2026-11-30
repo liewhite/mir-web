@@ -42,13 +42,19 @@ REGION_NAMES = {
 # 城市另在这个地区组的最前面再列一次（魔龙城放进「魔龙」组，用户 11-26）
 TOWN_IN_GROUP = {"6": "魔龙"}
 # 传送菜单不到 boss 层（用户 11-25 #1245/#1315）：刷这些怪的图、迷宫、以及只能穿过它们才到得了的更深的图都不列，剩下自己走。
-# boss 名单同 scala Rates.bosses（GameDataSpec 核对传送菜单里没有刷 Rates.bosses 的图，名单不同步会报）。
-BOSSES = {
-    "沃玛教主", "祖玛教主", "千年树妖", "石墓尸王", "牛魔王", "赤月恶魔", "双头金刚", "双头血魔", "黄泉教主", "虹魔教主",
-    "暗之沃玛教主", "暗之牛魔王", "暗之双头金刚", "暗之双头血魔", "暗之黄泉教主", "暗之虹魔教主",
-    "魔龙教主", "暗之魔龙教主", "暗之赤月恶魔",
-    "圣域血魔", "圣域金刚", "圣域修罗", "圣域教主", "圣域魔魂", "圣域牛魔王",
-}
+# boss 名单读本服数值表 tables/monster-ranks.tsv 里档位为 boss 的怪（和服务端同一份；GameDataSpec 核对传送菜单里没有刷 boss 的图）。
+
+
+def ranked_monsters(rank: str) -> set[str]:
+    """数值表 monster-ranks.tsv 里某档位的怪名（# 开头是说明，第一行非说明的是列名）。"""
+    lines = [l.rstrip("\r\n") for l in (ROOT / "tables" / "monster-ranks.tsv").read_text(encoding="utf-8").splitlines()]
+    rows = [l.split("\t") for l in lines if l.strip() and not l.startswith("#")]
+    head = [c.strip() for c in rows[0]]
+    name, tier = head.index("怪名"), head.index("档位")
+    return {r[name].strip() for r in rows[1:] if len(r) > tier and r[tier].strip() == rank}
+
+
+BOSSES = ranked_monsters("boss")
 # 迷宫（一个标题拆成很多张图、靠门互通的）：石墓阵 D716xx、祖玛阁 D506x
 MAZE_TITLES = {"石墓阵", "祖玛阁"}
 # 用户点名的最深一层：祖玛、牛魔到五层，赤月到抉择之地；这些图列，再往里的不列
