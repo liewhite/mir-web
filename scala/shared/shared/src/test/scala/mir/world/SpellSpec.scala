@@ -477,6 +477,22 @@ object SpellSpec extends ZIOSpecDefault:
         s.run(8000)
         assertTrue(stayed, flew, scrolls == 2, p.intent.foe.contains(m.id), p.cell.chebyshev(m.cell) <= 1)
       },
+      test("血少自动随机：血低于设定就飞，不用开自动打怪；隔 3 秒还低再飞；血回上来不飞（#1482）") {
+        val s = sim()
+        val p = caster(s, Job.Warrior, Nil)
+        noRegen(p)
+        (0 until 3).foreach(i => p.bag(i) = Some(ItemInstance(ItemUid(800L + i), ItemName("随机传送卷"), 1, 1)))
+        def scrolls = p.bag.flatten.count(_.name == ItemName("随机传送卷"))
+        p.hp = p.stats.maxHp / 5
+        p.settings = p.settings.copy(fleeHpPercent = 30)
+        s.run(2000)
+        val once = scrolls == 2 && p.cell != Cell(30, 30)
+        s.run(2000)
+        val twice = scrolls == 1
+        p.hp = p.stats.maxHp
+        s.run(5000)
+        assertTrue(once, twice, scrolls == 1)
+      },
       test("自动随机：只剩卷包就先拆开再飞；什么都没有就提示一次、过一会儿再试（#1350）") {
         val s = sim()
         val p = caster(s, Job.Warrior, Nil)

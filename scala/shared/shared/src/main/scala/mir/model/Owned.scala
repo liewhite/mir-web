@@ -81,6 +81,8 @@ final case class CharSettings(
      * 旧存档没有这个字段，取默认 20，原来的阈值留在 autoHpPercent 当红药档。
      */
     rescueHpPercent: Int = 20,
+    /** 血少自动随机（用户 11-30 #1482）：喝完药血还低于这个百分比就用随机传送卷飞走（安全区不飞；默认 0 关闭） */
+    fleeHpPercent: Int = 0,
     /** 蓝量低于这个百分比自动喝蓝（0 关闭） */
     autoMpPercent: Int = 20,
     /** 点一下怪就一直打到它死 */
