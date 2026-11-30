@@ -846,8 +846,8 @@ object ClientSpec extends ZIOSpecDefault:
         // 只管鼠标的行（原版鼠标操作 #1353）触屏上不显示
         case row @ SettingRow.LocalToggle(_, get, set, desktopOnly) =>
           get(set(o0, !get(o0))) != get(o0) && row.shown(s0, touch = false) && row.shown(s0, touch = true) != desktopOnly
-        // 档位滑条（#1301）：开着自动捡、勾了装备才显示，关了总开关或去掉装备就藏起来
-        case row @ SettingRow.GameTier(_) =>
+        // 档位滑条（#1301，#1485 起每个职业一行）：开着自动捡、勾了装备才显示，关了总开关或去掉装备就藏起来
+        case row @ SettingRow.GameTier(_, _) =>
           row.shown(s0, touch = false) && !row.shown(s0.copy(autoPickup = false), touch = false) &&
             !row.shown(s0.copy(pickupKinds = Set(PickupKind.Gold)), touch = false)
       }
@@ -981,7 +981,7 @@ object ClientSpec extends ZIOSpecDefault:
         c.recent.last.isInstanceOf[SessionCmd.Ping] // 连上先补报，再对时
       )
     },
-    test("地上出现达到档位的装备在聊天栏提示一次（#1301）：不分职业，「全部」按沃玛，进图后重新算") {
+    test("地上出现达到档位的装备在聊天栏提示一次（#1301）：按装备所属职业那一行（#1485），「全部」入档的都提示、「不捡」不提示，进图后重新算") {
       var notes = Vector.empty[String]
       val c = GameClient(catalog, ClientEnv(() => 0.0, _ => Future.never, (_, _, _) => ()))
       c.map = Some(map0)
@@ -990,13 +990,20 @@ object ClientSpec extends ZIOSpecDefault:
         def notice(text: String, tone: Tone): Unit = notes :+= text
       def got(m: ServerMsg) = c.receive(LinkEvent.Received(m))
       def drop(id: Int, n: String) = got(ServerMsg.GroundAppear(GroundView(GroundId(id), Cell(12, 34), GroundThing.Item(ItemName(n)))))
-      got(ServerMsg.EnterMap(ActorId(1), MapId("0"), Cell(10, 10), Dir.Down, Millis(0)))
-      got(ServerMsg.Settings(CharSettings(pickupTier = PickupFloor.All)))
+      def enter() =
+        got(ServerMsg.EnterMap(ActorId(1), MapId("0"), Cell(10, 10), Dir.Down, Millis(0)))
+        got(ServerMsg.Appear(ActorView(ActorId(1), Look.Human("我", Job.Taoist, Sex.Male, 0, None, None), Cell(10, 10), Dir.Down,
+          Hp(1), Hp(1), ActionView(ActKind.Stand, Millis(0), 0), false)))
+      // 道士看战士的装备（炼狱沃玛、裁决之杖祖玛都归战士）走战士那一行
+      enter()
+      got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.All, taoist = PickupFloor.Ultimate))))
       drop(1, "铁剑"); drop(2, "炼狱"); drop(2, "炼狱")
-      got(ServerMsg.Settings(CharSettings(pickupTier = PickupFloor.Zuma)))
+      got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.Zuma, taoist = PickupFloor.All))))
       drop(3, "炼狱"); drop(4, "裁决之杖")
-      got(ServerMsg.EnterMap(ActorId(1), MapId("0"), Cell(10, 10), Dir.Down, Millis(0)))
+      enter()
       drop(4, "裁决之杖")
+      got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.Off, taoist = PickupFloor.All))))
+      drop(5, "屠龙")
       assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)"))
     },
     test("boss 进入视野在聊天栏红字提示一次（#1323）：写方向和坐标，宝宝、普通怪、死的不提示，进图后重新算，地图没下完不提示") {

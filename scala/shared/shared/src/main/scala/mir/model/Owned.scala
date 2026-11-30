@@ -70,11 +70,12 @@ final case class CharSettings(
     /** 自动捡哪几类（#1178；存档里没有这个字段时全捡） */
     pickupKinds: Set[PickupKind] = PickupKind.values.toSet,
     /**
-     * 自动捡装备的最低档位（#1301，设置里的滑条；用户定默认赤月）：只捡这一档及以上的装备（档位见 mir.rules.GearTiers），
-     * 别的种类不受影响。也是「出现好装备」聊天提示的门槛（「全部」时按沃玛提示）。
-     * 存档里没有这个字段的是 #1301 之前的旧存档，读的时候一次性升级，见 CharSettings.legacy。
+     * 自动捡装备的最低档位，按装备归哪个职业各一挡（#1485，用户 11-30 定做成「职业 × 档位」矩阵；#1301 起是不分职业的一条滑条，
+     * 默认赤月）：只捡这一档及以上的装备（档位、装备归哪个职业见 mir.rules.GearTiers），别的种类不受影响。
+     * 也是「出现好装备」聊天提示的门槛。
+     * 旧存档的单条滑条（pickupTier）只能在知道职业时升级，见 CharacterData 的解码；#1301 之前连它都没有的见 CharSettings.legacy。
      */
-    pickupTier: PickupFloor = PickupFloor.Redmoon,
+    pickupTiers: PickupTiers = PickupTiers(),
     /** 血量低于这个百分比自动喝普通红药（金创药，慢慢回；0 关闭）。#1482 起只喝普通药，太阳水类归下面的救急档 */
     autoHpPercent: Int = 40,
     /**
@@ -135,16 +136,29 @@ object CharSettings:
    * 档位拉到赤月，玩家自己能关）：打开自动捡总开关、勾上「装备」，档位取默认的赤月。存回去就带上字段，不会再升。
    */
   def legacy(s: CharSettings): CharSettings =
-    s.copy(autoPickup = true, pickupKinds = s.pickupKinds + PickupKind.Equip, pickupTier = PickupFloor.Redmoon)
+    s.copy(autoPickup = true, pickupKinds = s.pickupKinds + PickupKind.Equip, pickupTiers = PickupTiers())
 
-  private val TierField = "pickupTier"
+  /** #1301–#1485 的旧存档里不分职业的那条档位滑条（字段名），升级见 [[upgradeTier]] */
+  val OldTierField = "pickupTier"
+  private val TiersField = "pickupTiers"
 
   given JsonCodec[CharSettings] = JsonCodec(
     derived.encoder,
     JsonDecoder[Json.Obj].mapOrFail { o =>
-      derived.decoder.fromJsonAST(o).map(s => if o.contains(TierField) then s else legacy(s))
+      derived.decoder.fromJsonAST(o).map(s => if o.contains(TiersField) || o.contains(OldTierField) then s else legacy(s))
     }
   )
+
+  /**
+   * #1485 之前的存档（设置里只有一条不分职业的 pickupTier、没有 pickupTiers）读进来时的一次性升级（用户 11-30 定）：
+   * 原来的档位用在角色本职业那一行，另外两个职业取默认的赤月及以上。要知道职业，所以由 CharacterData 的解码调；存回去就是新字段。
+   */
+  def upgradeTier(settings: Json.Obj, job: Job): Either[String, Option[PickupTiers]] =
+    if settings.contains(TiersField) then Right(None)
+    else
+      settings.get(OldTierField) match
+        case Some(old) => old.as[PickupFloor].map(f => Some(PickupTiers().updated(job, f)))
+        case None      => Right(None)
 
 /**
  * 角色的社交偏好（#1220 起）：归服务端的 mir.social 管（跨地图），进存档但世界不碰它——
@@ -191,16 +205,42 @@ enum GearTier(val label: String):
   def atLeast(floor: GearTier): Boolean = ordinal >= floor.ordinal
 
 /**
- * 自动捡装备滑条的一挡（#1301）：最左「全部」，往右沃玛、祖玛、赤月、雷霆、终极（该档及以上）。
- * 名字进存档（CharSettings.pickupTier），改名要兼顾旧存档。
+ * 自动捡装备滑条的一挡（#1301）：最左「全部」，往右沃玛、祖玛、赤月、雷霆、终极（该档及以上），最右「不捡」（#1485：
+ * 改成按职业分行后，想照旧不捡别的职业装备的选它）。名字进存档（CharSettings.pickupTiers），改名要兼顾旧存档。
  */
-enum PickupFloor(val label: String, val tier: Option[GearTier]):
-  case All     extends PickupFloor("全部", None)
-  case Woma    extends PickupFloor(GearTier.Woma.label, Some(GearTier.Woma))
-  case Zuma    extends PickupFloor(GearTier.Zuma.label, Some(GearTier.Zuma))
-  case Redmoon extends PickupFloor(GearTier.Redmoon.label, Some(GearTier.Redmoon))
-  case Thunder extends PickupFloor(GearTier.Thunder.label, Some(GearTier.Thunder))
-  case Ultimate extends PickupFloor(GearTier.Ultimate.label, Some(GearTier.Ultimate))
+enum PickupFloor(val label: String, gate: Option[GearTier] => Boolean):
+  case All      extends PickupFloor("全部", _ => true)
+  case Woma     extends PickupFloor(GearTier.Woma.label, _.exists(_.atLeast(GearTier.Woma)))
+  case Zuma     extends PickupFloor(GearTier.Zuma.label, _.exists(_.atLeast(GearTier.Zuma)))
+  case Redmoon  extends PickupFloor(GearTier.Redmoon.label, _.exists(_.atLeast(GearTier.Redmoon)))
+  case Thunder  extends PickupFloor(GearTier.Thunder.label, _.exists(_.atLeast(GearTier.Thunder)))
+  case Ultimate extends PickupFloor(GearTier.Ultimate.label, _.exists(_.atLeast(GearTier.Ultimate)))
+  case Off      extends PickupFloor("不捡", _ => false)
+
+  /** 档位为 tier（不入档为 None）的装备过不过这一挡 */
+  def admits(tier: Option[GearTier]): Boolean = gate(tier)
 
 object PickupFloor:
   given JsonCodec[PickupFloor] = EnumCodec.byName(values, _.toString)
+
+/** 自动捡装备的「职业 × 档位」矩阵（#1485）：装备归哪个职业就看哪一行（不分职业的装备看自己职业那行，见 mir.rules.GearTiers.floorFor）。 */
+final case class PickupTiers(
+    warrior: PickupFloor = PickupFloor.Redmoon,
+    wizard: PickupFloor = PickupFloor.Redmoon,
+    taoist: PickupFloor = PickupFloor.Redmoon
+):
+  def apply(job: Job): PickupFloor = job match
+    case Job.Warrior => warrior
+    case Job.Wizard  => wizard
+    case Job.Taoist  => taoist
+
+  def updated(job: Job, f: PickupFloor): PickupTiers = job match
+    case Job.Warrior => copy(warrior = f)
+    case Job.Wizard  => copy(wizard = f)
+    case Job.Taoist  => copy(taoist = f)
+
+object PickupTiers:
+  given JsonCodec[PickupTiers] = DeriveJsonCodec.gen
+
+  /** 三个职业都是同一挡 */
+  def uniform(f: PickupFloor): PickupTiers = PickupTiers(f, f, f)

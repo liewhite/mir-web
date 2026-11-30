@@ -418,7 +418,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
       test("只捡设置里勾了的种类（#1178），总开关关了什么都不捡") {
         val r = Rig()
         val p = r.join()
-        r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Equip), pickupTier = PickupFloor.All))
+        r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Equip), pickupTiers = PickupTiers.uniform(PickupFloor.All)))
         r.drop("铁剑", Cell(32, 30))
         r.drop("金创药(小量)", Cell(28, 30))
         r.w.dropAt(Cell(30, 33), Loot.Coins(Gold(77)))
@@ -434,11 +434,12 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val gotGold = p.gold == g0 + Gold(77) && r.w.groundItems.map(_.loot).toList.collect { case Loot.Item(it) => it.name } == List(ItemName("金创药(小量)"))
         assertTrue(swords >= 1, onlySword, masterOff, gotGold)
       },
-      test("装备按档位：只捡该档及以上、跳过别的职业的，药品不受影响；「全部」都捡（#1301、#1355）") {
+      test("装备按档位：只捡该档及以上，别的职业那行设「不捡」就跳过，药品不受影响；「全部」都捡（#1301、#1355、#1485）") {
         val r = Rig()
         // 法师：铁剑、炼狱没有魔法，不算比身上强，只看档位
         val p = r.join(Job.Wizard)
-        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Zuma))
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet,
+          pickupTiers = PickupTiers(warrior = PickupFloor.Off, wizard = PickupFloor.Zuma)))
         r.drop("铁剑", Cell(32, 30))
         r.drop("炼狱", Cell(28, 30))
         r.drop("阎罗手套", Cell(30, 32)) // 祖玛档、谁都能用
@@ -446,15 +447,16 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.drop("金创药(小量)", Cell(31, 31))
         r.run(8000)
         val zuma = List(has(p, "阎罗手套"), !has(p, "屠龙"), has(p, "金创药(小量)"), !has(p, "炼狱"))
-        r.settings(_.copy(pickupTier = PickupFloor.All))
+        r.settings(_.copy(pickupTiers = PickupTiers.uniform(PickupFloor.All)))
         r.run(8000)
         val all = List(has(p, "炼狱"), has(p, "屠龙"), r.w.groundItems.isEmpty)
         assertTrue(zuma == List.fill(4)(true), all == List.fill(3)(true))
       },
-      test("按档位时跳过别的职业的装备：道士不捡战神盔甲/恶魔长袍/生命项链，照捡本职业和通用的（#1355）") {
+      test("别的职业那行设「不捡」：道士不捡战神盔甲/恶魔长袍/生命项链，照捡本职业和通用的（#1355、#1485）") {
         val r = Rig()
         val p = r.join(Job.Taoist)
-        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Woma))
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet,
+          pickupTiers = PickupTiers(PickupFloor.Off, PickupFloor.Off, PickupFloor.Woma)))
         val others = List("战神盔甲(男)", "恶魔长袍(男)", "生命项链")
         val mine   = List("幽灵战衣(男)", "天珠项链", "银蛇", "幽灵手套", "凤天魔甲")
         (others ++ mine).zipWithIndex.foreach((n, i) => r.drop(n, Cell(27 + i % 4 * 2, 28 + i / 4 * 2)))
@@ -462,11 +464,22 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val names = p.bag.flatten.map(_.name.value).toSet
         assertTrue(mine.forall(names), !others.exists(names), r.w.groundItems.size == others.size)
       },
+      test("按职业分行（#1485）：道士本职业设沃玛、别的职业默认赤月：各按所属职业那行捡，通用的按本职业那行") {
+        val r = Rig()
+        val p = r.join(Job.Taoist)
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTiers = PickupTiers().updated(Job.Taoist, PickupFloor.Woma)))
+        val picked = List("屠龙", "嗜魂法杖", "银蛇", "幽灵手套") // 战士赤月、法师赤月、道士沃玛、通用沃玛
+        val left   = List("炼狱", "骨玉权杖", "战神盔甲(男)")     // 战士沃玛、法师祖玛、战士祖玛：没到赤月
+        (picked ++ left).zipWithIndex.foreach((n, i) => r.drop(n, Cell(27 + i % 4 * 2, 28 + i / 4 * 2)))
+        r.run(15000)
+        val names = p.bag.flatten.map(_.name.value).toSet
+        assertTrue(picked.forall(names), !left.exists(names), r.w.groundItems.size == left.size)
+      },
       test("比身上强的装备不管档位都自动捡（#1301，用户定）") {
         val r = Rig()
         val p = r.join() // 战士，换上木剑（新人自带铁剑，#1310）
         r.w.newItem(ItemName("木剑")).foreach(p.worn(EquipSlot.Weapon) = _)
-        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Redmoon))
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTiers = PickupTiers.uniform(PickupFloor.Redmoon)))
         r.drop("铁剑", Cell(32, 30))
         r.drop("魔法长袍(男)", Cell(28, 30))
         r.run(8000)
