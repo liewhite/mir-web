@@ -12,8 +12,11 @@ enum AdminCmd:
   case Announce(text: String)
   /** 列出各 boss 刷怪点现在活着还是几点刷（#1277） */
   case Bosses()
-  /** 不重启换数值表（#1452）：读服务器上 dir 目录里的 *.tsv，整份校验过了才换上并发给全部连接，不过就照旧 */
-  case ReloadTables(dir: String)
+  /**
+   * 不重启换数值表（#1452）：命令行读好目录里的 *.tsv（文件名 → 原文）带过来，整份校验过了才换上并发给全部连接，不过就照旧。
+   * 带原文而不是目录：游戏线程晚了才执行时，换上的仍是命令行当时读到的那份（审查发现的竞态）。source 只用来写日志。
+   */
+  case ReloadTables(source: String, files: Map[String, String])
 
 object AdminCmd:
   given JsonCodec[AdminCmd] = DeriveJsonCodec.gen

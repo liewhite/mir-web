@@ -272,8 +272,8 @@ final class GameServer(
       AdminReply.Done(s"已$sent")
     case AdminCmd.Bosses() =>
       AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), clock()))
-    case AdminCmd.ReloadTables(dir) =>
-      TableFiles.load(java.nio.file.Paths.get(dir), catalog) match
+    case AdminCmd.ReloadTables(dir, files) =>
+      mir.tuning.Tables.load(files, catalog) match
         case Left(errs) => AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")
         case Right(t) =>
           val before  = Tuning.current.files

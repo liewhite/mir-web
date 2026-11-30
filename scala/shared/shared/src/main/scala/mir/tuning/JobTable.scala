@@ -44,4 +44,6 @@ object JobTable:
         case Some(job) =>
           Some(job -> JobBonus(cell(row, BodyCol, 10, 1000, 100), cell(row, SpellCol, 10, 1000, 100), cell(row, SpeedCol, 0, 15, 0)))
     }
+    // 每个职业都要写一行（少一行就整份不要，免得删错一行战士变回原版；不加成就留空格子）
+    Job.values.filterNot(rows.map(_._1).contains).foreach(j => r.fail(s"$File：缺职业 ${j.label}（不加成也要写一行、格子留空）"))
     r.result(JobTable(rows.toMap))

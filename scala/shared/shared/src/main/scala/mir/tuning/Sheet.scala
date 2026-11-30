@@ -19,9 +19,18 @@ object Sheet:
     /** 某列的格子（去掉首尾空白；没有这一列或空格子为 ""） */
     def apply(column: String): String = cells.getOrElse(column, "")
 
+  /** 整数只认半角 ASCII 数字、不带前导 0 和正号（「01」「１」「+1」都不认，免得和「1」当成两行、查重放过） */
+  private val IntText = "-?(0|[1-9][0-9]{0,17})".r
+  /** 小数：同上再允许小数点后几位（不认 1e2、10d、十六进制） */
+  private val DecimalText = "-?(0|[1-9][0-9]{0,17})(\\.[0-9]{1,9})?".r
+
+  /** 严格的整数格子（所有读整数的地方都用它） */
+  def intText(raw: String): Option[Long] = Option.when(IntText.matches(raw))(raw.toLong)
+
   def parse(file: String, text: String): Either[List[String], Sheet] =
-    val lines = text.split("\n", -1).toVector.zipWithIndex.map((l, i) => (i + 1, l.stripSuffix("\r")))
-    val body  = lines.filterNot((_, l) => l.trim.isEmpty || l.startsWith("#"))
+    val lines = text.stripPrefix("\uFEFF").split("\n", -1).toVector.zipWithIndex.map((l, i) => (i + 1, l.stripSuffix("\r")))
+    val body  = lines.filterNot((_, l) => l.trim.isEmpty || l.trim.startsWith("#"))
+    val ctrl  = lines.collect { case (n, l) if l.exists(c => c.isControl && c != '\t') => s"$file 第 $n 行：有看不见的控制字符（只许制表符分格）" }
     body.headOption match
       case None => Left(List(s"$file：没有列名行"))
       case Some((_, head)) =>
@@ -35,21 +44,21 @@ object Sheet:
           Either.cond(cells.size <= columns.size, Row(n, columns.zip(cells).toMap), s"$file 第 $n 行：有 ${cells.size} 格，列名只有 ${columns.size} 列")
         }
         val rowErrs = parsed.collect { case Left(e) => e }
-        val errs    = colErrs ++ rowErrs
+        val errs    = ctrl.toList ++ colErrs ++ rowErrs
         if errs.nonEmpty then Left(errs) else Right(Sheet(file, columns, parsed.collect { case Right(r) => r }))
 
   /** 读一个格子的整数，范围 [lo, hi]；出错时说清哪个文件第几行哪一列。 */
   def int(row: Row, file: String, column: String, lo: Long, hi: Long): Either[String, Long] =
     val raw = row(column)
-    raw.toLongOption match
-      case None                         => Left(s"$file 第 ${row.line} 行「$column」：「$raw」不是整数")
+    intText(raw) match
+      case None                         => Left(s"$file 第 ${row.line} 行「$column」：「$raw」不是整数（半角数字，不带前导 0）")
       case Some(v) if v < lo || v > hi  => Left(s"$file 第 ${row.line} 行「$column」：$v 超出允许范围 $lo～$hi")
       case Some(v)                      => Right(v)
 
   /** 读一个格子的小数，范围 [lo, hi]。 */
   def decimal(row: Row, file: String, column: String, lo: Double, hi: Double): Either[String, Double] =
     val raw = row(column)
-    raw.toDoubleOption.filterNot(_.isNaN) match
+    Option.when(DecimalText.matches(raw))(raw.toDouble) match
       case None                         => Left(s"$file 第 ${row.line} 行「$column」：「$raw」不是数")
       case Some(v) if v < lo || v > hi  => Left(s"$file 第 ${row.line} 行「$column」：$v 超出允许范围 $lo～$hi")
       case Some(v)                      => Right(v)
@@ -67,7 +76,7 @@ object Sheet:
    */
   private[tuning] def ladder[A](s: Sheet, file: String, column: String, from: Int, upTo: Int, r: Reader)(cell: Row => A): Vector[A] =
     val keyed = s.rows.flatMap { row =>
-      row(column).toIntOption.filter(k => k >= from && k <= upTo) match
+      intText(row(column)).map(_.toInt).filter(k => k >= from && k <= upTo) match
         case None =>
           r.fail(s"$file 第 ${row.line} 行：「$column」是「${row(column)}」，要是 $from～$upTo 的整数")
           None

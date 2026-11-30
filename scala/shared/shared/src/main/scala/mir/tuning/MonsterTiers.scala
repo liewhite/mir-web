@@ -24,7 +24,7 @@ final case class TierRule(
   /** 刷怪点的爆率系数：实际间隔 ÷ 定爆率时的间隔（都没封顶时为 1） */
   def dropScale(tableMinutes: Int): Double =
     val tuned = tunedCapMinutes.fold(tableMinutes)(math.min(tableMinutes, _))
-    math.max(1, respawnMinutes(tableMinutes)).toDouble / math.max(1, tuned)
+    math.min(1.0, math.max(1, respawnMinutes(tableMinutes)).toDouble / math.max(1, tuned)) // 只打折，解码也挡了放大
 
   /** 平时的走路间隔（毫秒） */
   def walkMs(tableMs: Int): Int = walkMsMax.fold(tableMs)(math.min(tableMs, _))
@@ -63,7 +63,16 @@ object TierTable:
           None
         case Some(rank) =>
           val floor = Option.when(row(FloorCol).nonEmpty)(r.take(Sheet.decimal(row, File, FloorCol, 0, 100), 0.0) / 100)
-          Some(rank -> TierRule(int(row, RespawnCol, 1, 1440), int(row, TunedCol, 1, 1440), int(row, WalkCol, 50, 5000), floor))
+          val respawn = int(row, RespawnCol, 1, 1440)
+          val tuned   = int(row, TunedCol, 1, 1440)
+          // 爆率系数 = 实际间隔 ÷ 定爆率时的间隔，只许打折（≤ 1）：写了定爆率间隔就必须有不小于它的……反过来说，刷新上限不能比它大
+          tuned.foreach { t =>
+            respawn match
+              case None => r.fail(s"$File 第 ${row.line} 行：写了「$TunedCol」就要写「$RespawnCol」（否则刷得慢的点爆率会被放大）")
+              case Some(c) if c > t => r.fail(s"$File 第 ${row.line} 行：「$RespawnCol」$c 不能比「$TunedCol」$t 大（爆率会被放大 ${c.toDouble / t} 倍）")
+              case _ => ()
+          }
+          Some(rank -> TierRule(respawn, tuned, int(row, WalkCol, 50, 5000), floor))
     }.toMap
     // 每档都要写（少一行就整份不要，免得删错一行 boss 变回原版）
     MonsterRank.values.filterNot(rules.contains).foreach(k => r.fail(s"$File：缺档位 ${k.label}（照原版也要写一行、格子留空）"))

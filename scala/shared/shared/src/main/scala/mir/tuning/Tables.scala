@@ -56,7 +56,20 @@ object Tables:
 
   /** 和游戏数据对一遍（表里写的技能名、怪名、装备名在 game.json 里有）；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
-    SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog) ++ GearTierTable.check(t.gearTiers, catalog)
+    SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++
+      teleportBosses(t, catalog)
+
+  /**
+   * 传送菜单不传 boss 层（用户 11-25 #1315）：菜单是生成游戏数据时按当时的 boss 名单（内置表）挑的，热换表改不了它。
+   * 所以比内置表新加的 boss 不许刷在传送菜单的野外图上，否则要重新生成游戏数据、发版。
+   */
+  private def teleportBosses(t: Tables, catalog: Catalog): List[String] =
+    val menuMaps = catalog.data.teleports.filter(_.group != "城市").map(_.map).toSet
+    val oldBoss  = builtin.ranks.named(mir.model.MonsterRank.Boss)
+    catalog.data.spawns.collect {
+      case s if menuMaps(s.map) && t.ranks(s.monster) == mir.model.MonsterRank.Boss && !oldBoss(s.monster) =>
+        s"${MonsterRanks.File}：新加的 boss「${s.monster.value}」刷在传送菜单能到的图 ${s.map.value}，热换表改不了传送菜单，要重新生成游戏数据并发版"
+    }.distinct.sorted
 
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =
@@ -74,8 +87,22 @@ object Tables:
  */
 object Tuning:
   @volatile private var now: Tables = Tables.builtin
-  def current: Tables = now
+  /** 只在一个线程里临时用的表（测试用 withTables；线上从不设，读的总是 now） */
+  private val local = new ThreadLocal[Tables]
+  def current: Tables =
+    val l = local.get()
+    if l ne null then l else now
   def install(t: Tables): Unit = now = t
+
+  /**
+   * 只在当前线程、body 执行期间换成 t，结束（含抛异常）后复原（#1452 审查：测试直接 install 全局表，会让并行跑的别的测试读到改过的表）。
+   * body 里的规则调用要在同一个线程上同步跑完。
+   */
+  def withTables[A](t: Tables)(body: => A): A =
+    val prev = local.get()
+    local.set(t)
+    try body
+    finally local.set(prev)
 
 /** 百分比：v × pct%，四舍五入（和原来代码里的 floor(v × 倍数 + 0.5) 一样，但用整数算，没有小数尾差）；100% 原样。 */
 object Percent:

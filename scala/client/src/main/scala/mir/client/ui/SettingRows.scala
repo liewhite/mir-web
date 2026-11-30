@@ -43,8 +43,8 @@ object SettingRow:
   val PercentStep = 5
   val PercentMax  = 95
 
-  /** 设置窗的分页：通用、画面声音各一页，职业自动技能各一页 */
-  val tabs: List[(SettingTab, List[SettingRow])] = List(
+  /** 设置窗的分页：通用、画面声音各一页，职业自动技能各一页（每次现算：文字里有数值表里的数，换表后跟着变，#1452） */
+  def tabs: List[(SettingTab, List[SettingRow])] = List(
     SettingTab.General -> List(
       LocalToggle(
         "原版鼠标操作（左键走、右键跑、点怪打，F1-F8 技能放向鼠标；关掉换回摇杆、攻击键、技能环）",

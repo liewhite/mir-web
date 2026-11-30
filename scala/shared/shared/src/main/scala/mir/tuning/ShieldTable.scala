@@ -20,16 +20,9 @@ object ShieldTable:
     val r = Reader()
     if s.dataColumns != Columns then
       r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
-    s.rows.groupBy(_(LevelCol)).collect { case (k, rows) if rows.size > 1 => r.fail(s"$File：技能等级 $k 写了 ${rows.size} 行（第 ${rows.map(_.line).mkString("、")} 行）") }
-    val rows = s.rows.flatMap { row =>
-      row(LevelCol).toIntOption.filter(Levels.contains) match
-        case None =>
-          r.fail(s"$File 第 ${row.line} 行：技能等级「${row(LevelCol)}」要是 ${Levels.head}～${Levels.last}")
-          None
-        case Some(l) =>
-          val absorb = r.take(Sheet.int(row, File, AbsorbCol, 0, 100), 0L).toInt
-          val cap    = r.take(Sheet.int(row, File, CapCol, 1, 1_000_000), 1L).toInt
-          Some(l -> ShieldLevel(absorb, cap))
-    }.toMap
-    Levels.filterNot(rows.contains).foreach(l => r.fail(s"$File：缺技能等级 $l"))
-    r.result(ShieldTable(Levels.map(rows).toVector))
+    // 按解析后的等级查重、查跳号（审查发现按原文查重会放过「1」和「01」）
+    val levels = Sheet.ladder(s, File, LevelCol, from = Levels.head, upTo = Levels.last, r) { row =>
+      ShieldLevel(r.take(Sheet.int(row, File, AbsorbCol, 0, 100), 0L).toInt, r.take(Sheet.int(row, File, CapCol, 1, 1_000_000), 1L).toInt)
+    }
+    if levels.size != Levels.size then r.fail(s"$File：技能等级 ${Levels.head}～${Levels.last} 每级都要写一行（现在 ${levels.size} 行）")
+    r.result(ShieldTable(levels))

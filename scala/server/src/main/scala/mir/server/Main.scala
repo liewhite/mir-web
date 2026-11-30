@@ -53,7 +53,7 @@ object Boot:
       tokens  <- ZIO.attempt(SessionTokens(cfg.sessionSecret))
       json    <- ZIO.attemptBlocking(Files.readString(cfg.gameJson))
       catalog <- ZIO.fromEither(Catalog.decode(json)).mapError(e => Exception(s"${cfg.gameJson} 解码失败：$e"))
-      _       <- ZIO.attemptBlocking(mir.server.game.TableFiles.startup(cfg.tablesDir, catalog)).flatMap(ZIO.logInfo(_))
+      _       <- ZIO.attemptBlocking(mir.server.game.TableFiles.startup(cfg.tablesDir, catalog)).flatMap(_.fold(ZIO.logWarning(_), ZIO.logInfo(_)))
       store   <- Store.open(cfg)
       // 停服各段用时（#1359：查停服为什么拖到被强杀）；收尾倒着执行，这一条在网络停完、关库之前跑
       stopT0   = java.util.concurrent.atomic.AtomicLong(0L)
@@ -119,7 +119,9 @@ object Main:
       val text = if words.isEmpty then readAll() else words.mkString(" ")
       report(AdminCmd.announce(text).flatMap(admin(cfg, _)))
     case List("bosses") => report(admin(cfg, AdminCmd.Bosses()))
-    case List("tables", dir) => report(admin(cfg, AdminCmd.ReloadTables(java.nio.file.Paths.get(dir).toAbsolutePath.normalize.toString)))
+    case List("tables", dir) =>
+      val path = java.nio.file.Paths.get(dir).toAbsolutePath.normalize
+      report(mir.server.game.TableFiles.read(path).left.map(_.mkString("\n")).flatMap(fs => admin(cfg, AdminCmd.ReloadTables(path.toString, fs))))
     case List("check")  => withStore(cfg)(_.chars.checkAll().map(n => s"$n 个角色存档都解得开").left.map(bad => s"${bad.size} 个角色存档解不开：\n${bad.mkString("\n")}"))
     case List("smoke", url) => report(Smoke.run(url))
     case _ =>
