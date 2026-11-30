@@ -190,10 +190,10 @@ enum GameCmd:
   case Buy(npc: ActorId, item: ItemName, count: Int = 1)
   /** 卖出；count 是一叠里卖几个，空为整叠（#1159） */
   case Sell(npc: ActorId, uid: ItemUid, count: Option[Int] = None)
-  /** 存进仓库；count 同上 */
-  case Deposit(npc: ActorId, uid: ItemUid, count: Option[Int] = None)
-  /** 从仓库取；count 同上 */
-  case Withdraw(npc: ActorId, uid: ItemUid, count: Option[Int] = None)
+  /** 存进仓库（在仓库 NPC 处或随身仓库，#1487）；count 同上 */
+  case Deposit(at: StorageAccess, uid: ItemUid, count: Option[Int] = None)
+  /** 从仓库取；at、count 同上 */
+  case Withdraw(at: StorageAccess, uid: ItemUid, count: Option[Int] = None)
   /**
    * 武器店升级手上的武器（#1286，原版 @upgradenow，本服当场出结果）。weapon、materials 是玩家确认时看到的武器和要收走的材料：
    * 和服务端此刻算出的不一样（包裹变了）就拒绝，免得收走玩家没看到的东西。
@@ -230,6 +230,16 @@ enum GameCmd:
 
 object GameCmd:
   given JsonCodec[GameCmd] = DeriveJsonCodec.gen
+
+/** 在哪存取仓库（#1487）：两处是同一个仓库，各自的条件不同。 */
+enum StorageAccess:
+  /** 在仓库 NPC 旁边（要够得着这个 NPC） */
+  case AtNpc(npc: ActorId)
+  /** 随身仓库：哪儿都能用，但刚打过架的不行（规则见 mir.rules.PocketStorage） */
+  case Pocket
+
+object StorageAccess:
+  given JsonCodec[StorageAccess] = DeriveJsonCodec.gen
 
 /**
  * 社交指令：牵涉别的在线玩家、不管在哪张图的事，由服务端的 mir.social 处理（不进某张图的世界）。

@@ -2,16 +2,18 @@ package mir.client.ui
 
 import mir.client.input.Pt
 import mir.model.{ItemInstance, ItemPlace}
-import mir.protocol.{GameCmd, Tone}
+import mir.protocol.GameCmd
 
 /**
  * 包裹（照 FState.pas DItemBag，TS 版 ui/classic/classic.ts）：8×N 格、金币、物品信息栏、「使用」框。
- * 商人开着时挪到商人窗右边。
+ * 商人开着时挪到商人窗右边，随身仓库（#1487）开着时挪到仓库窗右边。
  */
 final class BagWindow(ui: ClassicUi) extends ToggleWindow:
   import ui.{catalog, g}
 
-  def origin: Pt = Pt((if ui.merchant.isOpen then 475 else 0) + ui.safe.left, 0)
+  def origin: Pt =
+    val x = if ui.merchant.isOpen then 475 else if ui.storage.isOpen then BagWindow.BesideStorage else 0
+    Pt(x + ui.safe.left, 0)
 
   def gridCell(i: Int): Rect =
     val o = origin
@@ -48,28 +50,30 @@ final class BagWindow(ui: ClassicUi) extends ToggleWindow:
     ui.button(Button(Rect(o.x + 309, o.y + 203, 14, 20), () => close(), img = Some(371)))
     // 原版包裹里的「使用」框：把手上的东西放上去就用
     ui.button(Button(Rect(o.x + 254, o.y + 183, 48, 22), () => ui.hand.foreach(useHand), img = Some(26)))
-    // 随时出售（#1178，原版没有）：电脑上拿起物品再点它；手机在物品菜单里点「出售」
-    val sell = Rect(o.x + 211, o.y + 183, 40, 22)
-    g.frame(sell, if ui.isPressed(sell) then "#7a5a2a" else "#3a2a16", "#c9a060")
-    g.text("出售", sell.x + (sell.w - g.width("出售")) / 2, sell.y + 4, "#ffe08a", bold = true)
-    ui.button(Button(sell, () => sellHand()))
-    // 批量卖出（#1300，原版没有）：点一下进入，鼠标变 $，点包裹里的物品直接卖；开着时按钮点亮
-    val bulk = bulkRect
-    val on   = ui.pointerMode == PointerMode.Sell
-    g.frame(bulk, if on || ui.isPressed(bulk) then "#b8862a" else "#3a2a16", if on then "#ffe08a" else "#c9a060")
-    g.text("批量", bulk.x + (bulk.w - g.width("批量")) / 2, bulk.y + 4, if on then "#fff" else "#ffe08a", bold = true)
-    ui.button(Button(bulk, () => ui.toggleBulkSell()))
+    // 随身仓库（#1487，原版没有）：开关左边的仓库窗口；开着时按钮点亮
+    smallButton(storageRect, "仓库", ui.storage.isOpen, () => ui.run(UiAction.Storage))
+    // 出售（#1178 随时出售，#1487 起就是原来的「批量」#1300）：点一下进入，鼠标变 $，点包裹里的物品直接卖；开着时按钮点亮
+    smallButton(sellRect, "出售", ui.pointerMode == PointerMode.Sell, () => ui.toggleBulkSell())
 
-  private def bulkRect: Rect = Rect(origin.x + 168, origin.y + 183, 40, 22)
+  /** 包裹底部原版没有的小按钮（金边棕底，开着的点亮） */
+  private def smallButton(r: Rect, label: String, on: Boolean, act: () => Unit): Unit =
+    g.frame(r, if on || ui.isPressed(r) then "#b8862a" else "#3a2a16", if on then "#ffe08a" else "#c9a060")
+    g.text(label, r.x + (r.w - g.width(label)) / 2, r.y + 4, if on then "#fff" else "#ffe08a", bold = true)
+    ui.button(Button(r, act))
 
-  /** 电脑悬停「批量」按钮：说明怎么用 */
+  private def storageRect: Rect = Rect(origin.x + 168, origin.y + 183, 40, 22)
+  private def sellRect: Rect    = Rect(origin.x + 211, origin.y + 183, 40, 22)
+
+  /** 电脑悬停「仓库」「出售」：说明怎么用 */
   override def hover(m: Me, p: Pt): Option[List[Line]] =
-    Option.when(bulkRect.contains(p.x, p.y))(List(Line("批量卖出", Tint.Title), Line("点一下进入，鼠标变成 $，点包裹里的物品直接整叠卖掉（不确认）"), Line("再点一下、右键、Esc 或关掉包裹退出")))
+    if storageRect.contains(p.x, p.y) then Some(BagWindow.storageHelp)
+    else Option.when(sellRect.contains(p.x, p.y))(List(Line("出售", Tint.Title), Line("点一下进入，鼠标变成 $，点包裹里的物品直接整叠卖掉（不确认）"), Line("再点一下、右键、Esc 或关掉包裹退出")))
 
-  /** 关包裹也退出批量卖出 */
+  /** 关包裹也退出批量卖出、关掉随身仓库 */
   override def close(): Unit =
     super.close()
     ui.endBulkSell()
+    ui.storage.close()
 
   private def useHand(h: Hand): Unit =
     ui.hand = None
@@ -77,13 +81,17 @@ final class BagWindow(ui: ClassicUi) extends ToggleWindow:
       case ItemPlace.Worn(_) => ()
       case _                 => ui.send(GameCmd.UseItem(h.item.uid))
 
-  private def sellHand(): Unit = ui.hand match
-    case None                              => ui.message("先点包裹里的物品拿起来，再点「出售」", Tone.Bad)
-    case Some(Hand(ItemPlace.Worn(_), _))  => ui.message("先把装备脱下来放进包裹", Tone.Bad)
-    case Some(h) =>
-      ui.hand = None
-      if ui.sellable(h.item).isEmpty then ui.message(s"${h.item.name.value}不值钱，卖不了", Tone.Bad)
-      else ui.quickSell(h.item)
-
   override def itemAt(m: Me, p: Pt): Option[ItemInstance] =
     m.view.bag.indices.collectFirst { case i if gridCell(i).contains(p.x, p.y) => m.view.bag(i) }.flatten
+
+object BagWindow:
+  /** 随身仓库开着时包裹的横坐标（仓库窗宽 308，留一点缝） */
+  val BesideStorage = 320.0
+
+  private def storageHelp: List[Line] = List(
+    Line("随身仓库", Tint.Title),
+    Line("点一下开关左边的仓库窗口（快捷键 J），和仓库 NPC 那里是同一个仓库"),
+    Line("存：拿起包裹里的物品点进仓库窗口，或按住 Ctrl 点包裹里的物品"),
+    Line("取：双击仓库里那一行"),
+    Line(s"打过人或挨过打之后 ${mir.rules.PocketStorage.calmMs / 1000} 秒内不能用")
+  )

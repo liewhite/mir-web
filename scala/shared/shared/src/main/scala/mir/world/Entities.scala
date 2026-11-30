@@ -131,6 +131,8 @@ final class Player(
   private[world] def foe(now: Millis): Option[ActorId] = engaged.filter(_.freshAt(now)).map(_.target)
   /** 还在回血回蓝的普通药（可以叠着喝） */
   private[world] var potions: List[PotionCourse] = Nil
+  /** 上次打架的时刻：自己（或宝宝）打中别的玩家、自己挨打（随身仓库据此限制，PocketStorage，#1487）；不存档，换图跟着走（Carried） */
+  private[world] var brawlAt: Option[Millis] = None
   // PK（#1225，规则见 mir.rules.Pk，由 Justice 改）
   /** PK 值（存档） */
   private[world] var pkPoints: Int = 0

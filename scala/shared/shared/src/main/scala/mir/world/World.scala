@@ -38,7 +38,9 @@ final case class Carried(
     potions: List[PotionCourse] = Nil,
     pkDecayAt: Option[Millis] = None,
     /** 宝宝模式（#1386）：原版开关在人身上、换图不变；不进存档，重新上线回到进攻 */
-    petMode: PetMode = PetMode.Attack
+    petMode: PetMode = PetMode.Attack,
+    /** 上次打架的时刻（随身仓库限制，#1487）：换图躲不掉 */
+    brawlAt: Option[Millis] = None
 )
 
 /**

@@ -4,7 +4,7 @@ import mir.client.input.Pt
 import mir.core.*
 import mir.data.{ItemDef, MerchantDef, MerchantService}
 import mir.model.{ItemInstance, ItemPlace, RepairKind}
-import mir.protocol.{GameCmd, Tone}
+import mir.protocol.{GameCmd, StorageAccess, Tone}
 import mir.rules.{Charges, Durability, ItemKind, Pricing, Purchase, Repair, WeaponRefine}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
@@ -12,12 +12,9 @@ enum MerchantMode:
   case Talk, Buy, Sell, Store, GetBack
   case Fix(kind: RepairKind)
 
-/** 商品列表一行：买的商品或仓库里的一件。 */
-final case class MenuRow(name: String, col1: String, col2: String, defn: ItemDef, item: Option[ItemInstance], take: () => Unit)
-
 /**
  * 商人和仓库（照 FState.pas DMerchantDlg / DMenuDlg / DSellDlg，TS 版 classic.ts 商人部分）：
- * 对话框里点「购买 / 出售 / 保管 / 取回」，买和取在商品列表里双击（手机点一下弹菜单），买时再问买几个；
+ * 对话框里点「购买 / 出售 / 保管 / 取回」，买和取在物品列表（ItemList）里双击（手机点一下弹菜单），买时再问买几个；
  * 卖和存把物品放进出售框再点确定（手机在包裹里点物品选「卖出 / 保管」）。全部发指令给服务端。
  * 修理（#1411，原版 dmRepair）同样用这个框：放进去显示修理费，点确定修；身上穿着的也能放。
  * 手机在包裹或装备里点物品选「修理」。
@@ -30,8 +27,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 
   private var session   = Option.empty[Session]
   private var mode      = MerchantMode.Talk
-  private var menuTop   = 0
-  private var menuIndex = -1
+  private val list      = ItemList(ui)
   /** 出售/保管框里放着的物品（只是界面状态，物品还在包裹里） */
   private var sellSpot  = Option.empty[Hand]
   private var links     = List.empty[(Rect, String)]
@@ -47,8 +43,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   def open(npc: ActorId, d: MerchantDef): Unit =
     session = Some(Session(npc, d))
     mode = MerchantMode.Talk
-    menuTop = 0
-    menuIndex = -1
+    list.reset()
     sellSpot = None
 
   def close(): Unit =
@@ -107,7 +102,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       links.foreach((r, cmd) => ui.hit(r)(runLink(cmd)))
       ui.button(Button(Rect(o.x + 399, o.y + 1, 16, 23), () => close(), img = Some(64)))
       mode match
-        case MerchantMode.Buy | MerchantMode.GetBack => drawMenu(m, s, o)
+        case MerchantMode.Buy | MerchantMode.GetBack => drawMenu(m, s)
         case MerchantMode.Sell | MerchantMode.Store | MerchantMode.Fix(_) => drawSell(m, s, o)
         case MerchantMode.Talk                       => ()
   }
@@ -128,8 +123,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 
   private def runLink(cmd: String): Unit =
     sellSpot = None
-    menuIndex = -1
-    menuTop = 0
+    list.reset()
     modeOf(cmd) match
       case None if cmd == "@upgrade" => session.foreach(refine)
       case None => close()
@@ -149,29 +143,25 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     ui.itemMenu.show(ItemMenu(lines, go.toList :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }
 
-  // ---------------- 商品列表（买、取） ----------------
+  // ---------------- 物品列表（买、取） ----------------
+
+  private def listOrigin: Pt = Pt(origin.x, origin.y + 176)
 
   private def rows(m: Me, s: Session): Vector[MenuRow] = mode match
-    case MerchantMode.GetBack =>
-      m.view.storage.toVector.flatMap { it =>
-        catalog.item(it.name).map { d =>
-          val dura = ItemKind.of(d) match
-            case ItemKind.Equip(_) => s"${Durability.shown(it.dura)}/${Durability.shown(it.duraMax)}"
-            case _                 => "-"
-          val label = if it.count > 1 then s"${it.name.value} ×${it.count}" else it.name.value
-          MenuRow(label, dura, "", d, Some(it),
-            () => ui.askCount(it, s"取回 ${it.name.value}", _ => None, n => ui.send(GameCmd.Withdraw(s.npc, it.uid, Some(n)))))
-        }
-      }
+    case MerchantMode.GetBack => StorageWindow.rows(catalog, m, withdraw(s, _))
     case _ =>
       s.defn.goods.toVector.flatMap { gd =>
         catalog.item(gd.name).map { d =>
           val dura = ItemKind.of(d) match
             case ItemKind.Amulet(_) => s"${Charges.perPiece(d)} 次"
             case _                  => if d.dura > 100 then Durability.shown(d.dura).toString else "-"
-          MenuRow(d.name.value, s"${Pricing.buy(d)} 金币", dura, d, None, () => buy(m, s, d))
+          val price = s"${Pricing.buy(d)} 金币"
+          MenuRow(d.name.value, price, dura, d, None, MenuAction(s"购买 $price", () => buy(m, s, d)))
         }
       }
+
+  private def withdraw(s: Session, it: ItemInstance): Unit =
+    ui.askCount(it, s"取回 ${it.name.value}", _ => None, n => ui.send(GameCmd.Withdraw(StorageAccess.AtNpc(s.npc), it.uid, Some(n))))
 
   /**
    * 买（#1304）：弹数量框问买几个（默认 1，最多 = 金币、格子、一次上限取小）；只买得了 1 个就直接买，
@@ -187,53 +177,19 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
         ui.itemMenu.close()
         ui.quantity.show(QuantityAsk(s"购买 ${d.name.value}", most, n => Some(s"共 ${Purchase.cost(d, n)} 金币"), send, start = Some(1), maxLabel = "最多"))
 
-  private def rowRect(o: Pt, row: Int): Rect = Rect(o.x + 14, o.y + 176 + 32 + row * LineH, 265, LineH)
+  private def drawMenu(m: Me, s: Session): Unit =
+    val heads =
+      if mode == MerchantMode.GetBack then ListHeads("保管物品", "持久", None)
+      else ListHeads("物品列表", "价格", Some("持久"))
+    list.draw(m, listOrigin, heads, rows(m, s), keepOpen = mode != MerchantMode.GetBack, () => mode = MerchantMode.Talk)
 
-  private def drawMenu(m: Me, s: Session, o: Pt): Unit =
-    val x     = o.x
-    val y     = o.y + 176
-    val store = mode == MerchantMode.GetBack
-    ui.area(Rect(x, y, 308, 205))
-    g.img(Gfx.Main, 385, x, y)
-    g.text(if store then "保管物品" else "物品列表", x + 19, y + 11)
-    g.text(if store then "持久" else "价格", x + 156, y + 11)
-    if !store then g.text("持久", x + 245, y + 11)
-    val all = rows(m, s)
-    all.zipWithIndex.slice(menuTop, menuTop + MaxMenu).foreach { (r, i) =>
-      val row   = i - menuTop
-      val ly    = y + 32 + row * LineH
-      val color = if i == menuIndex then "#f00" else "#fff"
-      if i == menuIndex then g.text("•", x + 10, ly, color)
-      g.text(r.name, x + 19, ly, color)
-      g.text(r.col1, x + 156, ly, color)
-      if !store then g.text(r.col2, x + 245, ly, color)
-      val rr = rowRect(o, row)
-      ui.hit(rr) {
-        if ui.touch then
-          menuIndex = i
-          ui.itemMenu.show(ItemMenu(
-            Describe.itemLines(catalog, r.defn, r.item, m.job, m.stats, None),
-            List(MenuAction(if store then "取回" else s"购买 ${r.col1}", r.take)),
-            rr,
-            keepOpen = !store
-          ))
-        else
-          if menuIndex == i && ui.isDouble(s"menu$i") then r.take() else ui.isDouble(s"menu$i"): Unit
-          menuIndex = i
-      }
-    }
-    ui.button(Button(Rect(x + 43, y + 175, 24, 24), () => menuTop = math.max(0, menuTop - MaxMenu), img = Some(388), always = true))
-    ui.button(Button(Rect(x + 90, y + 175, 24, 24), () => if menuTop + MaxMenu < all.size then menuTop += MaxMenu, img = Some(387), always = true))
-    ui.button(Button(Rect(x + 215, y + 171, 44, 16), () => all.lift(menuIndex).foreach(_.take()), img = Some(386), always = true))
-    ui.button(Button(Rect(x + 291, y, 16, 23), () => mode = MerchantMode.Talk, img = Some(64)))
-
-  /** 电脑上鼠标停在商品列表某行：说明。 */
+  /** 电脑上鼠标停在物品列表某行：说明。 */
   override def hover(m: Me, p: Pt): Option[List[Line]] =
     for
       s <- session
       if mode == MerchantMode.Buy || mode == MerchantMode.GetBack
-      (r, _) <- rows(m, s).zipWithIndex.slice(menuTop, menuTop + MaxMenu).find((_, i) => rowRect(origin, i - menuTop).contains(p.x, p.y))
-    yield Describe.itemLines(catalog, r.defn, r.item, m.job, m.stats, None)
+      lines <- list.hover(m, p, listOrigin, rows(m, s))
+    yield lines
 
   // ---------------- 出售、保管框 ----------------
 
@@ -324,13 +280,10 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   /** 卖出 / 保管：一叠先问数量（默认全部）。 */
   private def sellOrStore(s: Session, it: ItemInstance): Unit =
     if mode == MerchantMode.Store then
-      ui.askCount(it, s"保管 ${it.name.value}", _ => None, n => ui.send(GameCmd.Deposit(s.npc, it.uid, Some(n))))
+      ui.askCount(it, s"保管 ${it.name.value}", _ => None, n => ui.send(GameCmd.Deposit(StorageAccess.AtNpc(s.npc), it.uid, Some(n))))
     else
       val price = (n: Int) => catalog.item(it.name).fold(0)(Pricing.sell(_, n))
       ui.askCount(it, s"卖出 ${it.name.value}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
 
 object MerchantPanel:
-  /** 商品列表行高、一页几行 */
-  val LineH   = 14.0
-  val MaxMenu = 10
   private val LinkRe = """<([^/>]+)/(@\w+)>""".r

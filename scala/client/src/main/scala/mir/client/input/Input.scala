@@ -15,10 +15,10 @@ enum Press:
 
 /**
  * 界面层（底栏、窗口、操作件）先接触摸和按键，按下的结果见 Press；键盘接了返回 true。坐标是界面像素。
- * button：鼠标键（0 左、2 右；手指算 0）。
+ * button：鼠标键（0 左、2 右；手指算 0）；ctrl：按着 Ctrl 或 ⌘。
  */
 trait Overlay:
-  def pointerDown(p: Pt, pointer: Double, button: Int): Press
+  def pointerDown(p: Pt, pointer: Double, button: Int, ctrl: Boolean): Press
   def pointerMove(p: Pt, pointer: Double): Unit
   def pointerUp(p: Pt, pointer: Double): Unit
   /** held：按住不放时浏览器自动连发的那些（KeyboardEvent.repeat），只该算一次的操作（用快捷栏、开窗口）要忽略它 */
@@ -76,7 +76,7 @@ final class Input(
     (e: dom.PointerEvent) =>
       e.preventDefault()
       val u = uiPos(e)
-      overlay.pointerDown(u, e.pointerId, e.button) match
+      overlay.pointerDown(u, e.pointerId, e.button, e.ctrlKey || e.metaKey) match
         case Press.Ui => uiFingers += e.pointerId
         // 已有一指在推摇杆：这一指不做事（松开交给界面，界面上没按下的按钮，无副作用）
         case Press.Stick if joystick.active => uiFingers += e.pointerId
