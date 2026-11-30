@@ -11,7 +11,10 @@ import mir.model.{GearTier, Job}
  *    任何一方把对方全部杀光也赢；守方坚守满 DurationMs 也赢。
  *  - 参战的真人死了、下线、离开战场两张图就出局（回城复活后这一场不能再回来，头上没旗了人机也不理他）；死了不掉东西、不算 PK。
  *  - 不参战的人照常在盟重活动，和这场人机互不相干（Look.hostile 看旗）。诱惑来的宝宝不进战场（寄存着，出局或打完放回，用户 17:34）。
- *  - 奖励：人机身上的装备照 #1440 的概率掉（BotSquads.Tier），经验也照它。
+ *  - 奖励：人机身上的装备照 #1440 的概率掉（bots.tsv），经验也照它。
+ * 用户定的数在数值表（#1479 迁入）：坚守时长 siegeDurationMs、站住时长 siegeHoldMs、人机倍数 siegeBotsPerPerson 在 rates.tsv，
+ * 各档底子比例是 bots.tsv 的「攻沙巴克比例」。一场开打时定下结束时刻和人机配比，换表从下一场起生效（站住时长对正在打的那场马上生效）。
+ * 坐标、路点、岗位是地图数据，留在代码里。
  */
 object SiegeRules:
   val CityMap: MapId   = MapId("3")
@@ -19,14 +22,16 @@ object SiegeRules:
   /** 战场的两张图：参战的真人到了别的图就算出局 */
   val Battlefield: Set[MapId] = Set(CityMap, PalaceMap)
 
+  private def rates = mir.tuning.Tuning.current.rates
+
   /** 守方坚守多久算赢（毫秒） */
-  val DurationMs: Long = 30 * 60_000L
+  def DurationMs: Long = rates.siegeDurationMs
   /** 攻方在皇宫站住多久算赢 */
-  val HoldMs: Long = 60_000L
+  def HoldMs: Long = rates.siegeHoldMs
   /** 开打后这么久内不判胜负（全队从别的图传过来要一步） */
   val GraceMs: Long = 3_000L
   /** 人机人数 = 真人 × 这个数 */
-  val BotsPerPerson: Int = 2
+  def BotsPerPerson: Int = rates.siegeBotsPerPerson
 
   /**
    * 沙巴克城区：盟重省地图上城墙围起来的斜方块。按斜坐标 u = x + y、v = x − y 看是个正方块（地图 3.map 的可走格量出来的：
@@ -64,23 +69,23 @@ object SiegeRules:
   // ---------------- 人机配几档装备 ----------------
 
   /**
-   * 人机高低配（用户 17:33 定：一场里沃玛到终极都要有，越高档越少）：底子照大厅的比例 沃玛 4 : 祖玛 3 : 赤月 2 : 雷霆 1 : 终极 1，
+   * 人机高低配（用户 17:33 定：一场里沃玛到终极都要有，越高档越少）：底子是 bots.tsv 的「攻沙巴克比例」（现在照大厅的 沃玛 4 : 祖玛 3 : 赤月 2 : 雷霆 1 : 终极 1），
    * 按最大余数法分到这场的人机人数里（人少时低比例的档位可能分不到）。队伍越强比例往高档挪一格（strength 见 teamStrength）：
    *  - 队伍是沃玛、祖玛档：往低挪，去掉终极那份、沃玛多一份（5:3:2:1:0）；
    *  - 赤月档：照底子；
    *  - 雷霆、终极档：往高挪，去掉沃玛那份、终极多一份（0:3:2:1:2，用户举的例子「全队终极装就去掉沃玛档、加一份终极」）。
    */
-  val BaseWeights: Vector[(GearTier, Int)] =
-    Vector(GearTier.Woma -> 4, GearTier.Zuma -> 3, GearTier.Redmoon -> 2, GearTier.Thunder -> 1, GearTier.Ultimate -> 1)
+  def baseWeights: Vector[(GearTier, Int)] = GearTier.values.toVector.map(t => t -> BotSquads.tierOf(t).siegeWeight)
 
   def weights(strength: GearTier): Vector[(GearTier, Int)] =
-    val shift = math.max(-1, math.min(1, strength.ordinal - GearTier.Redmoon.ordinal))
-    val lowest  = BaseWeights.head._1
-    val highest = BaseWeights.last._1
+    val base    = baseWeights
+    val shift   = math.max(-1, math.min(1, strength.ordinal - GearTier.Redmoon.ordinal))
+    val lowest  = base.head._1
+    val highest = base.last._1
     shift match
-      case -1 => BaseWeights.map((t, n) => t -> (if t == lowest then n + BaseWeights.last._2 else if t == highest then 0 else n))
-      case 1  => BaseWeights.map((t, n) => t -> (if t == highest then n + 1 else if t == lowest then 0 else n))
-      case _  => BaseWeights
+      case -1 => base.map((t, n) => t -> (if t == lowest then n + base.last._2 else if t == highest then 0 else n))
+      case 1  => base.map((t, n) => t -> (if t == highest then n + 1 else if t == lowest then 0 else n))
+      case _  => base
 
   /** total 个人机各档几个（最大余数法；余数一样时高档优先），按档位从低到高 */
   def mix(total: Int, strength: GearTier): Vector[(GearTier, Int)] =

@@ -70,7 +70,7 @@ final class Bots(w: World):
       val q = squadFor(sq.key, side, sq.order)
       q.home = Some(sq.at)
       sq.recruits.foreach { (tier, job) =>
-        val s = Seat(BotSquads.Slot(BotSquads.tierOf(tier), sq.key, job), q)
+        val s = Seat(BotSquads.Slot(tier, sq.key, job), q)
         seats += s
         spawn(s, sq.at)
       }
@@ -167,7 +167,7 @@ final class Bots(w: World):
    */
   private[world] def slain(p: Player): Unit =
     byBot.get(p.id).foreach { seat =>
-      val tier  = seat.slot.tier
+      val tier  = seat.slot.rules
       val owner = minds.get(p.id).flatMap(heldClaim).map(_._2)
       w.grid.vacate(p)
       owner.foreach { o =>
@@ -202,9 +202,9 @@ final class Bots(w: World):
     val sex  = if rng.random(2) == 0 then Sex.Male else Sex.Female
     val slot = s.slot
     val p    = Player(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now, Pilot.Bot)
-    p.level = slot.tier.level
-    BotSquads.outfit(slot.tier.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
-    BotSquads.supplies(slot.tier, slot.job).zipWithIndex.foreach { case ((name, count), i) =>
+    p.level = slot.rules.level
+    BotSquads.outfit(slot.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
+    BotSquads.supplies(slot.rules, slot.job).zipWithIndex.foreach { case ((name, count), i) =>
       if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
     }
     p.skills ++= BotSquads.skills(slot.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, BotSquads.SkillLevel, 0, None))

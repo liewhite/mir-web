@@ -1,35 +1,36 @@
 package mir.rules
 
-import mir.core.{Exp, ItemName, MapId}
+import mir.core.{ItemName, MapId}
 import mir.model.{EquipSlot, GearTier, Job, Sex}
+import mir.tuning.{BotTier, Tuning}
 
 /**
  * 人机（#1440，用户 11-29 定，原版没有）：牛魔寺庙大厅里刷战法道三人一组的人机，穿本职业整套装备，主动打玩家、会放技能、互相配合。
  * 人机是服务端里没人操作的玩家角色：走、打、放技能、喝药和真人走同一套规则（Combat、技能处理器、PlayerOps.useItem），不作弊；
  * 阵营算野怪（Look.side），杀它不涨 PK 值，被它杀按普通死亡（不掉东西，#1474 只有被玩家杀才掉）；不存档、不算在线人数。打法在 mir.world.BotAi。
  *
- * 用户定的数（11-29 #1440，改数先问用户）：
- *  - 地图：牛魔寺庙大厅 D2079，原有的牛魔王、暗之牛魔王、牛魔怪照旧刷；
- *  - 组数（越高档越少）：沃玛 4、祖玛 3、赤月 2、雷霆 1、终极 1，共 11 组 33 人；死后 10 分钟在图上随机位置重刷；
- *  - 掉落：只掉身上穿的装备，每件独立判：沃玛 5%、祖玛 4%、赤月 3%、雷霆 2.5%、终极 2%，不乘爆率倍率、没有 boss 保底；
- *  - 经验（实际拿到的，已含 ×100，不再乘 Rates.exp）：沃玛 20 万、祖玛 30 万、赤月 50 万、雷霆 80 万、终极 120 万。
- * 用户没定、这里自己定的（难度旋钮）：各档人机等级、带的药量、技能都 3 级、反应延迟（BotTactics）。
+ * 地图：牛魔寺庙大厅 D2079，原有的牛魔王、暗之牛魔王、牛魔怪照旧刷。
+ * 用户定的数和自己定的难度旋钮在数值表（#1479 迁入，数和谁哪天定的写在表里）：各档的大厅组数、攻沙巴克比例、等级、经验、
+ * 每件装备掉率、带药量在 bots.tsv（mir.tuning.BotTier），重刷间隔 botRespawnMs、门口保护区 botDoorSafe 在 rates.tsv。
+ * 代码里自己定的（难度旋钮，没进表）：每档穿哪几件（outfit）、技能都 3 级、反应延迟等打法（BotTactics）。
  * 道士照玩家的上限召满骷髅（48 级起是白虎）和神兽各 SpellRules.SummonsEach 只，死了有符有蓝就补召（用户 11-29 17:35 #1441）。
  */
 object BotSquads:
   /** 刷人机的地图：牛魔寺庙大厅 */
   val map: MapId = MapId("D2079")
 
-  /** 死后多久在图上随机位置重刷（毫秒） */
-  val RespawnMs: Long = 10 * 60_000L
+  private def rates = Tuning.current.rates
+
+  /** 死后多久在图上随机位置重刷（毫秒，rates.tsv 的 botRespawnMs） */
+  def RespawnMs: Long = rates.botRespawnMs
 
   /**
-   * 门口缓冲区（用户 11-29 #1440 定：上线后人机堵在入口落点，进图就死）：
-   * 离进图落点 DoorSafe 格以内的玩家人机不打（追着的人进去了就放下）；人机自己离落点 DoorKeepOut 格以内不进——
+   * 门口缓冲区（#1440：上线后人机堵在入口落点，进图就死）：
+   * 离进图落点 DoorSafe 格（rates.tsv 的 botDoorSafe）以内的玩家人机不打（追着的人进去了就放下）；人机自己离落点 DoorKeepOut 格以内不进——
    * 比保护区再远一个技能射程，玩家也没法站在保护区里放技能白打人机。距离按切比雪夫。
    */
-  val DoorSafe: Int    = 15
-  val DoorKeepOut: Int = DoorSafe + SpellRules.CastRange + 1
+  def DoorSafe: Int    = rates.botDoorSafe
+  def DoorKeepOut: Int = DoorSafe + SpellRules.CastRange + 1
 
   /** 这张图的进图落点（别的图传进来的门的落点、传送菜单的落点）；不刷人机的图为空。服务端判定和客户端画分界线共用。 */
   def doors(d: mir.data.GameData, m: MapId): Vector[mir.core.Cell] =
@@ -42,45 +43,27 @@ object BotSquads:
   val HomeMinFromDoor: Int = 30
   val HomeLeash: Int       = 8
 
-  /**
-   * 一档人机：几组、多少级、打死给多少经验、身上每件装备掉落的概率（万分之几）、带几瓶药。
-   * hpPotions / mpPotions 是慢回的强效金创药 / 强效魔法药，snow 是急救的万年雪霜（一下回 100 血 100 蓝）。
-   */
-  final case class Tier(
-      tier: GearTier,
-      squads: Int,
-      level: Int,
-      exp: Exp,
-      dropPerTenThousand: Int,
-      hpPotions: Int,
-      mpPotions: Int,
-      snow: Int
-  )
-
-  val tiers: List[Tier] = List(
-    Tier(GearTier.Woma, squads = 4, level = 35, exp = Exp(200_000), dropPerTenThousand = 500, hpPotions = 6, mpPotions = 6, snow = 3),
-    Tier(GearTier.Zuma, squads = 3, level = 40, exp = Exp(300_000), dropPerTenThousand = 400, hpPotions = 8, mpPotions = 8, snow = 4),
-    Tier(GearTier.Redmoon, squads = 2, level = 44, exp = Exp(500_000), dropPerTenThousand = 300, hpPotions = 10, mpPotions = 10, snow = 5),
-    Tier(GearTier.Thunder, squads = 1, level = 48, exp = Exp(800_000), dropPerTenThousand = 250, hpPotions = 12, mpPotions = 12, snow = 6),
-    Tier(GearTier.Ultimate, squads = 1, level = 52, exp = Exp(1_200_000), dropPerTenThousand = 200, hpPotions = 15, mpPotions = 15, snow = 8)
-  )
+  /** 一档人机的数（人机表 bots.tsv 的一行）：每次用到时查现在生效的表，换表后新刷出、新死的人机按新数 */
+  def tierOf(t: GearTier): BotTier = Tuning.current.bots(t)
 
   /** 一组人机：先战士、再法师、再道士 */
   val squadJobs: List[Job] = List(Job.Warrior, Job.Wizard, Job.Taoist)
 
   /** 一个人机位：几档、第几组（组号在一张图里不重复）、什么职业（大厅的重刷时还是这个位） */
-  final case class Slot(tier: Tier, squad: Int, job: Job):
+  final case class Slot(tier: GearTier, squad: Int, job: Job):
     /** 头顶的名字：档位 + 职业 + 组号，带「·」，玩家起不了这种名字（角色名只许汉字字母数字下划线），不会和真人重名 */
-    def name: String = s"${tier.tier.label}${job.label}·${squad + 1}"
+    def name: String = s"${tier.label}${job.label}·${squad + 1}"
+    /** 这档现在的数 */
+    def rules: BotTier = tierOf(tier)
 
-  /** 某档的数（攻沙巴克按档位配人机时用，#1441） */
-  def tierOf(t: GearTier): Tier = tiers.find(_.tier == t).getOrElse(tiers.head)
-
-  /** 大厅的全部人机位，按档位、组、职业排好（组号全图连着编） */
-  val hallSlots: List[Slot] =
+  /**
+   * 大厅的全部人机位，按档位、组、职业排好（组号全图连着编）。组数按现在的表算，只在开图时取一次：
+   * 换表改了大厅组数，已开的图不增减人机位，等下次开图（重启）生效。
+   */
+  def hallSlots: List[Slot] =
     val squads = for
-      t  <- tiers
-      sq <- (0 until t.squads).toList
+      t  <- GearTier.values.toList
+      sq <- (0 until tierOf(t).squads).toList
     yield t
     squads.zipWithIndex.flatMap((t, key) => squadJobs.map(job => Slot(t, key, job)))
 
@@ -183,13 +166,13 @@ object BotSquads:
   val SkillLevel = 3
 
   /** 包裹里带的（不会掉）：药，道士再带护身符和红绿药粉（数量就是次数） */
-  def supplies(t: Tier, job: Job): List[(ItemName, Int)] =
+  def supplies(t: BotTier, job: Job): List[(ItemName, Int)] =
     val potions = List(n("强效金创药") -> t.hpPotions, n("强效魔法药") -> t.mpPotions, n("万年雪霜") -> t.snow)
     val charms  = if job == Job.Taoist then List(n("护身符(大)") -> 600, n("灰色药粉(大量)") -> 500, n("黄色药粉(大量)") -> 500) else Nil
     potions ++ charms
 
   /** 这件身上的装备死的时候掉不掉（每件独立判） */
-  def drops(t: Tier)(using rng: Rng): Boolean = rng.random(10_000) < t.dropPerTenThousand
+  def drops(t: BotTier)(using rng: Rng): Boolean = rng.random(10_000) < t.dropPerTenThousand
 
 /**
  * 人机打法的旋钮（#1440，难度：用户要「比较大」；不让人遛：用户 11-29 15:52 补充）。
