@@ -1,6 +1,7 @@
 package mir.client.game
 
 import mir.core.*
+import mir.auto.{Hand, Order, Pilot}
 import mir.protocol.{ActorView, GameCmd, GroundView, Look, Tone}
 import mir.model.LearnedSkill
 import mir.rules.{Pace, Skill, SkillAim}
@@ -15,7 +16,7 @@ enum Intent:
   case Talk(npc: ActorId)
   /** 走过去捡地上的东西 */
   case Fetch(item: GroundId)
-  /** 走近锁定的怪打它（服务端按「按住攻击」设置决定打一下还是打到死） */
+  /** 走近锁定的怪打它（按「按住攻击」设置打一下或打到死） */
   case Fight(target: ActorId)
   /** 沿算好的路走到某一格（点全景地图） */
   case GoTo(route: Travel.Route)
@@ -44,8 +45,10 @@ enum LeftClick:
   case Swing
 
 /**
- * 输入意图 → 游戏指令（照 TS 版 game/controller.ts，自动喝药、自动捡物、还手、烈火已挪到服务端 AutoPlay）。
+ * 输入意图 → 游戏指令（照 TS 版 game/controller.ts）。
  * 手机操作（用户 #1140）：摇杆走跑；点怪只锁定，攻击键/技能打锁定的目标；点 NPC 走过去对话；点地上物品走过去捡。
+ * 挂机（自动喝药、打怪、捡物、还手、自动技能、持续施法，#1483 起在客户端算）每帧接在亲手的意图后面推进（mir.auto.Pilot），
+ * 亲手在做事时让着亲手的；页面在前台才跑。
  */
 final class Controller(client: GameClient):
   import Controller.*
@@ -113,11 +116,15 @@ final class Controller(client: GameClient):
       case Aim.Mouse(at) => mouseAim(kind, at)
     target.filter(client.actor(_).exists(client.canAttack)).foreach(t => client.locked = Some(t))
     cell.foreach(client.cast(id, target, _))
-    // 持续施法（#1308）由服务端接着放：别再走过去近身打（普通攻击会把它停掉）
+    // 持续施法（#1308）由挂机接着放：别再走过去近身打（普通攻击会把它停掉）
     if target.isDefined && sustains(id) then
       intent match
         case Intent.Fight(_) => intent = Intent.Idle
         case _               => ()
+    for
+      me    <- client.self if cell.isDefined
+      skill <- Skill.of(id)
+    do client.pilot = Pilot.castByHand(ClientSight(client, me, client.serverNow), client.pilot, skill, target)
 
   /** 触屏的目标：(对象, 发给服务端的格子)，没有对象时格子是自己脚下。 */
   private def autoAim(kind: SkillAim): (Option[ActorId], Option[Cell]) =
@@ -266,6 +273,7 @@ final class Controller(client: GameClient):
           // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走到最近能出刀的格子（#1264）
           case Some(a) if MeleeReach.canStrike(reach, me.cell, a.cell, ground) =>
             if client.motion.ready(now) && client.actionDone(me, now) then
+              Pilot.fireFirst(ClientSight(client, me, now)).foreach(perform)
               client.attack(me.cell.dirTo(a.cell), Some(t))
               // 服务端「按住攻击」关着时只打一下
               if !client.view.settings.stickyAttack then intent = Intent.Idle
@@ -283,7 +291,34 @@ final class Controller(client: GameClient):
           case Travel.Step.Next(rest, toward) =>
             intent = Intent.GoTo(rest)
             approach(me.cell, toward, adjacent = false)
+    autopilot(me, now)
   }
+
+  /**
+   * 挂机走一步（#1483）：亲手在做事（走、对话、挖矿、亲手打）时挂机放下手上的事、1 秒内不自动走动，
+   * 只喝药、放自动技能；闲着才自己打怪、捡东西、随机。
+   */
+  private def autopilot(me: ActorView, now: Millis): Unit =
+    val hand = intent match
+      case Intent.Idle      => Hand.Free
+      case Intent.Fight(t)  => Hand.Busy(Some(t))
+      case _                => Hand.Busy(None)
+    if hand != Hand.Free then client.pilot = client.pilot.handMoved(now)
+    // 这一帧亲手已经出过手、迈过步，self 和节奏都变了，取最新的
+    client.self.filter(!_.dead).foreach { fresh =>
+      val (next, orders) = Pilot.step(ClientSight(client, fresh, now), client.pilot, hand)
+      client.pilot = next
+      orders.foreach(perform)
+    }
+
+  /** 照挂机的指令发（和手动操作同一条指令） */
+  private def perform(o: Order): Unit = o match
+    case Order.Use(uid, quiet)              => client.send(GameCmd.UseItem(uid, quiet))
+    case Order.Strike(dir, target)          => client.attack(dir, Some(target))
+    case Order.Cast(skill, target, cell, q) => client.cast(skill.id, target, cell, q)
+    case Order.Step(dir)                    => client.walk(dir, run = false): Unit
+    case Order.Collect(items)               => client.send(GameCmd.PickUpOnly(items))
+    case Order.Warn(text)                   => client.ui.notice(text, Tone.Bad)
 
   /** 自己近身能打多远：刺杀学了且开着就是贴身或隔一格直线。 */
   private def reach: Reach =

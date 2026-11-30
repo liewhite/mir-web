@@ -1,0 +1,41 @@
+package mir.auto
+
+import mir.core.*
+import mir.data.Catalog
+import mir.protocol.ActorView
+import mir.view.ViewState
+
+/**
+ * 挂机（#1483：在客户端算，服务端只执行指令）看得到的东西：客户端从视野副本（ViewState）和本地状态取，只读。
+ * 和手动操作一样只知道视野里的东西，判定以服务端为准。
+ */
+trait Sight:
+  /** 现在（服务端时钟） */
+  def now: Millis
+  def view: ViewState
+  /** 自己（本地先走后的样子） */
+  def me: ActorView
+  /** 视野里的全部对象（含自己） */
+  def actors: Iterable[ActorView]
+  def catalog: Catalog
+  /** 进这张图（含同图传送、随机）的时刻（服务端时钟） */
+  def arrivedAt: Millis
+  /** 上次出手（攻击、放会现身的技能）的时刻：自动隐身、自动随机照它等一会儿 */
+  def revealedAt: Option[Millis]
+  /** 能出下一个动作：上一步有回音、攻击施法动作做完 */
+  def ready: Boolean
+  /** 能自己去打的（野怪等，和服务端 Look.hostile 同一条） */
+  def isEnemy(a: ActorView): Boolean
+  /** 能亲手打的（含守卫、PK 对象） */
+  def canAttack(a: ActorView): Boolean
+  /** 此刻能走进去的格子：地形能走、没站人 */
+  def passable: Cell => Boolean
+  /** 地形能走 */
+  def walkable: Cell => Boolean
+  def inSafeZone(c: Cell): Boolean
+
+/** 玩家亲手在做的事（客户端操作层的意图）：挂机让着它，不走动、不找怪。 */
+enum Hand:
+  case Free
+  /** 在走、对话、挖矿、亲手打怪；foe 是亲手在打的目标（自动施毒补它的毒） */
+  case Busy(foe: Option[ActorId])

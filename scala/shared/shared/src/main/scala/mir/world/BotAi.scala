@@ -37,7 +37,7 @@ object BotAi:
       decide(w, p, squad, mates)
       val focus = squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
-      p.intent = focus.fold(Intent.Idle)(t => Intent.Hunt(t.id, once = false))
+      p.engaged = focus.map(t => Engaged(t.id, w.now))
       drink(w, p, mind)
       if w.now >= p.busyUntil then
         if fleeing(w, p) && focus.exists(t => p.cell.chebyshev(t.cell) <= 2) then

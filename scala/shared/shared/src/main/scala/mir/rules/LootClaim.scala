@@ -28,3 +28,6 @@ final case class Ward(owner: String, until: Millis):
   /** 角色 name（队友名单 mates）现在捡不捡得起 */
   def admits(name: String, mates: Seq[String], now: Millis): Boolean =
     now >= until || name == owner || mates.contains(owner)
+
+object Ward:
+  given zio.json.JsonCodec[Ward] = zio.json.DeriveJsonCodec.gen

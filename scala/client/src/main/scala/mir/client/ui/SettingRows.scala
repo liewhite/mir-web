@@ -7,7 +7,7 @@ import mir.rules.{AutoRules, SpellRules, SwordRules}
 /** 设置窗的一页 */
 enum SettingTab(val label: String):
   case General extends SettingTab("通用")
-  /** 自动打怪、喝药、捡物、随机这些挂机用的开关（用户 11-30 #1482 从通用页挪出来） */
+  /** 自动打怪、喝药、捡物、随机这些挂机用的开关（用户 11-30 #1482 从通用页挪出来；#1483 起页面在前台才生效） */
   case AutoPlay extends SettingTab("挂机")
   /** 只管本机画面和声音的开关（通用页放不下了，#1307 拆出来） */
   case Display extends SettingTab("画面")
@@ -17,7 +17,8 @@ enum SettingTab(val label: String):
 
 /**
  * 设置窗的一行（便利功能，原版靠外挂的做成开关，用户 #1137）。分两类，存的地方不同：
- * - Game：挂在角色上、服务端执行（自动喝药、自动捡物……），改了发 UpdateSettings；
+ * - Game：挂在角色上（换设备还在），改了发 UpdateSettings；挂机类（自动喝药、自动捡物……）由本页面执行（#1483，mir.auto.Pilot），
+ *   页面在前台才生效；
  * - Local：只影响本机画面和声音（血条、名字、音效），存浏览器 localStorage。
  */
 enum SettingRow(val label: String):
@@ -41,6 +42,9 @@ enum SettingRow(val label: String):
 final case class SettingCheck(label: String, get: CharSettings => Boolean, set: (CharSettings, Boolean) => CharSettings)
 
 object SettingRow:
+  /** 挂机页底下的说明（#1483：挂机在页面里算，用户 11-30 定不支持脱机挂机） */
+  val AutoPlayNote = "挂机只在游戏页面开着、在前台时生效：锁屏、切到后台、断线时停下（自动喝药也停）"
+
   /** 百分比一次调多少、最大多少 */
   val PercentStep = 5
   val PercentMax  = 95

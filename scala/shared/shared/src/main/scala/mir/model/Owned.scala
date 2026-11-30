@@ -60,7 +60,8 @@ object LearnedSkill:
   given JsonCodec[LearnedSkill] = DeriveJsonCodec.gen
 
 /**
- * 挂在角色上、由服务端执行的便利功能（原版要靠外挂，用户 #1137 要求做成开关）。
+ * 挂在角色上（换设备还在）的便利功能（原版要靠外挂，用户 #1137 要求做成开关）：挂机类由客户端 mir.auto.Pilot 执行（#1483），
+ * 服务端只存（只有「身边两只以上怪自动半月」在服务端出刀时用，Combat）。
  * 只影响画面和声音的开关（血条、名字、音效）留在客户端本地，不在这里。
  */
 final case class CharSettings(

@@ -148,8 +148,11 @@ enum GameCmd:
   // ---- 战斗 ----
   /** 普通攻击：服务端按剑术开关算成攻杀、刺杀、半月或烈火；target 是锁定的目标（按住攻击用） */
   case Attack(dir: Dir, target: Option[ActorId])
-  /** 放技能：目标对象（没有为空）和目标格 */
-  case Cast(skill: SkillId, target: Option[ActorId], cell: Cell)
+  /**
+   * 放技能：目标对象（没有为空）和目标格。quiet：放不出来不回「为什么」（客户端挂机自动放的辅助技能，#1483：
+   * 没符、没蓝时隔一会儿再试，不刷提示）
+   */
+  case Cast(skill: SkillId, target: Option[ActorId], cell: Cell, quiet: Boolean = false)
   /** 开关刺杀、半月 */
   case SetSword(art: SwordArt, on: Boolean)
   /** 宝宝模式：进攻或休息（#1386，原版 Ctrl+A / @Rest） */
@@ -162,14 +165,16 @@ enum GameCmd:
   case TalkTo(npc: ActorId)
   /** 捡起脚下的东西 */
   case PickUp
+  /** 只捡脚下的这几件（客户端自动捡物挑好的，#1483：同一格叠着没勾的种类留在地上，#1235） */
+  case PickUpOnly(items: Set[GroundId])
   /** 死后复活回城 */
   case Revive
   /** 用传送菜单传送：dest 是 game.json teleports 里的下标 */
   case Teleport(dest: TeleportRef)
 
   // ---- 物品 ----
-  /** 使用或吃（装备类等于穿上） */
-  case UseItem(uid: ItemUid)
+  /** 使用或吃（装备类等于穿上）。quiet：用不了不回「为什么」（客户端自动喝药，#1483） */
+  case UseItem(uid: ItemUid, quiet: Boolean = false)
   /** 穿上；slot 指定左右手镯/戒指位，空则自动选 */
   case Equip(uid: ItemUid, slot: Option[EquipSlot])
   case Unequip(slot: EquipSlot)
@@ -307,6 +312,10 @@ enum ServerMsg:
   case AfflictionsChanged(id: ActorId, afflictions: Set[Affliction])
   /** 身上看得见的光效（魔法盾）变了 */
   case AurasChanged(id: ActorId, auras: Set[Aura])
+  /** 怪的归属者变了（#1483，客户端挂机不抢别人的怪） */
+  case ClaimChanged(id: ActorId, claim: Option[ActorId])
+  /** 治愈术待回治疗量变了（#1483，客户端自动治愈术用） */
+  case MendingChanged(id: ActorId, left: Int)
 
   // ---- 地上的东西 ----
   case GroundAppear(item: GroundView)

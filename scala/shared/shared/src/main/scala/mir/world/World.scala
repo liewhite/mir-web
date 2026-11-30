@@ -217,7 +217,6 @@ final class World(
           vitals.regen(a)
       }
       conditions.tickFields()
-      players.toVector.foreach(AutoPlay.run(this, _))
       actorsNow.foreach {
         case m: Monster if m.dead && clock >= m.removeAt => actors.remove(m.id): Unit
         case _                                           => ()

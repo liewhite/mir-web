@@ -1,5 +1,6 @@
 package mir.client.game
 
+import mir.auto.{Order, Pilot}
 import mir.client.assets.MapData
 import mir.client.net.{LinkEvent, NetWatch, ServerClock, Transport}
 import mir.client.render.*
@@ -34,7 +35,7 @@ final case class ClientEnv(
  * 客户端核心：收服务端消息维护视野副本（ViewState）、自己走路本地先走（SelfMotion）、一次性画面（Transients）、
  * 对时；发指令。不碰 DOM：画面由 Renderer 读 scene，界面读 view 并收 UiEvents。
  */
-final class GameClient(catalog: Catalog, env: ClientEnv):
+final class GameClient(val catalog: Catalog, env: ClientEnv):
   /** 界面：建好界面后接上（界面也要读客户端，所以不能在构造时给） */
   var ui: UiEvents = UiEvents.Ignore
   private var transport = Option.empty[Transport]
@@ -49,6 +50,12 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
   var map: Option[MapData] = None
   /** 锁定的目标（点怪锁定，攻击键、技能打它） */
   var locked: Option[ActorId] = None
+  /** 挂机的记忆（#1483：挂机在客户端算，Controller 每帧推进，服务端只执行指令） */
+  var pilot: Pilot = Pilot()
+  /** 进这张图（含同图传送、随机）的时刻（服务端时钟，挂机落地后等一会儿用） */
+  var arrivedAt: Millis = Millis.zero
+  /** 上次出手（攻击、放会现身的技能）的时刻（服务端时钟）：自动隐身、自动随机照它等一会儿 */
+  var revealedAt: Option[Millis] = None
   /** 鼠标指着的对象（原版操作 #1353，每帧由 Input 按鼠标位置重算；触屏操作永远为空） */
   var hovered: Option[ActorId] = None
   var options: ViewOptions    = ViewOptions()
@@ -129,6 +136,8 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
         }
       case ServerMsg.EnterMap(_, mapId, cell, _, now) =>
         entryCell = Some(cell)
+        arrivedAt = now
+        pilot = pilot.reset
         update match
           case PendingUpdate.AwaitRejoin(commit) => update = PendingUpdate.AtNextCut(commit)
           case _                                 => ()
@@ -155,7 +164,9 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
       case ServerMsg.GroundAppear(g)        => spotted(g)
       case ServerMsg.Appear(a)              => sighted(a)
       case ServerMsg.Sound(id, at)          => env.sound(id, at, view.self.map(_.cell))
-      case ServerMsg.Damage(t, n, _)        => fx = fx.float(Floater(t, s"-$n", if view.me.contains(t) then FloatTone.HurtMe else FloatTone.HurtOther, local))
+      case ServerMsg.Damage(t, n, by)       =>
+        fx = fx.float(Floater(t, s"-$n", if view.me.contains(t) then FloatTone.HurtMe else FloatTone.HurtOther, local))
+        if view.me.contains(t) then by.foreach(b => pilot = pilot.struck(b))
       case ServerMsg.Miss(t)                => fx = fx.float(Floater(t, "MISS", FloatTone.Miss, local))
       case ServerMsg.Heal(t, n)             => if n > 0 then fx = fx.float(Floater(t, s"+$n", FloatTone.Heal, local))
       case ServerMsg.Chat(from, text, kind) =>
@@ -171,9 +182,16 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
         if files != mir.tuning.Tuning.current.files then
           mir.tuning.Tables.decode(files).fold(e => println(s"数值表解不开，接着用手上这份：${e.mkString("；")}"), mir.tuning.Tuning.install)
       case ServerMsg.Notice(text, tone)     => ui.notice(text, tone)
-      case ServerMsg.Refused(why)           => ui.notice(why, Tone.Bad)
+      case ServerMsg.Refused(why)           =>
+        ui.notice(why, Tone.Bad)
+        // 挂机刚发的持续施法、随机卷被拒就停下（Pilot.refused）
+        val (p, orders) = Pilot.refused(why, serverNow, pilot)
+        pilot = p
+        orders.foreach { case Order.Warn(text) => ui.notice(text, Tone.Bad); case _ => () }
       case ServerMsg.LevelUp(lv)            => ui.levelUp(lv)
-      case ServerMsg.Died                   => ui.died()
+      case ServerMsg.Died                   =>
+        pilot = pilot.reset
+        ui.died()
       case ServerMsg.NpcOpened(npc, ref)    => ui.npcOpened(npc, ref)
       case ServerMsg.Inspected(v)           => ui.inspected(v)
       case ServerMsg.Deal(Some(d)) if before.deal.isEmpty => ui.dealOpened(d.partner)
@@ -283,7 +301,7 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
     if !options.upgradeHint then Set.empty
     else
       view.ground.values.collect {
-        case GroundView(id, _, GroundThing.Item(n, b)) if upgradeOf(n, b).isDefined => id
+        case GroundView(id, _, GroundThing.Item(n, b), _) if upgradeOf(n, b).isDefined => id
       }.toSet
 
   def actor(id: ActorId): Option[ActorView] = if view.me.contains(id) then self else view.actors.get(id)
@@ -394,16 +412,19 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
   /** 朝 dir 出一刀（挖矿也是它）：调用方先确认 actionDone。 */
   def attack(dir: Dir, target: Option[ActorId]): Unit =
     send(GameCmd.Attack(dir, target))
+    revealedAt = Some(serverNow)
     pace = pace.sent(serverNow, Pace.hitBusyMs(hitInterval))
 
   /**
    * 放技能。看得出服务端会收（进施法动作的魔法、不在冷却、蓝够、不忙）就从现在起按施法间隔排下一个动作；
-   * 其余等服务端的动作回来再算（猜错了会白卡住走路一会儿）。
+   * 其余等服务端的动作回来再算（猜错了会白卡住走路一会儿）。quiet：放不出来服务端不回原因（挂机自动放的）。
    */
-  def cast(skill: SkillId, target: Option[ActorId], cell: Cell): Unit =
+  def cast(skill: SkillId, target: Option[ActorId], cell: Cell, quiet: Boolean = false): Unit =
     val now = serverNow
     val likely = self.exists(actionDone(_, now)) && castable(skill, now)
-    send(GameCmd.Cast(skill, target, cell))
+    send(GameCmd.Cast(skill, target, cell, quiet))
+    // 隐身术放出来不现身，别的出手都现身（服务端 Combat.reveal）
+    if !Skill.of(skill).contains(Skill.Invisible) then revealedAt = Some(now)
     if likely then pace = pace.sent(now, Pace.SpellIntervalMs)
 
   private def castable(id: SkillId, now: Millis): Boolean =

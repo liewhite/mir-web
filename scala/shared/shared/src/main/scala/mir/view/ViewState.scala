@@ -54,6 +54,8 @@ final case class ViewState(
     case ServerMsg.LookChanged(id, look)    => update(id)(_.copy(look = look))
     case ServerMsg.AfflictionsChanged(id, af) => update(id)(_.copy(afflictions = af))
     case ServerMsg.AurasChanged(id, au)       => update(id)(_.copy(auras = au))
+    case ServerMsg.ClaimChanged(id, c)        => update(id)(_.copy(claim = c))
+    case ServerMsg.MendingChanged(id, left)   => update(id)(_.copy(mending = left))
     case ServerMsg.GroundAppear(g)          => copy(ground = ground.updated(g.id, g))
     case ServerMsg.GroundDisappear(id)      => copy(ground = ground - id)
     case ServerMsg.FieldAppear(f)           => copy(fields = fields.updated(f.id, f))
