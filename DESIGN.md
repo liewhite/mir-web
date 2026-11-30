@@ -71,7 +71,7 @@
     - 玩家死亡日志（#1338）：`Justice.died` 报 `Chronicle.PlayerSlain`（角色、等级、格子、凶手 `Slayer`：怪/玩家/宝宝及主人/不明、PK 判定 `DeathVerdict`、死时 PK 值、被人杀掉的东西），服务端 `ChronicleLog` 加上账号和地图名打一行 `玩家死亡：…`。本机 `deploy/jvm/deaths.sh [-d 天数] [角色名]` 查（默认近 2 天）。
     - 留言板（#1280）：玩家反馈渠道，全公开。页面 `client/web/board.html`（独立的纯 HTML+JS，不加载 main.js，内容一律 textContent 插入），入口：登录画面右上角「留言板」链接（index.html `#page-links`，LoginScene 显示/收起）、游戏里左上角「传送」右边的「留言」键（`UiAction.OpenPage(WebPage.MessageBoard)`，新标签页打开，游戏不断）。接口 `http/BoardApi`：`GET api/board?page=N` 不登录也能看（每页 20 帖、按最后活跃倒序、每帖带全部回复，`me` 是登录者能用的署名和是否管理员，每条带 canDelete）；`POST api/board/topics`、`POST api/board/topics/<帖>/replies`（`{name,body}`，署名只能是自己没删的角色名或账号名，帖 1000 字、回复 500 字，每账号 10 分钟 10 条）；`DELETE api/board/topics/<帖>`、`DELETE api/board/replies/<回复>`（作者或管理员，`BOARD_ADMINS` 环境变量，默认 liewhite）。规则在 `mir.server.board`（Viewer/Rejected/BoardRules），存取 `store/BoardStore`（表 board_topics、board_replies，库版本 2；删除只标记 deleted_at/deleted_by）。发帖、回复、删除都打日志「留言板：…」。测试 `BoardSpec`。
     - 更新日志：`client/web/changelog.html`，纯静态页（不登录也能看），每次部署在最上面加一节，只写玩家感受得到的变化，节前注释记这次部署到的提交号，下次从它往后看 git log。入口：登录画面右上角「更新日志」链接（同在 `#page-links`）、留言板页头、游戏左上角「更新」键（`WebPage.Changelog`；左上角一排键是 `Board.TopKeys`）。
-    - 定时公告（#1244，11-30 #1504 改）：游戏线程每 5 分钟（`server/game/Bulletin`）用同一种公告发一行声明「仅供交流学习，不运营不盈利。」（不再带注册/在线人数）；那一轮游戏里没人就不发。
+    - 定时公告（#1244）：12-01 用户定去掉（#1504），服务端不再定时发；要发就手动（`deploy/jvm/announce.sh`）或由 agent 触发器调它。
   - `client/`（Scala.js，#1155；照 TS 版 assets/render/audio/input/joystick/viewport 移植，画面与 TS 版逐像素对得上）：
     - 构建：`sbt client/fastLinkJS`（开发）/ `client/fullLinkJS`（发布，约 5MB）产物在 `client/web/js/main.js`（不进 git）；`client/web/` 是服务端在 `/` 提供的静态目录（index.html、style.css、图标）。
     - 选人画面用 ChrSel 图库（build_assets.py 整库导出的 `chrsel`）。
