@@ -5,7 +5,7 @@ import mir.data.Catalog
 import mir.model.*
 import mir.protocol.*
 import mir.server.admin.{AdminCmd, AdminReply}
-import mir.server.game.{BossReport, ChronicleLog, Farewell, GameServer, Headcount, Link, LinkEvent, LoadLog, Maps, NetLog}
+import mir.server.game.{BossReport, ChronicleLog, Farewell, GameServer, Bulletin, Link, LinkEvent, LoadLog, Maps, NetLog}
 import mir.server.store.{Db, Freezer, Frozen, Snapshots}
 import mir.social.Social
 import mir.rules.PetBody
@@ -43,7 +43,7 @@ object GameServerSpec extends ZIOSpecDefault:
     val siege = mir.siege.Siege()
     val maps  = Maps(catalog, assets, store.uids, () => now, social, siege)
     val game  = GameServer(catalog, maps, store.chars, store.uids, None, () => now,
-      social = social, headcount = Some(Headcount(() => store.accounts.count(), now)), freezer = freezer, siege = siege)
+      social = social, bulletin = Some(Bulletin(now)), freezer = freezer, siege = siege)
     def advance(ms: Long): Unit = { now = now + ms; game.step() }
     def connect(n: Long): FakeLink =
       val l = FakeLink(LinkId(n), acc)
@@ -323,9 +323,8 @@ object GameServerSpec extends ZIOSpecDefault:
       f.store.db.close()
       assertTrue(afterLogout == List(pet, pet), migrated == List(pet), again == List(pet))
     },
-    test("定时人数公告（#1244）：每 5 分钟给所有连接发一行注册/在线人数；游戏里没人在线的那一轮不发") {
+    test("定时公告（#1244、#1504）：每 5 分钟给所有连接发一行声明；游戏里没人在线的那一轮不发") {
       val f = Fixture()
-      f.store.accounts.add("bob", "secret2")
       def notices(l: FakeLink) = l.got.collect { case ServerMsg.Announce(t) => t }.toVector
       val links = mutable.ArrayBuffer.empty[FakeLink]
       /** 过 ms 毫秒：每 10 秒走一步，连接照常回 pong 免得按掉线超时关掉 */
@@ -337,23 +336,23 @@ object GameServerSpec extends ZIOSpecDefault:
       // 只有人在选人画面：到点不发
       val lobby = f.connect(1)
       links += lobby
-      wait(Headcount.DefaultEveryMs)
+      wait(Bulletin.DefaultEveryMs)
       val quietWhenNobody = notices(lobby).isEmpty && !lobby.closed
       // 进游戏后：不到 5 分钟不发，到点发一行，选人画面的连接也收到
       val a = f.connect(2)
       links += a
       f.say(a, SessionCmd.EnterGame(f.char.id))
-      wait(Headcount.DefaultEveryMs - 1_000)
+      wait(Bulletin.DefaultEveryMs - 1_000)
       val notYet = notices(a).isEmpty
       wait(1_000)
       val first = (notices(a), notices(lobby))
       // 再过 5 分钟再发一行，中间不多发
-      wait(Headcount.DefaultEveryMs - 1_000)
+      wait(Bulletin.DefaultEveryMs - 1_000)
       val between = notices(a).size
       wait(1_000)
       val second = notices(a).size
       f.store.db.close()
-      val line = "本服已注册 2 人，当前在线 1 人。小霸王服务器，仅供学习交流，不运营无版权，且玩且珍惜。"
+      val line = "仅供交流学习，不运营不盈利。"
       assertTrue(quietWhenNobody, notYet, first == (Vector(line), Vector(line)), between == 1, second == 2)
     },
     test("管理命令 tables（#1452）：选人时发数值表；目录里的表整份校验过才换上并发给全部连接，坏表回原因、线上照旧") {
