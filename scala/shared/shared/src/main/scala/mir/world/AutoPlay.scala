@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.model.{CharSettings, Cover, PickupKind}
-import mir.rules.{AutoRules, GearTiers, ItemKind, ScrollEffect, Skill, SpellRules, Upgrade}
+import mir.rules.{AutoRules, GearTiers, ItemKind, PotionTier, ScrollEffect, Skill, SpellRules, Upgrade}
 import mir.terrain.{MeleeReach, Path, Reach}
 import mir.world.skills.Amulets
 
@@ -276,19 +276,25 @@ object AutoPlay:
       !p.statuses.has(StatusKind.Invisible) && !w.justice.inSafeZone(p) && p.intent == Intent.Idle && p.revealedAt.forall(w.now - _ >= ReHideAfterMs)
     )(onSelf(p))
 
-  /** 血蓝低于设定的百分比自动喝药：优先普通药（慢回），太阳水留着；每 1.5 秒最多一次。 */
+  /**
+   * 血蓝低于设定的百分比自动喝药（#1482 分档）：血低于救急线先喝一口回的救急药（太阳水类），
+   * 喝完还低于红药线再喝普通红药；红药档只喝普通药。蓝不分档：普通蓝药优先，没有才用救急药。
+   * 普通药每 AutoRules.PotionGapMs 最多一次，救急药另计（RescueGapMs）。
+   */
   private def autoPotion(w: World, p: Player): Unit =
-    if w.now - p.lastPotion >= 1500 then
-      val s = p.settings
-      def want(cur: Int, max: Int, pct: Int): Boolean = pct > 0 && cur * 100 < max * pct
-      def pick(value: ItemKind.Potion => Int): Option[ItemUid] =
-        (p.belt.iterator ++ p.bag.iterator).flatten.flatMap { it =>
-          w.catalog.item(it.name).map(ItemKind.of).collect {
-            case k: ItemKind.Potion if value(k) > 0 => it.uid -> (if k.instant then value(k) * 0.5 else value(k).toDouble)
-          }
-        }.maxByOption(_._2).map(_._1)
-      val drank = List(
-        Option.when(want(p.hp, p.stats.maxHp, s.autoHpPercent))(pick(_.hp)).flatten,
-        Option.when(want(p.mp, p.stats.maxMp, s.autoMpPercent))(pick(_.mp)).flatten
-      ).flatten.count(uid => PlayerOps.useItem(w, p, uid).isRight)
-      if drank > 0 then p.lastPotion = w.now
+    val s = p.settings
+    def low(cur: Int, max: Int, pct: Int): Boolean = pct > 0 && cur * 100 < max * pct
+    def carried: Vector[(ItemUid, ItemKind.Potion)] =
+      (p.belt.iterator ++ p.bag.iterator).flatten.flatMap { it =>
+        w.catalog.item(it.name).map(ItemKind.of).collect { case k: ItemKind.Potion => it.uid -> k }
+      }.toVector
+    def drink(uid: Option[ItemUid]): Boolean = uid.exists(PlayerOps.useItem(w, p, _).isRight)
+    if w.now - p.lastRescue >= AutoRules.RescueGapMs && low(p.hp, p.stats.maxHp, s.rescueHpPercent) then
+      if drink(AutoRules.pickPotion(carried, PotionTier.Rescue, _.hp)) then p.lastRescue = w.now
+    if w.now - p.lastPotion >= AutoRules.PotionGapMs then
+      val hp = Option.when(low(p.hp, p.stats.maxHp, s.autoHpPercent))(AutoRules.pickPotion(carried, PotionTier.Regular, _.hp)).flatten
+      val mp = Option.when(low(p.mp, p.stats.maxMp, s.autoMpPercent)) {
+        val have = carried
+        AutoRules.pickPotion(have, PotionTier.Regular, _.mp).orElse(AutoRules.pickPotion(have, PotionTier.Rescue, _.mp))
+      }.flatten
+      if List(hp, mp).count(u => drink(u)) > 0 then p.lastPotion = w.now

@@ -6,7 +6,7 @@ import mir.protocol.GameCmd
 
 /**
  * 便利设置（原版靠外挂的功能内置成开关，画在原版对话框底图 204 上）：玩法类发 UpdateSettings 存角色上，
- * 画面声音类存本机（SettingRow）。分「通用」和战士、法师、道士自动技能几页（SettingTab）。底部列出键位（UiAction.help）。
+ * 画面声音类存本机（SettingRow）。分「通用」「挂机」「画面」和战士、法师、道士自动技能几页（SettingTab）。底部列出键位（UiAction.help）。
  */
 final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
   import ui.g
@@ -91,7 +91,7 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
           val vx = o.x + 360
           g.text(row.label, o.x + 52, ly + mid + 1)
           g.text("◀", vx, ly + mid + 1, "#ff0", bold = true)
-          g.text(s"$v%", vx + 22, ly + mid + 1, "#fff", bold = true)
+          g.text(if v == 0 then "关" else s"$v%", vx + 22, ly + mid + 1, if v == 0 then "#909090" else "#fff", bold = true)
           g.text("▶", vx + 62, ly + mid + 1, "#ff0", bold = true)
           ui.hit(Rect(vx - 4, ly, 20, rowH - 1))(ui.send(GameCmd.UpdateSettings(set(s, SettingRow.stepPercent(v, up = false)))))
           ui.hit(Rect(vx + 58, ly, 20, rowH - 1))(ui.send(GameCmd.UpdateSettings(set(s, SettingRow.stepPercent(v, up = true)))))

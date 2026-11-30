@@ -126,6 +126,8 @@ final class Player(
   /** 玩家亲手走动后的一小段时间里不自动走动（免得和摇杆抢） */
   private[world] var manualUntil: Millis = Millis.zero
   private[world] var lastPotion: Millis  = Millis.zero
+  /** 上次自动喝救急药的时刻（#1482，和普通药分开计） */
+  private[world] var lastRescue: Millis  = Millis.zero
   /** 每个自动技能上次尝试的时刻（不管成没成，隔一会儿再试；见 AutoPlay.AutoCast），以及持续施法放不出来停下的时刻 */
   private[world] val autoCastTried: mutable.Map[Skill, Millis] = mutable.Map.empty
   /** 持续施法最近亲手用的攻击技能：自动打怪、还手时接着用它（#1308）；不存档 */
