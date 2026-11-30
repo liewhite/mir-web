@@ -316,6 +316,9 @@ final class World(
   /** 取走到目前为止要发的全部消息。 */
   def flush(): Outbox = visibility.flush(out.drain())
 
+  /** 换了数值表（#1452）：图上的角色（含人机）按新表重算属性（职业加成等），宝宝跟着主人重算；下次 flush 发给本人。 */
+  def retune(): Unit = characters.foreach(vitals.recalc)
+
   /** 视野重来：玩家同图传送后，进图消息之后重新发身边的一切。 */
   private[world] def resetView(p: Player): Unit = visibility.restart(p.id)
 

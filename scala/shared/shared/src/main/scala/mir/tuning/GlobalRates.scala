@@ -1,0 +1,60 @@
+package mir.tuning
+
+/**
+ * 全局倍率表 rates.tsv：纵轴是键，一列值。键由代码认，不能增删（少了一个就整份不要，免得删错一行经验变回原版 1 倍）。
+ * 各键的意思、谁哪天定的写在表的说明、备注列里。
+ */
+final case class GlobalRates(
+    /** 打怪经验倍数 */
+    exp: Int,
+    /** 掉落概率倍数（所有怪、所有物品），最高 100% */
+    drop: Int,
+    /** 技能每级要的熟练度除以这个数（向上取整、至少 1） */
+    skillTrain: Int,
+    /** 诱惑之光收服概率倍数，最高 100% */
+    tame: Int,
+    /** 打死一只怪最多掉几件物品（金币不算；一叠可叠物算一件） */
+    maxDropsPerKill: Int,
+    /** 怪掉的东西只给归属者和他的队友捡的时间（毫秒） */
+    lootWardMs: Long,
+    /** 召唤骷髅没仗打、往主人身边赶时每格最多多少毫秒 */
+    petCatchUpMs: Int
+)
+
+object GlobalRates:
+  val File = "rates.tsv"
+  private val KeyCol   = "键"
+  private val ValueCol = "值"
+  /** 键 → 允许范围 */
+  private val Ranges: Vector[(String, (Long, Long))] = Vector(
+    "exp"             -> (1L, 100_000L),
+    "drop"            -> (1L, 1_000L),
+    "skillTrain"      -> (1L, 10_000L),
+    "tame"            -> (1L, 1_000L),
+    "maxDropsPerKill" -> (1L, 100L),
+    "lootWardMs"      -> (0L, 3_600_000L),
+    "petCatchUpMs"    -> (100L, 5_000L)
+  )
+
+  def decode(s: Sheet): Either[List[String], GlobalRates] =
+    val r = Reader()
+    if s.dataColumns != Vector(KeyCol, ValueCol) then r.fail(s"$File：列名要是「$KeyCol、$ValueCol」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
+    val byKey = s.rows.groupBy(_(KeyCol))
+    byKey.collect { case (k, rows) if rows.size > 1 => r.fail(s"$File：键 $k 写了 ${rows.size} 行（第 ${rows.map(_.line).mkString("、")} 行）") }
+    val known = Ranges.map(_._1).toSet
+    byKey.keys.filterNot(known).toList.sorted.foreach(k => r.fail(s"$File：不认识的键「$k」"))
+    def int(k: String): Long =
+      val (lo, hi) = Ranges.find(_._1 == k).map(_._2).getOrElse((0L, 0L))
+      byKey.get(k).flatMap(_.headOption) match
+        case None      => r.fail(s"$File：缺键 $k"); lo
+        case Some(row) => r.take(Sheet.int(row, File, ValueCol, lo, hi), lo)
+    val rates = GlobalRates(
+      exp = int("exp").toInt,
+      drop = int("drop").toInt,
+      skillTrain = int("skillTrain").toInt,
+      tame = int("tame").toInt,
+      maxDropsPerKill = int("maxDropsPerKill").toInt,
+      lootWardMs = int("lootWardMs"),
+      petCatchUpMs = int("petCatchUpMs").toInt
+    )
+    r.result(rates)

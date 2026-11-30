@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.{Exp, MonsterName}
-import mir.data.{DropDef, ItemDef, SkillDef, Span}
+import mir.data.{DropDef, ItemDef, SkillDef}
 import mir.model.Job
 
 /** 爆率上怪分两档：普通怪和 boss（数据表没有这个标记，名单见 Rates.bosses）。 */
@@ -57,15 +57,8 @@ object Rates:
   def maxDropsPerKill: Int = t.maxDropsPerKill
   /** 诱惑之光收服概率倍数，最高 100%（表 rates.tsv） */
   def tame: Int = t.tame
-  /** 战士的攻击、防御、魔防（上下限都乘，含装备加成，四舍五入）倍数（用户 11-24 在 #1176 定 1.5，11-25 在 #1285 提到 1.8） */
-  val warriorBody: Double = 1.8
-  /** 法师攻击魔法（火球、雷电、冰咆哮、火墙等）算出的伤害再乘的倍数，四舍五入；不动魔法面板和魔法盾（用户 11-25 在 #1285 定 1.3，11-27 在 #1372 提到 1.5） */
-  val mageSpell: Double = 1.5
-  /**
-   * 战士在装备攻速之外白送的攻速档（每档两刀间隔 −60 毫秒，不穿攻速装 900 → 720 毫秒；用户 11-26 在 #1349 定 +3 档：
-   * 算上怪的防御后大多数怪法师输出比战士高）。和装备攻速叠加，仍受攻速档上限、间隔下限和挥刀动画的限制。
-   */
-  val warriorHitSpeed: Int = 3
+  /** 职业加成（攻防魔防、攻击技能、白送攻速档；表 jobs.tsv，数值和谁哪天定的写在表里） */
+  def jobBonus(job: Job): mir.tuning.JobBonus = mir.tuning.Tuning.current.jobs(job)
   /**
    * 神兽（两种形态）的成长（用户 11-25 在 #1285 要削弱初始攻防魔防和成长）：技能每级 +30%（骷髅 35%），
    * 道术上限每点加血 +1.6%（骷髅 1.8%）。
@@ -88,17 +81,8 @@ object Rates:
   /** 同上，按给定的一份全局倍率算（和 TS 版对照时用 TS 的倍率） */
   def trainNeed(d: SkillDef, level: Int, g: mir.tuning.GlobalRates): Int = math.max(1, (d.train(level) + g.skillTrain - 1) / g.skillTrain)
 
-  /** 职业倍率作用到一段属性区间上（只有战士有）。 */
-  def jobSpan(job: Job, s: Span): Span = job match
-    case Job.Warrior =>
-      def scale(v: Int) = math.floor(v * warriorBody + 0.5).toInt
-      Span(scale(s.lo), scale(s.hi))
-    case _ => s
-
-  /** 职业白送的攻速档（只有战士有）。 */
-  def jobHitSpeed(job: Job): Int = job match
-    case Job.Warrior => warriorHitSpeed
-    case _           => 0
+  /** 职业白送的攻速档（表 jobs.tsv）。 */
+  def jobHitSpeed(job: Job): Int = jobBonus(job).hitSpeed
 
   /** 一行爆率实际的掉落概率（0..1）：原版 × drop；boss 的高级装备至少 bossHighEquipMin。item 为空表示金币。 */
   def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef]): Double = dropChance(rank, d, item, t)

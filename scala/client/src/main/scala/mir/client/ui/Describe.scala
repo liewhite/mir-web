@@ -231,6 +231,9 @@ object Describe:
    */
   def statLines(name: String, job: Job, me: SelfStats, monsterAgility: Int, monsterHit: Int): List[Line] =
     val s     = me.stats
+    val bonus = Rates.jobBonus(job)
+    /** 百分比写成倍数：180 → 1.8 */
+    def ratio(pct: Int): String = (BigDecimal(pct) / 100).bigDecimal.stripTrailingZeros.toPlainString
     val luck  = Rules.luckOdds(s.luck).map { n =>
       if s.luck > 0 then s"幸运 ${s.luck}：每刀有 1/$n（${pct(1.0 / n)}）机会直接打出攻击上限 ${s.dc.hi}；攻击魔法、灵魂火符、治愈术同样有这个机会打出上限"
       else s"幸运 ${s.luck}（诅咒）：每刀有 1/$n（${pct(1.0 / n)}）机会只打出攻击下限 ${s.dc.lo}；攻击魔法、灵魂火符、治愈术同样会打出下限"
@@ -242,11 +245,11 @@ object Describe:
       Some(Line(s"攻击 ${r(s.dc)}：普攻每刀在 ${s.dc.lo}-${s.dc.hi} 间随机，再减目标防御，≤0 算打空")),
       luck.map(Line(_, if s.luck > 0 then Tint.Good else Tint.Bad)),
       Option.when(has(s.mc))(Line(s"魔法 ${r(s.mc)}：法师攻击技能的伤害加成（见技能说明）")),
-      Option.when(job == Job.Wizard)(Line(s"本服法师加强：攻击魔法的伤害 ×${Rates.mageSpell}，技能说明里的威力已算进去", Tint.Good)),
+      Option.when(bonus.spellPct != 100)(Line(s"本服${job.label}加成：攻击技能的伤害 ×${ratio(bonus.spellPct)}，技能说明里的威力已算进去", Tint.Good)),
       Option.when(has(s.sc))(Line(s"道术 ${r(s.sc)}：道士技能的威力、治疗量、持续时间加成（见技能说明）")),
       Some(Line(s"防御 ${r(s.ac)}：挨物理攻击时伤害减去 ${s.ac.lo}-${s.ac.hi} 间随机值")),
       Some(Line(s"魔防 ${r(s.mac)}：挨魔法攻击时伤害减去 ${s.mac.lo}-${s.mac.hi} 间随机值")),
-      Option.when(job == Job.Warrior)(Line(s"本服战士加强：攻击、防御、魔防（含装备）都 ×${Rates.warriorBody}，上面已算进去", Tint.Good)),
+      Option.when(bonus.bodyPct != 100)(Line(s"本服${job.label}加成：攻击、防御、魔防（含装备）都 ×${ratio(bonus.bodyPct)}，上面已算进去", Tint.Good)),
       Some(Line(
         s"准确 ${s.hit}：命中率 =（${s.hit}+1）÷ 目标敏捷，打附近怪（敏捷约 $monsterAgility）${pct(Rules.hitChance(s.hit, monsterAgility))}"
       )),
@@ -256,8 +259,8 @@ object Describe:
       Some(Line(
         s"攻击间隔 ${s.hitInterval} 毫秒：基础 ${Rules.HitIntervalBaseMs}，全身攻速每 2 点 −${Rules.HitIntervalStepMs}，最快 ${Rules.HitIntervalMinMs}"
       )),
-      Option.when(Rates.jobHitSpeed(job) > 0)(Line(
-        s"本服战士加强：白送 ${Rates.jobHitSpeed(job)} 档攻速（不穿攻速装 ${Rules.HitIntervalBaseMs} → ${Rules.hitInterval(0, job)} 毫秒一刀），和装备攻速叠加，上面已算进去",
+      Option.when(bonus.hitSpeed > 0)(Line(
+        s"本服${job.label}加成：白送 ${bonus.hitSpeed} 档攻速（不穿攻速装 ${Rules.HitIntervalBaseMs} → ${Rules.hitInterval(0, job)} 毫秒一刀），和装备攻速叠加，上面已算进去",
         Tint.Good
       )),
       Option.when(s.magicAvoid != 0)(Line(s"魔法躲避 ${s.magicAvoid}$notYet", Tint.Dim)),

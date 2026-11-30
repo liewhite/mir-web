@@ -89,7 +89,7 @@
 路径省略前缀 `scala/shared/shared/src/main/scala/` 与 `scala/client/src/main/scala/`。
 - **新地图、新怪（只用已有的出招方式）、刷怪、爆率、商店**：只改数据（`tools/build_data.py` 产出的 game.json / ref 数据表），不改代码；新怪的 Race 已在 `Behavior.of` 里有对应就自动有行为，外观特征按 RaceImg 在 `mir.data.MonsterLook`。
 - **本服数值（#1452，「机制 + 表」，迁移中）**：本服在原版数据上的调整写在仓库 `tables/` 下的 TSV（一张表一个文件，`#` 开头是说明，「说明」「备注」列只给人看，备注写谁哪天在哪个 issue 定的）。代码只按标签查表（`mir.tuning`：`Sheet` 解析、各表的解码器 `GlobalRates`/`SpellVsTable`、整份 `Tables`、现在生效的 `Tuning.current`），不写怪名/技能名的 if。
-  - 已进表：`rates.tsv` 全局倍率（经验、爆率、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路；键固定，少一个整份不要）；`spell-vs.tsv` 技能 × 对象类别（普通/不死/动物/人物，`Versus`，归类见 `SpellRules.versusOf`）伤害百分比，空格 = 100%，魔法打中时在 `SpellCtx.hitMagic` 乘（火墙每跳、剑术暂不认）。其余倍率（战士/法师加成、boss 名单与刷新封顶、神兽成长、精炼、挖矿、PK……）还在 `mir.rules` 的代码常量里，逐张迁。
+  - 已进表：`rates.tsv` 全局倍率（经验、爆率、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路；键固定，少一个整份不要）；`spell-vs.tsv` 技能 × 对象类别（普通/不死/动物/人物，`Versus`，归类见 `SpellRules.versusOf`）伤害百分比，空格 = 100%，魔法打中时在 `SpellCtx.hitMagic` 乘（火墙每跳、剑术暂不认）；`jobs.tsv` 职业 × 加成（攻击防御魔防 %、攻击技能 %、白送攻速档，`JobBonus`，`Rules.computeStats` 和 `SpellRules.mcDamage/scDamage` 按技能所属职业读，换表时 `World.retune` 重算在线角色属性）。百分比一律 `Percent.of` 整数四舍五入。其余倍率（boss 名单与刷新封顶、神兽成长、精炼、挖矿、PK……）还在 `mir.rules` 的代码常量里，逐张迁。
   - 生效：sbt 把 `tables/*.tsv` 原文生成进 `mir.tuning.Builtin`（编译进程序的默认值，测试按它跑）；服务端开服读 `TABLES_DIR`（默认 jar 旁的 `tables/`，线上 `/opt/mir176/current/tables`），没有就用内置的；`mir176ctl tables <目录>`（管理指令 `ReloadTables`）在游戏线程两步之间整份校验（格式、范围、技能名在 game.json 里有）后换上并发 `ServerMsg.Tables` 给全部连接，坏表回原因、照旧；页面连上时也收一份，解码后 `Tuning.install`，技能说明、图鉴的缓存按表的引用作废。
   - 改数值的流程：改表 → sbt 测试 → 合进 master → `deploy/jvm/tables.sh`（只从 master 传，和部署共用一把锁；不重启）。改表的列、加新表要改代码、发版。
   - 加一张表：`mir.tuning` 写解码器（带范围校验、错误一次列全）→ `Tables` 加字段、`FileNames` 和 `decode` 接上 → 规则里按标签读 `Tuning.current` → `TuningSpec` 加「和迁移前常量一样」与坏表用例。
