@@ -64,7 +64,9 @@ final case class GlobalRates(
     /** 攻沙巴克：攻方在皇宫里站住多少毫秒算赢 */
     siegeHoldMs: Long,
     /** 攻沙巴克：人机人数是真人的几倍 */
-    siegeBotsPerPerson: Int
+    siegeBotsPerPerson: Int,
+    /** 随机传送卷（含卷包、自动随机）无视地图的「不能随机传送」标记（表里写 1 开、0 关） */
+    randomScrollAnywhere: Boolean
 )
 
 object GlobalRates:
@@ -102,7 +104,8 @@ object GlobalRates:
     "botDoorSafe"     -> (0L, 100L),
     "siegeDurationMs" -> (60_000L, 86_400_000L),
     "siegeHoldMs"     -> (1_000L, 3_600_000L),
-    "siegeBotsPerPerson" -> (1L, 10L)
+    "siegeBotsPerPerson" -> (1L, 10L),
+    "randomScrollAnywhere" -> (0L, 1L)
   )
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
@@ -147,6 +150,7 @@ object GlobalRates:
       botDoorSafe = int("botDoorSafe").toInt,
       siegeDurationMs = int("siegeDurationMs"),
       siegeHoldMs = int("siegeHoldMs"),
-      siegeBotsPerPerson = int("siegeBotsPerPerson").toInt
+      siegeBotsPerPerson = int("siegeBotsPerPerson").toInt,
+      randomScrollAnywhere = int("randomScrollAnywhere") == 1L
     )
     r.result(rates)

@@ -107,7 +107,7 @@ object Wizard:
   /**
    * 瞬息移动：成功时传到当前地图的随机位置。
    * 有意偏离原版（MagSaceMove → MapRandomMove(HomeMap) 是传回回城点那张图，用户 11-24 定，#1177）；
-   * 带 NORANDOMMOVE 的图照随机传送卷的规矩不许用，不扣蓝。
+   * 带 NORANDOMMOVE 的图照原版随机传送卷的规矩不许用，不扣蓝（#1481 放开的只是随机传送卷，这里不跟）。
    */
   object SpaceMove extends SkillHandler:
     override val castFx = fx(1590)

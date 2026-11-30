@@ -1,7 +1,7 @@
 package mir.world
 
 import mir.core.*
-import mir.data.{ItemDef, MerchantService}
+import mir.data.{ItemDef, MapFlag, MerchantService}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, Tone}
 import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, WeaponRefine, BlessOil}
@@ -228,8 +228,9 @@ object PlayerOps:
           w.roster.transfer(p, p.home)
           ok
         case ItemKind.Scroll(ScrollEffect.Random) =>
-          // EatUseItems 2：带 NORANDOMMOVE 的图用不了，卷轴不消耗
-          w.randomSpot(using w.rngOf).map { c =>
+          // EatUseItems 2：原版带 NORANDOMMOVE 的图用不了，卷轴不消耗；本服数值表 randomScrollAnywhere 开着时所有图都能用（#1481）
+          val barred = w.mapDef.has(MapFlag.NoRandomMove) && !mir.tuning.Tuning.current.rates.randomScrollAnywhere
+          (if barred then Left("这张地图不能随机传送") else w.randomSpot(using w.rngOf)).map { c =>
             consumeOne(w, p, uid)
             w.roster.transfer(p, Place(w.mapId, c))
           }
