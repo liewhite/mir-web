@@ -25,7 +25,7 @@ object SocialSpec extends ZIOSpecDefault:
       s.offline(n)
 
   private def refused(out: Vector[Letter], me: String): Option[String] =
-    out.collectFirst { case Letter(`me`, ServerMsg.Refused(why)) => why }
+    out.collectFirst { case Letter(`me`, ServerMsg.Refused(why, _)) => why }
 
   private def friendsOf(out: Vector[Letter], who: String): Option[List[FriendView]] =
     out.collectFirst { case Letter(`who`, ServerMsg.Friends(f)) => f }

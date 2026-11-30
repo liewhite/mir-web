@@ -32,7 +32,7 @@ object SpellSpec extends ZIOSpecDefault:
       me.foreach { id =>
         val got = out.messages.getOrElse(id, Vector.empty)
         view = view.applyAll(got)
-        notices ++= got.collect { case ServerMsg.Notice(t, _) => t; case ServerMsg.Refused(t) => t }
+        notices ++= got.collect { case ServerMsg.Notice(t, _) => t; case ServerMsg.Refused(t, _) => t }
         effects ++= got.collect { case ServerMsg.Effect(e) => (e.lib, e.start) }
         effectViews ++= got.collect { case ServerMsg.Effect(e) => e }
       }

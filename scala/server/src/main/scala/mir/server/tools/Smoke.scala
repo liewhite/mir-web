@@ -95,7 +95,7 @@ object Smoke:
         Option(inbox.poll(math.max(1, left), TimeUnit.MILLISECONDS)) match
           case None                                 => Left(s"${StepMs / 1000} 秒等不到 $what")
           case Some(Left(e))                        => Left(s"等 $what 时$e")
-          case Some(Right(ServerMsg.Refused(why)))  => Left(s"等 $what 时被拒：$why")
+          case Some(Right(ServerMsg.Refused(why, _)))  => Left(s"等 $what 时被拒：$why")
           case Some(Right(ServerMsg.Kicked(why)))   => Left(s"等 $what 时被踢：$why")
           case Some(Right(m)) if f.isDefinedAt(m)   => Right(f(m))
           case Some(Right(_))                       => loop()

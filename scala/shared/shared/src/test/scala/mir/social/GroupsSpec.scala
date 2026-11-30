@@ -18,7 +18,7 @@ object GroupsSpec extends ZIOSpecDefault:
     def find(n: String): Option[Seen] = Social.pick(names, n).map(x => Seen(x, !dead(x)))
     def run(me: String, c: SocialCmd): Vector[Letter] = g.handle(me, c, Directory.onlineOnly(find))
     def members(n: String): List[String] = g.groupView(n).members
-    def refused(out: Vector[Letter], me: String): Boolean = out.exists { case Letter(`me`, ServerMsg.Refused(_)) => true; case _ => false }
+    def refused(out: Vector[Letter], me: String): Boolean = out.exists { case Letter(`me`, ServerMsg.Refused(_, _)) => true; case _ => false }
 
   def spec = suite("组队")(
     test("建组：自己当队长，两人都收到成员名单；建组的人自动允许组队") {

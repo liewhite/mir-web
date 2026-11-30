@@ -2,15 +2,15 @@ package mir.world
 
 import mir.core.*
 import mir.model.*
-import mir.protocol.{Anchor, Tone}
+import mir.protocol.{Anchor, RefuseKind, Tone}
 import mir.rules.{Durability, Pace, Rates, Rng, Rules, Skill, SwordRules}
 import mir.world.skills.{Effect, SkillHandlers, SpellCtx}
 
-/** 一个操作的结果：做了；在忙（冷却、上个动作没做完，不用提示）；不行（告诉玩家原因）。 */
+/** 一个操作的结果：做了；在忙（冷却、上个动作没做完，不用提示）；不行（告诉玩家原因，kind 分缺东西和别的）。 */
 enum Outcome:
   case Done
   case Busy
-  case Refused(why: String)
+  case Refused(why: String, kind: RefuseKind = RefuseKind.Other)
 
 /** 技能的目标：一格，和格上被选中的对象（可没有）。 */
 final case class SpellTarget(cell: Cell, actor: Option[Actor])
@@ -168,7 +168,7 @@ object Combat:
             else if w.now + slack < p.busyUntil || p.cooldown.get(skillId).exists(_ > w.now + slack) then Outcome.Busy
             else
               val cost = Skill.manaCost(d, s.level)
-              if p.mp < cost then Outcome.Refused("魔法值不够")
+              if p.mp < cost then Outcome.Refused("魔法值不够", RefuseKind.Shortage)
               else
                 val t = tgt.actor.filter(a => !a.dead && w.actor(a.id).contains(a))
                 t.map(_.cell).orElse(Option.when(tgt.cell != p.cell)(tgt.cell)).foreach(c => w.grid.face(p, p.cell.dirTo(c)))
@@ -197,7 +197,7 @@ object Combat:
                   case Effect.Instant =>
                     paid()
                     Outcome.Done
-                  case Effect.Fail(why) => Outcome.Refused(why)
+                  case Effect.Fail(why, kind) => Outcome.Refused(why, kind)
       case _ => Outcome.Refused("还没学会")
 
   def setSword(w: World, p: Player, art: mir.protocol.SwordArt, on: Boolean): Unit = art match

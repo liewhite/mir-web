@@ -364,8 +364,8 @@ enum ServerMsg:
   case MoveOk
   /** 这一步不行：拉回到 cell（原版 1 秒内不能再走） */
   case MoveDenied(cell: Cell, dir: Dir)
-  /** 操作没成功的原因，如「金币不够」「需要等级 22」 */
-  case Refused(reason: String)
+  /** 操作没成功的原因，如「金币不够」「需要等级 22」；kind 分缺东西和别的（#1492） */
+  case Refused(reason: String, kind: RefuseKind = RefuseKind.Other)
 
   // ---- 个人消息 ----
   case Notice(text: String, tone: Tone)

@@ -170,7 +170,7 @@ object GameServerSpec extends ZIOSpecDefault:
       val b = f.connect(2)
       f.say(a, SessionCmd.EnterGame(f.char.id))
       f.say(b, SessionCmd.EnterGame(c2.id))
-      def refusals(l: FakeLink) = l.got.collect { case ServerMsg.Refused(t) => t }
+      def refusals(l: FakeLink) = l.got.collect { case ServerMsg.Refused(t, _) => t }
       f.say(a, SiegeCmd.EnlistSiege(Banner.Attack))
       val alone = refusals(a).lastOption
       f.say(b, SocialCmd.AllowGroup(true))

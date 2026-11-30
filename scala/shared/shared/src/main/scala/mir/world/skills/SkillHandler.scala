@@ -3,7 +3,7 @@ package mir.world.skills
 import mir.core.*
 import mir.data.SkillDef
 import mir.model.*
-import mir.protocol.{Anchor, Tone}
+import mir.protocol.{Anchor, RefuseKind, Tone}
 import mir.rules.{ItemKind, Rng, Skill, SpellRules}
 import mir.world.*
 
@@ -17,8 +17,8 @@ enum Effect:
   case Instant
   /** 人物自己做了别的动作（野蛮冲撞）；trained 时加熟练度 */
   case Acted(trained: Boolean)
-  /** 放不了，告诉玩家原因 */
-  case Fail(why: String)
+  /** 放不了，告诉玩家原因；缺护身符、药粉这类是 RefuseKind.Shortage（#1492） */
+  case Fail(why: String, kind: RefuseKind = RefuseKind.Other)
 
 /** 起手特效：施法时在人物身上播放（MagicEff.pas EffectBase；图库、起始帧、帧数、每帧毫秒）。 */
 final case class CastFx(lib: String, start: Int, frames: Int, frameTime: Int)
@@ -151,11 +151,11 @@ final class SpellCtx(
 
   /** 要有护身符 */
   def charm: Either[Effect, AmuletAt] =
-    Amulets.find(w, p) { case None => () }.map(_._1).toRight(Effect.Fail("身上没有护身符（包裹里或左手镯位都行）"))
+    Amulets.find(w, p) { case None => () }.map(_._1).toRight(Effect.Fail("身上没有护身符（包裹里或左手镯位都行）", RefuseKind.Shortage))
 
   /** 要有灰色或黄色药粉：给 t 下什么毒、用哪份（挑法见 Amulets.powderFor） */
   def poisonPowder(t: Actor): Either[Effect, (AmuletAt, PoisonKind)] =
-    Amulets.powderFor(w, p, t).toRight(Effect.Fail("身上没有灰色或黄色药粉（包裹里或左手镯位都行）"))
+    Amulets.powderFor(w, p, t).toRight(Effect.Fail("身上没有灰色或黄色药粉（包裹里或左手镯位都行）", RefuseKind.Shortage))
 
   /** 用掉找到的那一叠护符的一次（数量就是剩余次数，#1213 Charges）；次数用完就没了。 */
   def consume(a: AmuletAt): Unit =

@@ -182,10 +182,10 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
         if files != mir.tuning.Tuning.current.files then
           mir.tuning.Tables.decode(files).fold(e => println(s"数值表解不开，接着用手上这份：${e.mkString("；")}"), mir.tuning.Tuning.install)
       case ServerMsg.Notice(text, tone)     => ui.notice(text, tone)
-      case ServerMsg.Refused(why)           =>
+      case ServerMsg.Refused(why, kind)     =>
         ui.notice(why, Tone.Bad)
-        // 挂机刚发的持续施法、随机卷被拒就停下（Pilot.refused）
-        val (p, orders) = Pilot.refused(why, serverNow, pilot)
+        // 挂机刚发的持续施法缺东西、随机卷被拒就停下（Pilot.refused）
+        val (p, orders) = Pilot.refused(why, kind, serverNow, pilot)
         pilot = p
         orders.foreach { case Order.Warn(text) => ui.notice(text, Tone.Bad); case _ => () }
       case ServerMsg.LevelUp(lv)            => ui.levelUp(lv)

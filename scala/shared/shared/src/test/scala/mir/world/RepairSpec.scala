@@ -33,7 +33,7 @@ object RepairSpec extends ZIOSpecDefault:
 
     def npc(name: String): Npc = w.actorsNow.collectFirst { case n: Npc if n.defn.name == name => n }.get
 
-  private def refused(r: Vector[ServerMsg]): Boolean = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+  private def refused(r: Vector[ServerMsg]): Boolean = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
 
   /** 裁决之杖：表价 5 万、持久 32 点；磨到 20/32 */
   private val worn = ItemInstance(ItemUid(1), ItemName("裁决之杖"), dura = 20_000, duraMax = 32_000)

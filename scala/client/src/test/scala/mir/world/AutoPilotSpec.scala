@@ -8,7 +8,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Claim, Durability, Rng, SpellRules}
+import mir.rules.{Claim, Durability, Rng, Skill, SpellRules}
 import zio.json.*
 import zio.test.*
 
@@ -629,6 +629,41 @@ object AutoPilotSpec extends ZIOSpecDefault:
         pin(m)
         r.run(6000)
         assertTrue(m.dead, p.cell == Cell(30, 30), charmsLeft(p) < 1000)
+      },
+      test("自动打怪 + 持续施法：目标在服务端已死、客户端还没看到时放的火符被拒，只放下这只，下一只照样站着放（#1492）") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(13), charm = true)
+        r.settings(_.copy(autoHunt = true, sustainCast = true, autoPickup = false))
+        val m1 = r.sturdy(Cell(34, 30))
+        val m2 = r.sturdy(Cell(30, 35))
+        r.until(3000)(r.chore == Chore.Barrage(m1.id, Skill.SoulFireBall))
+        def castsAt(id: ActorId) = r.sent.count { case GameCmd.Cast(_, t, _, _) => t.contains(id); case _ => false }
+        val before = castsAt(m1.id)
+        // 服务端先打死 m1，消息先不送到客户端：客户端照旧对它放火符
+        r.w.vitals.killWithoutReward(m1)
+        var t = 0
+        while castsAt(m1.id) == before && t < 3000 do
+          r.now += 50
+          r.ctl.update()
+          r.w.tick(Millis(r.now.toLong))
+          t += 50
+        val castOnDead = castsAt(m1.id) > before
+        r.deliver()
+        val refused = r.notices.contains("需要选中一个目标")
+        r.run(3000)
+        assertTrue(
+          castOnDead, refused, r.chore == Chore.Barrage(m2.id, Skill.SoulFireBall), p.cell == Cell(30, 30),
+          !r.notices.exists(_.startsWith("持续施法停了")), m2.hp < 100_000
+        )
+      },
+      test("自动打怪 + 持续施法：护身符用完（缺东西）才转成走过去普通攻击（#1492）") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(13))
+        p.worn(EquipSlot.BraceletL) = charges(77L, "护身符", 2)
+        r.settings(_.copy(autoHunt = true, sustainCast = true, autoPickup = false))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(5000)
+        assertTrue(r.notices.exists(_.startsWith("持续施法停了")), r.chore == Chore.Hunt(m.id), p.cell != Cell(30, 30))
       },
       test("自动施毒：打怪时目标缺哪种毒补哪种，两种都中了不再下；不勾不下") {
         def poisoned(on: Boolean): (List[StatusKind], Int, Int) =

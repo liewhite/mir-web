@@ -235,6 +235,16 @@ enum Tone:
 object Tone:
   given JsonCodec[Tone] = EnumCodec.byName(values, _.toString)
 
+/**
+ * 「不行」是哪一类（#1492）：Shortage 是自己缺东西（魔法值不够、身上没护身符或药粉），补上之前放多少次都不行；
+ * Other 是别的（目标刚死、太远、金币不够……），换个时机或目标就行。挂机据此决定持续施法要不要停。
+ */
+enum RefuseKind:
+  case Shortage, Other
+
+object RefuseKind:
+  given JsonCodec[RefuseKind] = EnumCodec.byName(values, _.toString)
+
 /** 聊天：普通说话（附近的人看到）、喊话（全图，原版「!」开头）、组队（全队不管在哪张图，原版「!!」开头，#1220）。 */
 enum ChatKind:
   case Say, Shout, Group

@@ -201,15 +201,15 @@ object ServerSpec extends ZIOSpecDefault:
 
         // 建角色规则：重名、超过两个
         b.send(SessionCmd.CreateChar("阿狸", Job.Wizard, Sex.Female))
-        val dupName = b.await("重名被拒") { case ServerMsg.Refused(r) => r }
+        val dupName = b.await("重名被拒") { case ServerMsg.Refused(r, _) => r }
         a.send(SessionCmd.CreateChar("Ali", Job.Wizard, Sex.Female))
         a.await("第二个角色") { case ServerMsg.CharList(cs) if cs.size == 2 => () }
         b.send(SessionCmd.CreateChar("ALI", Job.Wizard, Sex.Female))
-        val dupCase = b.await("只差大小写也算重名（#1343）") { case ServerMsg.Refused(r) => r }
+        val dupCase = b.await("只差大小写也算重名（#1343）") { case ServerMsg.Refused(r, _) => r }
         a.send(SessionCmd.CreateChar("阿狸三号", Job.Wizard, Sex.Female))
-        val tooMany = a.await("第三个被拒") { case ServerMsg.Refused(r) => r }
+        val tooMany = a.await("第三个被拒") { case ServerMsg.Refused(r, _) => r }
         a.send(SessionCmd.DeleteChar(aChar))
-        val delOnline = a.await("在线不能删") { case ServerMsg.Refused(r) => r }
+        val delOnline = a.await("在线不能删") { case ServerMsg.Refused(r, _) => r }
 
         // 互相看见（谁先进图，就在后进的人出现时收到 Appear）
         val aSeesB = a.await("阿狸看见小波") { case ServerMsg.Appear(v) if v.id == bId => v.look }
@@ -282,7 +282,7 @@ object ServerSpec extends ZIOSpecDefault:
         val (dChar, _, _) = enter(d, "阿乙", Job.Wizard)
         val start = d.await("进游戏时的组队状态") { case ServerMsg.Group(g) => g }
         c.send(SocialCmd.CreateGroup("阿乙"))
-        val notAllowed = c.await("对方没允许") { case ServerMsg.Refused(r) => r }
+        val notAllowed = c.await("对方没允许") { case ServerMsg.Refused(r, _) => r }
         d.send(SocialCmd.AllowGroup(true))
         d.await("打开允许组队") { case ServerMsg.Group(g) if g.allowGroup => () }
         // 阿甲去盟重，隔着地图建组
@@ -329,11 +329,11 @@ object ServerSpec extends ZIOSpecDefault:
         f.drop()
         Thread.sleep(300)
         e.send(SocialCmd.Whisper("小乙", "在吗"))
-        val offline = e.await("不在线") { case ServerMsg.Refused(r) => r }
+        val offline = e.await("不在线") { case ServerMsg.Refused(r, _) => r }
         e.send(SocialCmd.AddFriend("小乙"))
         val added = e.await("加好友") { case ServerMsg.Friends(l) if l.nonEmpty => l }
         e.send(SocialCmd.AddFriend("没这人"))
-        val nobody = e.await("查无此人") { case ServerMsg.Refused(r) => r }
+        val nobody = e.await("查无此人") { case ServerMsg.Refused(r, _) => r }
         // 小乙上线：小甲收到提示和新名单
         val f2 = Bot(http, cf)
         f2.await("LoggedIn") { case ServerMsg.LoggedIn(_, _, _, _) => () }

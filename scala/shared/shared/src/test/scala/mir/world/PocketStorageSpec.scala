@@ -33,7 +33,7 @@ object PocketStorageSpec extends ZIOSpecDefault:
   /** 发一条指令，返回被拒的原因 */
   private def cmd(w: World, p: Player, c: GameCmd): Vector[String] =
     w.handle(p.id, c)
-    w.flush().messages.getOrElse(p.id, Vector.empty).collect { case ServerMsg.Refused(why) => why }
+    w.flush().messages.getOrElse(p.id, Vector.empty).collect { case ServerMsg.Refused(why, _) => why }
 
   private def hit(w: World, by: Actor, t: Actor): StrikeResult = w.vitals.strike(Some(by), t, Blow(Defence.Pierce, 10))
 
