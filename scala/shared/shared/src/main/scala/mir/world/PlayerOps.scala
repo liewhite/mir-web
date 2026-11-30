@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{ItemDef, MapFlag, MerchantService}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, Tone}
-import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, WeaponRefine, BlessOil}
+import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, SpellRules, WeaponRefine, BlessOil}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -21,12 +21,12 @@ object PlayerOps:
     // 打到死、持续施法、挂机都由客户端接着发指令（#1483），这里只执行一次、记下在打谁
     case GameCmd.Attack(dir, target) =>
       val o = Combat.attack(w, p, dir, Slack)
-      engage(w, p, target, o)
+      engage(w, p, target, o, EngageReach.Melee)
       report(w, p, o)
     case GameCmd.Cast(skill, target, cell, quiet) =>
       val tgt = SpellTarget(cell, target.flatMap(w.actor))
       val o   = Combat.cast(w, p, skill, tgt, Slack)
-      if Skill.of(skill).exists(_.aim == SkillAim.Enemy) then engage(w, p, target, o)
+      if Skill.of(skill).exists(_.aim == SkillAim.Enemy) then engage(w, p, target, o, EngageReach.Spell)
       if !quiet then report(w, p, o)
     case GameCmd.SetSword(art, on) => Combat.setSword(w, p, art, on)
     case GameCmd.SetPetMode(mode)  => setPetMode(w, p, mode)
@@ -85,10 +85,20 @@ object PlayerOps:
     p.attackMode = p.attackMode.next
     w.out.notice(p, s"[攻击模式: ${p.attackMode.label}]", Tone.Good)
 
-  /** 出手了（没被拒）、对着能打的目标：记下在打它（Player.engaged） */
-  private def engage(w: World, p: Player, target: Option[ActorId], o: Outcome): Unit =
+  /**
+   * 出手了（没被拒）、对着够得着的能打的目标：记下在打它（Player.engaged）。
+   * target 是客户端报的，要看够不够得着（#1484 审查：否则朝空处挥一刀、报个远处的玩家，就能让自己的宝宝去打他、
+   * 对方的宝宝来打自己，而自己没动手不变灰）。
+   */
+  private def engage(w: World, p: Player, target: Option[ActorId], o: Outcome, reach: Int): Unit =
     if o == Outcome.Done then
-      target.flatMap(w.actor).filter(w.canAttack(p, _)).foreach(t => p.engaged = Some(Engaged(t.id, w.now)))
+      target.flatMap(w.actor).filter(t => p.cell.chebyshev(t.cell) <= reach && w.canAttack(p, t))
+        .foreach(t => p.engaged = Some(Engaged(t.id, w.now)))
+
+  /** 记「在打谁」时目标最远几格：近身（刺杀隔一格）、技能射程，各多给 1 格（客户端看到的位置可能落后一步） */
+  private object EngageReach:
+    val Melee: Int = 2 + 1
+    val Spell: Int = SpellRules.CastRange + 1
 
   private def report(w: World, p: Player, o: Outcome): Unit = o match
     case Outcome.Refused(why) => w.out.refuse(p, why)
