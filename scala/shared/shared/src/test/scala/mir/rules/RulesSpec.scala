@@ -230,18 +230,36 @@ object RulesSpec extends ZIOSpecDefault:
           Rates.dropChance(MonsterRank.Boss, DropDef(DropDef.GoldName, 1, 100, 50), None) == 0.2
         )
       },
-      test("boss 刷新最长 2 小时，表里更短的和普通怪照表（#1262）") {
-        def minutesOf(name: String) =
-          val m = MonsterName(name)
-          // 只看 1.76 数据表的刷怪点（幻境 H0xx 是补充表里另定的间隔，#1317）
-          catalog.data.spawns.filter(s => s.monster == m && !s.map.value.startsWith("H0")).map(s => Rates.respawnMinutes(m, s.minutes)).toSet
-        val bossMax = catalog.data.spawns.filter(s => Rates.bosses(s.monster)).map(s => Rates.respawnMinutes(s.monster, s.minutes)).max
+      test("boss 和精英怪刷新最长 30 分钟，表里更快的点和别的怪照表（#1471）") {
+        def m(n: String) = MonsterName(n)
+        val capped = catalog.data.spawns.filter(s => Respawn.caps.contains(s.monster)).map(s => Respawn.minutes(s.monster, s.minutes))
         assertTrue(
-          minutesOf("赤月恶魔") == Set(120), // 表里 360
-          minutesOf("祖玛教主") == Set(120), // 表里 180
-          minutesOf("石墓尸王") == Set(60),  // 表里 60，不变
-          bossMax == 120,
-          Rates.respawnMinutes(MonsterName("祖玛卫士3"), 360) == 360
+          Respawn.minutes(m("赤月恶魔"), 360) == 30,
+          Respawn.minutes(m("祖玛教主"), 180) == 30,
+          Respawn.minutes(m("白野猪"), 60) == 30,
+          Respawn.minutes(m("沃玛战将"), 3) == 3,   // 本来更快的点不动
+          Respawn.minutes(m("楔蛾"), 8) == 8,
+          Respawn.minutes(m("祖玛卫士3"), 360) == 360, // 不在表里
+          capped.max == 30,
+          Rates.bosses.forall(Respawn.caps.contains),
+          // 名单里的名字都是数据表里有的怪
+          Respawn.caps.keySet.forall(n => catalog.monster(n).isDefined)
+        )
+      },
+      test("爆率按刷新变快的比例降：boss 按原先封顶 120 分钟算，精英按刷怪表算，快的点不变（#1471）") {
+        def m(n: String) = MonsterName(n)
+        def near(a: Double, b: Double) = math.abs(a - b) < 1e-9
+        assertTrue(
+          near(Respawn.dropScale(m("祖玛教主"), 180), 0.25), // 原先 120 分钟 → 30
+          near(Respawn.dropScale(m("赤月恶魔"), 360), 0.25),
+          near(Respawn.dropScale(m("沃玛教主"), 90), 1.0 / 3), // 原先 90 → 30
+          near(Respawn.dropScale(m("石墓尸王"), 60), 0.5),
+          near(Respawn.dropScale(m("石墓尸王"), 30), 1.0),
+          near(Respawn.dropScale(m("白野猪"), 60), 0.5),
+          near(Respawn.dropScale(m("白野猪"), 120), 0.25),
+          near(Respawn.dropScale(m("虹魔猪卫"), 180), 1.0 / 6),
+          near(Respawn.dropScale(m("沃玛战将"), 3), 1.0),
+          near(Respawn.dropScale(m("祖玛卫士3"), 360), 1.0)
         )
       },
       test("一只怪最多掉 10 件：多了留原版爆率最低的；可叠的一叠算一件（#1241）") {

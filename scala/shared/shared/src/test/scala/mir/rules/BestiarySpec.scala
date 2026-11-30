@@ -46,7 +46,7 @@ object BestiarySpec extends ZIOSpecDefault:
       val lord  = find("幻境", "魔龙教主").haunts
       assertTrue(
         zuma.map(h => (h.map.title, h.count, h.minutes, h.spread)) ==
-          List(("祖玛教主之家", 1, Span(120, 120), Bestiary.Spread.Around(Cell(19, 24)))), // 数据表 180 分钟
+          List(("祖玛教主之家", 1, Span(30, 30), Bestiary.Spread.Around(Cell(19, 24)))), // 数据表 180 分钟，封顶 30（#1471）
         lord.map(h => (h.map.id, h.spread)) == List((MapId("H010"), Bestiary.Spread.Anywhere))
       )
     },
@@ -69,13 +69,18 @@ object BestiarySpec extends ZIOSpecDefault:
         case _                                       => true
       }
       val zuma = find("祖玛寺庙", "祖玛教主")
-      // 祖玛教主掉的不超过 10 件、名额不挤：力量戒指 1/50 × 20 = 40%（DESIGN 爆率一节的例子），裁决之杖保底 10%
+      // 祖玛教主掉的不超过 10 件、名额不挤：力量戒指 1/50 × 20 = 40%（DESIGN 爆率一节的例子），裁决之杖保底 10%；
+      // 祖玛寺庙的教主刷新从 120 分钟改 30 分钟，都再 ×1/4（#1471）
+      val zumaDef = zuma.monster
+      val mixed   = Bestiary.loot(catalog, zumaDef, List(1.0, 0.25)).find(_.item.name == ItemName("力量戒指"))
       assertTrue(
         kinds.isEmpty,
-        all.forall(l => l.chance > 0 && l.chance <= 1),
-        chance(zuma, "力量戒指").exists(p => math.abs(p - 0.4) < 0.02),
-        chance(zuma, "裁决之杖").exists(p => math.abs(p - 0.1) < 0.01),
-        zuma.loot.head.tier.isDefined
+        all.forall(l => l.chance > 0 && l.chance <= 1 && l.lowest > 0 && l.lowest <= l.chance),
+        chance(zuma, "力量戒指").exists(p => math.abs(p - 0.1) < 0.005),
+        chance(zuma, "裁决之杖").exists(p => math.abs(p - 0.025) < 0.0025),
+        zuma.loot.head.tier.isDefined,
+        // 一栏里刷怪点系数不同：最高、最低分开记
+        mixed.exists(l => math.abs(l.chance - 0.4) < 0.02 && math.abs(l.lowest - 0.1) < 0.005 && l.oneIn == 3 && l.oneInAtMost == 10)
       )
     },
     test("件数上限：没超 10 件时就是掷中概率；超了按稀有度先留，同档平分名额") {

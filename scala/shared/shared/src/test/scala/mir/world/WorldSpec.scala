@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{MonsterRank, Pace, Rates, Rng, Strike}
+import mir.rules.{MonsterRank, Pace, Rates, Respawn, Rng, Strike}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState
@@ -1489,7 +1489,7 @@ object WorldSpec extends ZIOSpecDefault:
         val born   = w.flush().chronicle
         val boss   = w.monsters.find(_.defn.name == MonsterName("牛魔王")).get
         val spot   = w.bossSpots.find(_.monster == MonsterName("牛魔王")).get
-        val minutes = Rates.respawnMinutes(MonsterName("牛魔王"), catalog.data.spawns.find(s => s.map == map.id && s.monster == MonsterName("牛魔王")).get.minutes)
+        val minutes = Respawn.minutes(MonsterName("牛魔王"), catalog.data.spawns.find(s => s.map == map.id && s.monster == MonsterName("牛魔王")).get.minutes)
         w.vitals.damage(boss, boss.hp, Some(p.id))
         val died   = w.flush().chronicle
         val after  = w.bossSpots.find(_.monster == MonsterName("牛魔王")).get
@@ -1520,7 +1520,7 @@ object WorldSpec extends ZIOSpecDefault:
           died == Vector(Chronicle.BossSlain(tiger, m.cell, Some("甲"), Some("甲"), Some(Millis(50 + 15 * 60_000L)))), // 虎卫 15 分钟刷（用户 11-30 #1451）
           eagle.bossSpots.exists(s => s.monster == MonsterName("鹰卫") && s.at == Cell(175, 246)),
           Rates.rankOf(tiger) == MonsterRank.Common, Rates.rankOf(MonsterName("鹰卫")) == MonsterRank.Common,
-          Rates.respawnMinutes(tiger, 300) == 300 // boss 才封顶 2 小时
+          Respawn.minutes(tiger, 300) == 300, Respawn.dropScale(tiger, 300) == 1.0 // 虎卫不在刷新封顶表里
         )
       },
       test("幻境十层刷牛魔小怪、魔龙怪和赤月恶魔、牛魔王、暗之牛魔王、暗之双头金刚、魔龙教主、暗之魔龙教主、暗之赤月恶魔，打得死（#1317、#1329、#1330、#1331）") {
