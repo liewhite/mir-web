@@ -7,6 +7,8 @@ import mir.rules.{AutoRules, SpellRules, SwordRules}
 /** 设置窗的一页 */
 enum SettingTab(val label: String):
   case General extends SettingTab("通用")
+  /** 自动打怪、喝药、捡物、随机这些挂机用的开关（用户 11-30 #1482 从通用页挪出来） */
+  case AutoPlay extends SettingTab("挂机")
   /** 只管本机画面和声音的开关（通用页放不下了，#1307 拆出来） */
   case Display extends SettingTab("画面")
   case Warrior extends SettingTab("战士")
@@ -43,20 +45,21 @@ object SettingRow:
   val PercentStep = 5
   val PercentMax  = 95
 
-  /** 设置窗的分页：通用、画面声音各一页，职业自动技能各一页（每次现算：文字里有数值表里的数，换表后跟着变，#1452） */
+  /**
+   * 设置窗的分页：通用（操作）、挂机（自动打怪/喝药/捡物/随机，#1482）、画面声音各一页，职业自动技能各一页
+   * （每次现算：文字里有数值表里的数，换表后跟着变，#1452）
+   */
   def tabs: List[(SettingTab, List[SettingRow])] = List(
     SettingTab.General -> List(
       LocalToggle(
         "原版鼠标操作（左键走、右键跑、点怪打，F1-F8 技能放向鼠标；关掉换回摇杆、攻击键、技能环）",
         _.classicControls, (o, v) => o.copy(classicControls = v), desktopOnly = true),
-      GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
-      GameChecks("捡：", PickupKind.values.toList.map(k =>
-        SettingCheck(k.label, _.pickupKinds(k), (s, v) => s.copy(pickupKinds = if v then s.pickupKinds + k else s.pickupKinds - k)))),
-      GameTier("装备只捡："),
-      GamePercent("血量低于多少自动喝红药（%，0 关闭）", _.autoHpPercent, (s, v) => s.copy(autoHpPercent = v)),
-      GamePercent("蓝量低于多少自动喝蓝药（%，0 关闭）", _.autoMpPercent, (s, v) => s.copy(autoMpPercent = v)),
       GameToggle("点一下怪就一直打到死", _.stickyAttack, (s, v) => s.copy(stickyAttack = v)),
-      GameToggle("站着被打时自动还手", _.autoFightBack, (s, v) => s.copy(autoFightBack = v)),
+      GameToggle(
+        "持续施法（法师、道士：对怪放一次攻击技能就一直放到它死；走动、普攻、没蓝没符就停）",
+        _.sustainCast, (s, v) => s.copy(sustainCast = v))
+    ),
+    SettingTab.AutoPlay -> List(
       GameToggle(
         s"自动打怪（闲着就打 ${AutoRules.HuntRadius} 格内最近的野怪，别人在打的不抢；开了持续施法就用技能打；动摇杆就停）",
         _.autoHunt, (s, v) => s.copy(autoHunt = v)),
@@ -66,9 +69,14 @@ object SettingRow:
       GameToggle(
         "自动打怪时先捡东西（打死怪先捡完附近该捡的再找下一只；关着是附近怪都打完才捡）",
         _.pickupFirst, (s, v) => s.copy(pickupFirst = v)),
-      GameToggle(
-        "持续施法（法师、道士：对怪放一次攻击技能就一直放到它死；走动、普攻、没蓝没符就停）",
-        _.sustainCast, (s, v) => s.copy(sustainCast = v))
+      GameToggle("站着被打时自动还手", _.autoFightBack, (s, v) => s.copy(autoFightBack = v)),
+      GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
+      GameChecks("捡：", PickupKind.values.toList.map(k =>
+        SettingCheck(k.label, _.pickupKinds(k), (s, v) => s.copy(pickupKinds = if v then s.pickupKinds + k else s.pickupKinds - k)))),
+      GameTier("装备只捡："),
+      GamePercent("血低于多少喝普通红药（金创药，慢慢回）", _.autoHpPercent, (s, v) => s.copy(autoHpPercent = v)),
+      GamePercent("血低于多少喝救急药（太阳水类，一口回）", _.rescueHpPercent, (s, v) => s.copy(rescueHpPercent = v)),
+      GamePercent("蓝低于多少喝蓝药（没蓝药时用太阳水类）", _.autoMpPercent, (s, v) => s.copy(autoMpPercent = v))
     ),
     SettingTab.Display -> List(
       LocalToggle("头顶显示血条", _.showHpBars, (o, v) => o.copy(showHpBars = v)),

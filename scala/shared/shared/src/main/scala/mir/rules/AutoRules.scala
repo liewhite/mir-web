@@ -46,3 +46,30 @@ object AutoRules:
 
   /** 自动打怪配持续施法时，还没亲手放过攻击技能就按这个顺序用学会的第一个 */
   val DefaultBarrage: List[Skill] = List(Skill.SoulFireBall, Skill.Thunder, Skill.GreatFireBall, Skill.FireBall)
+
+  /** 自动喝普通药（红药档、蓝药）两次之间至少隔多久 */
+  val PotionGapMs = 1500
+
+  /** 自动喝救急药两次之间至少隔多久（和普通药分开计，刚喝完红药血又掉到救急线也能马上喝） */
+  val RescueGapMs = 1000
+
+  /**
+   * 挑一瓶药（#1482）：只在这一档的药里（普通药慢慢回 / 救急药一口回）挑能回 amount 的、回得最多的。
+   * 不跨档：红药档不喝太阳水、疗伤药这类救急药（#1379：原来按回复量打五折混着挑，带着疗伤药会先喝掉它）。
+   */
+  def pickPotion[A](carried: Iterable[(A, ItemKind.Potion)], tier: PotionTier, amount: ItemKind.Potion => Int): Option[A] =
+    carried.filter((_, k) => tier.holds(k) && amount(k) > 0).maxByOption((_, k) => amount(k)).map(_._1)
+
+/**
+ * 自动喝药的档（用户 11-30 #1482：「自动喝药加血分为两档，第一档是喝红药，第二档是喝瞬间恢复的药用来救急」）。
+ * 蓝没分档：普通蓝药优先，身上没有才用救急药（照原来的逻辑）。
+ */
+enum PotionTier:
+  /** 普通药：金创药、魔法药，分几跳慢慢回 */
+  case Regular
+  /** 救急药：太阳水、强效太阳水、万年雪霜、疗伤药，一口回 */
+  case Rescue
+
+  def holds(k: ItemKind.Potion): Boolean = this match
+    case Regular => !k.instant
+    case Rescue  => k.instant

@@ -74,8 +74,13 @@ final case class CharSettings(
      * 存档里没有这个字段的是 #1301 之前的旧存档，读的时候一次性升级，见 CharSettings.legacy。
      */
     pickupTier: PickupFloor = PickupFloor.Redmoon,
-    /** 血量低于这个百分比自动喝红（0 关闭） */
+    /** 血量低于这个百分比自动喝普通红药（金创药，慢慢回；0 关闭）。#1482 起只喝普通药，太阳水类归下面的救急档 */
     autoHpPercent: Int = 40,
+    /**
+     * 救急档（#1482，用户 11-30 定分两档）：血量低于这个百分比喝一口回的救急药（太阳水、万年雪霜、疗伤药，挑回得最多的；0 关闭）。
+     * 旧存档没有这个字段，取默认 20，原来的阈值留在 autoHpPercent 当红药档。
+     */
+    rescueHpPercent: Int = 20,
     /** 蓝量低于这个百分比自动喝蓝（0 关闭） */
     autoMpPercent: Int = 20,
     /** 点一下怪就一直打到它死 */

@@ -752,7 +752,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(30, 30), tough = false)
         val pot = p.belt.flatten.head
         val hp  = catalog.item(pot.name).map(mir.rules.ItemKind.of).collect { case mir.rules.ItemKind.Potion(h, _, false) => h }.get
-        p.settings = p.settings.copy(autoHpPercent = 0) // 只看这一瓶，不让自动喝药再补
+        p.settings = p.settings.copy(autoHpPercent = 0, rescueHpPercent = 0) // 只看这一瓶，不让自动喝药再补
         p.hp = 1
         s.w.conditions.addStatus(p, Status.Shielded(2), 60_000)
         s.cmd(p, GameCmd.UseItem(pot.uid))
@@ -767,6 +767,48 @@ object WorldSpec extends ZIOSpecDefault:
           p2.hp == math.min(p2.stats.maxHp, 1 + mir.rules.PotionRules.Ticks * mir.rules.PotionRules.perTick(hp)),
           p2.potions.isEmpty,
           s2.w.visibility.selfView(p2).status.shieldUntil.contains(Millis(60_000))
+        )
+      },
+      test("自动喝药分两档（#1482）：红药线下只喝普通红药、不碰太阳水疗伤药；救急线下先喝回得最多的救急药") {
+        def setup(hp: Int) =
+          val s = sim()
+          val p = join(s.w, "甲", Cell(30, 30), tough = false)
+          p.stats = p.stats.copy(maxHp = 1000)
+          p.hp = hp
+          p.belt.indices.foreach(p.belt(_) = None)
+          p.bag.indices.foreach(p.bag(_) = None)
+          List("金创药(中量)", "强效金创药", "太阳水", "疗伤药", "强效魔法药").zipWithIndex.foreach { (n, i) =>
+            p.bag(i) = s.w.newItem(ItemName(n))
+          }
+          p.settings = p.settings.copy(autoHpPercent = 50, rescueHpPercent = 20, autoMpPercent = 0)
+          (s, p)
+        def left(p: Player) = p.bag.flatten.map(_.name).toSet
+        // 血 40%：只到红药线，喝强效金创药（回得最多的普通药），疗伤药、太阳水留着
+        val (s1, p1) = setup(400)
+        s1.run(1600) // 世界从 0 开始，喝药间隔要先过一轮
+        // 血 10%：先喝疗伤药（救急药里回得最多），喝完 21% 已过救急线，还低于红药线就再喝红药
+        val (s2, p2) = setup(100)
+        s2.run(1600) // 世界从 0 开始，喝药间隔要先过一轮
+        // 救急关掉（0）：血再少也不喝救急药
+        val (s3, p3) = setup(100)
+        p3.settings = p3.settings.copy(rescueHpPercent = 0)
+        s3.run(1600) // 世界从 0 开始，喝药间隔要先过一轮
+        assertTrue(
+          left(p1) == Set[String]("金创药(中量)", "太阳水", "疗伤药", "强效魔法药").map(ItemName(_)),
+          left(p2) == Set[String]("金创药(中量)", "太阳水", "强效魔法药").map(ItemName(_)),
+          p2.hp >= 300,
+          left(p3) == Set[String]("金创药(中量)", "太阳水", "疗伤药", "强效魔法药").map(ItemName(_))
+        )
+      },
+      test("挑药（#1482）：只在本档里挑回得最多的，本档没有就不挑") {
+        import mir.rules.{AutoRules, ItemKind, PotionTier}
+        val pots = List[(String, ItemKind.Potion)]("红" -> ItemKind.Potion(90, 0, false), "蓝" -> ItemKind.Potion(0, 150, false),
+          "太阳水" -> ItemKind.Potion(30, 40, true), "疗伤药" -> ItemKind.Potion(200, 350, true))
+        assertTrue(
+          AutoRules.pickPotion(pots, PotionTier.Regular, _.hp).contains("红"),
+          AutoRules.pickPotion(pots, PotionTier.Rescue, _.hp).contains("疗伤药"),
+          AutoRules.pickPotion(pots, PotionTier.Regular, _.mp).contains("蓝"),
+          AutoRules.pickPotion(pots.take(1), PotionTier.Rescue, _.hp).isEmpty
         )
       },
       test("宝宝换图带着身板：血、攻击、防御、魔防都还原（#1209）") {
