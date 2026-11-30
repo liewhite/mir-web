@@ -1285,8 +1285,29 @@ object SpellSpec extends ZIOSpecDefault:
         val (at, dmg) = longHitHunt(longHit = false)
         assertTrue(at.chebyshev(Cell(35, 30)) == 1, dmg > 0)
       }
+    ),
+    suite("烈火必中（#1473）")(
+      test("准确 0 的战士：烈火那一刀每次都打中") {
+        assertTrue((1 to 30).forall(i => blindSwing(fire = true, seed = i)))
+      },
+      test("准确 0 的战士：普通一刀照旧判命中，多半打不中") {
+        assertTrue((1 to 30).count(i => blindSwing(fire = false, seed = i)) < 15)
+      }
     )
   )
+
+  /** 准确 0 的战士在 (30,30) 朝右砍正前方的半兽人一刀（fire 时烈火已蓄好），返回怪有没有掉血 */
+  private def blindSwing(fire: Boolean, seed: Long): Boolean =
+    val s = sim(seed)
+    val p = caster(s, Job.Warrior, List(26))
+    p.stats = p.stats.copy(dc = Span(200, 200), hit = 0)
+    p.fireReady = fire
+    val m = put(s, "半兽人", Cell(31, 30))
+    pin(m)
+    m.maxHpNow = 1_000_000
+    m.hp = 1_000_000
+    Combat.attack(s.w, p, Dir.Right)
+    m.hp < 1_000_000
 
   /** 智能半月一刀的结果：花了多少蓝，各只怪（按给的顺序）、旁边的玩家有没有挨刀 */
   private final case class WideResult(mpSpent: Int, hurt: List[Boolean], bystanderHurt: Option[Boolean])
