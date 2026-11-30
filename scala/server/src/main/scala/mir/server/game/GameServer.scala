@@ -280,6 +280,7 @@ final class GameServer(
           val changed = (t.files.keySet ++ before.keySet).filter(f => t.files.get(f) != before.get(f)).toList.sorted
           // 在游戏线程两步之间换：这一步之后算的伤害、掉落、刷新都用新表
           Tuning.install(t)
+          maps.loaded.foreach(w => guard(s"换表后重算属性 ${w.mapId}")(w.retune()))
           conns.values.foreach(_.link.send(ServerMsg.Tables(t.files)))
           val what = if changed.isEmpty then "和线上的一样，没有变化" else s"改了 ${changed.mkString("、")}"
           System.err.println(s"数值表：换上 $dir（$what）")

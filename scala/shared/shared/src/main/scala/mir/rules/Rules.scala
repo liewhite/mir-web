@@ -127,12 +127,16 @@ object Rules:
   private def addCapped(a: Span, b: Span): Span = Span(math.min(255, a.lo + b.lo), math.min(255, a.hi + b.hi))
 
   /**
-   * 汇总：等级属性 + 装备 + 被动技能，最后乘职业倍率（Rates.jobSpan：战士攻击、防御、魔防 ×Rates.warriorBody）。
+   * 汇总：等级属性 + 装备 + 被动技能，最后乘职业加成（职业加成表 jobs.tsv 的攻击防御魔防百分比，Rates.jobBonus）。
    * 准确默认 5、敏捷默认 15（道士 +3）（PlayObject.RecalcHitSpeed）。
-   * 攻速：装备攻速合计 x，x>0 取 x/2，否则 (x-1)/2（向零取整），再加职业白送的档（Rates.jobHitSpeed），上限 15；
+   * 攻速：装备攻速合计 x，x>0 取 x/2，否则 (x-1)/2（向零取整），再加职业白送的档（同一张表），上限 15；
    * 攻击间隔 = 900 - 攻速×60，至少 300。
    */
   def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills): Stats =
+    computeStats(job, level, equips, passive, Rates.jobBonus(job))
+
+  /** 同上，按给定的职业加成算（和 TS 版对照时用 TS 的倍率） */
+  def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills, bonus: mir.tuning.JobBonus): Stats =
     val base = levelAbility(job, level)
     val start = Stats(
       maxHp = base.maxHp, maxMp = base.maxMp, ac = base.ac, mac = base.mac, dc = base.dc, mc = base.mc, sc = base.sc,
@@ -153,8 +157,8 @@ object Rules:
         passive.spiritSword.fold(0)(SwordRules.spiritSwordHit) +
         passive.powerHit.fold(0)(SwordRules.powerHitHit)
     worn.copy(
-      dc = Rates.jobSpan(job, worn.dc), ac = Rates.jobSpan(job, worn.ac), mac = Rates.jobSpan(job, worn.mac),
-      hit = worn.hit + passiveHit, hitInterval = hitInterval(equips.iterator.map(_.attackSpeed).sum, job)
+      dc = bonus.body(worn.dc), ac = bonus.body(worn.ac), mac = bonus.body(worn.mac),
+      hit = worn.hit + passiveHit, hitInterval = intervalOf(speedLevel(equips.iterator.map(_.attackSpeed).sum, bonus.hitSpeed))
     )
 
   /** 没有攻速加成时两次普通攻击的间隔（毫秒）、每档攻速缩短的毫秒数、间隔下限、攻速档上限。 */
@@ -167,13 +171,17 @@ object Rules:
    * 全身装备攻速合计 + 职业 → 攻速档：x>0 取 x/2，否则 (x-1)/2（向零取整）（PlayObject.RecalcHitSpeed），
    * 加上职业白送的档（本服战士，#1349），上限 15。
    */
-  def hitSpeedLevel(speedSum: Int, job: Job): Int =
-    val worn = if speedSum > 0 then speedSum / 2 else (speedSum - 1) / 2
-    math.min(HitSpeedMaxLevel, worn + Rates.jobHitSpeed(job))
+  def hitSpeedLevel(speedSum: Int, job: Job): Int = speedLevel(speedSum, Rates.jobHitSpeed(job))
 
   /** 全身装备攻速合计 + 职业 → 两次普通攻击的最短间隔（毫秒）。 */
-  def hitInterval(speedSum: Int, job: Job): Int =
-    math.max(HitIntervalMinMs, HitIntervalBaseMs - hitSpeedLevel(speedSum, job) * HitIntervalStepMs)
+  def hitInterval(speedSum: Int, job: Job): Int = intervalOf(hitSpeedLevel(speedSum, job))
+
+  /** 装备攻速合计 + 白送的档 → 攻速档 */
+  private def speedLevel(speedSum: Int, extra: Int): Int =
+    val worn = if speedSum > 0 then speedSum / 2 else (speedSum - 1) / 2
+    math.min(HitSpeedMaxLevel, worn + extra)
+
+  private def intervalOf(level: Int): Int = math.max(HitIntervalMinMs, HitIntervalBaseMs - level * HitIntervalStepMs)
 
   /**
    * 幸运/诅咒触发的机会是「N 次里 1 次」，N = 10 - min(9, |幸运|)；幸运为 0 时不触发（None）。

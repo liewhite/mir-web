@@ -139,15 +139,15 @@ object SpellRules:
 
   /**
    * 法师攻击魔法的威力：GetAttackPower(GetPower(MPow) + 魔法下限, 魔法上限 - 下限 + 1)（火球、雷电、地狱火、疾光电影、爆裂火焰、地狱雷光、冰咆哮、火墙每跳），
-   * 再 × Rates.mageSpell（本服法师加强，#1285），四舍五入。
+   * 再乘技能所属职业的「攻击技能」百分比（职业加成表 jobs.tsv，本服法师加强），四舍五入。
    * 这几个威力都吃人物幸运（luck，见 Rules.luckyPower；用户 11-26 #1320 定魔法道术也做）。
    */
   def mcDamage(d: SkillDef, level: Int, mc: Span, luck: Int)(using Rng): Int =
-    round(Rules.luckyPower(Rules.skillPower(Rules.magicBase(d.power), level, d.defPower) + mc.lo, mc.hi - mc.lo + 1, luck) * Rates.mageSpell)
+    Rates.jobBonus(d.job).spell(Rules.luckyPower(Rules.skillPower(Rules.magicBase(d.power), level, d.defPower) + mc.lo, mc.hi - mc.lo + 1, luck))
 
-  /** 灵魂火符的威力（道术）。 */
+  /** 灵魂火符的威力（道术），再乘道士的「攻击技能」百分比（职业加成表，现在是 100%）。 */
   def scDamage(d: SkillDef, level: Int, sc: Span, luck: Int)(using Rng): Int =
-    Rules.luckyPower(Rules.skillPower(Rules.magicBase(d.power), level, d.defPower) + sc.lo, sc.hi - sc.lo + 1, luck)
+    Rates.jobBonus(d.job).spell(Rules.luckyPower(Rules.skillPower(Rules.magicBase(d.power), level, d.defPower) + sc.lo, sc.hi - sc.lo + 1, luck))
 
   /** 治愈术、群体治疗术回多少血：GetAttackPower(GetPower(MPow) + 道术下限×2, (上限 - 下限)×2 + 1)。 */
   def heal(d: SkillDef, level: Int, sc: Span, luck: Int)(using Rng): Int =

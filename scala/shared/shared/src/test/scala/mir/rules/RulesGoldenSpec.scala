@@ -35,6 +35,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
       highEquipLevel: Int,
       maxDropsPerKill: Int,
       warriorBody: Double,
+      warriorHitSpeed: Int,
       skillTrain: Int
   )
   private given JsonDecoder[TsRates] = DeriveJsonDecoder.gen
@@ -96,14 +97,18 @@ object RulesGoldenSpec extends ZIOSpecDefault:
   private lazy val tsRates = mir.tuning.Tables.builtin.rates.copy(
     exp = golden.rates.exp, drop = golden.rates.drop, maxDropsPerKill = golden.rates.maxDropsPerKill, skillTrain = golden.rates.skillTrain)
 
+  /** TS 版的职业倍率（只有战士的攻防魔防和攻速；本服现在的在 jobs.tsv） */
+  private def tsJob(j: Job): mir.tuning.JobBonus = j match
+    case Job.Warrior => mir.tuning.JobBonus(math.round(golden.rates.warriorBody * 100).toInt, 100, golden.rates.warriorHitSpeed)
+    case _           => mir.tuning.JobBonus.Plain
+
   def spec = suite("规则与 TS 版一致")(
-    // 经验、爆率、每只最多掉几件、熟练度 #1452 起在数值表 tables/rates.tsv，可以不跟 TS 版一样；这里只比还在代码里的，
-    // 公式对照（熟练度、爆率）喂 TS 版的倍率算
+    // 经验、爆率、每只最多掉几件、熟练度、战士加成 #1452 起在数值表 tables/，可以不跟 TS 版一样；这里只比还在代码里的，
+    // 公式对照（熟练度、爆率、人物属性）喂 TS 版的倍率算
     test("倍率（rates.ts）：还在代码里的那几个") {
       assertTrue(
         golden.rates.bossHighEquipMin == Rates.bossHighEquipMin,
-        golden.rates.highEquipLevel == Rates.highEquipLevel,
-        golden.rates.warriorBody == Rates.warriorBody
+        golden.rates.highEquipLevel == Rates.highEquipLevel
       )
     },
     test("技能各级熟练度是原表的 1/skillTrain（向上取整、至少 1）") {
@@ -140,7 +145,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
     test("人物最终属性：装备两件 + 被动技能") {
       val diffs = golden.stats.filter { c =>
         val effects = c.items.map(n => ItemEffects.of(catalog.item(n).get))
-        Rules.computeStats(job(c.job), c.level, effects, c.passive.toScala) != c.stats
+        Rules.computeStats(job(c.job), c.level, effects, c.passive.toScala, tsJob(job(c.job))) != c.stats
       }
       assertTrue(golden.stats.nonEmpty, diffs.isEmpty)
     },

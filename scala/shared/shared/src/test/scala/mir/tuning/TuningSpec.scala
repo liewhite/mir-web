@@ -45,6 +45,33 @@ object TuningSpec extends ZIOSpecDefault:
         t.specials("地狱雷光") == List(Versus.Common -> 10, Versus.Animal -> 10, Versus.Human -> 10)
       )
     },
+    test("职业加成：战士攻防魔防 180%、白送 3 档攻速，法师攻击技能 150%，道士不加成") {
+      import mir.model.Job
+      val t = Tables.builtin.jobs
+      assertTrue(
+        t(Job.Warrior) == JobBonus(bodyPct = 180, spellPct = 100, hitSpeed = 3),
+        t(Job.Wizard) == JobBonus(bodyPct = 100, spellPct = 150, hitSpeed = 0),
+        t(Job.Taoist) == JobBonus.Plain
+      )
+    },
+    test("百分比四舍五入和迁移前的 floor(v × 倍数 + 0.5) 一样") {
+      val vs = (0 to 2000).toList
+      assertTrue(
+        vs.forall(v => Percent.of(v, 180) == math.floor(v * 1.8 + 0.5).toInt),
+        vs.forall(v => Percent.of(v, 150) == math.floor(v * 1.5 + 0.5).toInt),
+        vs.forall(v => Percent.of(v, 100) == v),
+        Percent.of(-3, 150) == math.floor(-3 * 1.5 + 0.5).toInt
+      )
+    },
+    test("职业加成表：不认识的职业、超范围、重复、列名不对都不要") {
+      def jobs(edit: String => String) = errs(good.updated(JobTable.File, edit(good(JobTable.File))))
+      assertTrue(
+        jobs(_ + "刺客\t120\t\t\t\n").exists(_.contains("不认识的职业「刺客」")),
+        jobs(_ + "道士\t\t\t20\t\n").exists(_.contains("职业 道士 写了 2 行")),
+        jobs(t => t.split("\n").filterNot(_.startsWith("道士\t")).mkString("\n") + "\n道士\t\t\t20\t\n").exists(_.contains("超出允许范围 0～15")),
+        jobs(_.replace("\t攻速档\t", "\t攻速\t")).exists(_.contains("列名要是"))
+      )
+    },
     test("说明行、空行、Windows 换行不影响") {
       val crlf = good.view.mapValues(_.replace("\n", "\r\n") + "\n\n# 末尾说明\n").toMap
       assertTrue(Tables.decode(crlf).map(_.rates) == Right(Tables.builtin.rates))
