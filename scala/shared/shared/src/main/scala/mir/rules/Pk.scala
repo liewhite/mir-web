@@ -10,7 +10,7 @@ import zio.json.JsonCodec
  *  - Clean：清白；
  *  - Brawler：灰名，刚动手打了清白的人（原版 PKFlag，FlagMs 内），被他打的人还手不算犯罪，杀了他不涨 PK 值；
  *  - Yellow：黄名，PK 值 100–199；
- *  - Red：红名，PK 值 ≥ 200：守卫见了就砍，死了掉东西（见 Pk.deathDrop）。
+ *  - Red：红名，PK 值 ≥ 200：守卫见了就砍（死了掉不掉东西和红不红名无关，见 Pk.SlainByPlayer）。
  * 红名压过灰名，灰名压过黄名（原版 PKLevel < 2 时灰名才显示）。
  */
 enum PkStanding:
@@ -76,13 +76,16 @@ object Pk:
     !isRed(victimPoints) && !isRed(attackerPoints) && !victimBrawler
 
   /**
-   * 死了掉什么（#1225 用户定：红名死了掉东西，照原版 DieRedScatterBagAll / DieRedDropUseItemRate；不是红名的不掉）：
-   * 包裹（含快捷栏）全掉，身上每件 1/wornOdds 的机会掉（PK 值 ≥ 300 是 1/15，200–299 是 1/30）；金币不掉。
+   * 死了掉东西的几率：包裹（含快捷栏）每件独立 bagPercent%、身上每件独立 wornPercent%，掉在身边；金币不掉。
    */
-  final case class DeathDrop(wholeBag: Boolean, wornOdds: Int)
+  final case class DeathDrop(bagPercent: Int, wornPercent: Int)
 
-  def deathDrop(points: Int): Option[DeathDrop] =
-    Option.when(isRed(points))(DeathDrop(wholeBag = true, wornOdds = if level(points) > 2 then 15 else 30))
+  /**
+   * 被别的玩家（或他的宝宝）杀死掉什么（用户 11-30 #1474 定）：包裹每件 5%、身上每件 2%，红名白名一样。
+   * 取代 #1225 照原版的红名掉落（红名不管谁杀都是包裹全掉、身上每件 1/30，PK 值 300+ 为 1/15；不是红名不掉）。
+   * 被怪、守卫、人机杀死、自己害死自己都不掉；竞技地图、攻沙巴克参战时（#1441）也不掉（Justice.died 判）。
+   */
+  val SlainByPlayer: DeathDrop = DeathDrop(bagPercent = 5, wornPercent = 2)
 
 /** 挨打的一方背后的人和出手的玩家是什么关系（攻击模式用，Pk.allows）。 */
 enum Rival:

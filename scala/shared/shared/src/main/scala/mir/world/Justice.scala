@@ -8,7 +8,7 @@ import mir.rules.{Pk, Rival, Rng, SafeZone}
 
 /**
  * PK（#1225，规则在 mir.rules.Pk / SafeZone，照原版 M2Server）：谁能打谁（玩家之间、玩家和别人的宝宝）、
- * 打清白的人变灰名、杀人涨 PK 值、PK 值在线慢慢降、红名死了掉东西。
+ * 打清白的人变灰名、杀人涨 PK 值、PK 值在线慢慢降、被玩家杀死掉东西（#1474）。
  * PK 值和灰名只由这里改；名字颜色从它们现算（Player.look），变了由视野自动发出去。
  */
 final class Justice(w: World):
@@ -105,7 +105,7 @@ final class Justice(w: World):
   /**
    * 玩家 v 死了（Vitals.kill 调，killer 是最后一下的来源）：
    *  - 凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
-   *  - v 是红名：照 Pk.deathDrop 掉东西（不管是谁杀的，被守卫、怪杀也掉）。
+   *  - 凶手是别的玩家（或他的宝宝），不管 v 红不红名：照 Pk.SlainByPlayer 掉东西（#1474）；被怪、守卫、人机杀死不掉。
    * 竞技地图里、攻沙巴克参战时（#1441）都不算。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
   private[world] def died(v: Player, killer: Option[ActorId]): Unit =
@@ -115,7 +115,8 @@ final class Justice(w: World):
       else if v.banner.isDefined then (DeathVerdict.Siege, Vector.empty) // 攻沙巴克战死（#1441）：出局，不算 PK、不掉东西
       else
         // 被人机或它的宝宝杀是普通死亡（#1440）
-        val murderer = by.flatMap(ownerOf).filter(k => k.id != v.id && !k.isBot).filter(_ => !Pk.isRed(v.pkPoints))
+        val person   = by.flatMap(ownerOf).filter(k => k.id != v.id && !k.isBot)
+        val murderer = person.filter(_ => !Pk.isRed(v.pkPoints))
         val verdict  = murderer.fold(DeathVerdict.Ordinary) { k =>
           if Pk.isMurder(v.pkPoints, v.brawler) then
             setPoints(k, k.pkPoints + Pk.KillPoints)
@@ -126,7 +127,7 @@ final class Justice(w: World):
             w.out.notice(k, "[你受到正当规则保护。]", Tone.Good)
             DeathVerdict.SelfDefense
         }
-        (verdict, Pk.deathDrop(v.pkPoints).fold(Vector.empty[ItemName])(scatter(v, _)))
+        (verdict, person.fold(Vector.empty[ItemName])(k => scatter(v, k, Pk.SlainByPlayer)))
     w.out.chronicle(Chronicle.PlayerSlain(v.charName, v.level, v.cell, slayer(by), verdict, v.pkPoints, lost))
 
   /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */
@@ -157,7 +158,7 @@ final class Justice(w: World):
     case Some(_: Npc) | None => Slayer.Unknown
 
   private def standingNote(points: Int): String =
-    if Pk.isRed(points) then "，名字变红：守卫见了就砍，死了包裹全掉、身上的也可能掉"
+    if Pk.isRed(points) then "，名字变红：守卫见了就砍"
     else if Pk.level(points) == 1 then "，名字变黄"
     else ""
 
@@ -173,18 +174,20 @@ final class Justice(w: World):
 
   private def setPoints(p: Player, n: Int): Unit = p.pkPoints = math.max(0, n)
 
-  /** 红名死了：身上每件按几率掉，包裹（含快捷栏）全掉在身边；身上掉了东西要重算属性。返回掉了的东西。 */
-  private def scatter(v: Player, d: Pk.DeathDrop): Vector[ItemName] =
+  /** 被 killer 杀死：身上、包裹（含快捷栏）每件按 d 的几率掉在身边；身上掉了东西要重算属性。返回掉了的东西。 */
+  private def scatter(v: Player, killer: Player, d: Pk.DeathDrop): Vector[ItemName] =
     val rng: Rng = w.rngOf
-    val worn  = v.worn.keys.toList.sortBy(_.ordinal).filter(_ => rng.random(d.wornOdds) == 0).map(ItemPlace.Worn(_))
-    val bag   = if d.wholeBag then v.bag.indices.map(ItemPlace.Bag(_)) ++ v.belt.indices.map(ItemPlace.Belt(_)) else Nil
-    val lost  = (worn ++ bag).flatMap(place => Inventory.at(v, place).map(place -> _))
+    def held(places: Seq[ItemPlace], percent: Int) =
+      places.flatMap(place => Inventory.at(v, place).map(place -> _)).filter(_ => rng.random(100) < percent)
+    val worn = held(v.worn.keys.toList.sortBy(_.ordinal).map(ItemPlace.Worn(_)), d.wornPercent)
+    val bag  = held(v.bag.indices.map(ItemPlace.Bag(_)) ++ v.belt.indices.map(ItemPlace.Belt(_)), d.bagPercent)
+    val lost = worn ++ bag
     lost.foreach { (place, it) =>
       Inventory.put(v, place, None)
       w.dropAt(v.cell, Loot.Item(it))
     }
-    if worn.exists(pl => lost.exists(_._1 == pl)) then w.vitals.recalc(v)
+    if worn.nonEmpty then w.vitals.recalc(v)
     if lost.nonEmpty then
       val names = lost.map(_._2.name.value).mkString("、")
-      w.out.notice(v, s"红名死亡，掉了：$names", Tone.Bad)
+      w.out.notice(v, s"被 ${killer.charName} 杀死，掉了：$names", Tone.Bad)
     lost.map(_._2.name).toVector
