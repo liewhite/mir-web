@@ -3,7 +3,7 @@ package mir.auto
 import mir.core.*
 import mir.data.ItemDef
 import mir.model.*
-import mir.protocol.{ActorView, GroundThing, GroundView, Look}
+import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
 import mir.rules.{AutoRules, GearTiers, ItemKind, PotionTier, Room, ScrollEffect, Skill, SpellRules, Upgrade}
 import mir.terrain.{MeleeReach, Path, Reach}
 
@@ -132,14 +132,22 @@ object Pilot:
       (t3.m, t3.orders)
 
   /**
-   * 服务端说「不行」（Refused）：刚发的持续施法停下、记下时刻（这一阵自动打怪先用普通攻击）；
+   * 服务端说「不行」（Refused）：刚发的持续施法因缺东西（没蓝、没符）放不出来就停下、记下时刻（这一阵自动打怪先用普通攻击）；
+   * 别的不行（目标在服务端已经死了、站位差一格太远，客户端看到的比服务端晚一拍）只放下这只目标，下一只照样站着放（#1492）。
    * 刚用的随机卷飞不了（这张图不让随机），提示一次，过 RandomRetryMs 再试。别的不管。
    */
-  def refused(why: String, now: Millis, m: Pilot): (Pilot, Vector[Order]) =
+  def refused(why: String, kind: RefuseKind, now: Millis, m: Pilot): (Pilot, Vector[Order]) =
     val retry = s"（${AutoRules.RandomRetryMs / 1000} 秒后再试）"
     m.awaiting.filter((_, at) => now - at < EchoMs).map(_._1) match
       case Some(Echo.Barrage(skill)) =>
-        (m.copy(chore = Chore.Idle, tried = m.tried.updated(skill, now), awaiting = None), Vector(Order.Warn(s"持续施法停了：$why")))
+        kind match
+          case RefuseKind.Shortage =>
+            (m.copy(chore = Chore.Idle, tried = m.tried.updated(skill, now), awaiting = None), Vector(Order.Warn(s"持续施法停了：$why")))
+          case RefuseKind.Other =>
+            val chore = m.chore match
+              case Chore.Barrage(_, `skill`) => Chore.Idle
+              case c                         => c
+            (m.copy(chore = chore, awaiting = None), Vector.empty)
       case Some(Echo.Random) =>
         (m.copy(flyPausedUntil = now + AutoRules.RandomRetryMs, awaiting = None), Vector(Order.Warn(s"自动随机停了：$why$retry")))
       case Some(Echo.Flee) =>
@@ -237,7 +245,7 @@ object Pilot:
 
   /**
    * 持续施法（#1308）：站着对目标接着放，目标死了、没了、超出施法范围就停；蓝不够也停并告诉玩家，
-   * 记下时刻让自动打怪这一阵先用普通攻击；别的原因放不出来（没符）由服务端回的 Refused 停下（refused）。
+   * 记下时刻让自动打怪这一阵先用普通攻击；服务端回的 Refused 由 refused 按种类处理（没符才停，目标刚死、太远只放下这只，#1492）。
    */
   private def barrage(s: Sight, t: Turn, id: ActorId, skill: Skill): Turn =
     actor(s, id).filter(a => s.canAttack(a) && s.me.cell.chebyshev(a.cell) <= SpellRules.CastRange) match

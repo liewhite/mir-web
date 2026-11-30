@@ -101,7 +101,7 @@ object PlayerOps:
     val Spell: Int = SpellRules.CastRange + 1
 
   private def report(w: World, p: Player, o: Outcome): Unit = o match
-    case Outcome.Refused(why) => w.out.refuse(p, why)
+    case Outcome.Refused(why, kind) => w.out.refuse(p, why, kind)
     case Outcome.Done | Outcome.Busy => ()
 
   /** 物品、NPC 操作：Left 是不行的原因。 */

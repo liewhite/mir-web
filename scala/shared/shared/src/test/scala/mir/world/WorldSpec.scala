@@ -1032,7 +1032,7 @@ object WorldSpec extends ZIOSpecDefault:
         val r6 = s.cmd(p, GameCmd.Walk(Cell(10, 10), Dir.Up))
         val r7 = s.cmd(p, GameCmd.MoveItem(p.belt.flatten.head.uid, ItemPlace.Bag(99)))
         val r8 = s.cmd(p, GameCmd.Equip(p.belt.flatten.head.uid, None))
-        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
         assertTrue(
           List(r1, r2, r3, r4, r5, r7, r8).forall(refused),
           r6.contains(ServerMsg.MoveDenied(Cell(30, 30), p.dir)),
@@ -1064,7 +1064,7 @@ object WorldSpec extends ZIOSpecDefault:
         s.cmd(p, GameCmd.Sell(shop.id, uid, Some(1)))
         val sold1 = p.gold == Gold(1000 + price / 2) && p.belt.flatten.head.count == stack.count - 1
         s.cmd(p, GameCmd.Sell(shop.id, uid))
-        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
         assertTrue(
           g1 == g0 - Gold(price),
           refused(notSold), refused(poor), refused(far),
@@ -1083,7 +1083,7 @@ object WorldSpec extends ZIOSpecDefault:
         val drug  = shopSelling("金创药(小量)")
         val p     = join(s.w, "甲", drug.cell.step(Dir.Down, 2))
         s.flush()
-        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
         def potions = (p.belt.toVector ++ p.bag.toVector).flatten.filter(_.name == ItemName("金创药(小量)"))
         val price  = catalog.item(ItemName("金创药(小量)")).get.price
         p.gold = Gold(price * 30)
@@ -1124,7 +1124,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p     = join(s.w, "甲", Cell(30, 30))
         p.settings = p.settings.copy(autoPickup = false)
         s.flush()
-        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+        def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
         val stack = p.belt.flatten.head
         val each  = mir.rules.Pricing.sell(catalog.item(stack.name).get)
         val g0    = p.gold
@@ -1220,7 +1220,7 @@ object WorldSpec extends ZIOSpecDefault:
         p.bag(0) = Some(oil2)
         p.worn.remove(EquipSlot.Weapon)
         s.w.vitals.recalc(p)
-        val refused = s.cmd(p, GameCmd.UseItem(oil2.uid)).exists { case ServerMsg.Refused(_) => true; case _ => false }
+        val refused = s.cmd(p, GameCmd.UseItem(oil2.uid)).exists { case ServerMsg.Refused(_, _) => true; case _ => false }
         assertTrue(
           used,
           b.luck + b.curse == 1, // 0 点的武器：必加 1 点幸运，或 1/100 机会被诅咒 1 点
@@ -1251,7 +1251,7 @@ object WorldSpec extends ZIOSpecDefault:
         s.cmd(p, GameCmd.Withdraw(StorageAccess.AtNpc(npc.id), it.uid))
         assertTrue(
           stored == List(it),
-          again.exists { case ServerMsg.Refused(_) => true; case _ => false },
+          again.exists { case ServerMsg.Refused(_, _) => true; case _ => false },
           p.storage.isEmpty,
           (p.belt.iterator ++ p.bag.iterator).flatten.contains(it),
           s.consistent(p)
@@ -1352,7 +1352,7 @@ object WorldSpec extends ZIOSpecDefault:
         val beltRefused = s.cmd(p, GameCmd.MoveItem(p.worn(EquipSlot.Dress).uid, ItemPlace.Belt(0)))
         assertTrue(
           healed, noWeapon, moved, p.worn.get(EquipSlot.Weapon).contains(sword),
-          beltRefused.exists { case ServerMsg.Refused(_) => true; case _ => false },
+          beltRefused.exists { case ServerMsg.Refused(_, _) => true; case _ => false },
           s.consistent(p)
         )
       }

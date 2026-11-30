@@ -33,7 +33,7 @@ final class Mailbox(w: World):
     if !p.isBot then personal.getOrElseUpdate(p.id, mutable.ArrayBuffer.empty) += msg
 
   private[world] def notice(p: Player, text: String, tone: Tone): Unit = tell(p, ServerMsg.Notice(text, tone))
-  private[world] def refuse(p: Player, why: String): Unit            = tell(p, ServerMsg.Refused(why))
+  private[world] def refuse(p: Player, why: String, kind: RefuseKind = RefuseKind.Other): Unit = tell(p, ServerMsg.Refused(why, kind))
 
   /** 附近的人都看得到/听得到的事。 */
   private[world] def nearby(at: Cell, msg: ServerMsg): Unit = local += at -> msg

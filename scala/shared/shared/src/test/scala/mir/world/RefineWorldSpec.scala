@@ -30,7 +30,7 @@ object RefineWorldSpec extends ZIOSpecDefault:
 
     def bagItems(p: Player): Vector[ItemInstance] = p.bag.flatten.toVector
 
-  private def refused(r: Vector[ServerMsg]): Boolean = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+  private def refused(r: Vector[ServerMsg]): Boolean = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
 
   // ---------------- 武器店 ----------------
 

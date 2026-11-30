@@ -67,7 +67,7 @@ object TradeSpec extends ZIOSpecDefault:
 
   private def has(p: Player, name: String): Int = counts(p).getOrElse(ItemName(name), 0)
 
-  private def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+  private def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
 
   def spec = suite("交易")(
     test("一方请求、对方也点交易才打开；不相邻、和自己都不行") {

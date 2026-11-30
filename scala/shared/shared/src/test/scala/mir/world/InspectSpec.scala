@@ -28,7 +28,7 @@ object InspectSpec extends ZIOSpecDefault:
       w.player(w.join(d.copy(place = Place(w.mapId, at)))).get
 
   private def inspected(r: Vector[ServerMsg]): Option[InspectView] = r.collectFirst { case ServerMsg.Inspected(v) => v }
-  private def refused(r: Vector[ServerMsg]): Boolean = r.exists { case ServerMsg.Refused(_) => true; case _ => false }
+  private def refused(r: Vector[ServerMsg]): Boolean = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
 
   def spec = suite("查看别人装备（#1263）")(
     test("视野里的玩家：回他的名字、性别、发型、PK 身份和穿戴中的全部装备，不含包裹和快捷栏") {
