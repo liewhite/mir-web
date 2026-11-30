@@ -27,7 +27,7 @@ enum Chronicle:
   case PetSlain(master: String, pet: MonsterName, level: Int, at: Cell, by: Slayer)
   /**
    * 玩家死了（#1338）。level：死时等级；by：最后一下是谁打的；verdict：PK 怎么算；
-   * pkPoints：死者死时的 PK 值；lost：红名死亡掉在地上的东西（不是红名、竞技地图为空）。
+   * pkPoints：死者死时的 PK 值；lost：被玩家杀死掉在地上的东西（#1474，Pk.SlainByPlayer；不是玩家杀的、竞技地图、攻沙参战为空）。
    */
   case PlayerSlain(victim: String, level: Int, at: Cell, by: Slayer, verdict: DeathVerdict, pkPoints: Int, lost: Vector[ItemName])
   /**
@@ -51,9 +51,9 @@ enum Slayer:
 
 /** 玩家死了 PK 怎么算（Justice.died） */
 enum DeathVerdict:
-  /** 竞技地图：杀人不算、红名也不掉 */
+  /** 竞技地图：杀人不算、不掉东西 */
   case Arena
-  /** 攻沙巴克里参战时死的（#1441）：出局，不算 PK、红名也不掉 */
+  /** 攻沙巴克里参战时死的（#1441）：出局，不算 PK、不掉东西 */
   case Siege
   /** 被别的玩家（或其宝宝）谋杀：凶手 PK 值涨 */
   case Murder
