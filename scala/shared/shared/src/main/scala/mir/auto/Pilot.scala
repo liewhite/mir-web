@@ -1,0 +1,506 @@
+package mir.auto
+
+import mir.core.*
+import mir.data.ItemDef
+import mir.model.*
+import mir.protocol.{ActorView, GroundThing, GroundView, Look}
+import mir.rules.{AutoRules, GearTiers, ItemKind, PotionTier, Room, ScrollEffect, Skill, SpellRules, Upgrade}
+import mir.terrain.{MeleeReach, Path, Reach}
+
+/** 挂机这一刻要发的指令：客户端照着发和手动操作同一条 GameCmd，服务端照常校验执行。 */
+enum Order:
+  /** 喝药、用随机卷（quiet：用不了服务端不回原因） */
+  case Use(uid: ItemUid, quiet: Boolean)
+  /** 朝 dir 普通攻击 target */
+  case Strike(dir: Dir, target: ActorId)
+  /** 放技能（quiet 同上） */
+  case Cast(skill: Skill, target: Option[ActorId], cell: Cell, quiet: Boolean)
+  /** 走一步 */
+  case Step(dir: Dir)
+  /** 捡脚下的这几件 */
+  case Collect(items: Set[GroundId])
+  /** 在聊天栏提示玩家（红字） */
+  case Warn(text: String)
+
+/** 挂机正在做的一件事。 */
+enum Chore:
+  case Idle
+  /** 走过去打这个目标直到它死 */
+  case Hunt(target: ActorId)
+  /** 持续施法（#1308）：站着对目标一直放这个攻击技能，直到它死、走出施法范围或放不出来 */
+  case Barrage(target: ActorId, skill: Skill)
+  /** 走过去捡这件东西 */
+  case Fetch(item: GroundId)
+
+  /** 正在打的目标 */
+  def foe: Option[ActorId] = this match
+    case Hunt(t)       => Some(t)
+    case Barrage(t, _) => Some(t)
+    case _             => None
+
+/** 发出去、等服务端回音的一条指令：回音是「不行」（Refused）时要停下的那几种。 */
+enum Echo:
+  case Barrage(skill: Skill)
+  case Random
+  case Flee
+
+/**
+ * 挂机的记忆（客户端一个角色一份，换图、死了照下面的规则清）。全是挂机自己的节奏：上次喝药、每个自动技能上次试的时刻……
+ * 服务端不再记这些（#1483 之前在服务端 Player 上）。
+ */
+final case class Pilot(
+    chore: Chore = Chore.Idle,
+    /** 玩家亲手走动后的一小段时间里不自动走动（免得和摇杆抢） */
+    manualUntil: Millis = Millis.zero,
+    /** 上次自动喝普通药 */
+    lastPotion: Option[Millis] = None,
+    /** 上次自动喝救急药（#1482，和普通药分开计） */
+    lastRescue: Option[Millis] = None,
+    /** 每个自动技能上次尝试的时刻（不管成没成，隔一会儿再试），以及持续施法放不出来停下的时刻 */
+    tried: Map[Skill, Millis] = Map.empty,
+    /** 持续施法最近亲手用的攻击技能：自动打怪、还手时接着用它（#1308） */
+    barrageSkill: Option[Skill] = None,
+    /** 自动随机（#1350）上次用卷的时刻：之后不久的到达是自己飞来的，落进安全区也接着飞 */
+    flewAt: Option[Millis] = None,
+    /** 自动随机飞不了之后，到这个时刻前不再试 */
+    flyPausedUntil: Millis = Millis.zero,
+    /** 血少自动随机（#1482）到这个时刻前不再飞 */
+    fleeNextAt: Millis = Millis.zero,
+    /** 新挨的打是谁打的（看过就清掉，下次只认新挨的打） */
+    hitBy: Option[ActorId] = None,
+    /** 刚发了捡取的地上物品：等服务端回音期间不再去捡 */
+    collecting: Map[GroundId, Millis] = Map.empty,
+    /** 下一次闲着挑事做（找怪、找东西要寻路，不用每帧都找） */
+    nextLook: Millis = Millis.zero,
+    awaiting: Option[(Echo, Millis)] = None
+):
+  /** 玩家亲手走动、亲手打：挂机手上的事放下，1 秒内不自动走动 */
+  def handMoved(now: Millis): Pilot = copy(chore = Chore.Idle, manualUntil = now + Pilot.ManualQuietMs, awaiting = None)
+
+  /** 挨了 by 的打 */
+  def struck(by: ActorId): Pilot = copy(hitBy = Some(by))
+
+  /** 换了图（含同图传送）、死了：手上的事都放下 */
+  def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, collecting = Map.empty, awaiting = None)
+
+object Pilot:
+  import AutoRules.{CastRetryMs, HealBelowPercent, HealRetryMs, ReHideAfterMs}
+
+  /** 亲手走动后多久不自动走动 */
+  val ManualQuietMs = 1000L
+
+  /**
+   * 发出指令到服务端回音（改了包裹、被拒）最多等多久：期间同一件事不再发（药、随机卷不重复用，捡过的不再去），
+   * 被拒的回音在这段时间里到才算是这条指令的。
+   */
+  val EchoMs = 1500L
+
+  /** 自动随机后多久内到达的算自己飞来的（落进安全区接着飞） */
+  val FlightEchoMs = 3000L
+
+  /** 闲着时隔多久挑一次下一件事 */
+  val LookEveryMs = 200L
+
+  /** 自动打怪一次最多试几只怪的路（由近到远），免得周围怪多又都走不到时每次算一堆路 */
+  private val HuntTries = 3
+  private val PathNodes = 3000
+  private val LootRadius = 6
+
+  /** 这一步攒下的：新的记忆、要发的指令、出过手没有（一步只出一次手） */
+  private final case class Turn(m: Pilot, orders: Vector[Order] = Vector.empty, acted: Boolean = false):
+    def say(o: Order*): Turn = copy(orders = orders ++ o)
+    def act(o: Order*): Turn = copy(orders = orders ++ o, acted = true)
+    def mind(f: Pilot => Pilot): Turn = copy(m = f(m))
+
+  /**
+   * 挂机走一步（客户端每帧调）：自动喝药、血少随机、自动技能、手上的事（打怪、持续施法、捡东西）、闲着挑下一件事。
+   * 照 #1483 之前服务端 AutoPlay 的规则，数值、间隔见 AutoRules。
+   */
+  def step(s: Sight, m: Pilot, hand: Hand): (Pilot, Vector[Order]) =
+    if s.me.dead then (m.reset, Vector.empty)
+    else
+      val t0 = Turn(m.copy(collecting = m.collecting.filter((_, at) => s.now - at < EchoMs), awaiting = m.awaiting.filter((_, at) => s.now - at < EchoMs)))
+      val t1 = flee(s, potions(s, t0))
+      val t2 = if s.ready && !t1.acted then autoCast(s, t1, hand) else t1
+      val t3 = if s.ready && !t2.acted && hand == Hand.Free then chore(s, t2) else t2
+      (t3.m, t3.orders)
+
+  /**
+   * 服务端说「不行」（Refused）：刚发的持续施法停下、记下时刻（这一阵自动打怪先用普通攻击）；
+   * 刚用的随机卷飞不了（这张图不让随机），提示一次，过 RandomRetryMs 再试。别的不管。
+   */
+  def refused(why: String, now: Millis, m: Pilot): (Pilot, Vector[Order]) =
+    val retry = s"（${AutoRules.RandomRetryMs / 1000} 秒后再试）"
+    m.awaiting.filter((_, at) => now - at < EchoMs).map(_._1) match
+      case Some(Echo.Barrage(skill)) =>
+        (m.copy(chore = Chore.Idle, tried = m.tried.updated(skill, now), awaiting = None), Vector(Order.Warn(s"持续施法停了：$why")))
+      case Some(Echo.Random) =>
+        (m.copy(flyPausedUntil = now + AutoRules.RandomRetryMs, awaiting = None), Vector(Order.Warn(s"自动随机停了：$why$retry")))
+      case Some(Echo.Flee) =>
+        (m.copy(fleeNextAt = now + AutoRules.RandomRetryMs, awaiting = None), Vector(Order.Warn(s"血少自动随机没飞：$why$retry")))
+      case None => (m, Vector.empty)
+
+  /**
+   * 亲手放了一个技能：开着持续施法、是攻击技能、对着能打的目标，就转成对它持续施法（取代原来在打的）。
+   * 别的技能（治愈、加防、施毒……）不打断正在进行的持续施法。被拒由 refused 停下。
+   */
+  def castByHand(s: Sight, m: Pilot, skill: Skill, target: Option[ActorId]): Pilot =
+    target.flatMap(actor(s, _)).filter(t => s.view.settings.sustainCast && AutoRules.Sustained(skill) && s.canAttack(t)) match
+      case Some(t) => m.copy(chore = Chore.Barrage(t.id, skill), barrageSkill = Some(skill), awaiting = Some(Echo.Barrage(skill) -> s.now))
+      case None    => m
+
+  /**
+   * 亲手或自动普通攻击前要不要先开烈火（战士设置「烈火冷却好了自动开」）：学会了、没开着、不在冷却。
+   * 开烈火不占动作，和这一刀一起发。
+   */
+  def fireFirst(s: Sight): Option[Order] =
+    val fire = Skill.FireSword
+    Option.when(
+      s.view.settings.autoFireSword && !s.view.sword.fireReady && knows(s, fire) && !s.view.cooldowns.get(fire.id).exists(_ > s.now)
+    )(Order.Cast(fire, None, s.me.cell, quiet = true))
+
+  // ---------------- 喝药、血少随机 ----------------
+
+  /**
+   * 血蓝低于设定的百分比自动喝药（#1482 分档）：血低于救急线先喝一口回的救急药（太阳水类），
+   * 还低于红药线再喝普通红药；红药档只喝普通药。蓝不分档：普通蓝药优先，没有才用救急药。
+   * 普通药每 PotionGapMs 最多一次，救急药另计（RescueGapMs）。
+   */
+  private def potions(s: Sight, t: Turn): Turn =
+    s.view.stats.fold(t) { st =>
+      val set  = s.view.settings
+      val have = carried(s).collect { case (uid, _, k: ItemKind.Potion) => uid -> k }
+      def low(cur: Int, max: Int, pct: Int): Boolean = pct > 0 && cur * 100 < max * pct
+      def since(at: Option[Millis], ms: Long): Boolean = at.forall(s.now - _ >= ms)
+      val rescue = Option.when(since(t.m.lastRescue, AutoRules.RescueGapMs) && low(st.hp.value, st.stats.maxHp, set.rescueHpPercent))(
+        AutoRules.pickPotion(have, PotionTier.Rescue, _.hp)
+      ).flatten
+      val t1 = rescue.fold(t)(uid => t.say(Order.Use(uid, quiet = true)).mind(_.copy(lastRescue = Some(s.now))))
+      // 救急药一口就回（服务端 useItem 照药上写的量回）：这一步刚喝的按药量算；前几帧喝的血还没传回来，红药等回音再看
+      val hpNow = st.hp.value + rescue.flatMap(uid => have.collectFirst { case (`uid`, k) => k.hp }).getOrElse(0)
+      val rescuing = rescue.isEmpty && !since(t.m.lastRescue, EchoMs)
+      if !since(t1.m.lastPotion, AutoRules.PotionGapMs) then t1
+      else
+        val hp = Option.when(!rescuing && low(hpNow, st.stats.maxHp, set.autoHpPercent))(AutoRules.pickPotion(have, PotionTier.Regular, _.hp)).flatten
+        val mp = Option.when(low(st.mp.value, st.stats.maxMp, set.autoMpPercent))(
+          AutoRules.pickPotion(have, PotionTier.Regular, _.mp).orElse(AutoRules.pickPotion(have, PotionTier.Rescue, _.mp))
+        ).flatten
+        val drinks = List(hp, mp).flatten.distinct
+        if drinks.isEmpty then t1 else t1.say(drinks.map(Order.Use(_, quiet = true))*).mind(_.copy(lastPotion = Some(s.now)))
+    }
+
+  /**
+   * 血少自动随机（#1482）：喝完药血还低于设定就用一张随机传送卷飞走，不要求开着自动打怪；安全区里不飞。
+   * 刚喝了救急药的等它回到血上再看。飞完隔 FleeGapMs 才会再飞；没卷提示一次，RandomRetryMs 后再试。
+   */
+  private def flee(s: Sight, t: Turn): Turn =
+    val pct = s.view.settings.fleeHpPercent
+    val low = s.view.stats.exists(st => st.hp.value * 100 < st.stats.maxHp * pct)
+    val rescuing = t.m.lastRescue.exists(s.now - _ < EchoMs)
+    if pct <= 0 || !low || s.now < t.m.fleeNextAt || rescuing || s.inSafeZone(s.me.cell) then t
+    else
+      randomScroll(s) match
+        case Some(uid) =>
+          t.act(Order.Use(uid, quiet = false))
+            .mind(_.copy(fleeNextAt = s.now + AutoRules.FleeGapMs, chore = Chore.Idle, awaiting = Some(Echo.Flee -> s.now)))
+        case None =>
+          t.say(Order.Warn(s"血少自动随机没飞：包里没有随机传送卷（${AutoRules.RandomRetryMs / 1000} 秒后再试）"))
+            .mind(_.copy(fleeNextAt = s.now + AutoRules.RandomRetryMs))
+
+  // ---------------- 手上的事 ----------------
+
+  private def chore(s: Sight, t: Turn): Turn = t.m.chore match
+    case Chore.Hunt(target)           => hunt(s, t, target)
+    case Chore.Barrage(target, skill) => barrage(s, t, target, skill)
+    case Chore.Fetch(item)            => fetch(s, t, item)
+    case Chore.Idle                   => idle(s, t)
+
+  private def free(s: Sight, m: Pilot): Boolean = s.now >= m.manualUntil
+
+  private def idleNow(t: Turn): Turn = t.mind(_.copy(chore = Chore.Idle))
+
+  private def hunt(s: Sight, t: Turn, id: ActorId): Turn =
+    actor(s, id).filter(s.canAttack) match
+      case None => idleNow(t)
+      case Some(a) =>
+        // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走（#1264）
+        val r = reach(s)
+        if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(fireFirst(s).toList :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
+        else if free(s, t.m) then walk(t, MeleeReach.path(r, s.passable, s.walkable, s.me.cell, a.cell, PathNodes))
+        else t
+
+  /**
+   * 持续施法（#1308）：站着对目标接着放，目标死了、没了、超出施法范围就停；蓝不够也停并告诉玩家，
+   * 记下时刻让自动打怪这一阵先用普通攻击；别的原因放不出来（没符）由服务端回的 Refused 停下（refused）。
+   */
+  private def barrage(s: Sight, t: Turn, id: ActorId, skill: Skill): Turn =
+    actor(s, id).filter(a => s.canAttack(a) && s.me.cell.chebyshev(a.cell) <= SpellRules.CastRange) match
+      case None => idleNow(t)
+      case Some(a) =>
+        affordable(s, skill) match
+          case Left(why) =>
+            t.say(Order.Warn(s"持续施法停了：$why")).mind(m => m.copy(chore = Chore.Idle, tried = m.tried.updated(skill, s.now)))
+          case Right(false) => t
+          case Right(true) =>
+            t.act(Order.Cast(skill, Some(a.id), a.cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Barrage(skill) -> s.now)))
+
+  private def fetch(s: Sight, t: Turn, id: GroundId): Turn =
+    s.view.ground.get(id).filterNot(g => t.m.collecting.contains(g.id)) match
+      case None => idleNow(t)
+      case Some(g) if g.cell == s.me.cell =>
+        // 同一格常叠着别的掉落，只捡勾了的种类（#1235）
+        val here = s.view.ground.values.filter(h => h.cell == g.cell && worth(s, h)).map(_.id).toSet
+        t.act(Order.Collect(here)).mind(m => m.copy(chore = Chore.Idle, collecting = m.collecting ++ here.map(_ -> s.now)))
+      // 有人（怪）站上去了捡不了，先放下，别原地干等
+      case Some(g) if occupied(s, g.cell) => idleNow(t)
+      case Some(g) =>
+        // 捡东西路上被打，开着还手就先回头打它（#1337）
+        val (t1, hitter) = takeHitter(s, t)
+        hitter match
+          case Some(a) => t1.mind(_.copy(chore = engage(barrageSpell(s, t1.m))(a)))
+          case None    => if free(s, t1.m) then walk(t1, Path.find(s.passable, s.me.cell, g.cell, PathNodes, adjacent = false)) else t1
+
+  /** 沿算好的路走一步；没路就原地等（下一步再算） */
+  private def walk(t: Turn, path: Option[List[Dir]]): Turn =
+    path.flatMap(_.headOption).fold(t)(d => t.act(Order.Step(d)))
+
+  /** 最近打过自己、开着被打还手、还活着、3 格内的敌人；看过就清掉，下次只认新挨的打。 */
+  private def takeHitter(s: Sight, t: Turn): (Turn, Option[ActorView]) =
+    val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(a => s.view.settings.autoFightBack && s.isEnemy(a) && s.me.cell.chebyshev(a.cell) <= 3)
+    (t.mind(_.copy(hitBy = None)), hitter)
+
+  /**
+   * 闲着时挑下一件事：先还手；然后默认附近能打的怪都打完才捡东西（用户 11-26 #1337）；
+   * 开着「自动打怪先捡东西」（#1354）就反过来。都没有就看要不要自动随机。
+   */
+  private def idle(s: Sight, t: Turn): Turn =
+    if !free(s, t.m) || s.now < t.m.nextLook then t
+    else
+      val (t1, hitter) = takeHitter(s, t.mind(_.copy(nextLook = s.now + LookEveryMs)))
+      val set   = s.view.settings
+      val spell = barrageSpell(s, t1.m)
+      val loot  = () => Option.when(set.autoPickup)(nearestLoot(s, t1.m)).flatten.map(g => Chore.Fetch(g.id))
+      val prey  = () => Option.when(set.autoHunt)(nearestPrey(s, spell)).flatten.map(engage(spell))
+      val chores = if set.pickupFirst then List(loot, prey) else List(prey, loot)
+      hitter.map(engage(spell)).orElse(chores.iterator.flatMap(_()).nextOption()) match
+        case Some(next) => chore(s, t1.mind(_.copy(chore = next)))
+        case None       => autoRandom(s, t1)
+
+  /**
+   * 自动随机（#1350）：开着自动打怪和自动随机、没怪可打也没东西可捡，且落地、上次出手、亲手走动之后都已静下 RandomQuietMs，
+   * 就用一张随机传送卷（只剩卷包就先拆一包）。站在安全区里不飞（城里买东西时别把人飞走），但自己飞来刚好落进安全区的接着飞。
+   * 没卷提示一次，RandomRetryMs 后再试；这张图不让随机由服务端回的 Refused 停下（refused）。
+   */
+  private def autoRandom(s: Sight, t: Turn): Turn =
+    def quiet(at: Millis): Boolean = s.now - at >= AutoRules.RandomQuietMs
+    val set = s.view.settings
+    val flewHere = t.m.flewAt.exists(f => s.arrivedAt >= f && s.arrivedAt - f <= FlightEchoMs)
+    val ready = set.autoHunt && set.autoRandom && s.now >= t.m.flyPausedUntil && t.m.flewAt.forall(s.now - _ >= EchoMs) &&
+      quiet(s.arrivedAt) && quiet(t.m.manualUntil) && s.revealedAt.forall(quiet) && (!s.inSafeZone(s.me.cell) || flewHere)
+    if !ready then t
+    else
+      randomScroll(s) match
+        case Some(uid) => t.act(Order.Use(uid, quiet = false)).mind(_.copy(flewAt = Some(s.now), awaiting = Some(Echo.Random -> s.now)))
+        case None =>
+          t.say(Order.Warn(s"自动随机停了：包里没有随机传送卷（${AutoRules.RandomRetryMs / 1000} 秒后再试）"))
+            .mind(_.copy(flyPausedUntil = s.now + AutoRules.RandomRetryMs))
+
+  /** 怎么打：有持续施法用的技能就站着放它，否则走过去普通攻击 */
+  private def engage(spell: Option[Skill])(a: ActorView): Chore =
+    spell.fold(Chore.Hunt(a.id))(Chore.Barrage(a.id, _))
+
+  /**
+   * 自动打怪、还手用的攻击技能（#1308）：开着持续施法时，最近亲手持续放过的那个，没有就按 DefaultBarrage 取学会的；
+   * 刚放不出来过（BarrageRetryMs 内）的跳过。
+   */
+  private def barrageSpell(s: Sight, m: Pilot): Option[Skill] =
+    Option.when(s.view.settings.sustainCast)((m.barrageSkill.toList ++ AutoRules.DefaultBarrage).find { k =>
+      knows(s, k) && m.tried.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs)
+    }).flatten
+
+  /**
+   * 自动打怪（#1307）挑的怪：附近看得见的野怪（不是宝宝、没钻地或变石像），不归别人（别人正在打的不抢，队友的可以），
+   * 打得着（用技能打时在施法范围内，普通攻击时走得到身边）；取最近的。
+   */
+  private def nearestPrey(s: Sight, spell: Option[Skill]): Option[ActorView] =
+    val me = s.me.cell
+    val r  = reach(s)
+    def reachable(a: ActorView): Boolean = spell match
+      case Some(_) => me.chebyshev(a.cell) <= SpellRules.CastRange
+      case None =>
+        MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, s.passable, s.walkable, me, a.cell, PathNodes).isDefined
+    def wild(a: ActorView): Boolean = a.look match
+      case Look.Monster(_, Cover.Open, None, _) => true
+      case _                                    => false
+    s.actors.iterator
+      .filter(a => wild(a) && s.isEnemy(a) && me.chebyshev(a.cell) <= AutoRules.HuntRadius && a.claim.forall(ours(s, _)))
+      .toVector.sortBy(a => me.chebyshev(a.cell)).iterator.take(HuntTries)
+      .find(reachable)
+
+  /** 附近最近的、设置里勾了这一类、包裹放得下、捡得起（不在别人保护期内）、没人站着的地上物品（#1178、#1158）。 */
+  private def nearestLoot(s: Sight, m: Pilot): Option[GroundView] =
+    s.view.ground.values.filter { g =>
+      !m.collecting.contains(g.id) && s.me.cell.chebyshev(g.cell) <= LootRadius && !occupied(s, g.cell) && worth(s, g)
+    }.minByOption(g => s.me.cell.chebyshev(g.cell))
+
+  /**
+   * 自动捡物要不要这件：捡得起（保护期内只有归属者和队友）、设置里勾了这一类，且包裹放得下。装备还要过档位门槛（#1301），
+   * 设了档位时还跳过别的职业的装备（GearTiers.picks）；但比身上同部位那件强的（Upgrade.gain）不管什么档都捡（用户 11-25 定）。
+   */
+  private def worth(s: Sight, g: GroundView): Boolean =
+    val set = s.view.settings
+    g.ward.forall(_.admits(myName(s), s.view.group.members, s.now)) && (g.thing match
+      case GroundThing.Coins(_) => set.pickupKinds(PickupKind.Gold)
+      case GroundThing.Item(name, bonus) =>
+        (for
+          (job, sex) <- body(s)
+          d          <- s.catalog.item(name)
+        yield
+          val kind = ItemKind.pickupKind(d)
+          def upgrade = Upgrade.gain(Upgrade.Wearer(job, sex, s.view.worn), d, bonus, s.catalog.item).isDefined
+          set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTier, job) || upgrade) &&
+            Room.has(s.view.bag, s.view.belt, d)
+        ).getOrElse(false))
+
+  // ---------------- 自动技能 ----------------
+
+  /**
+   * 一个自动技能：哪个设置开关管它、放不出来隔多久再试、现在要不要放、放给谁（aim 返回 None 就是不用放）。
+   * 照常发施法指令：耗蓝、护身符、施法间隔和手动放一样，服务端判；没学会、在冷却、蓝不够就跳过。
+   */
+  private final case class AutoCast(skill: Skill, on: CharSettings => Boolean, retryMs: Int)(val aim: (Sight, Pilot, Hand) => Option[(Option[ActorId], Cell)])
+
+  private def onSelf(s: Sight): Option[(Option[ActorId], Cell)] = Some(None -> s.me.cell)
+
+  /** 自己身上没有这个状态（到期时刻还没到就是有）就给自己放 */
+  private def keepUp(until: SelfStatusUntil)(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =
+    if until(s.view.status).exists(_ > s.now) then None else onSelf(s)
+
+  private type SelfStatusUntil = mir.protocol.SelfStatus => Option[Millis]
+
+  /** 自动技能，按先后：保命的治愈最先，隐身最后（放别的技能会现身）。每次只放一个。 */
+  private val autoCasts: List[AutoCast] = List(
+    AutoCast(Skill.Healing, _.autoHeal, HealRetryMs)(woundedFriend),
+    AutoCast(Skill.MagicShield, _.autoMagicShield, CastRetryMs)(keepUp(_.shieldUntil)),
+    AutoCast(Skill.HolyArmor, _.autoHolyArmor, CastRetryMs)(keepUp(_.acUpUntil)),
+    AutoCast(Skill.SoulShield, _.autoSoulShield, CastRetryMs)(keepUp(_.macUpUntil)),
+    AutoCast(Skill.Poisoning, _.autoPoison, AutoRules.PoisonRetryMs)(unpoisonedFoe),
+    AutoCast(Skill.SummonSkeleton, _.autoSummonSkeleton, CastRetryMs)(shortOf(SpellRules.SkeletonPet)),
+    AutoCast(Skill.SummonShinsu, _.autoSummonShinsu, CastRetryMs)(shortOf(SpellRules.ShinsuPet)),
+    AutoCast(Skill.Invisible, _.autoInvisible, CastRetryMs)(hideAgain)
+  )
+
+  private def autoCast(s: Sight, t: Turn, hand: Hand): Turn =
+    autoCasts.iterator
+      .filter(a => a.on(s.view.settings) && t.m.tried.get(a.skill).forall(s.now - _ >= a.retryMs) && affordable(s, a.skill) == Right(true))
+      .flatMap(a => a.aim(s, t.m, hand).map(a.skill -> _))
+      .nextOption()
+      .fold(t) { case (skill, (target, cell)) =>
+        t.act(Order.Cast(skill, target, cell, quiet = true)).mind(m => m.copy(tried = m.tried.updated(skill, s.now)))
+      }
+
+  /**
+   * 自动治愈术的对象：施法范围内自己这边的（自己、队友、自己和队友的宝宝）里，
+   * 血加上还没回完的治疗量仍低于 HealBelowPercent 的，取最缺血的（按比例）。
+   * 没开「治疗宝宝」（#1367/#1370，默认关）就只看玩家（自己和队友），宝宝缺血不管。
+   */
+  private def woundedFriend(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =
+    def ratio(a: ActorView): Double = (a.hp.value + a.mending).toDouble / math.max(1, a.maxHp.value)
+    def wanted(a: ActorView): Boolean = a.look match
+      case _: Look.Human   => ours(s, a.id)
+      case _: Look.Monster => s.view.settings.autoHealPets && ours(s, a.id)
+      case _               => false
+    s.actors
+      .filter(a => !a.dead && wanted(a) && s.me.cell.chebyshev(a.cell) <= SpellRules.CastRange && ratio(a) * 100 < HealBelowPercent)
+      .minByOption(ratio)
+      .map(a => Some(a.id) -> a.cell)
+
+  /**
+   * 自动施毒（#1308）：正在打的目标（挂机在打的或亲手在打的）在施法范围内，身上带的药粉里有它还没中的毒就放；
+   * 下哪种由施毒术自己挑（缺哪个补哪个）。
+   */
+  private def unpoisonedFoe(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =
+    val handFoe = h match
+      case Hand.Busy(foe) => foe
+      case Hand.Free      => None
+    m.chore.foe.orElse(handFoe).flatMap(actor(s, _))
+      .filter(t => s.canAttack(t) && s.me.cell.chebyshev(t.cell) <= SpellRules.CastRange && powders(s).exists(k => !t.afflictions(poisonMark(k))))
+      .map(t => Some(t.id) -> t.cell)
+
+  /** 自动召唤：这种宝宝不满 SummonsEach 只（变了身的大神兽也算神兽；看得见的才算，离太远的宝宝会自己飞回主人身边） */
+  private def shortOf(pet: MonsterName)(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =
+    val have = s.actors.count(_.look match
+      case Look.Monster(kind, _, Some(pv), _) => pv.master == s.me.id && SpellRules.summonedAs(kind).contains(pet)
+      case _                                  => false
+    )
+    if have < SpellRules.SummonsEach then onSelf(s) else None
+
+  /** 自动隐身：没隐身、不在安全区（不白费护身符）、没在打、上次出手已过 ReHideAfterMs */
+  private def hideAgain(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =
+    val hidden = s.view.status.invisibleUntil.exists(_ > s.now)
+    if !hidden && !s.inSafeZone(s.me.cell) && m.chore == Chore.Idle && h == Hand.Free && s.revealedAt.forall(s.now - _ >= ReHideAfterMs) then onSelf(s)
+    else None
+
+  // ---------------- 看自己 ----------------
+
+  /** 能不能放：Left 是放不了的原因（蓝不够），Right(false) 是等一下（没学会、在冷却） */
+  private def affordable(s: Sight, skill: Skill): Either[String, Boolean] =
+    (s.view.skills.find(_.id == skill.id), s.catalog.skill(skill.id)) match
+      case (Some(known), Some(d)) =>
+        val mp = s.view.stats.fold(0)(_.mp.value)
+        if mp < Skill.manaCost(d, known.level) then Left("魔法值不够")
+        else Right(!s.view.cooldowns.get(skill.id).exists(_ > s.now))
+      case _ => Right(false)
+
+  private def knows(s: Sight, k: Skill): Boolean = s.view.skills.exists(_.id == k.id)
+
+  private def reach(s: Sight): Reach = Reach.of(s.view.sword.longHitOn, knows(s, Skill.LongHit))
+
+  /** 快捷栏、包裹里的物品和它的种类 */
+  private def carried(s: Sight): Vector[(ItemUid, ItemDef, ItemKind)] =
+    (s.view.belt.iterator ++ s.view.bag.iterator).flatten.flatMap(it => s.catalog.item(it.name).map(d => (it.uid, d, ItemKind.of(d)))).toVector
+
+  /** 身上的随机传送卷；没有就取一包随机传送卷包（用它就是拆开） */
+  private def randomScroll(s: Sight): Option[ItemUid] =
+    val flies = ItemKind.Scroll(ScrollEffect.Random)
+    val have  = carried(s)
+    have.collectFirst { case (uid, _, k) if k == flies => uid }
+      .orElse(have.collectFirst { case (uid, d, _) if s.catalog.bundleContent(d).exists(ItemKind.of(_) == flies) => uid })
+
+  /** 身上带的药粉（左手镯位和包裹，还有次数的）是哪几种毒 */
+  private def powders(s: Sight): Set[PoisonKind] =
+    (s.view.worn.get(EquipSlot.BraceletL).iterator ++ s.view.bag.iterator.flatten)
+      .filter(_.count > 0)
+      .flatMap(it => s.catalog.item(it.name).map(ItemKind.of))
+      .collect { case ItemKind.Amulet(Some(k)) => k }
+      .toSet
+
+  private def poisonMark(k: PoisonKind): Affliction = k match
+    case PoisonKind.Green => Affliction.GreenPoison
+    case PoisonKind.Red   => Affliction.RedPoison
+
+  /** 视野里活着的对象 */
+  private def actor(s: Sight, id: ActorId): Option[ActorView] = s.actors.find(a => a.id == id && !a.dead)
+
+  /** 别人（怪、人）站着的格子 */
+  private def occupied(s: Sight, c: Cell): Boolean = s.actors.exists(a => a.cell == c && !a.dead && a.id != s.me.id)
+
+  private def body(s: Sight): Option[(Job, Sex)] = s.me.look match
+    case h: Look.Human => Some(h.job -> h.sex)
+    case _             => None
+
+  private def myName(s: Sight): String = s.me.look match
+    case h: Look.Human => h.name
+    case _             => ""
+
+  /**
+   * id 是不是自己这边的（自己、队友、自己和队友的宝宝；和服务端 Hostility.allied 同一口径，队友按名字认）。
+   * 看不见的对象认不出，当不是。
+   */
+  private def ours(s: Sight, id: ActorId): Boolean =
+    def mate(name: String) = s.view.group.members.contains(name)
+    id == s.me.id || s.actors.find(_.id == id).exists(_.look match
+      case h: Look.Human                     => mate(h.name)
+      case Look.Monster(_, _, Some(pv), _)   => pv.master == s.me.id || mate(pv.masterName)
+      case _                                 => false
+    )

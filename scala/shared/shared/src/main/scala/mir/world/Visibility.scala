@@ -15,7 +15,10 @@ final class Visibility(w: World):
   import World.ViewRange
 
   /** 一个对象上次广播出去的样子（变了才再发）。 */
-  private final case class Shown(cell: Cell, dir: Dir, action: ActionView, hp: Int, maxHp: Int, look: Look, afflictions: Set[Affliction], auras: Set[Aura])
+  private final case class Shown(
+      cell: Cell, dir: Dir, action: ActionView, hp: Int, maxHp: Int, look: Look, afflictions: Set[Affliction], auras: Set[Aura],
+      claim: Option[ActorId], mending: Int
+  )
   private val lastBroadcast = mutable.Map.empty[ActorId, Shown]
 
   /** 一个玩家已经知道的对象、地上物品，和上次发给他的「自己」的状态。 */
@@ -37,7 +40,7 @@ final class Visibility(w: World):
 
   /** 一个对象此刻的样子（进入视野时发的全貌）。 */
   def viewOf(a: Actor): ActorView =
-    ActorView(a.id, a.look, a.cell, a.dir, Hp(a.hp), Hp(a.maxHp), a.action, a.dead, a.afflictions, a.auras)
+    ActorView(a.id, a.look, a.cell, a.dir, Hp(a.hp), Hp(a.maxHp), a.action, a.dead, a.afflictions, a.auras, claimOf(a), mendingOf(a))
 
   /** 某玩家此刻能看到的对象和地上物品。 */
   def visibleTo(p: Player): (Iterable[Actor], Iterable[GroundItem]) =
@@ -48,7 +51,14 @@ final class Visibility(w: World):
 
   private def sees(p: Player, c: Cell): Boolean = p.cell.chebyshev(c) <= ViewRange
 
-  private def shown(a: Actor): Shown = Shown(a.cell, a.dir, a.action, a.hp, a.maxHp, a.look, a.afflictions, a.auras)
+  private def shown(a: Actor): Shown = Shown(a.cell, a.dir, a.action, a.hp, a.maxHp, a.look, a.afflictions, a.auras, claimOf(a), mendingOf(a))
+
+  /** 怪此刻的归属者（还算数的，Vitals.claimant）；别的对象没有 */
+  private def claimOf(a: Actor): Option[ActorId] = a match
+    case m: Monster => w.vitals.claimant(m).map(_.id)
+    case _          => None
+
+  private def mendingOf(a: Actor): Int = a.mending.fold(0)(_.left)
 
   /** 自己的全部界面状态。 */
   private[world] def selfView(p: Player): SelfView =
@@ -95,7 +105,9 @@ final class Visibility(w: World):
         val look = Option.when(was.look != now.look)(ServerMsg.LookChanged(a.id, now.look))
         val aff  = Option.when(was.afflictions != now.afflictions)(ServerMsg.AfflictionsChanged(a.id, now.afflictions))
         val aura = Option.when(was.auras != now.auras)(ServerMsg.AurasChanged(a.id, now.auras))
-        val all  = List(look, act, hp, aff, aura).flatten
+        val claim = Option.when(was.claim != now.claim)(ServerMsg.ClaimChanged(a.id, now.claim))
+        val mend  = Option.when(was.mending != now.mending)(ServerMsg.MendingChanged(a.id, now.mending))
+        val all  = List(look, act, hp, aff, aura, claim, mend).flatten
         if all.nonEmpty then changes(a.id) = all
       }
       lastBroadcast(a.id) = now

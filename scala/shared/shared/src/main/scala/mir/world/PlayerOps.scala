@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{ItemDef, MapFlag, MerchantService}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, Tone}
-import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, WeaponRefine, BlessOil}
+import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, WeaponRefine, BlessOil}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -18,19 +18,16 @@ object PlayerOps:
     case GameCmd.Walk(from, dir) => step(w, p, from, dir, run = false)
     case GameCmd.Run(from, dir)  => step(w, p, from, dir, run = true)
     case GameCmd.Turn(dir)       => if !p.dead then w.grid.face(p, dir)
+    // 打到死、持续施法、挂机都由客户端接着发指令（#1483），这里只执行一次、记下在打谁
     case GameCmd.Attack(dir, target) =>
-      // 亲手普通攻击就不再持续施法（#1308）；开着「按住攻击」则改成打到它死
-      p.intent match
-        case Intent.Barrage(_, _) => p.intent = Intent.Idle
-        case _                    => ()
-      if p.settings.stickyAttack then
-        target.flatMap(w.actor).filter(w.canAttack(p, _)).foreach(t => p.intent = Intent.Hunt(t.id, once = false))
-      report(w, p, Combat.attack(w, p, dir, Slack))
-    case GameCmd.Cast(skill, target, cell) =>
+      val o = Combat.attack(w, p, dir, Slack)
+      engage(w, p, target, o)
+      report(w, p, o)
+    case GameCmd.Cast(skill, target, cell, quiet) =>
       val tgt = SpellTarget(cell, target.flatMap(w.actor))
       val o   = Combat.cast(w, p, skill, tgt, Slack)
-      AutoPlay.castByHand(w, p, skill, tgt.actor, o)
-      report(w, p, o)
+      if Skill.of(skill).exists(_.aim == SkillAim.Enemy) then engage(w, p, target, o)
+      if !quiet then report(w, p, o)
     case GameCmd.SetSword(art, on) => Combat.setSword(w, p, art, on)
     case GameCmd.SetPetMode(mode)  => setPetMode(w, p, mode)
     case GameCmd.CycleAttackMode   => cycleAttackMode(w, p)
@@ -38,6 +35,8 @@ object PlayerOps:
       npcFor(w, p, npc, _ => true).fold(w.out.refuse(p, _), n => w.out.tell(p, ServerMsg.NpcOpened(n.id, n.ref)))
     case GameCmd.PickUp =>
       if !p.dead then pickUp(w, p): Unit
+    case GameCmd.PickUpOnly(items) =>
+      if !p.dead then pickUp(w, p, g => items(g.id)): Unit
     case GameCmd.Revive =>
       if p.dead then w.vitals.revivePlayer(p) else w.out.refuse(p, "你还活着")
     case GameCmd.Teleport(dest) =>
@@ -46,7 +45,7 @@ object PlayerOps:
         case None              => w.out.refuse(p, "没有这个目的地")
         case Some(_) if p.dead => w.out.refuse(p, "你已经死了")
         case Some(t)           => w.roster.transfer(p, Place(t.map, t.at))
-    case GameCmd.UseItem(uid)           => result(w, p, useItem(w, p, uid))
+    case GameCmd.UseItem(uid, quiet)    => if quiet then useItem(w, p, uid): Unit else result(w, p, useItem(w, p, uid))
     case GameCmd.Equip(uid, slot)       => result(w, p, equip(w, p, uid, slot))
     case GameCmd.Unequip(slot)          => result(w, p, unequip(w, p, slot, None))
     case GameCmd.MoveItem(uid, to)      => result(w, p, moveItem(w, p, uid, to))
@@ -86,6 +85,11 @@ object PlayerOps:
     p.attackMode = p.attackMode.next
     w.out.notice(p, s"[攻击模式: ${p.attackMode.label}]", Tone.Good)
 
+  /** 出手了（没被拒）、对着能打的目标：记下在打它（Player.engaged） */
+  private def engage(w: World, p: Player, target: Option[ActorId], o: Outcome): Unit =
+    if o == Outcome.Done then
+      target.flatMap(w.actor).filter(w.canAttack(p, _)).foreach(t => p.engaged = Some(Engaged(t.id, w.now)))
+
   private def report(w: World, p: Player, o: Outcome): Unit = o match
     case Outcome.Refused(why) => w.out.refuse(p, why)
     case Outcome.Done | Outcome.Busy => ()
@@ -118,8 +122,6 @@ object PlayerOps:
       w.out.tell(p, ServerMsg.MoveDenied(p.cell, p.dir))
     else
       w.out.tell(p, ServerMsg.MoveOk)
-      p.intent = Intent.Idle
-      p.manualUntil = w.now + 1000
       w.grid.move(p, dir, run): Unit
 
   // ---------------- 身上的物品 ----------------
@@ -161,11 +163,11 @@ object PlayerOps:
     g.ward.forall(_.admits(p.charName, w.company.mates(p.charName), w.now))
 
   /**
-   * 捡起脚下的东西（金币直接加）；`take` 挑捡哪些，手动捡取全捡，自动捡物只捡勾了的种类。
+   * 捡起脚下的东西（金币直接加）；`take` 挑捡哪些，手动捡取全捡，客户端自动捡物只捡它点名的几件（PickUpOnly）。
    * 别人的保护期内的跳过，一件都没捡到时照原版提示。
    */
-  def pickUp(w: World, p: Player, take: Loot => Boolean = _ => true): Boolean =
-    val (here, warded) = w.groundItems.filter(g => g.cell == p.cell && take(g.loot)).toVector.partition(mayPick(w, p, _))
+  def pickUp(w: World, p: Player, take: GroundItem => Boolean = _ => true): Boolean =
+    val (here, warded) = w.groundItems.filter(g => g.cell == p.cell && take(g)).toVector.partition(mayPick(w, p, _))
     val got = here.count { g =>
       receive(w, p, g.loot) match
         case Left(why) =>

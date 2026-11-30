@@ -488,7 +488,7 @@ object MonsterAi:
     def alive(id: ActorId) = w.actor(id).exists(!_.dead)
     val mine = m.target.exists(alive)
     val masters = m.master.flatMap(w.player).exists { p =>
-      p.intent.foe.exists(alive) || p.assailant.exists(g => w.now - g.at <= Grudge.Ms)
+      p.foe(w.now).exists(alive) || p.assailant.exists(g => w.now - g.at <= Grudge.Ms)
     }
     mine || masters
 

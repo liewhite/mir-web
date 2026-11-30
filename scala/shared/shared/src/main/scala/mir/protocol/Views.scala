@@ -3,7 +3,7 @@ package mir.protocol
 import mir.core.*
 import mir.data.{MapDef, Span}
 import mir.model.*
-import mir.rules.{PkStanding, SafeZone, Side, Stats}
+import mir.rules.{PkStanding, SafeZone, Side, Stats, Ward}
 import zio.json.*
 
 /** 协议里用到的「看到的东西」：服务端只发客户端画面和界面需要的，不发怪物的内部状态。 */
@@ -151,7 +151,14 @@ final case class ActorView(
     action: ActionView,
     dead: Boolean,
     afflictions: Set[Affliction] = Set.empty,
-    auras: Set[Aura] = Set.empty
+    auras: Set[Aura] = Set.empty,
+    /**
+     * 怪的归属者（#1158，Vitals.claimant：先打出血、还没停手超过 6 秒的玩家）。客户端挂机（#1483）据此不抢别人在打的怪；
+     * 别的对象恒为空
+     */
+    claim: Option[ActorId] = None,
+    /** 治愈术还没回完的量（待回治疗量）：客户端自动治愈术（#1483）把它算进血里，免得重复治 */
+    mending: Int = 0
 )
 
 object ActorView:
@@ -168,7 +175,11 @@ enum GroundThing:
 object GroundThing:
   given JsonCodec[GroundThing] = DeriveJsonCodec.gen
 
-final case class GroundView(id: GroundId, cell: Cell, thing: GroundThing)
+final case class GroundView(
+    id: GroundId, cell: Cell, thing: GroundThing,
+    /** 掉落保护（#1158）：保护期内只有归属者和队友捡得起；客户端自动捡物（#1483）据此跳过捡不起的 */
+    ward: Option[Ward] = None
+)
 
 object GroundView:
   given JsonCodec[GroundView] = DeriveJsonCodec.gen

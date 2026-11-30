@@ -333,14 +333,6 @@ object PkSpec extends ZIOSpecDefault:
       s.run(Pk.ArrivalGraceMs)
       assertTrue(fresh, s.w.canAttack(a, b), s.w.canAttack(b, a))
     },
-    test("被别的玩家打不会自动还手（自动还手只打怪）") {
-      val s = sim()
-      val a = join(s.w, "甲", Cell(30, 30))
-      val b = join(s.w, "乙", Cell(31, 30))
-      hit(s.w, b, a)
-      s.run(1000)
-      assertTrue(a.settings.autoFightBack, a.intent == Intent.Idle, b.hp == 100_000)
-    },
     test("城里的店铺房屋（带 FIGHT、不是竞技场）整张算安全区（#1230）；数据表里只有竞技场还能打") {
       val s = sim(shop)
       val a = join(s.w, "甲", Cell(30, 30))

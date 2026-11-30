@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.{Catalog, ItemDef}
 import mir.model.*
-import mir.rules.{Charges, ItemKind}
+import mir.rules.{Charges, ItemKind, Room}
 
 import scala.collection.mutable
 
@@ -33,21 +33,12 @@ private[world] object Inventory:
     case ItemPlace.Belt(i)    => p.belt(i) = it
     case ItemPlace.Worn(slot) => it.fold(p.worn.remove(slot).foreach(_ => ()))(p.worn(slot) = _)
 
-  /** 身上已有的同名一叠的位置（快捷栏优先）；不可叠的物品没有「一叠」。 */
-  private def stackOf(p: Player, d: ItemDef): Option[ItemPlace] =
-    Option.when(ItemKind.stacks(d))(
-      p.belt.indexWhere(_.exists(_.name == d.name)) match
-        case -1 => Some(p.bag.indexWhere(_.exists(_.name == d.name))).filter(_ >= 0).map(ItemPlace.Bag(_))
-        case i  => Some(ItemPlace.Belt(i))
-    ).flatten
+  private def stackOf(p: Player, d: ItemDef): Option[ItemPlace] = Room.stackOf(p.bag, p.belt, d)
 
-  /** 空位：药品、卷轴先快捷栏，再包裹。 */
-  private def freeSlot(p: Player, d: ItemDef): Option[ItemPlace] =
-    Option.when(beltable(ItemKind.of(d)))(p.belt.indexOf(None)).filter(_ >= 0).map(ItemPlace.Belt(_))
-      .orElse(Some(p.bag.indexOf(None)).filter(_ >= 0).map(ItemPlace.Bag(_)))
+  private def freeSlot(p: Player, d: ItemDef): Option[ItemPlace] = Room.freeSlot(p.bag, p.belt, d)
 
-  /** 格子放不放得下（并进已有的一叠也算放得下）；重量另算。 */
-  def hasRoom(p: Player, d: ItemDef): Boolean = stackOf(p, d).isDefined || freeSlot(p, d).isDefined
+  /** 格子放不放得下（并进已有的一叠也算放得下，Room）；重量另算。 */
+  def hasRoom(p: Player, d: ItemDef): Boolean = Room.has(p.bag, p.belt, d)
 
   /** 放到身上：并进同名一叠，否则找空位。放不下返回 false（什么都不动）。 */
   def add(catalog: Catalog, p: Player, item: ItemInstance): Boolean =

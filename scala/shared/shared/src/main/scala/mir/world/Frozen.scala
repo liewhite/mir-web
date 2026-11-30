@@ -42,7 +42,6 @@ object FrozenMap:
 
 /** 快照里用到、别处没有 JSON 写法的类型。 */
 object FrozenCodecs:
-  given JsonCodec[Ward]         = DeriveJsonCodec.gen
   given JsonCodec[Loot]         = DeriveJsonCodec.gen
   given JsonCodec[PotionCourse] = DeriveJsonCodec.gen
   given JsonCodec[Status]       = DeriveJsonCodec.gen

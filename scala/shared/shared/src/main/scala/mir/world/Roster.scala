@@ -137,7 +137,7 @@ final class Roster(w: World):
    * 要改存档和跨图通信，没做。
    */
   private[world] def transfer(p: Player, to: Place): Unit =
-    p.intent = Intent.Idle
+    p.engaged = None
     if to.map == w.mapId then
       val c = w.freeCellNear(to.cell).getOrElse(p.cell)
       w.grid.teleportActor(p, c)

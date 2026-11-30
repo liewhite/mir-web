@@ -74,8 +74,8 @@ final class Justice(w: World):
       !inSafeZone(b) && permits(master, b) && (hitMaster || hunted || threat)
     ).getOrElse(false)
 
-  /** 玩家正打着谁（按住攻击或持续施法的目标） */
-  private def huntOf(p: Player): Option[ActorId] = p.intent.foe
+  /** 玩家正打着谁（最近出手的目标，Player.engaged） */
+  private def huntOf(p: Player): Option[ActorId] = p.foe(w.now)
 
   /** 这个对象正打着谁：玩家看按住攻击的目标，怪看它的目标 */
   private def targetOf(a: Actor): Option[ActorId] = a match

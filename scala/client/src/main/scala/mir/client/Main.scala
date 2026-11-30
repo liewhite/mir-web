@@ -249,6 +249,9 @@ object DebugHandle:
       group = () => ui.run(mir.client.ui.UiAction.Group),
       friends = () => ui.run(mir.client.ui.UiAction.Friends),
       trade = () => ui.run(mir.client.ui.UiAction.Trade),
+      settings = () => ui.run(mir.client.ui.UiAction.Settings),
+      /** 挂机这会儿在做什么（#1483） */
+      chore = () => client.pilot.chore.toString,
       deal = () => client.view.deal.fold("")(_.toString),
       /** 直接发一条指令（协议 JSON，如 {"DealConfirm":{}}）：测试用，照样由服务端判定 */
       cmd = (json: String) =>

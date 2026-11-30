@@ -1,0 +1,614 @@
+package mir.world
+
+import mir.auto.Chore
+import mir.client.assets.MapData
+import mir.client.game.*
+import mir.client.net.{LinkEvent, Transport}
+import mir.core.*
+import mir.data.*
+import mir.model.*
+import mir.protocol.*
+import mir.rules.{Claim, Durability, Rng, SpellRules}
+import zio.json.*
+import zio.test.*
+
+import scala.concurrent.Future
+import scala.scalajs.js
+import scala.scalajs.js.annotation.JSImport
+import scala.scalajs.js.typedarray.{ArrayBuffer, DataView}
+
+@js.native
+@JSImport("node:fs", JSImport.Namespace)
+private object AutoNodeFs extends js.Object:
+  def readFileSync(path: String, encoding: String): String = js.native
+
+@js.native
+@JSImport("node:process", JSImport.Namespace)
+private object AutoNodeProcess extends js.Object:
+  val env: js.Dictionary[String] = js.native
+
+/**
+ * 挂机（#1483：客户端算、服务端只执行指令）：客户端核心 + 操作层（GameClient、Controller）接在真世界上同步跑，
+ * 设置照常改在服务端角色上（经 Settings 消息到客户端），看服务端世界里的结果。
+ * 照 #1483 之前服务端 AutoPlay 的测试（SpellSpec、WorldSpec、PkSpec 里的自动喝药、打怪、捡物、随机、还手、自动技能、持续施法）移过来。
+ * 放在 mir.world 包里是为了直接摆弄世界里的对象（血量、包裹、怪），和服务端的测试一样。
+ */
+object AutoPilotSpec extends ZIOSpecDefault:
+  private lazy val catalog: Catalog =
+    val p = AutoNodeProcess.env.get("MIR_GAME_JSON").getOrElse(sys.error("缺环境变量 MIR_GAME_JSON（用 sbt test 跑）"))
+    Catalog.decode(AutoNodeFs.readFileSync(p, "utf8")).fold(e => throw new AssertionError(e), identity)
+
+  private val Size = 60
+
+  /** 全可走的 Size×Size 地图文件（M176 格式） */
+  private def mapBin: ArrayBuffer =
+    val buf = new ArrayBuffer(8 + Size * Size * 9)
+    val dv  = new DataView(buf)
+    "M176".zipWithIndex.foreach((c, i) => dv.setUint8(i, c.toByte))
+    dv.setUint16(4, Size, true)
+    dv.setUint16(6, Size, true)
+    buf
+
+  private val testMap = MapDef(MapId("T"), "T", "测试", Set.empty, Size, Size)
+
+  /** 世界 + 客户端，同步推进：每 50 毫秒客户端走一帧、世界 tick 一次，消息立刻（走一遍 JSON）交给客户端。 */
+  private final class Rig(seed: Long = 1, company: Company = Company.Alone):
+    val md = MapData.parse(testMap.id, "T", mapBin).fold(e => throw new AssertionError(e), identity)
+    var now = 0.0
+    val w   = World(catalog, testMap, md.terrain, Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0), company)
+    val client = GameClient(Catalog(catalog.data.copy(maps = testMap :: catalog.data.maps)), ClientEnv(() => now, _ => Future.successful(md), (_, _, _) => ()))
+    val ctl    = Controller(client)
+    var me     = ActorId(0)
+    /** 聊天栏里的提示（服务端的 Notice/Refused 和挂机自己的提示） */
+    val notices = scala.collection.mutable.ArrayBuffer.empty[String]
+    val sent    = scala.collection.mutable.ArrayBuffer.empty[ClientCmd]
+    client.map = Some(md)
+    client.ui = new UiEvents:
+      export UiEvents.Ignore.{link, loggedIn, charList, entered, chat, whisper, announce, npcOpened, dealOpened, inspected, levelUp, died, kicked}
+      def notice(text: String, tone: Tone): Unit = notices += text
+    client.connect(new Transport:
+      def send(cmd: ClientCmd): Unit =
+        sent += cmd
+        cmd match
+          case g: GameCmd => w.handle(me, g)
+          case _          => ()
+      def close(): Unit = ()
+    )
+
+    def deliver(): Unit =
+      w.flush().messages.getOrElse(me, Vector.empty).foreach { m =>
+        client.receive(LinkEvent.Received(m.toJson.fromJson[ServerMsg].fold(e => throw new AssertionError(e), identity)))
+      }
+
+    def run(ms: Int): Unit = (0 until ms by 50).foreach { _ =>
+      now += 50
+      ctl.update()
+      w.tick(Millis(now.toLong))
+      deliver()
+    }
+
+    /** 跑到 done 成立（最多 ms 毫秒），返回用了多久 */
+    def until(ms: Int)(done: => Boolean): Int =
+      var t = 0
+      while t < ms && !done do
+        run(50)
+        t += 50
+      t
+
+    def player: Player = w.player(me).get
+
+    /** 放一个角色（客户端操作的就是他）：高等级、血蓝很多（tough）、学会了这些技能（3 级） */
+    def join(job: Job = Job.Warrior, skills: List[Int] = Nil, at: Cell = Cell(30, 30), level: Int = 40, charm: Boolean = false, tough: Boolean = true): Player =
+      val d = CharacterData.newbie(catalog, "甲", job, Sex.Male, UidSource.counter(5000))
+      me = w.join(d.copy(place = Place(w.mapId, at), level = level))
+      val p = player
+      p.skills ++= skills.map(k => LearnedSkill(SkillId(k), 3, 0, None))
+      if charm then p.worn(EquipSlot.BraceletL) = charges(77L, "护身符", 1000)
+      w.vitals.recalc(p)
+      if tough then
+        p.stats = p.stats.copy(maxHp = 100_000, maxMp = 100_000)
+        p.hp = 100_000
+        p.mp = 100_000
+      deliver()
+      p
+
+    /** 另一个玩家（不是客户端操作的） */
+    def other(name: String, at: Cell): Player =
+      val d = CharacterData.newbie(catalog, name, Job.Warrior, Sex.Male, UidSource.counter(9000))
+      w.player(w.join(d.copy(place = Place(w.mapId, at)))).get
+
+    def settings(f: CharSettings => CharSettings): Unit = player.settings = f(player.settings)
+
+    def put(name: String, at: Cell): Monster =
+      w.spawner.spawnMonster(catalog.monster(MonsterName(name)).getOrElse(throw new AssertionError(name)), None, at, 0).get
+
+    /** 钉住的、10 万血打不死的半兽人 */
+    def sturdy(at: Cell): Monster =
+      val m = put("半兽人", at)
+      pin(m)
+      w.vitals.setMaxHp(m, 100_000)
+      m.hp = 100_000
+      m
+
+    def drop(name: String, at: Cell): Unit = w.dropAt(at, Loot.Item(w.newItem(ItemName(name)).get))
+
+    /** 锁定 t、按技能键放 skill（和玩家点怪再点技能一样） */
+    def castAt(skill: Int, t: Actor): Unit =
+      client.locked = Some(t.id)
+      ctl.castSkill(SkillId(skill))
+
+    def chore: Chore = client.pilot.chore
+
+  /** 按次叠的护身符/药粉（#1213）：数量就是剩余次数 */
+  private def charges(uid: Long, name: String, n: Int): ItemInstance =
+    ItemInstance(ItemUid(uid), ItemName(name), Durability.PerUse, Durability.PerUse, count = n)
+
+  /** 把怪钉住不动 */
+  private def pin(m: Monster): Unit = m.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
+
+  /** 关掉自然回血、拿走药（血上限 10 万时自然回血一跳上千，血少了还会自动喝药） */
+  private def noRegen(p: Player): Unit =
+    p.lastRegen = Millis(Long.MaxValue / 2)
+    p.bag.indices.foreach(p.bag(_) = None)
+    p.belt.indices.foreach(p.belt(_) = None)
+
+  private def charmsLeft(p: Player): Int = p.worn.get(EquipSlot.BraceletL).fold(0)(_.count)
+
+  private def has(p: Player, n: String): Boolean = (p.bag.iterator ++ p.belt.iterator).flatten.exists(_.name == ItemName(n))
+
+  def spec = suite("挂机在客户端算（#1483）")(
+    suite("自动技能")(
+      test("道士自动召唤：勾了骷髅和神兽就各补到 2 只；不勾不召") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(17, 30), charm = true)
+        def count(n: MonsterName) = p.pets.flatMap(r.w.actor).count {
+          case m: Monster => SpellRules.summonedAs(m.defn.name).contains(n)
+          case _          => false
+        }
+        r.run(10_000)
+        val before = p.pets.size
+        r.settings(_.copy(autoSummonSkeleton = true, autoSummonShinsu = true))
+        r.run(30_000)
+        assertTrue(before == 0, count(SpellRules.SkeletonPet) == SpellRules.SummonsEach, count(SpellRules.ShinsuPet) == SpellRules.SummonsEach)
+      },
+      test("法师自动魔法盾：勾了、身上没盾就开；不勾不开") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(31))
+        r.run(5_000)
+        val before = p.statuses.has(StatusKind.Shield)
+        r.settings(_.copy(autoMagicShield = true))
+        r.run(5_000)
+        assertTrue(!before, p.statuses.has(StatusKind.Shield))
+      },
+      test("自动治愈术：勾了、血低于 70% 就给自己治；没回完的治疗量算进血里不重复治；血够或不勾不治") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(2))
+        noRegen(p)
+        p.hp = 50_000
+        r.run(3000)
+        val before = p.mending.isDefined || p.hp > 50_000
+        r.settings(_.copy(autoHeal = true))
+        r.run(1500)
+        val healing = p.mending.isDefined || p.hp > 50_000
+        p.hp = 90_000
+        r.run(1000) // 已放出去、还没落到身上的那一发
+        p.mending = None
+        val mp = p.mp
+        r.run(3000)
+        assertTrue(!before, healing, p.mp == mp, p.mending.isEmpty)
+      },
+      test("自动治愈术开了「治疗宝宝」就治身边缺血的宝宝（#1370）") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(2, 17), charm = true)
+        r.castAt(17, p); r.run(3000)
+        val pet = p.pets.flatMap(r.w.actor).collectFirst { case m: Monster => m }.get
+        pet.hp = 1
+        r.settings(_.copy(autoHeal = true, autoHealPets = true))
+        r.run(1500)
+        assertTrue(pet.mending.isDefined || pet.hp > 1)
+      },
+      test("「治疗宝宝」没开（默认）：宝宝缺血不治，队友缺血照治（#1370）") {
+        val r = Rig(company = n => if n == "甲" || n == "乙" then Vector("甲", "乙") else Vector.empty)
+        val p = r.join(Job.Taoist, List(2, 17), charm = true)
+        noRegen(p)
+        r.castAt(17, p); r.run(3000)
+        val pet = p.pets.flatMap(r.w.actor).collectFirst { case m: Monster => m }.get
+        pet.hp = 1
+        r.settings(_.copy(autoHeal = true))
+        r.run(3000)
+        val petSkipped = pet.mending.isEmpty && p.mending.isEmpty
+        val mate = r.other("乙", Cell(31, 31))
+        // 组队名单由社交层发给客户端（世界里的 company 只管服务端判定）
+        r.client.receive(LinkEvent.Received(ServerMsg.Group(GroupView(allowGroup = true, members = List("甲", "乙")))))
+        noRegen(mate)
+        mate.stats = mate.stats.copy(maxHp = 100_000)
+        mate.hp = 1000
+        r.run(1500)
+        assertTrue(!CharSettings().autoHealPets, petSkipped, mate.mending.isDefined || mate.hp > 1000, pet.mending.isEmpty)
+      },
+      test("自动神圣战甲术、自动幽灵盾：勾了就补上，不勾不放") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(14, 15), charm = true)
+        r.run(3000)
+        val before = p.statuses.has(StatusKind.ArmorUp) || p.statuses.has(StatusKind.MagicArmorUp)
+        r.settings(_.copy(autoHolyArmor = true, autoSoulShield = true))
+        r.run(4000)
+        assertTrue(!before, p.statuses.has(StatusKind.ArmorUp), p.statuses.has(StatusKind.MagicArmorUp))
+      },
+      test("自动隐身：勾了就隐身；出手现身后停手 5 秒内不补，过了再补") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(18), charm = true)
+        r.settings(_.copy(autoInvisible = true))
+        r.run(2000)
+        val hidden = p.statuses.has(StatusKind.Invisible)
+        r.client.attack(Dir.Up, None)
+        r.run(3000)
+        val waiting = !p.statuses.has(StatusKind.Invisible)
+        r.run(3000)
+        assertTrue(hidden, waiting, p.statuses.has(StatusKind.Invisible))
+      },
+      test("烈火冷却好了自动开：挂机打怪、亲手打怪的刀前都先开烈火") {
+        val r = Rig()
+        val p = r.join(Job.Warrior, List(26))
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val m = r.sturdy(Cell(32, 30))
+        r.run(4000)
+        val fired = r.sent.exists { case GameCmd.Cast(id, _, _, true) => id == SkillId(26); case _ => false }
+        assertTrue(fired, m.hp < 100_000, p.settings.autoFireSword)
+      }
+    ),
+    suite("自动打怪、捡物、随机")(
+      test("自动打怪：勾了就走过去把附近的怪打死；不勾不动；别人正在打的怪不抢") {
+        val r = Rig()
+        val p = r.join()
+        val m = r.put("鸡", Cell(34, 30))
+        pin(m)
+        r.run(3000)
+        val idle = !m.dead && p.cell == Cell(30, 30)
+        r.settings(_.copy(autoHunt = true))
+        r.run(10_000)
+        val killed = m.dead
+        // 别人的怪：归属给另一个在场的玩家（看得见他）
+        val other = r.other("乙", Cell(36, 36))
+        val m2    = r.put("鸡", Cell(p.cell.x + 3, p.cell.y + 3))
+        pin(m2)
+        r.w.vitals.setMaxHp(m2, 100_000)
+        m2.hp = 100_000
+        m2.claim = Some(Claim(other.id, r.w.now + 600_000))
+        r.run(5000)
+        assertTrue(idle, killed, m2.hp == 100_000, !m2.dead)
+      },
+      test("自动打怪优先于捡东西：附近的怪都打死了才去捡，哪怕东西就在脚边（#1337）") {
+        val r = Rig()
+        val p = r.join()
+        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
+        r.w.dropAt(Cell(29, 30), Loot.Coins(Gold(77)))
+        val chicks = List(r.put("鸡", Cell(33, 30)), r.put("鸡", Cell(30, 34)))
+        chicks.foreach(pin)
+        val g0 = p.gold
+        var pickedEarly = false
+        r.until(20_000) {
+          if p.gold != g0 then pickedEarly = true
+          chicks.forall(_.dead)
+        }: Unit
+        val allDead = chicks.forall(_.dead)
+        r.run(5000)
+        assertTrue(allDead, !pickedEarly, p.gold.value >= g0.value + 77)
+      },
+      test("开着「自动打怪时先捡东西」：脚边有东西、旁边有怪，先捡完再去打（#1354）") {
+        val r = Rig()
+        val p = r.join()
+        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Gold), pickupFirst = true))
+        r.w.dropAt(Cell(29, 30), Loot.Coins(Gold(77)))
+        val chick = r.put("鸡", Cell(33, 30))
+        pin(chick)
+        val g0 = p.gold
+        var hitEarly = false
+        r.until(20_000) {
+          if chick.hp < chick.maxHp || chick.dead then hitEarly = true
+          p.gold != g0
+        }: Unit
+        val picked = p.gold.value >= g0.value + 77
+        r.run(10_000)
+        assertTrue(picked, !hitEarly, chick.dead)
+      },
+      test("刺杀站位（#1264）：开着刺杀走到隔一格就停下出刀，关着走到贴身") {
+        def hunt(longHit: Boolean): (Cell, Int) =
+          val r = Rig()
+          val p = r.join(Job.Warrior, List(12))
+          p.longHitOn = longHit
+          r.settings(_.copy(autoHunt = true, autoPickup = false))
+          val m = r.put("半兽人", Cell(35, 30))
+          pin(m)
+          m.maxHpNow = 1_000_000
+          m.hp = 1_000_000
+          r.run(3000)
+          (p.cell, 1_000_000 - m.hp)
+        val (on, dmgOn)   = hunt(longHit = true)
+        val (off, dmgOff) = hunt(longHit = false)
+        assertTrue(on.chebyshev(Cell(35, 30)) == 2, on.x == 33, dmgOn > 0, off.chebyshev(Cell(35, 30)) == 1, dmgOff > 0)
+      },
+      test("被怪打自动还手；被别的玩家打不还手（自动还手只打怪）") {
+        val r = Rig()
+        val p = r.join()
+        r.settings(_.copy(autoPickup = false))
+        val m = r.sturdy(Cell(31, 30))
+        r.w.vitals.strike(Some(m), p, Blow(Defence.Pierce, 10)): Unit
+        r.run(2000)
+        val struckBack = m.hp < 100_000
+        val r2 = Rig()
+        val a  = r2.join()
+        val b  = r2.other("乙", Cell(31, 30))
+        b.stats = b.stats.copy(maxHp = 100_000)
+        b.hp = 100_000
+        r2.w.vitals.strike(Some(b), a, Blow(Defence.Pierce, 10)): Unit
+        r2.run(1000)
+        assertTrue(struckBack, a.settings.autoFightBack, r2.chore == Chore.Idle, b.hp == 100_000)
+      },
+      test("自动随机：附近没怪就用随机传送卷飞走，飞到有怪就停下打；不开自动打怪不飞（#1350）") {
+        val r = Rig()
+        val p = r.join()
+        noRegen(p)
+        (0 until 3).foreach(i => p.bag(i) = Some(ItemInstance(ItemUid(800L + i), ItemName("随机传送卷"), 1, 1)))
+        def scrolls = p.bag.flatten.count(_.name == ItemName("随机传送卷"))
+        r.settings(_.copy(autoRandom = true))
+        r.run(5000)
+        val stayed = p.cell == Cell(30, 30) && scrolls == 3
+        r.settings(_.copy(autoHunt = true))
+        r.run(2000) // 早已静够 3 秒，开了马上飞；落地后 3 秒内不会再飞
+        val flew = p.cell != Cell(30, 30) && scrolls == 2
+        // 落地处身边放一只打不死的怪：一直打它，不再飞
+        val here = p.cell
+        val m    = r.sturdy(Cell(if here.x > 30 then here.x - 2 else here.x + 2, here.y))
+        val hits = r.sent.size
+        r.run(8000)
+        val attacks = r.sent.drop(hits).count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        assertTrue(stayed, flew, scrolls == 2, r.chore.foe.contains(m.id), p.cell.chebyshev(m.cell) <= 1, attacks >= 5)
+      },
+      test("血少自动随机：血低于设定就飞，不用开自动打怪；隔 3 秒还低再飞；血回上来不飞（#1482）") {
+        val r = Rig()
+        val p = r.join()
+        noRegen(p)
+        (0 until 3).foreach(i => p.bag(i) = Some(ItemInstance(ItemUid(800L + i), ItemName("随机传送卷"), 1, 1)))
+        def scrolls = p.bag.flatten.count(_.name == ItemName("随机传送卷"))
+        p.hp = p.stats.maxHp / 5
+        r.settings(_.copy(fleeHpPercent = 30))
+        r.run(2000)
+        val once = scrolls == 2 && p.cell != Cell(30, 30)
+        r.run(2000)
+        val twice = scrolls == 1
+        p.hp = p.stats.maxHp
+        r.run(5000)
+        assertTrue(once, twice, scrolls == 1)
+      },
+      test("自动随机：只剩卷包就先拆开再飞；什么都没有就提示一次、过一会儿再试（#1350）") {
+        val r = Rig()
+        val p = r.join()
+        noRegen(p)
+        r.settings(_.copy(autoHunt = true, autoRandom = true))
+        r.run(5000)
+        val told = r.notices.count(_.contains("包里没有随机传送卷"))
+        r.run(5000)
+        val toldOnce = r.notices.count(_.contains("包里没有随机传送卷")) == told
+        p.bag(0) = Some(ItemInstance(ItemUid(900L), ItemName("随机传送卷包"), 1, 1))
+        r.run(100) // 包裹传到客户端
+        r.client.pilot = r.client.pilot.copy(flyPausedUntil = Millis.zero)
+        r.run(2500)
+        val left = (p.belt.iterator ++ p.bag.iterator).flatten.find(_.name == ItemName("随机传送卷")).map(_.count)
+        assertTrue(told == 1, toldOnce, p.cell != Cell(30, 30), left.contains(5))
+      },
+      test("动摇杆：挂机放下手上的事，松手 1 秒后才接着自动打怪") {
+        val r = Rig()
+        val p = r.join()
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val m = r.sturdy(Cell(36, 30))
+        r.run(500)
+        val hunting = r.chore.foe.contains(m.id)
+        r.ctl.stick(Dir.Left, run = false)
+        r.run(1000)
+        val dropped = r.chore == Chore.Idle && p.cell.x < 30
+        r.ctl.stickReleased()
+        r.run(500)
+        val waiting = r.chore == Chore.Idle
+        r.run(1500)
+        assertTrue(hunting, dropped, waiting, r.chore.foe.contains(m.id))
+      }
+    ),
+    suite("自动捡物")(
+      test("只捡设置里勾了的种类（#1178），总开关关了什么都不捡") {
+        val r = Rig()
+        val p = r.join()
+        r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Equip), pickupTier = PickupFloor.All))
+        r.drop("铁剑", Cell(32, 30))
+        r.drop("金创药(小量)", Cell(28, 30))
+        r.w.dropAt(Cell(30, 33), Loot.Coins(Gold(77)))
+        r.run(5000)
+        val swords = p.bag.flatten.count(_.name == ItemName("铁剑"))
+        val onlySword = r.w.groundItems.size == 2
+        r.settings(_.copy(autoPickup = false, pickupKinds = PickupKind.values.toSet))
+        r.run(5000)
+        val masterOff = r.w.groundItems.size == 2
+        val g0 = p.gold
+        r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
+        r.run(5000)
+        val gotGold = p.gold == g0 + Gold(77) && r.w.groundItems.map(_.loot).toList.collect { case Loot.Item(it) => it.name } == List(ItemName("金创药(小量)"))
+        assertTrue(swords >= 1, onlySword, masterOff, gotGold)
+      },
+      test("装备按档位：只捡该档及以上、跳过别的职业的，药品不受影响；「全部」都捡（#1301、#1355）") {
+        val r = Rig()
+        // 法师：铁剑、炼狱没有魔法，不算比身上强，只看档位
+        val p = r.join(Job.Wizard)
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Zuma))
+        r.drop("铁剑", Cell(32, 30))
+        r.drop("炼狱", Cell(28, 30))
+        r.drop("阎罗手套", Cell(30, 32)) // 祖玛档、谁都能用
+        r.drop("屠龙", Cell(30, 28)) // 赤月档、战士的
+        r.drop("金创药(小量)", Cell(31, 31))
+        r.run(8000)
+        val zuma = List(has(p, "阎罗手套"), !has(p, "屠龙"), has(p, "金创药(小量)"), !has(p, "炼狱"))
+        r.settings(_.copy(pickupTier = PickupFloor.All))
+        r.run(8000)
+        val all = List(has(p, "炼狱"), has(p, "屠龙"), r.w.groundItems.isEmpty)
+        assertTrue(zuma == List.fill(4)(true), all == List.fill(3)(true))
+      },
+      test("按档位时跳过别的职业的装备：道士不捡战神盔甲/恶魔长袍/生命项链，照捡本职业和通用的（#1355）") {
+        val r = Rig()
+        val p = r.join(Job.Taoist)
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Woma))
+        val others = List("战神盔甲(男)", "恶魔长袍(男)", "生命项链")
+        val mine   = List("幽灵战衣(男)", "天珠项链", "银蛇", "幽灵手套", "凤天魔甲")
+        (others ++ mine).zipWithIndex.foreach((n, i) => r.drop(n, Cell(27 + i % 4 * 2, 28 + i / 4 * 2)))
+        r.run(15000)
+        val names = p.bag.flatten.map(_.name.value).toSet
+        assertTrue(mine.forall(names), !others.exists(names), r.w.groundItems.size == others.size)
+      },
+      test("比身上强的装备不管档位都自动捡（#1301，用户定）") {
+        val r = Rig()
+        val p = r.join() // 战士，换上木剑（新人自带铁剑，#1310）
+        r.w.newItem(ItemName("木剑")).foreach(p.worn(EquipSlot.Weapon) = _)
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Redmoon))
+        r.drop("铁剑", Cell(32, 30))
+        r.drop("魔法长袍(男)", Cell(28, 30))
+        r.run(8000)
+        val names = p.bag.flatten.map(_.name.value).toSet
+        assertTrue(names("铁剑"), !names("魔法长袍(男)"), r.w.groundItems.size == 1)
+      },
+      test("走到格子上只捡勾了的种类，同一格叠着的装备留在地上（#1235）；别人保护期内的不去捡（#1158）") {
+        val r = Rig()
+        val p = r.join(at = Cell(25, 30))
+        r.settings(_.copy(autoPickup = false))
+        // 周围 7×7 都铺满金币后，再掉的东西就叠在中心格上
+        (1 to 49).foreach(_ => r.w.dropAt(Cell(30, 30), Loot.Coins(Gold(1))))
+        r.drop("铁剑", Cell(30, 30))
+        val sword   = r.w.groundItems.find(_.loot.isInstanceOf[Loot.Item]).get
+        val stacked = r.w.groundItems.count(_.cell == sword.cell) >= 2
+        val g0 = p.gold
+        r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
+        r.run(60000)
+        val coinsTaken = p.gold == g0 + Gold(49) && r.w.groundItems.map(_.id).toList == List(sword.id)
+        val swordLeft  = !has(p, "铁剑")
+        // 别人打下来的、还在保护期：看得见但不去捡
+        r.w.dropAt(Cell(27, 27), Loot.Coins(Gold(500)), Some(mir.rules.Ward("乙", r.w.now + 600_000)))
+        val g1 = p.gold
+        r.run(5000)
+        assertTrue(stacked, coinsTaken, swordLeft, p.gold == g1, r.w.groundItems.size == 2)
+      }
+    ),
+    suite("自动喝药")(
+      test("分两档（#1482）：红药线下只喝普通红药、不碰太阳水疗伤药；救急线下先喝回得最多的救急药，喝完还低再喝红药") {
+        def setup(hp: Int, rescue: Int = 20): (Rig, Player) =
+          val r = Rig()
+          val p = r.join(tough = false)
+          p.stats = p.stats.copy(maxHp = 1000)
+          p.hp = hp
+          p.lastRegen = Millis(Long.MaxValue / 2)
+          p.belt.indices.foreach(p.belt(_) = None)
+          p.bag.indices.foreach(p.bag(_) = None)
+          List("金创药(中量)", "强效金创药", "太阳水", "疗伤药", "强效魔法药").zipWithIndex.foreach((n, i) => p.bag(i) = r.w.newItem(ItemName(n)))
+          r.settings(_.copy(autoHpPercent = 50, rescueHpPercent = rescue, autoMpPercent = 0))
+          r.run(1600)
+          (r, p)
+        def left(p: Player) = p.bag.flatten.map(_.name.value).toSet
+        // 血 40%：只到红药线，喝强效金创药（回得最多的普通药），疗伤药、太阳水留着
+        val (_, p1) = setup(400)
+        // 血 10%：先喝疗伤药（救急药里回得最多），喝完 21% 已过救急线，还低于红药线就再喝红药
+        val (_, p2) = setup(100)
+        // 救急关掉（0）：血再少也不喝救急药
+        val (_, p3) = setup(100, rescue = 0)
+        assertTrue(
+          left(p1) == Set("金创药(中量)", "太阳水", "疗伤药", "强效魔法药"),
+          left(p2) == Set("金创药(中量)", "太阳水", "强效魔法药"),
+          p2.hp >= 300,
+          left(p3) == Set("金创药(中量)", "太阳水", "疗伤药", "强效魔法药")
+        )
+      }
+    ),
+    suite("持续施法、自动施毒（#1308）")(
+      test("持续施法：开着时手放一次灵魂火符就一直放（一直扣符、怪一直掉血）；关着只放一次") {
+        def used(on: Boolean): (Int, Boolean) =
+          val r = Rig()
+          val p = r.join(Job.Taoist, List(13), charm = true)
+          r.settings(_.copy(sustainCast = on))
+          val m = r.sturdy(Cell(34, 30))
+          r.run(100)
+          r.castAt(13, m)
+          r.run(5000)
+          (1000 - charmsLeft(p), m.hp < 100_000)
+        val (on, hurtOn)   = used(true)
+        val (off, hurtOff) = used(false)
+        assertTrue(on >= 4, off == 1, hurtOn, hurtOff)
+      },
+      test("持续施法：打死就停；走一步就停") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(13), charm = true)
+        r.settings(_.copy(sustainCast = true, autoPickup = false))
+        p.stats = p.stats.copy(sc = Span(30, 40))
+        val chick = r.put("鸡", Cell(34, 30))
+        pin(chick)
+        r.run(100)
+        r.castAt(13, chick)
+        r.run(5000)
+        val killedThenIdle = chick.dead && r.chore == Chore.Idle
+        val m = r.sturdy(Cell(34, 32))
+        r.run(100)
+        r.castAt(13, m)
+        r.run(2000)
+        val barraging = r.chore.foe.contains(m.id)
+        r.ctl.stick(Dir.Left, run = false)
+        r.run(1000)
+        r.ctl.stickReleased()
+        val left = charmsLeft(p)
+        r.run(3000)
+        assertTrue(killedThenIdle, barraging, r.chore == Chore.Idle, charmsLeft(p) == left)
+      },
+      test("持续施法：护身符用完就停，提示原因") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(13))
+        p.worn(EquipSlot.BraceletL) = charges(77L, "护身符", 2)
+        r.settings(_.copy(sustainCast = true))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(100)
+        r.castAt(13, m)
+        r.run(4000)
+        assertTrue(p.worn.get(EquipSlot.BraceletL).isEmpty, r.chore == Chore.Idle, r.notices.exists(_.startsWith("持续施法停了")))
+      },
+      test("自动打怪 + 持续施法：道士站着用灵魂火符把附近的怪打死，不走过去") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(13), charm = true)
+        p.stats = p.stats.copy(sc = Span(30, 40))
+        r.settings(_.copy(autoHunt = true, sustainCast = true, autoPickup = false))
+        val m = r.put("鸡", Cell(35, 30))
+        pin(m)
+        r.run(6000)
+        assertTrue(m.dead, p.cell == Cell(30, 30), charmsLeft(p) < 1000)
+      },
+      test("自动施毒：打怪时目标缺哪种毒补哪种，两种都中了不再下；不勾不下") {
+        def poisoned(on: Boolean): (List[StatusKind], Int, Int) =
+          val r = Rig()
+          val p = r.join(Job.Taoist, List(6, 13), charm = true)
+          r.settings(_.copy(autoPoison = on, sustainCast = true))
+          val slots = p.bag.indices.filter(p.bag(_).isEmpty).take(2)
+          p.bag(slots(0)) = Some(charges(81L, "灰色药粉(少量)", 10))
+          p.bag(slots(1)) = Some(charges(82L, "黄色药粉(少量)", 10))
+          val m = r.sturdy(Cell(34, 30))
+          r.run(100)
+          r.castAt(13, m)
+          r.run(8000)
+          (StatusKind.poisons.filter(m.statuses.has), 10 - p.bag(slots(0)).fold(0)(_.count), 10 - p.bag(slots(1)).fold(0)(_.count))
+        val (kinds, green, red) = poisoned(true)
+        val (none, g0, r0)      = poisoned(false)
+        assertTrue(kinds == StatusKind.poisons, green == 1, red == 1, none.isEmpty, g0 == 0, r0 == 0)
+      }
+    ),
+    suite("服务端只执行")(
+      test("服务端不再自己打怪：开着自动打怪但没有客户端在跑，人一动不动") {
+        val r = Rig()
+        val p = r.join()
+        r.settings(_.copy(autoHunt = true))
+        val m = r.put("鸡", Cell(32, 30))
+        pin(m)
+        (0 until 100).foreach(_ => r.w.tick(r.w.now + 50))
+        assertTrue(p.cell == Cell(30, 30), m.hp == m.maxHp)
+      }
+    )
+  )

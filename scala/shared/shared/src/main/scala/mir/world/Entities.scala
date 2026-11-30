@@ -46,7 +46,7 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] var dead: Boolean        = false
   /** 身上的限时状态：中毒、魔法盾、隐身、麻痹、战甲、幽灵盾、定住、发狂 */
   private[world] val statuses: Statuses   = Statuses()
-  /** 最近打过我的对象（被打还手） */
+  /** 最近打过我的对象（人机找目标用，BotAi；看过就清掉） */
   private[world] var lastHitBy: Option[ActorId] = None
   /** 治愈术还没回完的血（Vitals.mend / tickMending） */
   private[world] var mending: Option[Mending] = None
@@ -121,25 +121,14 @@ final class Player(
   private[world] var parkedPets: List[PetData] = Nil
   /** 宝宝模式（#1386）：不存档，换图跟着走（Carried） */
   private[world] var petMode: PetMode = PetMode.Attack
-  // 自动功能（AutoPlay）
-  private[world] var intent: Intent      = Intent.Idle
-  /** 玩家亲手走动后的一小段时间里不自动走动（免得和摇杆抢） */
-  private[world] var manualUntil: Millis = Millis.zero
-  private[world] var lastPotion: Millis  = Millis.zero
-  /** 上次自动喝救急药的时刻（#1482，和普通药分开计） */
-  private[world] var lastRescue: Millis  = Millis.zero
-  /** 每个自动技能上次尝试的时刻（不管成没成，隔一会儿再试；见 AutoPlay.AutoCast），以及持续施法放不出来停下的时刻 */
-  private[world] val autoCastTried: mutable.Map[Skill, Millis] = mutable.Map.empty
-  /** 持续施法最近亲手用的攻击技能：自动打怪、还手时接着用它（#1308）；不存档 */
-  private[world] var barrageSkill: Option[Skill] = None
-  /** 自动随机（#1350）上次飞走的时刻：和到达时刻相同说明是自己飞来的，落进安全区也接着飞；不存档 */
-  private[world] var autoFlewAt: Option[Millis] = None
-  /** 自动随机飞不了（没卷、这张图不让随机）之后，到这个时刻前不再试 */
-  private[world] var autoFlyPausedUntil: Millis = Millis.zero
-  /** 血少自动随机（#1482）到这个时刻前不再飞（刚飞过或刚发现没卷）；不存档 */
-  private[world] var fleeNextAt: Millis = Millis.zero
-  /** 上次因为出手（攻击、放技能）现身的时刻：自动隐身等一会儿再补，不在打架时来回隐身 */
-  private[world] var revealedAt: Option[Millis] = None
+  /**
+   * 正在打谁（#1483 起挂机在客户端，服务端只记玩家最近亲手出手的目标）：攻击、攻击技能带着能打的目标就记下，
+   * Engaged.HoldMs 内没再对它出手、它死了或人换了图就不算。宝宝护主（MonsterAi.inFight）、宝宝帮主人打别的玩家
+   * （Justice.petDefends，原版 Master.TargetCret）看它；人机由 BotAi 每次想好目标时记。
+   */
+  private[world] var engaged: Option[Engaged] = None
+  /** 此刻正在打的目标（还算数的 engaged；死没死由调用方看） */
+  private[world] def foe(now: Millis): Option[ActorId] = engaged.filter(_.freshAt(now)).map(_.target)
   /** 还在回血回蓝的普通药（可以叠着喝） */
   private[world] var potions: List[PotionCourse] = Nil
   // PK（#1225，规则见 mir.rules.Pk，由 Justice 改）
@@ -169,21 +158,13 @@ final class Player(
   /** 学会的等级，没学会为 0 */
   def skillLevel(s: Skill): Int                = skill(s.id).fold(0)(_.level)
 
-/** 玩家在服务端执行的自动意图。 */
-enum Intent:
-  case Idle
-  /** 打这个目标直到它死（once：只打一下） */
-  case Hunt(target: ActorId, once: Boolean)
-  /** 走过去捡这件东西 */
-  case Fetch(item: GroundId)
-  /** 持续施法（#1308）：站着对这个目标一直放这个攻击技能，直到它死、走出施法范围或放不出来 */
-  case Barrage(target: ActorId, skill: Skill)
+/** 玩家最近一次对 target 出手的时刻（见 Player.engaged）。 */
+final case class Engaged(target: ActorId, at: Millis):
+  def freshAt(now: Millis): Boolean = now - at <= Engaged.HoldMs
 
-  /** 正在打的目标（近身打或持续施法） */
-  def foe: Option[ActorId] = this match
-    case Hunt(t, _)    => Some(t)
-    case Barrage(t, _) => Some(t)
-    case _             => None
+object Engaged:
+  /** 停手多久就不算在打了：比最慢的出手间隔（攻击、施法）长一些，跑过去追的几步也算在打 */
+  val HoldMs: Long = 3000
 
 /** 怪物（含守卫、宝宝）。 */
 final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, initSpawn: Option[Int], cell: Cell, dir: Dir, now: Millis)
@@ -306,5 +287,5 @@ final case class Field(id: FieldId, cell: Cell, effect: FieldEffect, until: Mill
 
 /** 地上的东西；ward 是掉落保护（怪掉的才有）。 */
 final case class GroundItem(id: GroundId, cell: Cell, loot: Loot, droppedAt: Millis, ward: Option[Ward] = None):
-  def view: GroundView = GroundView(id, cell, loot.thing)
+  def view: GroundView = GroundView(id, cell, loot.thing, ward)
 

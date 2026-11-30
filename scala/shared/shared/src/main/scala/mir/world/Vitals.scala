@@ -156,12 +156,12 @@ final class Vitals(w: World):
         MonsterAi.onDeath(w, m)
       case p: Player if p.isBot =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
-        p.intent = Intent.Idle
+        p.engaged = None
         p.potions = Nil
         w.bots.slain(p)
       case p: Player =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
-        p.intent = Intent.Idle
+        p.engaged = None
         p.potions = Nil
         w.out.tell(p, ServerMsg.Died)
         w.out.notice(p, "你死了。点「回城复活」回到城里。", Tone.Bad)

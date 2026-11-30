@@ -262,7 +262,6 @@ object WorldSpec extends ZIOSpecDefault:
         val g  = put(s.w, "带刀护卫", Cell(30, 30))
         s.cmd(p, GameCmd.Attack(Dir.Left, Some(g.id)))
         val angry = s.w.isEnemy(g, p)
-        p.intent = Intent.Idle // 只打这一下（不管「按住攻击」设置）
         s.w.grid.teleportActor(p, Cell(35, 30))
         val hit = s.run(5000, Some(p))
         s.run(Grudge.Ms.toInt)
@@ -619,6 +618,38 @@ object WorldSpec extends ZIOSpecDefault:
           s.consistent(a), s.consistent(b)
         )
       },
+      test("挂机要的视野（#1483）：旁人看得到怪归谁、待回治疗量、地上东西的保护；亲手打怪后算在打它，停手 3 秒不算；只捡点名的那几件") {
+        val s = sim()
+        val p = join(s.w, "甲", Cell(30, 30))
+        val q = join(s.w, "乙", Cell(33, 30))
+        val m = put(s.w, "半兽人", Cell(31, 30))
+        m.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
+        s.w.vitals.setMaxHp(m, 100_000)
+        m.hp = 100_000
+        s.run(100)
+        p.busyUntil = s.w.now
+        s.cmd(p, GameCmd.Attack(Dir.Right, Some(m.id)))
+        s.w.vitals.strike(Some(p), m, Blow(Defence.Pierce, 10)): Unit
+        s.flush()
+        val claimSeen = s.views(q.id).actors.get(m.id).flatMap(_.claim).contains(p.id)
+        val fighting  = p.foe(s.w.now).contains(m.id)
+        s.run(3500)
+        val stopped = p.foe(s.w.now).isEmpty
+        q.hp = 50_000
+        s.w.vitals.mend(q, 100)
+        s.flush()
+        val mendSeen = s.views(p.id).actors.get(q.id).exists(_.mending == 100)
+        s.w.dropAt(p.cell, Loot.Coins(Gold(7)))
+        s.w.dropAt(p.cell, Loot.Coins(Gold(5)), Some(mir.rules.Ward("乙", s.w.now + 60_000)))
+        s.flush()
+        val wards = s.views(p.id).ground.values.map(_.ward.map(_.owner)).toSet
+        val here  = s.w.groundItems.filter(_.cell == p.cell).map(_.id).toSet
+        val g0    = p.gold
+        s.cmd(p, GameCmd.PickUpOnly(Set.empty))
+        val untouched = p.gold == g0
+        s.cmd(p, GameCmd.PickUpOnly(here))
+        assertTrue(claimSeen, fighting, stopped, mendSeen, wards == Set(Some("乙"), None), here.size == 1, untouched, p.gold == g0 + Gold(7), s.w.groundItems.size == 1)
+      },
       test("掉落以世界为准：一人打死怪，附近两人看到同样的地上物品，只有一人捡得到") {
         val s = sim(seed = 3)
         val a = join(s.w, "甲", Cell(20, 30))
@@ -767,37 +798,6 @@ object WorldSpec extends ZIOSpecDefault:
           p2.hp == math.min(p2.stats.maxHp, 1 + mir.rules.PotionRules.Ticks * mir.rules.PotionRules.perTick(hp)),
           p2.potions.isEmpty,
           s2.w.visibility.selfView(p2).status.shieldUntil.contains(Millis(60_000))
-        )
-      },
-      test("自动喝药分两档（#1482）：红药线下只喝普通红药、不碰太阳水疗伤药；救急线下先喝回得最多的救急药") {
-        def setup(hp: Int) =
-          val s = sim()
-          val p = join(s.w, "甲", Cell(30, 30), tough = false)
-          p.stats = p.stats.copy(maxHp = 1000)
-          p.hp = hp
-          p.belt.indices.foreach(p.belt(_) = None)
-          p.bag.indices.foreach(p.bag(_) = None)
-          List("金创药(中量)", "强效金创药", "太阳水", "疗伤药", "强效魔法药").zipWithIndex.foreach { (n, i) =>
-            p.bag(i) = s.w.newItem(ItemName(n))
-          }
-          p.settings = p.settings.copy(autoHpPercent = 50, rescueHpPercent = 20, autoMpPercent = 0)
-          (s, p)
-        def left(p: Player) = p.bag.flatten.map(_.name).toSet
-        // 血 40%：只到红药线，喝强效金创药（回得最多的普通药），疗伤药、太阳水留着
-        val (s1, p1) = setup(400)
-        s1.run(1600) // 世界从 0 开始，喝药间隔要先过一轮
-        // 血 10%：先喝疗伤药（救急药里回得最多），喝完 21% 已过救急线，还低于红药线就再喝红药
-        val (s2, p2) = setup(100)
-        s2.run(1600) // 世界从 0 开始，喝药间隔要先过一轮
-        // 救急关掉（0）：血再少也不喝救急药
-        val (s3, p3) = setup(100)
-        p3.settings = p3.settings.copy(rescueHpPercent = 0)
-        s3.run(1600) // 世界从 0 开始，喝药间隔要先过一轮
-        assertTrue(
-          left(p1) == Set[String]("金创药(中量)", "太阳水", "疗伤药", "强效魔法药").map(ItemName(_)),
-          left(p2) == Set[String]("金创药(中量)", "太阳水", "强效魔法药").map(ItemName(_)),
-          p2.hp >= 300,
-          left(p3) == Set[String]("金创药(中量)", "太阳水", "疗伤药", "强效魔法药").map(ItemName(_))
         )
       },
       test("挑药（#1482）：只在本档里挑回得最多的，本档没有就不挑") {
@@ -1206,57 +1206,6 @@ object WorldSpec extends ZIOSpecDefault:
           assertTrue(p.bag.toList.flatten.filter(_.name == d.name).map(_.count) == List(900))
         }
       ),
-      test("自动捡物只捡设置里勾了的种类（#1178），总开关关了什么都不捡") {
-        val s = sim()
-        val p = join(s.w, "甲", Cell(30, 30))
-        p.settings = p.settings.copy(autoPickup = true, pickupKinds = Set(PickupKind.Equip), pickupTier = PickupFloor.All)
-        s.w.dropAt(Cell(32, 30), Loot.Item(s.w.newItem(ItemName("铁剑")).get))
-        s.w.dropAt(Cell(28, 30), Loot.Item(s.w.newItem(ItemName("金创药(小量)")).get))
-        s.w.dropAt(Cell(30, 33), Loot.Coins(Gold(77)))
-        s.run(5000)
-        val onlySword = p.bag.flatten.exists(_.name == ItemName("铁剑")) && s.w.groundItems.size == 2
-        s.cmd(p, GameCmd.UpdateSettings(p.settings.copy(autoPickup = false, pickupKinds = PickupKind.values.toSet)))
-        s.run(5000)
-        val masterOff = s.w.groundItems.size == 2
-        val g0 = p.gold
-        s.cmd(p, GameCmd.UpdateSettings(p.settings.copy(autoPickup = true, pickupKinds = Set(PickupKind.Gold))))
-        s.run(5000)
-        val gotGold = p.gold == g0 + Gold(77) && s.w.groundItems.map(_.loot).toList.collect { case Loot.Item(it) => it.name } == List(ItemName("金创药(小量)"))
-        assertTrue(onlySword, masterOff, gotGold, s.consistent(p))
-      },
-      test("自动捡装备按档位：只捡该档及以上、跳过别的职业的，药品不受影响；「全部」都捡（#1301、#1355）") {
-        val s = sim()
-        // 法师：铁剑、炼狱没有魔法，不算比身上强，只看档位
-        val p = join(s.w, "甲", Cell(30, 30), Job.Wizard)
-        p.settings = p.settings.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Zuma)
-        def drop(n: String, at: Cell) = s.w.dropAt(at, Loot.Item(s.w.newItem(ItemName(n)).get))
-        drop("铁剑", Cell(32, 30))
-        drop("炼狱", Cell(28, 30))
-        drop("阎罗手套", Cell(30, 32)) // 祖玛档、谁都能用
-        drop("屠龙", Cell(30, 28)) // 赤月档、战士的
-        drop("金创药(小量)", Cell(31, 31))
-        s.run(8000)
-        // 药捡起来进快捷栏
-        def has(n: String) = (p.bag.iterator ++ p.belt.iterator).flatten.exists(_.name == ItemName(n))
-        val zuma = List(has("阎罗手套"), !has("屠龙"), has("金创药(小量)"), !has("铁剑"), !has("炼狱"))
-        s.cmd(p, GameCmd.UpdateSettings(p.settings.copy(pickupTier = PickupFloor.All)))
-        s.run(8000)
-        val all = List(has("铁剑"), has("炼狱"), has("屠龙"), s.w.groundItems.isEmpty)
-        assertTrue(zuma == List.fill(5)(true), all == List.fill(4)(true), s.consistent(p))
-      },
-      test("按档位自动捡时跳过别的职业的装备：道士不捡战神盔甲/恶魔长袍/生命项链，照捡本职业和通用的（#1355）") {
-        val s = sim()
-        val p = join(s.w, "甲", Cell(30, 30), Job.Taoist)
-        p.settings = p.settings.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Woma)
-        val others = List("战神盔甲(男)", "恶魔长袍(男)", "生命项链")
-        val mine   = List("幽灵战衣(男)", "天珠项链", "银蛇", "幽灵手套", "凤天魔甲")
-        (others ++ mine).zipWithIndex.foreach { (n, i) =>
-          s.w.dropAt(Cell(27 + i % 4 * 2, 28 + i / 4 * 2), Loot.Item(s.w.newItem(ItemName(n)).get))
-        }
-        s.run(15000)
-        val names = p.bag.flatten.map(_.name.value).toSet
-        assertTrue(mine.forall(names), !others.exists(names), s.w.groundItems.size == others.size, s.consistent(p))
-      },
       test("祝福油：给手上的武器加幸运并计入人物幸运；手上没武器不消耗（#1320）") {
         val s   = sim()
         val p   = join(s.w, "甲", Cell(30, 30))
@@ -1279,37 +1228,6 @@ object WorldSpec extends ZIOSpecDefault:
           p.bag.flatten.exists(_.uid == oil2.uid),
           after == before + b.luck - b.curse
         )
-      },
-      test("比身上强的装备不管档位都自动捡（#1301，用户定）") {
-        val s = sim()
-        val p = join(s.w, "甲", Cell(30, 30)) // 战士，换上木剑（新人自带铁剑，#1310）
-        s.w.newItem(ItemName("木剑")).foreach(p.worn(EquipSlot.Weapon) = _)
-        p.settings = p.settings.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTier = PickupFloor.Redmoon)
-        s.w.dropAt(Cell(32, 30), Loot.Item(s.w.newItem(ItemName("铁剑")).get))
-        s.w.dropAt(Cell(28, 30), Loot.Item(s.w.newItem(ItemName("魔法长袍(男)")).get))
-        s.run(8000)
-        val names = p.bag.flatten.map(_.name.value).toSet
-        assertTrue(names("铁剑"), !names("魔法长袍(男)"), s.w.groundItems.size == 1, s.consistent(p))
-      },
-      test("自动捡物走到格子上只捡勾了的种类，同一格叠着的装备留在地上；手动捡取全捡（#1235）") {
-        val s = sim()
-        val p = join(s.w, "甲", Cell(25, 30))
-        p.settings = p.settings.copy(autoPickup = false)
-        // 周围 7×7 都铺满金币后，再掉的东西就叠在中心格上
-        (1 to 49).foreach(_ => s.w.dropAt(Cell(30, 30), Loot.Coins(Gold(1))))
-        s.w.dropAt(Cell(30, 30), Loot.Item(s.w.newItem(ItemName("铁剑")).get))
-        val sword = s.w.groundItems.find(_.loot.isInstanceOf[Loot.Item]).get
-        val stacked = s.w.groundItems.count(_.cell == sword.cell) >= 2
-        val g0 = p.gold
-        s.cmd(p, GameCmd.UpdateSettings(p.settings.copy(autoPickup = true, pickupKinds = Set(PickupKind.Gold))))
-        s.run(60000)
-        val coinsTaken = p.gold == g0 + Gold(49) && s.w.groundItems.map(_.id).toList == List(sword.id)
-        val swordLeft  = !p.bag.flatten.exists(_.name == ItemName("铁剑"))
-        s.cmd(p, GameCmd.UpdateSettings(p.settings.copy(autoPickup = false)))
-        s.w.grid.teleportActor(p, sword.cell)
-        s.cmd(p, GameCmd.PickUp)
-        val manual = p.bag.flatten.exists(_.name == ItemName("铁剑")) && s.w.groundItems.isEmpty
-        assertTrue(stacked, coinsTaken, swordLeft, manual, s.consistent(p))
       },
       test("物品按 StdMode 分到自动捡物的各类：肉和矿石一类、捆装药算药品") {
         def kind(n: String) = mir.rules.ItemKind.pickupKind(catalog.item(ItemName(n)).get)

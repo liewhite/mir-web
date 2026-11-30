@@ -23,10 +23,9 @@ final case class SpellTarget(cell: Cell, actor: Option[Actor])
 object Combat:
   import Sounds.SpellPhase
 
-  /** 出手（攻击、放技能）就现身，记下时刻（自动隐身照它等一会儿再补，AutoPlay）。 */
+  /** 出手（攻击、放技能）就现身。 */
   private def reveal(w: World, p: Player): Unit =
-    p.statuses.remove(StatusKind.Invisible)
-    p.revealedAt = Some(w.now)
+    p.statuses.remove(StatusKind.Invisible): Unit
 
   // ---------------- 技能熟练度 ----------------
 
