@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.Anchor
-import mir.rules.{Behavior, Hiding, PetBody, PetBreed, Retarget, Rng, ShiftWhen, SpellRules, Strike}
+import mir.rules.{Behavior, Hiding, PetBody, Retarget, Rng, ShiftWhen, SpellRules, Strike}
 import mir.terrain.{Path, Sight}
 
 /**

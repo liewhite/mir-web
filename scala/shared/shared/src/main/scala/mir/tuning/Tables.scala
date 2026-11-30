@@ -16,14 +16,16 @@ final case class Tables(
     spellVs: SpellVsTable,
     jobs: JobTable,
     ranks: MonsterRanks,
-    tiers: TierTable
+    tiers: TierTable,
+    pets: PetTable,
+    shield: ShieldTable
 ):
   /** 这只怪所在档位的规则 */
   def tierOf(m: mir.core.MonsterName): TierRule = tiers(ranks(m))
 
 object Tables:
   /** 一份表必须正好是这些文件 */
-  val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, MonsterRanks.File, TierTable.File)
+  val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, MonsterRanks.File, TierTable.File, PetTable.File, ShieldTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -35,9 +37,11 @@ object Tables:
     val jobs    = table(JobTable.File, JobTable.decode)
     val ranks   = table(MonsterRanks.File, MonsterRanks.decode)
     val tiers   = table(TierTable.File, TierTable.decode)
-    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers).flatMap(_.left.getOrElse(Nil))
+    val pets    = table(PetTable.File, PetTable.decode)
+    val shield  = table(ShieldTable.File, ShieldTable.decode)
+    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
-    else for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers yield Tables(files, r, s, j, k, t)
+    else for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield yield Tables(files, r, s, j, k, t, p, m)
 
   /** 和游戏数据对一遍（表里写的技能名、怪名在 game.json 里有）；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =

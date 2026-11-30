@@ -20,7 +20,15 @@ final case class GlobalRates(
     /** 召唤骷髅没仗打、往主人身边赶时每格最多多少毫秒 */
     petCatchUpMs: Int,
     /** 高级装备：要求这个等级及以上（或要求攻击/魔法/道术）的装备，boss 等档位的保底按它认 */
-    highEquipLevel: Int
+    highEquipLevel: Int,
+    /** 诱惑之光收服的宝宝最多几只（召唤的不算） */
+    tamedMax: Int,
+    /** 召唤骷髅、召唤神兽召出的宝宝各最多几只（白虎占骷髅的名额） */
+    summonsEach: Int,
+    /** 诱惑之光能收的怪最大血量上限（含） */
+    tameMaxHp: Int,
+    /** 道士这个等级起「召唤骷髅」召出白虎 */
+    whiteTigerLevel: Int
 )
 
 object GlobalRates:
@@ -36,7 +44,11 @@ object GlobalRates:
     "maxDropsPerKill" -> (1L, 100L),
     "lootWardMs"      -> (0L, 3_600_000L),
     "petCatchUpMs"    -> (100L, 5_000L),
-    "highEquipLevel"  -> (1L, 1_000L)
+    "highEquipLevel"  -> (1L, 1_000L),
+    "tamedMax"        -> (0L, 100L),
+    "summonsEach"     -> (1L, 20L),
+    "tameMaxHp"       -> (1L, 10_000_000L),
+    "whiteTigerLevel" -> (1L, 10_000L)
   )
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
@@ -59,6 +71,10 @@ object GlobalRates:
       maxDropsPerKill = int("maxDropsPerKill").toInt,
       lootWardMs = int("lootWardMs"),
       petCatchUpMs = int("petCatchUpMs").toInt,
-      highEquipLevel = int("highEquipLevel").toInt
+      highEquipLevel = int("highEquipLevel").toInt,
+      tamedMax = int("tamedMax").toInt,
+      summonsEach = int("summonsEach").toInt,
+      tameMaxHp = int("tameMaxHp").toInt,
+      whiteTigerLevel = int("whiteTigerLevel").toInt
     )
     r.result(rates)

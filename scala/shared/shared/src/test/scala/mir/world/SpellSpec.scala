@@ -780,6 +780,36 @@ object SpellSpec extends ZIOSpecDefault:
         m.walkInterval != pace
       )
     },
+    test("换宝宝成长表（#1476）：World.retune 后已召出的宝宝按新表重算身板，血按比例保留；换回来复原") {
+      import mir.tuning.{Builtin, PetTable, Tables, Tuning}
+      val s = sim()
+      val p = caster(s, Job.Taoist, List(17), charm = true)
+      s.cast(p, 17, None, p.cell); s.run(3000)
+      val m      = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      m.hp = m.maxHp / 2
+      val before = m.body
+      // 骷髅那一行的血底数改成 200%
+      val edited = Builtin.files.updated(
+        PetTable.File,
+        Builtin.files(PetTable.File).split("\n", -1).map { l =>
+          val c = l.split("\t", -1)
+          if c.head == "骷髅" then c.updated(2, "200").mkString("\t") else l
+        }.mkString("\n")
+      )
+      Tuning.install(Tables.decode(edited).toOption.get)
+      s.w.retune()
+      val during = (m.body, m.hp, SpellRules.summonedBody(m.defn, 3, p.stats.sc.hi))
+      Tuning.install(Tables.builtin)
+      s.w.retune()
+      val (bodyDuring, hpDuring, want) = during
+      assertTrue(
+        bodyDuring == want,
+        math.abs(bodyDuring.hp - before.hp * 2) <= 1,
+        bodyDuring.dc == before.dc,
+        math.abs(hpDuring - bodyDuring.hp / 2) <= 1,
+        m.body == before
+      )
+    },
     test("诱惑来的宝宝不跟主人道术变（#1406）") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
