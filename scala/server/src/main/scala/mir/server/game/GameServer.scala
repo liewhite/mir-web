@@ -57,7 +57,7 @@ enum LinkEvent:
  * 网络层每 10 秒发一个协议层 ping，浏览器自动回 pong（`Alive`，后台标签页也照回，#1238），所以一个连接超过 `idleTimeoutMs`
  * （默认 30 秒）既没指令也没 pong 就当它断了：关连接、存档下线。误判了也没关系，客户端会自动重连并回到游戏。
  *
- * 定时人数公告（#1244）：给了 `headcount` 就每 5 分钟（有人在线时）全服公告一行注册/在线人数。
+ * 定时公告（#1244、#1504）：给了 `bulletin` 就每 5 分钟（有人在线时）全服公告一行声明。
  *
  * 无感重启（#1279）：正常停服（shutdown）时把在线角色身上的限时状态（宝宝 #1383 起进角色存档）、小组、开着的每张图（野怪、地上的东西、刷怪计时）存进 `freezer`，
  * 开服（resume）时取出来：图原样开好，角色重连进游戏时领回自己带的，小组等 `RegroupMs` 还没回来的人按下线处理。
@@ -73,7 +73,7 @@ final class GameServer(
     saveEveryMs: Long = 30_000L,
     idleTimeoutMs: Long = 30_000L,
     social: Social = Social(),
-    headcount: Option[Headcount] = None,
+    bulletin: Option[Bulletin] = None,
     freezer: Freezer = Freezer.Off,
     /** 本服的版本（登录时发给页面比，#1289）；测试里没有 game.json 原文就用空数据 */
     release: Release = Release.of(""),
@@ -176,9 +176,9 @@ final class GameServer(
       regroupAt = None
       guard("清掉没回来的队员")(post(social.dropAbsent()))
     }
-    headcount.foreach(h => guard("人数公告")(h.due(now, online.size).foreach { text =>
+    bulletin.foreach(h => guard("定时公告")(h.due(now, online.size).foreach { text =>
       broadcast(text)
-      System.err.println(s"人数公告：$text（发给 ${conns.size} 个连接）")
+      System.err.println(s"定时公告：$text（发给 ${conns.size} 个连接）")
     }))
 
   /**
