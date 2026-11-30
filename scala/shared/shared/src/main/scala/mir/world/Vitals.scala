@@ -59,6 +59,7 @@ final class Vitals(w: World):
         source.foreach(provokeGuard(target, _))
         val src = source.flatMap(w.actor)
         src.foreach(w.justice.assaulted(target, _))
+        markBrawl(target, src, struck)
         target match
           case m: Monster =>
             if struck then m.lastStruck = Some(w.now)
@@ -87,6 +88,18 @@ final class Vitals(w: World):
               else src.foreach(MonsterAi.struck(w, m, _))
             case p: Player if p.action.kind == ActKind.Stand => w.grid.setAction(p, ActKind.Struck, 210)
             case _                                           => ()
+
+  /**
+   * 记下打架（随身仓库的限制，PocketStorage，#1487）：挨打的玩家、打中别的玩家的那个玩家（宝宝打的算主人）。
+   * 毒自己掉的血（struck = false）不算。
+   */
+  private def markBrawl(target: Actor, src: Option[Actor], struck: Boolean): Unit =
+    if struck then
+      target match
+        case p: Player =>
+          p.brawlAt = Some(w.now)
+          src.flatMap(w.justice.ownerOf).filter(_.id != p.id).foreach(_.brawlAt = Some(w.now))
+        case _ => ()
 
   /**
    * 打守卫就被它记仇（Hostility.isEnemy），打空、被防住也算：守卫敏捷 200、防御 100~200，大多数攻击打不动它，

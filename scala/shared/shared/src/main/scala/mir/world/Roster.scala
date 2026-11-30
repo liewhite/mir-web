@@ -40,6 +40,7 @@ final class Roster(w: World):
     p.potions = carried.potions
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode
+    p.brawlAt = carried.brawlAt
     if !p.isBot then p.banner = w.muster.bannerOf(p.charName)
     w.vitals.restore(p, data.hp, data.mp)
     w.enter(p)
@@ -156,14 +157,14 @@ final class Roster(w: World):
   /** 在线玩家不进存档、要跟着人走的东西（停服快照用，#1279）。 */
   def carriedOf(id: ActorId): Option[Carried] = w.player(id).map(carried)
 
-  /** 换图、停服时带走的：身上的限时状态、没回完的药、下次降 PK 值的时刻、宝宝模式（宝宝在存档里，#1383）。 */
+  /** 换图、停服时带走的：身上的限时状态、没回完的药、下次降 PK 值的时刻、宝宝模式、上次打架的时刻（宝宝在存档里，#1383）。 */
   private def carried(p: Player): Carried =
     // 下毒的人留在这张图：编号到了别的图（或重启后）不算数
     val statuses = p.statuses.all.map {
       case Timed(q: Status.Poisoned, until) => Timed(q.copy(by = None), until)
       case t                                 => t
     }
-    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode)
+    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode, p.brawlAt)
 
 object Roster:
   /** 刷回宝宝时离主人最远找多少格的空格（25×25 格）；再找不到就叠在主人脚下（#1402）。 */

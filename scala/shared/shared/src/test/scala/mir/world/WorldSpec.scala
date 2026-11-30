@@ -1027,7 +1027,7 @@ object WorldSpec extends ZIOSpecDefault:
         val r1 = s.cmd(p, GameCmd.UseItem(fake))
         val r2 = s.cmd(p, GameCmd.DropItem(fake))
         val r3 = s.cmd(p, GameCmd.Sell(ActorId(12345), p.belt.flatten.head.uid))
-        val r4 = s.cmd(p, GameCmd.Withdraw(ActorId(12345), fake))
+        val r4 = s.cmd(p, GameCmd.Withdraw(StorageAccess.AtNpc(ActorId(12345)), fake))
         val r5 = s.cmd(p, GameCmd.Buy(ActorId(12345), ItemName("木剑")))
         val r6 = s.cmd(p, GameCmd.Walk(Cell(10, 10), Dir.Up))
         val r7 = s.cmd(p, GameCmd.MoveItem(p.belt.flatten.head.uid, ItemPlace.Bag(99)))
@@ -1245,10 +1245,10 @@ object WorldSpec extends ZIOSpecDefault:
         val npc    = s.w.actorsNow.collectFirst { case n: Npc if n.ref == MerchantRef(i) => n }.get
         val p      = join(s.w, "甲", npc.cell.step(Dir.Down, 2))
         val it     = p.belt.flatten.head
-        s.cmd(p, GameCmd.Deposit(npc.id, it.uid))
+        s.cmd(p, GameCmd.Deposit(StorageAccess.AtNpc(npc.id), it.uid))
         val stored = p.storage.toList
-        val again  = s.cmd(p, GameCmd.Deposit(npc.id, it.uid))
-        s.cmd(p, GameCmd.Withdraw(npc.id, it.uid))
+        val again  = s.cmd(p, GameCmd.Deposit(StorageAccess.AtNpc(npc.id), it.uid))
+        s.cmd(p, GameCmd.Withdraw(StorageAccess.AtNpc(npc.id), it.uid))
         assertTrue(
           stored == List(it),
           again.exists { case ServerMsg.Refused(_) => true; case _ => false },
@@ -1277,10 +1277,10 @@ object WorldSpec extends ZIOSpecDefault:
         p.hp = 1
         s.cmd(p, GameCmd.UseItem(reds.head.uid))
         val drank  = reds.map(_.count)
-        s.cmd(p, GameCmd.Deposit(npc.id, reds.head.uid, Some(3)))
-        s.cmd(p, GameCmd.Deposit(npc.id, reds.head.uid, Some(2)))
+        s.cmd(p, GameCmd.Deposit(StorageAccess.AtNpc(npc.id), reds.head.uid, Some(3)))
+        s.cmd(p, GameCmd.Deposit(StorageAccess.AtNpc(npc.id), reds.head.uid, Some(2)))
         val stored = p.storage.toList.map(x => x.name -> x.count)
-        s.cmd(p, GameCmd.Withdraw(npc.id, p.storage.head.uid, Some(4)))
+        s.cmd(p, GameCmd.Withdraw(StorageAccess.AtNpc(npc.id), p.storage.head.uid, Some(4)))
         val back   = (reds.map(_.count), p.storage.toList.map(_.count))
         val sword  = ItemName("木剑")
         (1 to 2).foreach(_ => s.w.newItem(sword).foreach(PlayerOps.addToBag(s.w, p, _)))

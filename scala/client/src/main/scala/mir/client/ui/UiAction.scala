@@ -11,6 +11,8 @@ enum UiAction:
   /** 用快捷栏第几格（0 起） */
   case Belt(slot: Int)
   case Bag
+  /** 随身仓库（#1487） */
+  case Storage
   case State(page: StatePage)
   case Settings
   case MiniMap
@@ -49,6 +51,7 @@ object UiAction:
     (all(Chat, "Enter") ++
       (1 to 6).map(i => i.toString -> Belt(i - 1)) ++
       all(Bag, "F9", "b", "B", "i", "I") ++
+      all(Storage, "j", "J") ++
       all(State(StatePage.Equip), "F10", "c", "C") ++
       all(State(StatePage.Magic), "F11", "k", "K") ++
       all(MiniMap, "Tab") ++
@@ -67,4 +70,4 @@ object UiAction:
     val move = mode match
       case ControlMode.Touch   => "WASD 跑(按住Shift走)  F1-F8 技能"
       case ControlMode.Classic => "左键走 右键跑  Shift+左键 强攻  F1-F8 技能(指向鼠标)"
-    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  G 图鉴  M 地图  P 组队  F 好友  Ctrl+A 宝宝休息  Ctrl+H 攻击模式  Esc 关闭")
+    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  G 图鉴  M 地图  P 组队  F 好友  Ctrl+A 宝宝休息  Ctrl+H 攻击模式  J 仓库  Esc 关闭")

@@ -46,7 +46,7 @@ object TuningSpec extends ZIOSpecDefault:
           slainBagPct = 5, slainWornPct = 2, struckRegenMs = 5000, struckRegenPct = 20,
           petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10,
           botRespawnMs = 600_000L, botDoorSafe = 15, siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
-          randomScrollAnywhere = true
+          randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L
         )
       )
     },

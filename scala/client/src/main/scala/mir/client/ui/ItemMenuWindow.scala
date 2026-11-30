@@ -47,12 +47,12 @@ final class ItemMenuWindow(ui: ClassicUi) extends Window:
       val actions: List[MenuAction] = place match
         case ItemPlace.Worn(slot) => ui.merchant.wornActions(it) :+ MenuAction("脱下", () => ui.send(GameCmd.Unequip(slot)))
         case ItemPlace.Belt(_) =>
-          List(MenuAction("使用", () => ui.send(GameCmd.UseItem(it.uid)))) ++ ui.deal.bagActions(it) ++ List(
+          List(MenuAction("使用", () => ui.send(GameCmd.UseItem(it.uid)))) ++ ui.deal.bagActions(it) ++ ui.storage.bagActions(it) ++ List(
             MenuAction("放回包裹", () => firstEmpty(m.view.bag).fold(ui.message("包裹满了", Tone.Bad))(i => ui.send(GameCmd.MoveItem(it.uid, ItemPlace.Bag(i)))))
           ) ++ sell
         case ItemPlace.Bag(_) =>
           ui.merchant.bagActions(it, d) ++ ui.deal.bagActions(it) ++
-            useLabel(kind).map(l => MenuAction(l, () => ui.send(GameCmd.UseItem(it.uid)))) ++
+            useLabel(kind).map(l => MenuAction(l, () => ui.send(GameCmd.UseItem(it.uid)))) ++ ui.storage.bagActions(it) ++
             Option.when(beltable(kind))(firstEmpty(m.view.belt)).flatten.map(i => MenuAction("放快捷栏", () => ui.send(GameCmd.MoveItem(it.uid, ItemPlace.Belt(i))))) ++
             List(
               MenuAction("移动", () => ui.hand = Some(Hand(place, it))),

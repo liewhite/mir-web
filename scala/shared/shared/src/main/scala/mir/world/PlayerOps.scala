@@ -3,8 +3,8 @@ package mir.world
 import mir.core.*
 import mir.data.{ItemDef, MapFlag, MerchantService}
 import mir.model.*
-import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, Tone}
-import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, SpellRules, WeaponRefine, BlessOil}
+import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
+import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, SpellRules, WeaponRefine, BlessOil}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -53,8 +53,8 @@ object PlayerOps:
     case GameCmd.QuickSell(uid, n)      => result(w, p, quickSell(w, p, uid, n))
     case GameCmd.Buy(npc, item, n)      => result(w, p, buy(w, p, npc, item, n))
     case GameCmd.Sell(npc, uid, n)      => result(w, p, sell(w, p, npc, uid, n))
-    case GameCmd.Deposit(npc, uid, n)   => result(w, p, deposit(w, p, npc, uid, n))
-    case GameCmd.Withdraw(npc, uid, n)  => result(w, p, withdraw(w, p, npc, uid, n))
+    case GameCmd.Deposit(at, uid, n)    => result(w, p, deposit(w, p, at, uid, n))
+    case GameCmd.Withdraw(at, uid, n)   => result(w, p, withdraw(w, p, at, uid, n))
     case GameCmd.RefineWeapon(npc, weapon, materials) => result(w, p, refine(w, p, npc, weapon, materials))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
@@ -457,19 +457,31 @@ object PlayerOps:
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"卖出 ${label(sold)}，得到 $price 金币", Tone.Item)
 
+  /**
+   * 能不能在这儿存取仓库（#1487）：在仓库 NPC 处要够得着他；随身仓库哪儿都行，但刚打过架的不行（PocketStorage，
+   * 客户端提示同一条）。
+   */
+  private def storageOpen(w: World, p: Player, at: StorageAccess): Result = at match
+    case StorageAccess.AtNpc(npc) => npcFor(w, p, npc, _ == MerchantService.Storage).map(_ => ())
+    case StorageAccess.Pocket =>
+      for
+        _ <- Either.cond(!p.dead, (), "你已经死了")
+        _ <- PocketStorage.refusal(p.brawlAt, w.now).toLeft(())
+      yield ()
+
   /** 存进仓库一件的 n 个（None = 整叠），并进同名一叠。 */
-  def deposit(w: World, p: Player, npc: ActorId, uid: ItemUid, n: Option[Int] = None): Result =
+  def deposit(w: World, p: Player, at: StorageAccess, uid: ItemUid, n: Option[Int] = None): Result =
     for
-      _  <- npcFor(w, p, npc, _ == MerchantService.Storage)
+      _  <- storageOpen(w, p, at)
       it <- takeOwned(w, p, uid, n)
     yield
       Inventory.store(w.catalog, p.storage, it)
       w.out.notice(p, s"保管了 ${label(it)}", Tone.Item)
 
   /** 从仓库取回一件的 n 个（None = 整叠）。 */
-  def withdraw(w: World, p: Player, npc: ActorId, uid: ItemUid, n: Option[Int] = None): Result =
+  def withdraw(w: World, p: Player, at: StorageAccess, uid: ItemUid, n: Option[Int] = None): Result =
     for
-      _  <- npcFor(w, p, npc, _ == MerchantService.Storage)
+      _  <- storageOpen(w, p, at)
       it <- p.storage.find(_.uid == uid).toRight("仓库里没有这件物品")
       d  <- defOf(w, it)
       _  <- fits(p, d)

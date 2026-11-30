@@ -311,7 +311,9 @@ final case class SelfStatus(
     invisibleUntil: Option[Millis] = None,
     paralyzedUntil: Option[Millis] = None,
     acUpUntil: Option[Millis] = None,
-    macUpUntil: Option[Millis] = None
+    macUpUntil: Option[Millis] = None,
+    /** 上次打架的时刻（随身仓库还要等多久由 mir.rules.PocketStorage 算，#1487） */
+    brawlAt: Option[Millis] = None
 )
 
 object SelfStatus:

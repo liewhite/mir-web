@@ -81,6 +81,8 @@ final class ClassicUi(
   /** 按下 pressed 的时刻（判断长按） */
   private var pressedAt  = 0.0
   private var lastClick  = (0.0, "")
+  /** 这次按下时按着 Ctrl（Mac 上 ⌘ 也算）：点击在松开时才生效，按下时记住 */
+  private var ctrlPress  = false
   private var problem    = Option.empty[String]
   private var dead       = false
   /** 最近私聊过的人（收到或发出）：按「/」键时预填（原版 WhisperName） */
@@ -111,6 +113,7 @@ final class ClassicUi(
 
   // 窗口
   val merchant = MerchantPanel(this)
+  val storage  = StorageWindow(this)
   val bag      = BagWindow(this)
   val state    = StateWindow(this)
   val inspect  = InspectWindow(this)
@@ -129,7 +132,7 @@ final class ClassicUi(
    * 全部窗口，从下到上：绘制顺序、点击叠放（后画的盖住先画的）、悬停说明、全部关闭都按它。
    * 新加窗口只要写一个 Window 实现、在这里排好位置。
    */
-  val windows: List[Window] = List(worldMap, merchant, bag, inspect, state, settings, teleport, bestiary, group, friends, deal, keyDlg, quantity, itemMenu)
+  val windows: List[Window] = List(worldMap, merchant, storage, bag, inspect, state, settings, teleport, bestiary, group, friends, deal, keyDlg, quantity, itemMenu)
 
   def options: ViewOptions = client.options
 
@@ -194,6 +197,7 @@ final class ClassicUi(
       case Screen.Select(s) => s.notice(line)
       case _                => ()
   def npcOpened(npc: ActorId, ref: MerchantRef): Unit = catalog.merchant(ref).foreach { d =>
+    storage.close()
     merchant.open(npc, d)
     bag.show()
     itemMenu.close()
@@ -243,6 +247,7 @@ final class ClassicUi(
     case UiAction.Chat           => openChat()
     case UiAction.Belt(i)        => client.view.belt.lift(i).flatten.foreach(it => send(GameCmd.UseItem(it.uid)))
     case UiAction.Bag            => itemMenu.close(); bag.toggle()
+    case UiAction.Storage        => itemMenu.close(); toggleStorage()
     case UiAction.State(page)    => itemMenu.close(); state.toggle(page)
     case UiAction.Settings       => itemMenu.close(); settings.toggle()
     case UiAction.Teleport       => itemMenu.close(); teleport.toggle()
@@ -260,6 +265,14 @@ final class ClassicUi(
     case UiAction.CloseAll       => closeAll()
 
   def logout(): Unit = env.logout()
+
+  /** 随身仓库（#1487）：打开时连包裹一起开、关掉商人（NPC 仓库和它是同一个，不同时开） */
+  private def toggleStorage(): Unit =
+    if storage.isOpen then storage.close()
+    else
+      merchant.close()
+      storage.show()
+      bag.show()
 
   /** 底栏交易键：和锁定的玩家（没有就身边最近的玩家）请求交易。 */
   def tryTrade(): Unit = me.foreach { m =>
@@ -326,10 +339,14 @@ final class ClassicUi(
   /** 攻沙巴克指令（#1441，服务端的攻城裁判处理） */
   def siege(cmd: SiegeCmd): Unit = client.send(cmd)
 
-  /** 点身上一格（包裹、快捷栏、装备位）。 */
+  /** 点身上一格（包裹、快捷栏、装备位）。电脑随身仓库开着时按住 Ctrl 点包裹、快捷栏里的东西是存进去（#1487）。 */
   def clickPlace(place: ItemPlace, there: Option[ItemInstance], anchor: Rect): Unit =
     if pointer == PointerMode.Sell then
       apply(BulkSell.click(place, there, sellable(_).isDefined, deal.offers))
+    else if ctrlPress && storage.isOpen && hand.isEmpty && !touch then
+      place match
+        case ItemPlace.Worn(_) => there.foreach(_ => message("先把装备脱下来放进包裹", Tone.Bad))
+        case _                 => there.foreach(storage.deposit)
     else if touch && hand.isEmpty then
       there.foreach(clink)
       itemMenu.forItem(place, there, anchor)
@@ -435,8 +452,9 @@ final class ClassicUi(
   /** 触屏上原版小按钮（关闭×等）很小：没正好点中时允许偏出的距离。 */
   private def slop: Double = if touch then 8 else 0
 
-  def pointerDown(p: Pt, pointer: Double, button: Int): Press =
+  def pointerDown(p: Pt, pointer: Double, button: Int, ctrl: Boolean): Press =
     mouse = p
+    ctrlPress = ctrl
     screen match
       case Screen.Lobby     => Press.Pass
       case Screen.Select(s) => s.pointerDown(p); Press.Ui
