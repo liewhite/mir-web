@@ -81,11 +81,13 @@ object Pk:
   final case class DeathDrop(bagPercent: Int, wornPercent: Int)
 
   /**
-   * 被别的玩家（或他的宝宝）杀死掉什么（用户 11-30 #1474 定）：包裹每件 5%、身上每件 2%，红名白名一样。
+   * 被别的玩家（或他的宝宝）杀死掉什么：包裹、身上各自的百分比在数值表 rates.tsv 的 slainBagPct、slainWornPct（数和谁哪天定的写在表里），红名白名一样。
    * 取代 #1225 照原版的红名掉落（红名不管谁杀都是包裹全掉、身上每件 1/30，PK 值 300+ 为 1/15；不是红名不掉）。
    * 被怪、守卫、人机杀死、自己害死自己都不掉；竞技地图、攻沙巴克参战时（#1441）也不掉（Justice.died 判）。
    */
-  val SlainByPlayer: DeathDrop = DeathDrop(bagPercent = 5, wornPercent = 2)
+  def SlainByPlayer: DeathDrop =
+    val t = mir.tuning.Tuning.current.rates
+    DeathDrop(bagPercent = t.slainBagPct, wornPercent = t.slainWornPct)
 
 /** 挨打的一方背后的人和出手的玩家是什么关系（攻击模式用，Pk.allows）。 */
 enum Rival:
