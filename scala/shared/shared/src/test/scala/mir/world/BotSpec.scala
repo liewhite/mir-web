@@ -47,16 +47,16 @@ object BotSpec extends ZIOSpecDefault:
   def spec = suite("人机（#1440）")(
     test("装备表里的东西都在数据表里，且穿在对的位置上") {
       val wrong = for
-        t    <- BotSquads.tiers
+        t    <- GearTier.values.toList
         job  <- Job.values.toList
         sex  <- Sex.values.toList
-        (slot, name) <- BotSquads.outfit(t.tier, job, sex).toList
+        (slot, name) <- BotSquads.outfit(t, job, sex).toList
         bad = catalog.item(name) match
           case None    => Some(s"$name 不在数据表")
           case Some(d) => Option.when(!mir.rules.ItemKind.slots(mir.rules.ItemKind.of(d)).contains(slot))(s"$name 不能穿在 $slot")
         if bad.isDefined
       yield bad.get
-      val supplies = BotSquads.tiers.flatMap(t => Job.values.toList.flatMap(BotSquads.supplies(t, _))).map(_._1).distinct.filter(catalog.item(_).isEmpty)
+      val supplies = GearTier.values.toList.flatMap(t => Job.values.toList.flatMap(BotSquads.supplies(BotSquads.tierOf(t), _))).map(_._1).distinct.filter(catalog.item(_).isEmpty)
       assertTrue(wrong.isEmpty, supplies.isEmpty)
     },
     test("大厅现在不开人机（#1441）：开图不刷") {
@@ -107,7 +107,7 @@ object BotSpec extends ZIOSpecDefault:
     },
     test("人机掉装备的概率：沃玛档每件 5%") {
       given Rng = Rng.seeded(3)
-      val t = BotSquads.tiers.head
+      val t = BotSquads.tierOf(GearTier.Woma)
       val n = 20_000
       val hits = (1 to n).count(_ => BotSquads.drops(t))
       assertTrue(math.abs(hits.toDouble / n - 0.05) < 0.01)

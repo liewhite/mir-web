@@ -54,7 +54,17 @@ final case class GlobalRates(
     /** 脱离战斗的宝宝每次回血上限的百分之几 */
     petCalmRegenPct: Int,
     /** 新建角色的初始等级 */
-    startLevel: Int
+    startLevel: Int,
+    /** 人机（大厅的）死后多少毫秒重刷 */
+    botRespawnMs: Long,
+    /** 人机图门口保护区：离进图落点这么多格以内的玩家人机不打 */
+    botDoorSafe: Int,
+    /** 攻沙巴克：守方坚守多少毫秒算赢 */
+    siegeDurationMs: Long,
+    /** 攻沙巴克：攻方在皇宫里站住多少毫秒算赢 */
+    siegeHoldMs: Long,
+    /** 攻沙巴克：人机人数是真人的几倍 */
+    siegeBotsPerPerson: Int
 )
 
 object GlobalRates:
@@ -87,7 +97,12 @@ object GlobalRates:
     "petCalmMs"       -> (0L, 600_000L),
     "petCalmRegenMs"  -> (500L, 600_000L),
     "petCalmRegenPct" -> (1L, 100L),
-    "startLevel"      -> (1L, 60L)
+    "startLevel"      -> (1L, 60L),
+    "botRespawnMs"    -> (10_000L, 86_400_000L),
+    "botDoorSafe"     -> (0L, 100L),
+    "siegeDurationMs" -> (60_000L, 86_400_000L),
+    "siegeHoldMs"     -> (1_000L, 3_600_000L),
+    "siegeBotsPerPerson" -> (1L, 10L)
   )
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
@@ -127,6 +142,11 @@ object GlobalRates:
       petCalmMs = int("petCalmMs").toInt,
       petCalmRegenMs = int("petCalmRegenMs").toInt,
       petCalmRegenPct = int("petCalmRegenPct").toInt,
-      startLevel = int("startLevel").toInt
+      startLevel = int("startLevel").toInt,
+      botRespawnMs = int("botRespawnMs"),
+      botDoorSafe = int("botDoorSafe").toInt,
+      siegeDurationMs = int("siegeDurationMs"),
+      siegeHoldMs = int("siegeHoldMs"),
+      siegeBotsPerPerson = int("siegeBotsPerPerson").toInt
     )
     r.result(rates)
