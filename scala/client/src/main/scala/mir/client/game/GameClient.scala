@@ -165,6 +165,9 @@ final class GameClient(catalog: Catalog, env: ClientEnv):
       // 私聊照原版只进聊天框，不在头上冒字
       case ServerMsg.Whisper(peer, text, way) => ui.whisper(peer, text, way)
       case ServerMsg.Announce(text)         => ui.announce(text)
+      // 服务端的数值表（#1452）：解不开（版本对不上）就接着用页面自带的那份，服务端算的照样以服务端为准
+      case ServerMsg.Tables(files)          =>
+        mir.tuning.Tables.decode(files).fold(e => println(s"数值表解不开，用页面自带的：${e.mkString("；")}"), mir.tuning.Tuning.install)
       case ServerMsg.Notice(text, tone)     => ui.notice(text, tone)
       case ServerMsg.Refused(why)           => ui.notice(why, Tone.Bad)
       case ServerMsg.LevelUp(lv)            => ui.levelUp(lv)

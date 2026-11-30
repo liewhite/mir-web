@@ -3,6 +3,7 @@ package mir.rules
 import mir.core.MonsterName
 import mir.data.{MonsterDef, SkillDef, Span}
 import mir.model.PoisonKind
+import mir.tuning.{Tuning, Versus}
 
 /** 一次下的毒：持续秒数和强度（绿毒是每跳掉的血，红毒是挨打加深的百分比）。 */
 final case class PoisonDose(secs: Int, power: Int)
@@ -167,11 +168,17 @@ object SpellRules:
   /** 待回治疗量再加一份：加完不到上限就累加，到了就是上限。 */
   def addHealing(pool: Int, amount: Int): Int = if pool + amount < HealingPoolCap then pool + amount else HealingPoolCap
 
-  /** 雷电术、疾光电影打不死系 ×1.5。 */
-  def vsUndead(power: Int): Int = round(power * 1.5)
+  /** 怪在技能伤害比例表里算哪一类：不死系优先，再看是不是动物（玩家是 Versus.Human，见 SpellCtx.versusOf）。 */
+  def versusOf(d: MonsterDef): Versus =
+    if d.undead > 0 then Versus.Undead
+    else if Behavior.isAnimal(d) then Versus.Animal
+    else Versus.Common
 
-  /** 地狱雷光：对不死系全额，其余只有十分之一（MagElecBlizzard）。 */
-  def thunderStorm(power: Int, undead: Boolean): Int = if undead then power else power / 10
+  /**
+   * 魔法打到某类对象的威力：乘技能伤害比例表 tables/spell-vs.tsv 的百分比（#1452）。
+   * 原版的雷电术、疾光电影打不死系 ×1.5、地狱雷光只对不死系全额（MagElecBlizzard）都写在表里。
+   */
+  def versus(d: SkillDef, vs: Versus, power: Int): Int = Tuning.current.spellVs(d.name, vs, power)
 
   // ---------------- 持续时间（秒） ----------------
 

@@ -374,6 +374,11 @@ enum ServerMsg:
    * 照原版 TUserEngine.SendBroadCastMsg(…, t_Notice)：聊天框里「〖公告〗内容」白字红底（调色板 $FF、$38）。
    */
   case Announce(text: String)
+  /**
+   * 本服数值表的原文（#1452，文件名 → TSV，见 mir.tuning.Tables）：连上时发一次，服务端不重启换表后再发给全部连接。
+   * 页面照同一份解码后换上（Tuning.install），技能说明、图鉴、本地预测跟着变。
+   */
+  case Tables(files: Map[String, String])
 
   /** 对时回应：带回客户端的 clientMs 和服务器此刻的时钟 */
   case Pong(clientMs: Long, server: Millis)

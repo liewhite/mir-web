@@ -13,14 +13,14 @@ import mir.world.Sounds.SpellPhase
 object Wizard:
   private def fx(start: Int): Option[CastFx] = Some(CastFx("magic", start, 10, 60))
 
-  /** 单体飞弹：火球术、大火球（飞过去炸开）、雷电术（从天而降，打不死系 ×1.5）。 */
-  final class Bolt(fly: Option[Int], undeadBonus: Boolean, override val castFx: Option[CastFx]) extends SkillHandler:
+  /** 单体飞弹：火球术、大火球（飞过去炸开）、雷电术（从天而降）。打不死系加成等照技能伤害比例表（hitMagic）。 */
+  final class Bolt(fly: Option[Int], override val castFx: Option[CastFx]) extends SkillHandler:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       run(enemy.flatMap { t =>
         if !w.terrain.flyable(t.cell) then Left(Effect.Fail("被挡住了"))
         else
-          val power = if undeadBonus && isUndead(t) then SpellRules.vsUndead(mcPower()) else mcPower()
+          val power = mcPower()
           val delay = fly.fold(100)(_ => 80 * p.cell.chebyshev(t.cell))
           sound(p.cell, SpellPhase.Fly)
           w.afterOn(t, delay) { t =>
@@ -34,31 +34,28 @@ object Wizard:
           Right(())
       })
 
-  val FireBall      = Bolt(fly = Some(0), undeadBonus = false, fx(0))
-  val GreatFireBall = Bolt(fly = Some(400), undeadBonus = false, fx(400))
-  val Thunder       = Bolt(fly = None, undeadBonus = true, Some(CastFx("magic2", 20, 3, 60)))
+  val FireBall      = Bolt(fly = Some(0), fx(0))
+  val GreatFireBall = Bolt(fly = Some(400), fx(400))
+  val Thunder       = Bolt(fly = None, Some(CastFx("magic2", 20, 3, 60)))
 
-  /** 直线穿透（MagPassThroughMagic）：地狱火 5 格、疾光电影 8 格（打不死系 ×1.5）。 */
+  /** 直线穿透（MagPassThroughMagic）：地狱火 5 格、疾光电影 8 格。 */
   object HellFire extends SkillHandler:
     override val castFx = fx(920)
     def cast(c: SpellCtx)(using Rng): Effect =
       val cells = (1 to SpellRules.HellFireLength).map(c.p.cell.step(c.aimDir, _))
       cells.foreach(cell => c.fx("magic", 930, 6, 70, Anchor.OnCell(cell)))
-      lineHit(c, cells, undeadBonus = false)
+      lineHit(c, cells)
 
   object Lightning extends SkillHandler:
     def cast(c: SpellCtx)(using Rng): Effect =
       val cells = (1 to SpellRules.LightningLength).map(c.p.cell.step(c.aimDir, _))
       c.fx("magic", 970 + c.aimDir16 * 10, 6, 50, Anchor.OnActor(c.p.id)) // TLightingThunder：在施法者身上按 16 方向画光束
-      lineHit(c, cells, undeadBonus = true)
+      lineHit(c, cells)
 
-  private def lineHit(c: SpellCtx, cells: Seq[Cell], undeadBonus: Boolean)(using Rng): Effect =
+  private def lineHit(c: SpellCtx, cells: Seq[Cell])(using Rng): Effect =
     import c.*
     val power = mcPower()
-    cells.flatMap(w.occupants).distinctBy(_.id).filter(w.harms(p, _)).foreach { a =>
-      val pw = if undeadBonus && isUndead(a) then SpellRules.vsUndead(power) else power
-      w.afterOn(a, 100)(hitMagic(_, pw))
-    }
+    cells.flatMap(w.occupants).distinctBy(_.id).filter(w.harms(p, _)).foreach(w.afterOn(_, 100)(hitMagic(_, power)))
     Effect.Cast
 
   /** 目标周围 1 格（MagBigExplosion）：爆裂火焰、冰咆哮。 */
@@ -75,16 +72,13 @@ object Wizard:
   val FireBang = Blast(1660, fx(1650))
   val IceStorm = Blast(3850, fx(3840))
 
-  /** 地狱雷光：自己周围 2 格，不死系全额、其余十分之一（MagElecBlizzard）。 */
+  /** 地狱雷光：自己周围 2 格（MagElecBlizzard；不死系全额、其余十分之一写在技能伤害比例表）。 */
   object ThunderStorm extends SkillHandler:
     override val castFx = fx(1680)
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       val power = mcPower()
-      enemiesAround(p.cell, SpellRules.ThunderStormRadius).foreach { a =>
-        val pw = SpellRules.thunderStorm(power, isUndead(a))
-        w.afterOn(a, 200)(hitMagic(_, pw))
-      }
+      enemiesAround(p.cell, SpellRules.ThunderStormRadius).foreach(w.afterOn(_, 200)(hitMagic(_, power)))
       Effect.Cast
 
   /** 火墙：目标格和上下左右共 5 格烧一阵（MagMakeFireCross / FireBurnEvent）。 */

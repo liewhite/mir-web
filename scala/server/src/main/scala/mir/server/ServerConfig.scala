@@ -10,6 +10,8 @@ import java.nio.file.{Path, Paths}
  *   DATA_DIR    数据库和备份（mir.db、backup/）
  *   MIR_SESSION_SECRET  会话 cookie 的签名密钥（至少 16 字符）
  *   BOARD_ADMINS  留言板管理员账号（逗号分隔，能删任何人的帖子，#1280；默认 liewhite）
+ *   TABLES_DIR  数值表目录（#1452，里面是仓库 tables 目录下那些 .tsv）；不设就是 jar 旁边的 tables/（线上 /opt/mir176/current/tables，
+ *               由 deploy/jvm/tables.sh 不重启换表时写入）。目录不在就用编译进程序的那份
  */
 final case class ServerConfig(
     host: String,
@@ -19,7 +21,8 @@ final case class ServerConfig(
     dataDir: Path,
     sessionSecret: String,
     liveness: Liveness = Liveness(),
-    boardAdmins: Set[String] = ServerConfig.DefaultBoardAdmins
+    boardAdmins: Set[String] = ServerConfig.DefaultBoardAdmins,
+    tablesDir: Option[Path] = None
 ):
   def dbFile: Path    = dataDir.resolve("mir.db")
   def backupDir: Path = dataDir.resolve("backup")
@@ -50,5 +53,12 @@ object ServerConfig:
       webDir = path("WEB_DIR", "client/web"),
       dataDir = path("DATA_DIR", "server/data"),
       sessionSecret = env.getOrElse("MIR_SESSION_SECRET", ""),
-      boardAdmins = env.get("BOARD_ADMINS").map(_.split(',').map(_.trim).filter(_.nonEmpty).toSet).getOrElse(DefaultBoardAdmins)
+      boardAdmins = env.get("BOARD_ADMINS").map(_.split(',').map(_.trim).filter(_.nonEmpty).toSet).getOrElse(DefaultBoardAdmins),
+      tablesDir = env.get("TABLES_DIR").map(Paths.get(_).toAbsolutePath.normalize).orElse(besideJar("tables"))
     )
+
+  /** 从 jar 跑时 jar 所在目录下的 name（sbt 里跑、测试里不是 jar，为 None） */
+  private def besideJar(name: String): Option[Path] =
+    scala.util.Try(Paths.get(classOf[ServerConfig].getProtectionDomain.getCodeSource.getLocation.toURI)).toOption
+      .filter(p => p.getFileName.toString.endsWith(".jar"))
+      .map(_.toAbsolutePath.getParent.resolve(name))

@@ -1068,6 +1068,30 @@ object ClientSpec extends ZIOSpecDefault:
         Resync.CloseCode >= 4000 && Resync.CloseCode <= 4999
       )
     },
+    test("技能说明照技能伤害比例表写（#1452）：换表后说明跟着变") {
+      import mir.tuning.{Builtin, Tables, Tuning}
+      import mir.client.ui.SkillInfo
+      import mir.rules.Stats
+      val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 0, 0, 0, 0, 0)
+      val me    = SelfStats(30, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
+      def text(skill: String) =
+        val d = catalog.skillsByName(skill)
+        SkillInfo.lines(catalog, d, LearnedSkill(d.id, 3, 0, None), me).map(_.text)
+      val thunder = text("雷电术")
+      val storm   = text("地狱雷光")
+      val fire    = text("火球术")
+      val changed = Tables.decode(Builtin.files.updated("spell-vs.tsv", Builtin.files("spell-vs.tsv").replace("雷电术\t\t150", "雷电术\t\t200"))).toOption.get
+      Tuning.install(changed)
+      val thunder2 = text("雷电术")
+      Tuning.install(Tables.builtin)
+      assertTrue(
+        thunder.exists(_.startsWith("打不死系（骷髅、僵尸等） ×1.5：")),
+        thunder.exists(l => l.contains("威力") && l.contains("（不死 ")),
+        storm.exists(_.startsWith("打普通怪、鸡鹿羊狼、人物 ×0.1：")),
+        !fire.exists(_.contains("×")),
+        thunder2.exists(_.startsWith("打不死系（骷髅、僵尸等） ×2："))
+      )
+    },
     test("人机名字（#1445）：加「[人机]」、用不同于任何 PK 身份和宝宝的颜色；它的宝宝跟主人；真人不变") {
       import mir.client.render.Renderer
       import mir.rules.PkStanding

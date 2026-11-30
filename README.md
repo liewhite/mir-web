@@ -126,8 +126,9 @@ java -jar $JAR serve                         # 起服务
 | `java -jar mir176.jar account list` | 列账号 |
 | `java -jar mir176.jar announce "内容"` | 给在线玩家发全服公告 |
 | `java -jar mir176.jar bosses` | 各 boss 现在活着还是几点刷 |
+| `java -jar mir176.jar tables <目录>` | 不重启换上目录里的数值表（整份校验过才换） |
 
-`announce`、`bosses` 经 `$DATA_DIR/admin.sock` 跟正在跑的服务说话，要和服务用同一个 `DATA_DIR`、同一个系统用户。
+`announce`、`bosses`、`tables` 经 `$DATA_DIR/admin.sock` 跟正在跑的服务说话，要和服务用同一个 `DATA_DIR`、同一个系统用户。
 
 ### 方式二：纯浏览器单机（不起服务端，不存档）
 
@@ -141,7 +142,7 @@ client/dev-serve.sh          # 只听 127.0.0.1:18190
 
 ### 改倍率
 
-经验、爆率、boss 刷新、技能熟练度等倍率在 `scala/shared/shared/src/main/scala/mir/rules/Rates.scala`。改完重新打包、重启服务。
+经验、爆率、技能熟练度等全局倍率在数值表 [`tables/rates.tsv`](tables/rates.tsv)，魔法对不同对象（不死系等）的伤害比例在 [`tables/spell-vs.tsv`](tables/spell-vs.tsv)（格式写在表头说明里）。改完跑测试，再重新打包；服务在跑时也可以不重启换：把表放进 jar 旁边的 `tables/` 以外的临时目录，`java -jar mir176.jar tables <目录>`，换上后把它挪成 jar 旁边的 `tables/`（重启也用它；或者用环境变量 `TABLES_DIR` 指定目录）。用 deploy.sh 部署的用 [`deploy/jvm/tables.sh`](deploy/jvm/tables.sh) 一步做完。其余倍率（boss 刷新、职业加成等）还在 `scala/shared/shared/src/main/scala/mir/rules/` 的代码里，改完要重新打包、重启。
 
 ### 跑测试
 
@@ -213,6 +214,7 @@ ssh 登录的账号要能免密 sudo。几个人同时跑会自动排队。其�
 /opt/mir176/bin/mir176ctl account list
 /opt/mir176/bin/mir176ctl announce "内容"
 /opt/mir176/bin/mir176ctl bosses
+/opt/mir176/bin/mir176ctl tables <目录>            # 不重启换数值表（本机用 deploy/jvm/tables.sh 更省事）
 sudo journalctl -u mir176 -f                       # 日志：上线/下线（带在线人数）、boss 刷出死亡、客户端报错
 ```
 

@@ -5,6 +5,7 @@ import mir.data.{Catalog, SkillDef}
 import mir.model.{LearnedSkill, PoisonKind}
 import mir.protocol.SelfStats
 import mir.rules.{Odds, Rates, Rng, Skill, SkillUse, SpellRules, StatGrowth, SummonGrowth, SwordRules}
+import mir.tuning.{Tuning, Versus}
 
 import scala.collection.mutable
 
@@ -32,6 +33,13 @@ object SkillInfo:
   private def sec(ms: Int): String = if ms % 1000 == 0 then s"${ms / 1000} 秒" else s"${BigDecimal(ms) / 1000} 秒"
   private def range(a: Int, b: Int): String = if a == b then s"$a" else s"$a-$b"
 
+  /** 技能伤害比例表的类别在说明里怎么写 */
+  private[ui] def versusName(v: Versus): String = v match
+    case Versus.Common => "普通怪"
+    case Versus.Undead => "不死系（骷髅、僵尸等）"
+    case Versus.Animal => "鸡鹿羊狼"
+    case Versus.Human  => "人物"
+
   /** 正文（白字）与附注（灰字：算法、限制、补充说明） */
   private def say(s: String): Line  = Line(s)
   private def note(s: String): Line = Line(s, Tint.Dim)
@@ -40,12 +48,17 @@ object SkillInfo:
 
   /** 一个技能的说明：标题、耗蓝冷却、当前等级的效果、各级对照、熟练度。算一次要走很多随机分支，按输入缓存。 */
   def lines(catalog: Catalog, d: SkillDef, ls: LearnedSkill, me: SelfStats): List[Line] =
+    // 换了数值表（#1452）就作废全部缓存
+    if cachedFor ne Tuning.current then
+      cache.clear()
+      cachedFor = Tuning.current
     cache.getOrElseUpdate((d.id, ls, me.level, me.stats), {
       if cache.size > 64 then cache.clear()
       build(catalog, d, ls, me)
     })
 
   private val cache = mutable.HashMap.empty[(SkillId, LearnedSkill, Int, mir.rules.Stats), List[Line]]
+  private var cachedFor: mir.tuning.Tables = Tuning.current
 
   private def build(catalog: Catalog, d: SkillDef, ls: LearnedSkill, me: SelfStats): List[Line] =
     val skill = Skill.of(d.id)
@@ -92,12 +105,23 @@ object SkillInfo:
     private val rangeLuck = 0
 
     private def mcDmg(l: Int)          = span(r => SpellRules.mcDamage(d, l, mc, rangeLuck)(using r))
-    private def mcVsUndead(l: Int)     = span(r => SpellRules.vsUndead(SpellRules.mcDamage(d, l, mc, rangeLuck)(using r)))
+    /** 打某类对象的威力（乘技能伤害比例表，#1452） */
+    private def mcVs(l: Int)(vs: Versus) = span(r => SpellRules.versus(d, vs, SpellRules.mcDamage(d, l, mc, rangeLuck)(using r)))
+    private def scVs(l: Int)(vs: Versus) = span(r => SpellRules.versus(d, vs, SpellRules.scDamage(d, l, sc, rangeLuck)(using r)))
+    /** 这个技能不是 100% 的类别，同一比例的合成一组（按表的横轴顺序） */
+    private val vsGroups: List[(Int, List[Versus])] =
+      val sp = Tuning.current.spellVs.specials(d.name)
+      sp.map(_._2).distinct.map(p => p -> sp.collect { case (v, `p`) => v })
+    /** 各级对照里的简写：「（不死 30-45）」，全是 100% 时为空 */
+    private def vsBrief(dmg: Versus => String): String =
+      if vsGroups.isEmpty then "" else vsGroups.map((_, vs) => s"${vs.map(_.label).mkString("、")} ${dmg(vs.head)}").mkString("（", "，", "）")
+    /** 当前级效果里一组一行：「打不死系（骷髅、僵尸等）×1.5：30-45」 */
+    private def vsSay(dmg: Versus => String): List[Line] =
+      vsGroups.map((p, vs) => say(s"打${vs.map(SkillInfo.versusName).mkString("、")} ×${StatGrowth.ratio(p * 10)}：${dmg(vs.head)}"))
     private def scDmg(l: Int)          = span(r => SpellRules.scDamage(d, l, sc, rangeLuck)(using r))
     private def heal(l: Int)           = span(r => SpellRules.heal(d, l, sc, rangeLuck)(using r))
     private def poisonSecs(l: Int, k: PoisonKind)  = span(r => SpellRules.poisonDose(d, l, sc, k)(using r).secs)
     private def poisonPower(l: Int, k: PoisonKind) = span(r => SpellRules.poisonDose(d, l, sc, k)(using r).power)
-    private def stormOthers(l: Int)    = span(r => SpellRules.thunderStorm(SpellRules.mcDamage(d, l, mc, rangeLuck)(using r), false))
     private val armor                  = "，再减目标魔防"
     /** 「选中的自己人周围 w×w 格」这类范围 */
     private def around(radius: Int)    = s"选中的自己人（没选就是自己）周围 ${radius * 2 + 1}×${radius * 2 + 1} 格"
@@ -158,16 +182,15 @@ object SkillInfo:
       note(s"　$name：${cut}每点道术 +${s.scPctText}%，你现在 ×${s.scBoost(sc.hi)}")
 
     def headline(skill: Skill): Option[Int => String] = skill match
-      case Skill.FireBall | Skill.GreatFireBall | Skill.HellFire | Skill.FireBang | Skill.IceStorm => Some(l => s"威力 ${mcDmg(l)}")
-      case Skill.Lightning | Skill.Thunder             => Some(l => s"威力 ${mcDmg(l)}（不死系 ${mcVsUndead(l)}）")
-      case Skill.ThunderStorm => Some(l => s"不死系 ${mcDmg(l)}，其他 ${stormOthers(l)}")
+      case Skill.FireBall | Skill.GreatFireBall | Skill.HellFire | Skill.FireBang | Skill.IceStorm | Skill.Lightning | Skill.Thunder |
+          Skill.ThunderStorm => Some(l => s"威力 ${mcDmg(l)}${vsBrief(mcVs(l))}")
       case Skill.FireWall => Some(l => s"每跳 ${mcDmg(l)}，烧 ${span(r => SpellRules.fireWallSecs(d, l, mc)(using r))} 秒")
       case Skill.Repel  => Some(l => s"推开低 1 级的 ${repelOdds(l, 1)}")
       case Skill.SpaceMove => Some(l => s"成功 ${chance(r => SpellRules.spaceMoveWorks(l)(using r))}")
       case Skill.MagicShield => Some(l => s"挡 ${pct(SpellRules.shieldAbsorb(l))}，共 ${SpellRules.shieldCap(l)} 点，${span(r => SpellRules.shieldSecs(d, l, mc)(using r))} 秒")
       case Skill.Tame => Some(l => s"收服 ${tamePct(l, "收服")}")
       case Skill.Healing | Skill.GroupHealing => Some(l => s"回血共 ${heal(l)}")
-      case Skill.SoulFireBall => Some(l => s"威力 ${scDmg(l)}")
+      case Skill.SoulFireBall => Some(l => s"威力 ${scDmg(l)}${vsBrief(scVs(l))}")
       case Skill.Poisoning  => Some(l => s"绿毒 ${poisonSecs(l, PoisonKind.Green)} 秒，红毒 ${poisonSecs(l, PoisonKind.Red)} 秒")
       case Skill.SoulShield | Skill.HolyArmor => Some(l => s"${span(r => SpellRules.defenceUpSecs(d, l, sc, rangeLuck)(using r))} 秒")
       case Skill.HolyCurtain => Some(l => s"定住 ${span(r => SpellRules.holyCurtainSecs(d, l, sc)(using r))} 秒")
@@ -186,32 +209,21 @@ object SkillInfo:
 
     def effect(skill: Skill, l: Int): List[Line] = skill match
       case Skill.FireBall | Skill.GreatFireBall =>
-        List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor"), note(s"威力 = 技能基础 + 你的魔法 ${range(mc.lo, mc.hi)}"))
+        List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l)) :+
+          note(s"威力 = 技能基础 + 你的魔法 ${range(mc.lo, mc.hi)}")
       case Skill.Thunder =>
-        List(
-          say(s"打一个目标，最远 $R 格"),
-          say(s"威力 ${mcDmg(l)}$armor"),
-          say(s"打不死系（骷髅、僵尸等）×1.5：${mcVsUndead(l)}")
-        )
+        List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l))
       case Skill.HellFire =>
-        List(say(s"朝目标方向直线 ${SpellRules.HellFireLength} 格"), say(s"每个敌人威力 ${mcDmg(l)}$armor"))
+        List(say(s"朝目标方向直线 ${SpellRules.HellFireLength} 格"), say(s"每个敌人威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l))
       case Skill.Lightning =>
-        List(
-          say(s"朝目标方向直线 ${SpellRules.LightningLength} 格"),
-          say(s"每个敌人威力 ${mcDmg(l)}$armor"),
-          say(s"打不死系 ×1.5：${mcVsUndead(l)}")
-        )
+        List(say(s"朝目标方向直线 ${SpellRules.LightningLength} 格"), say(s"每个敌人威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l))
       case Skill.FireBang | Skill.IceStorm =>
         val w = SpellRules.BlastRadius * 2 + 1
-        List(say(s"目标周围 ${w}×$w 格，最远 $R 格"), say(s"每个敌人威力 ${mcDmg(l)}$armor"))
+        List(say(s"目标周围 ${w}×$w 格，最远 $R 格"), say(s"每个敌人威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l))
       case Skill.ThunderStorm =>
         val w = SpellRules.ThunderStormRadius * 2 + 1
-        List(
-          say(s"打自己周围 ${w}×$w 格内的敌人"),
-          say(s"不死系威力 ${mcDmg(l)}"),
-          say(s"其他只有十分之一：${stormOthers(l)}"),
+        List(say(s"打自己周围 ${w}×$w 格内的敌人"), say(s"威力 ${mcDmg(l)}")) ++ vsSay(mcVs(l)) :+
           note("都再减目标魔防")
-        )
       case Skill.FireWall =>
         List(
           say(s"目标格和上下左右共 5 格起火"),
@@ -275,11 +287,8 @@ object SkillInfo:
           note("已中同种毒再下：强度取较大的，时长重新算")
         )
       case Skill.SoulFireBall =>
-        List(
-          say(s"用 1 张护身符，打一个目标，最远 $R 格"),
-          say(s"威力 ${scDmg(l)}$armor"),
+        List(say(s"用 1 张护身符，打一个目标，最远 $R 格"), say(s"威力 ${scDmg(l)}$armor")) ++ vsSay(scVs(l)) :+
           note(s"威力 = 技能基础 + 道术 ${range(sc.lo, sc.hi)}")
-        )
       case Skill.SoulShield | Skill.HolyArmor =>
         val what = if skill == Skill.SoulShield then "魔防" else "防御"
         List(

@@ -149,8 +149,25 @@ object SpellSpec extends ZIOSpecDefault:
           SpellRules.fireWallSecs(d, 3, Span(10, 20))(using Rng.sequence(0)) == 10 + 3 + 5
         )
       },
-      test("地狱雷光对非不死系只有十分之一") {
-        assertTrue(SpellRules.thunderStorm(55, undead = true) == 55, SpellRules.thunderStorm(55, undead = false) == 5)
+      test("技能伤害比例表：地狱雷光对非不死系只有十分之一（四舍五入，#1452）、雷电术和疾光电影打不死系 ×1.5，别的技能照原样") {
+        import mir.tuning.Versus
+        def sk(n: String) = catalog.skillsByName(n)
+        val storm = sk("地狱雷光")
+        assertTrue(
+          SpellRules.versus(storm, Versus.Undead, 55) == 55,
+          SpellRules.versus(storm, Versus.Common, 55) == 6,
+          SpellRules.versus(storm, Versus.Animal, 54) == 5,
+          SpellRules.versus(storm, Versus.Human, 55) == 6,
+          // 和原版 Round(power × 1.5) 一样
+          SpellRules.versus(sk("雷电术"), Versus.Undead, 55) == 83,
+          SpellRules.versus(sk("疾光电影"), Versus.Undead, 54) == 81,
+          SpellRules.versus(sk("雷电术"), Versus.Common, 55) == 55,
+          SpellRules.versus(sk("雷电术"), Versus.Human, 55) == 55,
+          SpellRules.versus(sk("火球术"), Versus.Undead, 55) == 55,
+          SpellRules.versusOf(catalog.monster(MonsterName("骷髅")).get) == Versus.Undead,
+          SpellRules.versusOf(catalog.monster(MonsterName("鸡")).get) == Versus.Animal,
+          SpellRules.versusOf(catalog.monster(MonsterName("半兽人")).get) == Versus.Common
+        )
       }
     ),
     test("召唤骷髅、神兽同种各最多 2 只（#1176、#1374），第 3 只召唤失败并提示") {

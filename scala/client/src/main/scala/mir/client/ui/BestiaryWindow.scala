@@ -13,7 +13,15 @@ final class BestiaryWindow(ui: ClassicUi) extends ToggleWindow:
   import BestiaryWindow.*
   import ui.g
 
-  private lazy val sections: List[Section] = Bestiary.build(ui.catalog)
+  /** 算一次要扫全部怪和爆率，留着用；换了数值表（#1452，经验、爆率倍数）就重算 */
+  private var built = Option.empty[(mir.tuning.Tables, List[Section])]
+  private def sections: List[Section] = built match
+    case Some((t, s)) if t eq mir.tuning.Tuning.current => s
+    case _ =>
+      val t = mir.tuning.Tuning.current
+      val s = Bestiary.build(ui.catalog)
+      built = Some(t -> s)
+      s
 
   private enum View:
     case Shelves
