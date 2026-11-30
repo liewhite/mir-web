@@ -21,6 +21,8 @@ object Describe:
     if v.hi < v.lo then s"${label}下限 +${v.lo}" + (if v.hi > 0 then s"、上限 +${v.hi}" else "")
     else s"$label +${r(v)}"
   private def pct(x: Double): String = s"${math.round(x * 100)}%"
+  /** 整数不带小数点，否则保留 1 位（2.5、17.5） */
+  private def decimal(x: Double): String = if x == x.round.toDouble then x.round.toString else f"$x%.1f"
   private def sec(ms: Int): String =
     if ms % 1000 == 0 then s"${ms / 1000} 秒" else s"${BigDecimal(ms) / 1000} 秒"
   private def signed(n: Int): String = if n >= 0 then s"+$n" else s"$n"
@@ -72,7 +74,7 @@ object Describe:
       import BlessOil.*
       List(
         s"给手上拿着的武器加 1 点幸运，最多加到 +$MaxLuck；手上没武器用不了",
-        s"武器现在 0 点：必成；1、2 点：${MidOdds} 瓶里约中 1 次；3 点起：${HighFactor}×k 瓶里约中 1 次（k = 武器攻击上下限之差 ÷ 5，最少按 1 算）",
+        s"武器现在 0 点：必成；1、2 点：${MidOdds} 瓶里约中 1 次；3 点：${HighFactor}×k 瓶里约中 1 次，之后每高 1 点再多 ${decimal(HighStepHalves / 2.0)}×k 瓶（${MaxLuck - 1} 点时 ${odds(MaxLuck - 1, 1).fold("")(c => decimal(c.oneIn))}×k 瓶）（k = 武器攻击上下限之差 ÷ 5，最少按 1 算）",
         s"每瓶有 1/$CurseOdds 机会反被诅咒：武器幸运 −1，没有幸运就加 1 点诅咒；有诅咒时下一瓶先去掉诅咒",
         "幸运让普攻、攻击魔法、灵魂火符、治愈术更常打出上限（见属性面板）"
       )
