@@ -229,7 +229,6 @@ final class GameServer(
     case LinkEvent.Opened(link) =>
       conns(link.id) = Conn(link, None, now)
       link.send(ServerMsg.loggedIn(link.account.name, release))
-      link.send(ServerMsg.Tables(Tuning.current.files))
     // 要刷新的页面断开：角色留在世界里等新页面顶替（enterGame），没回来就由掉线超时下线
     case LinkEvent.Closed(link) =>
       conns.get(link.id).filterNot(_.reloading).foreach(disconnect)
@@ -302,7 +301,10 @@ final class GameServer(
         System.err.println(s"加载 ${LoadLog.line(account.name, c.playing.flatMap(online.get).map(_.name), device, stage)}")
       case SessionCmd.Net(device, report) =>
         System.err.println(NetLog.line(account.name, c.playing.flatMap(online.get).map(_.name), device, report))
-      case SessionCmd.ListChars   => charList()
+      // 数值表等页面比过版本、要选人或进游戏时才发：要刷新的旧页面收不到它不认识的消息（#1452 审查）
+      case SessionCmd.ListChars   =>
+        c.link.send(ServerMsg.Tables(Tuning.current.files))
+        charList()
       case SessionCmd.CreateChar(name, job, sex) =>
         chars.create(account.id, CharacterData.newbie(catalog, name.trim, job, sex, uids)).fold(refuse, _ => charList())
       case SessionCmd.DeleteChar(id) =>
@@ -310,6 +312,7 @@ final class GameServer(
         else if chars.delete(account.id, id) then charList()
         else refuse("没有这个角色")
       case SessionCmd.EnterGame(id) =>
+        c.link.send(ServerMsg.Tables(Tuning.current.files))
         chars.get(id).filter(_.account == account.id) match
           case None     => refuse("没有这个角色")
           case Some(sc) => enterGame(c, sc)

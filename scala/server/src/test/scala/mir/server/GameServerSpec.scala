@@ -356,7 +356,7 @@ object GameServerSpec extends ZIOSpecDefault:
       val line = "本服已注册 2 人，当前在线 1 人。小霸王服务器，仅供学习交流，不运营无版权，且玩且珍惜。"
       assertTrue(quietWhenNobody, notYet, first == (Vector(line), Vector(line)), between == 1, second == 2)
     },
-    test("管理命令 tables（#1452）：连上就发数值表；目录里的表整份校验过才换上并发给全部连接，坏表回原因、线上照旧") {
+    test("管理命令 tables（#1452）：选人时发数值表；目录里的表整份校验过才换上并发给全部连接，坏表回原因、线上照旧") {
       import mir.tuning.{Builtin, Tuning}
       val f = Fixture()
       def ask(dir: Path): AdminReply =
@@ -372,6 +372,9 @@ object GameServerSpec extends ZIOSpecDefault:
         files.foreach((n, t) => Files.writeString(d.resolve(n), t))
         d
       val a       = f.connect(1)
+      // 连上只发 LoggedIn，比过版本要选人（ListChars）时才发表：要刷新的旧页面收不到不认识的消息
+      val atOpen  = a.got.collect { case ServerMsg.Tables(t) => t }.toList
+      f.say(a, SessionCmd.ListChars)
       val onOpen  = a.got.collect { case ServerMsg.Tables(t) => t }.toList
       val before  = Tuning.current
       // 只改说明行：数值不变（别的测试同时在跑，不能真改倍率），但算一次换表
@@ -384,7 +387,7 @@ object GameServerSpec extends ZIOSpecDefault:
       Tuning.install(before)
       f.store.db.close()
       assertTrue(
-        onOpen == List(before.files),
+        atOpen.isEmpty, onOpen == List(before.files),
         same match { case AdminReply.Done(t) => t.contains("改了 rates.tsv") && t.contains("1 个连接"); case _ => false },
         pushed.size == 2 && pushed.last == swapped.files && swapped.rates == before.rates,
         typo match { case AdminReply.Failed(t) => t.contains("游戏数据里没有技能「雷电数」") && t.contains("线上照旧"); case _ => false },

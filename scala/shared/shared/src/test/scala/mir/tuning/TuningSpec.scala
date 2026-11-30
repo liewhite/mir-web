@@ -392,6 +392,16 @@ object TuningSpec extends ZIOSpecDefault:
       val res  = Tables.load(ranks(_ + s"${pick.value}\tboss\n"), catalog).left.getOrElse(Nil)
       assertTrue(res.exists(_.contains(s"新加的 boss「${pick.value}」")))
     },
+    test("技能伤害比例表只收认它的技能，战士的攻击技能格要留空（#1452 审查）") {
+      val fireWall = Tables.load(spellVs(_ + "火墙\t\t200\t\t\t\n"), catalog).left.getOrElse(Nil)
+      val blank    = Tables.load(spellVs(_ + "雷电数\t\t\t\t\t\n"), catalog).left.getOrElse(Nil)
+      val warrior  = errs(good.updated(JobTable.File, good(JobTable.File).replace("战士\t180\t\t3", "战士\t180\t120\t3")))
+      assertTrue(
+        fireWall.exists(_.contains("「火墙」不认这张表")),
+        blank.exists(_.contains("没有技能「雷电数」")),
+        warrior.exists(_.contains("战士没有攻击技能"))
+      )
+    },
     test("缺表、多出不认识的表都不要") {
       assertTrue(
         errs(good - SpellVsTable.File) == List("缺表 spell-vs.tsv"),
