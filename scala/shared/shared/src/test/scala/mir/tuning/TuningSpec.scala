@@ -14,13 +14,21 @@ object TuningSpec extends ZIOSpecDefault:
 
   private def errs(files: Map[String, String]): List[String] = Tables.decode(files).left.getOrElse(Nil)
   private def rates(edit: String => String) = good.updated(GlobalRates.File, edit(good(GlobalRates.File)))
+  /** 把全局倍率表里这些键的值改掉（不管表里现在是多少） */
+  private def setRates(kv: (String, String)*) =
+    rates(_.split("\n", -1).map { line =>
+      val cells = line.split("\t", -1)
+      kv.find((k, _) => cells.head == k).fold(line)((k, v) => (Array(k, v) ++ cells.drop(2)).mkString("\t"))
+    }.mkString("\n"))
+  private def setRate(k: String, v: String) = setRates(k -> v)
   private def spellVs(edit: String => String) = good.updated(SpellVsTable.File, edit(good(SpellVsTable.File)))
 
   def spec = suite("数值表（#1452）")(
     test("内置表解得开、和游戏数据对得上") {
       assertTrue(Tables.decode(good).isRight, Tables.check(Tables.builtin, catalog).isEmpty, Tables.load(good, catalog).isRight)
     },
-    test("全局倍率和迁移前的代码常量一样（行为零变化）") {
+    // 迁移时确认和原来的代码常量一样（行为零变化）；以后改表里的数，这里跟着改，算一次确认
+    test("全局倍率是表里写的那些") {
       assertTrue(
         Tables.builtin.rates == GlobalRates(exp = 100, drop = 20, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300)
       )
@@ -45,9 +53,9 @@ object TuningSpec extends ZIOSpecDefault:
       val missing = errs(rates(_.linesIterator.filterNot(_.startsWith("exp\t")).mkString("\n")))
       val unknown = errs(rates(_ + "expp\t3\n"))
       val dup     = errs(rates(_ + "drop\t30\n"))
-      val notNum  = errs(rates(_.replace("drop\t20", "drop\t二十")))
-      val tooBig  = errs(rates(_.replace("drop\t20", "drop\t5000")))
-      val both    = errs(rates(_.replace("drop\t20", "drop\tx").replace("tame\t5", "tame\t0")))
+      val notNum  = errs(setRate("drop", "二十"))
+      val tooBig  = errs(setRate("drop", "5000"))
+      val both    = errs(setRates("drop" -> "x", "tame" -> "0"))
       assertTrue(
         missing.exists(_.contains("缺键 exp")),
         unknown.exists(_.contains("不认识的键「expp」")),
@@ -59,8 +67,8 @@ object TuningSpec extends ZIOSpecDefault:
     },
     test("技能伤害比例表：列名不对、格子不是数、超范围、技能名不在游戏数据里都不要") {
       val badCol   = errs(spellVs(_.replace("\t动物\t", "\t野兽\t")))
-      val notNum   = errs(spellVs(_.replace("雷电术\t\t150", "雷电术\t\t一百五")))
-      val negative = errs(spellVs(_.replace("雷电术\t\t150", "雷电术\t\t-5")))
+      val notNum   = errs(spellVs(_ + "火球术\t\t一百五\n"))
+      val negative = errs(spellVs(_ + "火球术\t\t-5\n"))
       val tooMany  = errs(spellVs(_ + "火球术\t1\t2\t3\t4\t备注\t多一格\n"))
       val typo     = Tables.load(spellVs(_ + "雷电数\t\t200\n"), catalog).left.getOrElse(Nil)
       assertTrue(
@@ -78,11 +86,11 @@ object TuningSpec extends ZIOSpecDefault:
       )
     },
     test("换表后规则立刻读新值，换回来复原") {
-      val doubled = Tables.decode(rates(_.replace("exp\t100", "exp\t200"))).toOption.get
       val before  = Rates.exp
+      val doubled = Tables.decode(setRate("exp", (before * 2).toString)).toOption.get
       Tuning.install(doubled)
       val during = Rates.exp
       Tuning.install(Tables.builtin)
-      assertTrue(before == 100, during == 200, Rates.exp == 100)
+      assertTrue(during == before * 2, Rates.exp == before)
     }
   )

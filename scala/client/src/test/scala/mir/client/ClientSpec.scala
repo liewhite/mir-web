@@ -1080,16 +1080,17 @@ object ClientSpec extends ZIOSpecDefault:
       val thunder = text("雷电术")
       val storm   = text("地狱雷光")
       val fire    = text("火球术")
-      val changed = Tables.decode(Builtin.files.updated("spell-vs.tsv", Builtin.files("spell-vs.tsv").replace("雷电术\t\t150", "雷电术\t\t200"))).toOption.get
+      // 给火球术加一行：打不死系 200%
+      val changed = Tables.decode(Builtin.files.updated("spell-vs.tsv", Builtin.files("spell-vs.tsv") + "火球术\t\t200\t\t\t测试\n")).toOption.get
       Tuning.install(changed)
-      val thunder2 = text("雷电术")
+      val fire2 = text("火球术")
       Tuning.install(Tables.builtin)
       assertTrue(
         thunder.exists(_.startsWith("打不死系（骷髅、僵尸等） ×1.5：")),
         thunder.exists(l => l.contains("威力") && l.contains("（不死 ")),
         storm.exists(_.startsWith("打普通怪、鸡鹿羊狼、人物 ×0.1：")),
         !fire.exists(_.contains("×")),
-        thunder2.exists(_.startsWith("打不死系（骷髅、僵尸等） ×2："))
+        fire2.exists(_.startsWith("打不死系（骷髅、僵尸等） ×2："))
       )
     },
     test("人机名字（#1445）：加「[人机]」、用不同于任何 PK 身份和宝宝的颜色；它的宝宝跟主人；真人不变") {

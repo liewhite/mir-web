@@ -84,7 +84,9 @@ object Rates:
   def skillTrain: Int = t.skillTrain
 
   /** 技能从 level（0..2）升到 level+1 实际要的熟练度：数据表数值 ÷ skillTrain。 */
-  def trainNeed(d: SkillDef, level: Int): Int = math.max(1, (d.train(level) + skillTrain - 1) / skillTrain)
+  def trainNeed(d: SkillDef, level: Int): Int = trainNeed(d, level, t)
+  /** 同上，按给定的一份全局倍率算（和 TS 版对照时用 TS 的倍率） */
+  def trainNeed(d: SkillDef, level: Int, g: mir.tuning.GlobalRates): Int = math.max(1, (d.train(level) + g.skillTrain - 1) / g.skillTrain)
 
   /** 职业倍率作用到一段属性区间上（只有战士有）。 */
   def jobSpan(job: Job, s: Span): Span = job match
@@ -99,8 +101,10 @@ object Rates:
     case _           => 0
 
   /** 一行爆率实际的掉落概率（0..1）：原版 × drop；boss 的高级装备至少 bossHighEquipMin。item 为空表示金币。 */
-  def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef]): Double =
-    val scaled = math.min(1.0, d.numerator.toDouble / d.denominator * drop)
+  def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef]): Double = dropChance(rank, d, item, t)
+  /** 同上，按给定的一份全局倍率算（和 TS 版对照时用 TS 的倍率） */
+  def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef], g: mir.tuning.GlobalRates): Double =
+    val scaled = math.min(1.0, d.numerator.toDouble / d.denominator * g.drop)
     rank match
       case MonsterRank.Boss if item.exists(isHighEquip) => math.max(scaled, bossHighEquipMin)
       case _                                           => scaled
