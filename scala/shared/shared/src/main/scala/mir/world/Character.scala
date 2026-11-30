@@ -79,12 +79,12 @@ object CharacterData:
     )
 
 /**
- * 新角色的起点（用户 11-25 #1310 定：初始 10 级、穿一身基础装）。
+ * 新角色的起点（#1310：初始等级在数值表 rates.tsv 的 startLevel，穿一身基础装）。
  * 装备都是 1.76 数据表里 10 级能穿（只看等级、不看属性）的普通货，按职业挑：
  * 战士重攻防，法师戒指加魔法，道士戒指加道术；衣服按性别。
  */
 object StarterKit:
-  val level = 10
+  def level: Int = mir.tuning.Tuning.current.rates.startLevel
 
   def outfit(job: Job, sex: Sex): Map[EquipSlot, ItemName] =
     val (weapon, bracelet, ring) = job match

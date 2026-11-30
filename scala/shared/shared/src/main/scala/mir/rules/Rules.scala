@@ -244,10 +244,11 @@ object Rules:
  * - 玩家：每 IntervalMs 回 max(1, 上限/75) + 装备的体力/魔法恢复（原版 1.76 是每 6 秒回 上限/75+1、
  *   蓝每 16 秒回 上限/18+1，这里沿用 TS 版加快后的规则）。
  * - 怪物和战斗中的宝宝：照原版每 MonsterIntervalMs 回 上限/75+1（ObjBase.pas 2276–2320），没有蓝。
- * - 本服改动（用户 11-27 定，#1376）：野怪挨打后 StruckSlowMs 毫秒内，到点的那一跳只回 StruckHpPct%（减少 80%，向下取整），
- *   5 秒没挨打恢复正常；绿毒自己掉的血不算挨打。宝宝不受影响。
- * - 本服改动（用户 11-28 定，#1399）：宝宝（有主人的怪）PetCalmMs 毫秒内既没挨打（绿毒掉血不算）也没出手，算脱离战斗，
- *   每 PetCalmIntervalMs 回 血上限的 PetCalmHpPct%（向下取整，至少 1），约 20 秒空血回满；战斗中照上面怪物的原版节奏回。
+ * - 本服改动（#1376）：野怪挨打后 StruckSlowMs 毫秒内，到点的那一跳只回 StruckHpPct%（向下取整），
+ *   之后恢复正常；绿毒自己掉的血不算挨打。宝宝不受影响。
+ * - 本服改动（#1399）：宝宝（有主人的怪）PetCalmMs 毫秒内既没挨打（绿毒掉血不算）也没出手，算脱离战斗，
+ *   每 PetCalmIntervalMs 回 血上限的 PetCalmHpPct%（向下取整，至少 1）；战斗中照上面怪物的原版节奏回。
+ * 这两条的数在数值表 rates.tsv（struckRegen*、petCalm*，数和谁哪天定的写在表里，#1478 迁入）。
  */
 object Recovery:
   /** 一次自然回复：隔多久、回多少血和蓝 */
@@ -259,8 +260,9 @@ object Recovery:
   def mpPerTick(s: Stats): Int = math.max(1, s.maxMp / 75) + s.mpRegen
   def player(s: Stats): Tick   = Tick(IntervalMs, hpPerTick(s), mpPerTick(s))
 
-  val StruckSlowMs      = 5000
-  val StruckHpPct       = 20
+  private def t = mir.tuning.Tuning.current.rates
+  def StruckSlowMs: Int = t.struckRegenMs
+  def StruckHpPct: Int  = t.struckRegenPct
 
   /** sinceStruck：野怪离上次挨打过了多少毫秒（没挨打过、宝宝为 None） */
   def monster(maxHp: Int, sinceStruck: Option[Long]): Tick =
@@ -268,9 +270,9 @@ object Recovery:
     val hp   = if sinceStruck.exists(_ < StruckSlowMs) then full * StruckHpPct / 100 else full
     Tick(MonsterIntervalMs, hp, 0)
 
-  val PetCalmMs         = 5000
-  val PetCalmIntervalMs = 2000
-  val PetCalmHpPct      = 10
+  def PetCalmMs: Int         = t.petCalmMs
+  def PetCalmIntervalMs: Int = t.petCalmRegenMs
+  def PetCalmHpPct: Int      = t.petCalmRegenPct
 
   /** sinceCombat：宝宝离上次挨打或出手过了多少毫秒（取近的那个） */
   def pet(maxHp: Int, sinceCombat: Long): Tick =

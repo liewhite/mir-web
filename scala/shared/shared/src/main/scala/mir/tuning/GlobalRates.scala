@@ -38,7 +38,23 @@ final case class GlobalRates(
     /** 挖矿：有矿的矿壁每挖一下 1/这个数 的机会出一块矿石 */
     mineOdds: Int,
     /** 商店一次最多买几个 */
-    maxPerBuy: Int
+    maxPerBuy: Int,
+    /** 被别的玩家（或他的宝宝）杀死：包裹（含快捷栏）每件独立掉的百分比 */
+    slainBagPct: Int,
+    /** 被别的玩家（或他的宝宝）杀死：身上每件独立掉的百分比 */
+    slainWornPct: Int,
+    /** 野怪挨打后这么多毫秒内自然回血打折 */
+    struckRegenMs: Int,
+    /** 野怪挨打后打折期间，每跳只回原来的百分之几 */
+    struckRegenPct: Int,
+    /** 宝宝这么多毫秒内没挨打也没出手算脱离战斗 */
+    petCalmMs: Int,
+    /** 脱离战斗的宝宝每隔多少毫秒回一次血 */
+    petCalmRegenMs: Int,
+    /** 脱离战斗的宝宝每次回血上限的百分之几 */
+    petCalmRegenPct: Int,
+    /** 新建角色的初始等级 */
+    startLevel: Int
 )
 
 object GlobalRates:
@@ -63,7 +79,15 @@ object GlobalRates:
     "refineMaxChance" -> (0L, 100L),
     "blessCurseOdds"  -> (1L, 1_000_000L),
     "mineOdds"        -> (1L, 10_000L),
-    "maxPerBuy"       -> (1L, 100_000L)
+    "maxPerBuy"       -> (1L, 100_000L),
+    "slainBagPct"     -> (0L, 100L),
+    "slainWornPct"    -> (0L, 100L),
+    "struckRegenMs"   -> (0L, 600_000L),
+    "struckRegenPct"  -> (0L, 100L),
+    "petCalmMs"       -> (0L, 600_000L),
+    "petCalmRegenMs"  -> (500L, 600_000L),
+    "petCalmRegenPct" -> (1L, 100L),
+    "startLevel"      -> (1L, 60L)
   )
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
@@ -95,6 +119,14 @@ object GlobalRates:
       refineMaxChance = int("refineMaxChance").toInt,
       blessCurseOdds = int("blessCurseOdds").toInt,
       mineOdds = int("mineOdds").toInt,
-      maxPerBuy = int("maxPerBuy").toInt
+      maxPerBuy = int("maxPerBuy").toInt,
+      slainBagPct = int("slainBagPct").toInt,
+      slainWornPct = int("slainWornPct").toInt,
+      struckRegenMs = int("struckRegenMs").toInt,
+      struckRegenPct = int("struckRegenPct").toInt,
+      petCalmMs = int("petCalmMs").toInt,
+      petCalmRegenMs = int("petCalmRegenMs").toInt,
+      petCalmRegenPct = int("petCalmRegenPct").toInt,
+      startLevel = int("startLevel").toInt
     )
     r.result(rates)

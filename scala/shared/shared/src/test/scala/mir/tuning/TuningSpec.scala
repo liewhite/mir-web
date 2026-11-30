@@ -42,7 +42,9 @@ object TuningSpec extends ZIOSpecDefault:
         Tables.builtin.rates == GlobalRates(
           exp = 100, drop = 20, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300, highEquipLevel = 20,
           tamedMax = 6, summonsEach = 2, tameMaxHp = 2000, whiteTigerLevel = 48,
-          refineJewelPct = 2, refineMaxChance = 95, blessCurseOdds = 100, mineOdds = 2, maxPerBuy = 999
+          refineJewelPct = 2, refineMaxChance = 95, blessCurseOdds = 100, mineOdds = 2, maxPerBuy = 999,
+          slainBagPct = 5, slainWornPct = 2, struckRegenMs = 5000, struckRegenPct = 20,
+          petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10
         )
       )
     },
@@ -153,6 +155,31 @@ object TuningSpec extends ZIOSpecDefault:
         before == (80, 9, Some(15.0), Some(GearTier.Redmoon)),
         during == (50, 7, None, Some(GearTier.Zuma)),
         snapshot == before
+      )
+    },
+    test("换全局倍率里的 PK 死亡掉落、回血、初始等级后规则立刻读新值，换回来复原（#1478）") {
+      import mir.rules.{Pk, Recovery}
+      import mir.world.StarterKit
+      val edited = setRates(
+        "slainBagPct" -> "7", "slainWornPct" -> "3", "struckRegenMs" -> "8000", "struckRegenPct" -> "50",
+        "petCalmMs" -> "3000", "petCalmRegenMs" -> "1000", "petCalmRegenPct" -> "25", "startLevel" -> "5"
+      )
+      // 血上限 750：原版每跳 750/75+1 = 11
+      def snapshot = (
+        Pk.SlainByPlayer, Recovery.monster(750, Some(6000L)), Recovery.monster(750, Some(1000L)),
+        Recovery.pet(750, 4000L), StarterKit.level
+      )
+      val before = snapshot
+      Tuning.install(Tables.decode(edited).toOption.get)
+      val during = snapshot
+      Tuning.install(Tables.builtin)
+      assertTrue(
+        before == (Pk.DeathDrop(5, 2), Recovery.Tick(6000, 11, 0), Recovery.Tick(6000, 2, 0), Recovery.Tick(6000, 11, 0), 10),
+        during == (Pk.DeathDrop(7, 3), Recovery.Tick(6000, 5, 0), Recovery.Tick(6000, 5, 0), Recovery.Tick(1000, 187, 0), 5),
+        snapshot == before,
+        errs(setRate("slainBagPct", "101")).exists(_.contains("101 超出允许范围 0～100")),
+        errs(setRate("startLevel", "0")).exists(_.contains("0 超出允许范围 1～60")),
+        errs(rates(_.split("\n").filterNot(_.startsWith("petCalmMs\t")).mkString("\n"))).contains("rates.tsv：缺键 petCalmMs")
       )
     },
     test("技能伤害比例：雷电术、疾光电影打不死 150%，地狱雷光不死 100%、其余 10%，没写的 100%") {
