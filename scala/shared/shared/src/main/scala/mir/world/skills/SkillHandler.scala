@@ -134,8 +134,9 @@ final class SpellCtx(
   def enemiesAround(c: Cell, r: Int): Vector[Actor] = w.actorsNow.filter(a => w.harms(p, a) && a.cell.chebyshev(c) <= r)
   def friendsAround(c: Cell, r: Int): Vector[Actor] = w.actorsNow.filter(a => isFriend(a) && a.cell.chebyshev(c) <= r)
 
-  /** 魔法打一下：必中，扣魔防。 */
-  def hitMagic(t: Actor, power: Int): Unit = w.vitals.strike(Some(p), t, Blow(Defence.MagicArmor, power)): Unit
+  /** 魔法打一下：必中，威力先乘这个技能对这类对象的比例（技能伤害比例表，#1452），再扣魔防。 */
+  def hitMagic(t: Actor, power: Int): Unit =
+    w.vitals.strike(Some(p), t, Blow(Defence.MagicArmor, SpellRules.versus(d, versusOf(t), power))): Unit
 
   def fx(lib: String, start: Int, frames: Int, frameTime: Int, at: Anchor, from: Option[Cell] = None, duration: Option[Int] = None): Unit =
     w.out.effect(lib, start, frames, frameTime, at, from = from, duration = duration)
@@ -182,12 +183,18 @@ final class SpellCtx(
   /** 盯上放技能的人（怪还没目标时） */
   def provoke(m: Monster): Unit = if m.target.isEmpty then m.target = Some(p.id)
 
-  export SpellCtx.{isUndead, levelOf}
+  export SpellCtx.{isUndead, levelOf, versusOf}
 
 object SpellCtx:
   def isUndead(a: Actor): Boolean = a match
     case m: Monster => m.defn.undead > 0
     case _          => false
+
+  /** 技能伤害比例表里算哪一类（NPC 打不到，按普通算） */
+  def versusOf(a: Actor): mir.tuning.Versus = a match
+    case m: Monster => SpellRules.versusOf(m.defn)
+    case _: Player  => mir.tuning.Versus.Human
+    case _: Npc     => mir.tuning.Versus.Common
 
   def levelOf(a: Actor): Int = a match
     case m: Monster => m.defn.level

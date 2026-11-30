@@ -1,0 +1,55 @@
+package mir.tuning
+
+/**
+ * 一张数值表的原文解析结果（#1452）：TSV，一行一条，格子用制表符分开。
+ * - 以 `#` 开头的行是表头说明、空行，都跳过；第一行不是这两种的就是列名行。
+ * - 列名「说明」「备注」是给人看的（谁定的、哪天、哪个 issue），代码不读；其余列名由各张表自己认。
+ * - 一行的格子比列名少就补空格子，多了算错（多半是格子里混进了制表符）。
+ * 行号从 1 数（报错时告诉改表的人第几行）。
+ */
+final case class Sheet(file: String, columns: Vector[String], rows: Vector[Sheet.Row]):
+  /** 代码要读的列（去掉说明、备注） */
+  def dataColumns: Vector[String] = columns.filterNot(Sheet.NoteColumns)
+
+object Sheet:
+  /** 给人看的列，代码不读 */
+  val NoteColumns: Set[String] = Set("说明", "备注")
+
+  final case class Row(line: Int, cells: Map[String, String]):
+    /** 某列的格子（去掉首尾空白；没有这一列或空格子为 ""） */
+    def apply(column: String): String = cells.getOrElse(column, "")
+
+  def parse(file: String, text: String): Either[List[String], Sheet] =
+    val lines = text.split("\n", -1).toVector.zipWithIndex.map((l, i) => (i + 1, l.stripSuffix("\r")))
+    val body  = lines.filterNot((_, l) => l.trim.isEmpty || l.startsWith("#"))
+    body.headOption match
+      case None => Left(List(s"$file：没有列名行"))
+      case Some((_, head)) =>
+        val columns = head.split("\t", -1).toVector.map(_.trim)
+        val dupCols = columns.diff(columns.distinct).distinct
+        val colErrs =
+          (if columns.exists(_.isEmpty) then List(s"$file：列名行有空列名") else Nil) ++
+            dupCols.map(c => s"$file：列名「$c」重复")
+        val parsed = body.tail.map { (n, l) =>
+          val cells = l.split("\t", -1).toVector.map(_.trim)
+          Either.cond(cells.size <= columns.size, Row(n, columns.zip(cells).toMap), s"$file 第 $n 行：有 ${cells.size} 格，列名只有 ${columns.size} 列")
+        }
+        val rowErrs = parsed.collect { case Left(e) => e }
+        val errs    = colErrs ++ rowErrs
+        if errs.nonEmpty then Left(errs) else Right(Sheet(file, columns, parsed.collect { case Right(r) => r }))
+
+  /** 读一个格子的整数，范围 [lo, hi]；出错时说清哪个文件第几行哪一列。 */
+  def int(row: Row, file: String, column: String, lo: Long, hi: Long): Either[String, Long] =
+    val raw = row(column)
+    raw.toLongOption match
+      case None                         => Left(s"$file 第 ${row.line} 行「$column」：「$raw」不是整数")
+      case Some(v) if v < lo || v > hi  => Left(s"$file 第 ${row.line} 行「$column」：$v 超出允许范围 $lo～$hi")
+      case Some(v)                      => Right(v)
+
+  /** 读一个格子的小数，范围 [lo, hi]。 */
+  def decimal(row: Row, file: String, column: String, lo: Double, hi: Double): Either[String, Double] =
+    val raw = row(column)
+    raw.toDoubleOption.filterNot(_.isNaN) match
+      case None                         => Left(s"$file 第 ${row.line} 行「$column」：「$raw」不是数")
+      case Some(v) if v < lo || v > hi  => Left(s"$file 第 ${row.line} 行「$column」：$v 超出允许范围 $lo～$hi")
+      case Some(v)                      => Right(v)

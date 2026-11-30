@@ -11,12 +11,15 @@ enum MonsterRank:
 /**
  * 倍率（用户 11-23 在 #1137 定：大幅降低升级难度、大幅提高爆率、每只怪能爆什么不变；爆率 11-24 在 #1241 改定）。
  * 原版数值在 game.json 里不动，只在这里换算。照 TS 版 game/src/world/rates.ts 移植。
+ * 全局倍数（经验、爆率、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路）#1452 起在数值表 tables/rates.tsv（数值和谁哪天定的都写在表里），
+ * 这里只是按名字取现在生效的那份（mir.tuning.Tuning）；其余的还在代码里，逐张迁入表。
  */
 object Rates:
-  /** 打怪经验倍数 */
-  val exp: Int = 100
-  /** 掉落概率倍数（所有怪、所有物品），最高 100% */
-  val drop: Int = 20
+  private def t = mir.tuning.Tuning.current.rates
+  /** 打怪经验倍数（表 rates.tsv） */
+  def exp: Int = t.exp
+  /** 掉落概率倍数（所有怪、所有物品），最高 100%（表 rates.tsv） */
+  def drop: Int = t.drop
   /** boss 掉高级装备（要求 20 级以上，或要求攻击/魔法/道术）的概率下限；普通怪没有保底（#1241） */
   val bossHighEquipMin: Double = 0.1
   val highEquipLevel: Int      = 20
@@ -46,17 +49,14 @@ object Rates:
   def walkMs(m: MonsterName, tableMs: Int): Int = rankOf(m) match
     case MonsterRank.Boss   => math.min(tableMs, bossWalkMs)
     case MonsterRank.Common => tableMs
-  /** 怪掉的东西只给归属者和他的队友捡的时间（毫秒；用户 11-25 在 #1158 定 1 分钟，原版默认 2 分钟），见 Ward */
-  val lootWardMs: Long = 60_000
-  /** 召唤骷髅没仗打、往主人身边赶时每格最多多少毫秒（用户 11-25 在 #1275 要跟得上跑步的主人：和玩家跑步 2 格 600 毫秒一样快），打怪追怪照原版公式 SpellRules.skeletonWalkMs */
-  val petCatchUpMs: Int = 300
-  /** 打死一只怪最多掉几件物品（金币不算；一叠可叠物算一件；#1241），多了按 DropRules.cap 留最稀有的 */
-  val maxDropsPerKill: Int = 10
-  /**
-   * 诱惑之光收服概率倍数，最高 100%（原版 3 级技能对低级怪约 5%）。
-   * 用户 11-23 在 #1163 要求提升（定 10 倍）；11-28 #1414 改成只看血量后，用户在 #1414 定概率再降一半，改 5 倍。
-   */
-  val tame: Int = 5
+  /** 怪掉的东西只给归属者和他的队友捡的时间（毫秒，表 rates.tsv），见 Ward */
+  def lootWardMs: Long = t.lootWardMs
+  /** 召唤骷髅没仗打、往主人身边赶时每格最多多少毫秒（表 rates.tsv），打怪追怪照原版公式 SpellRules.skeletonWalkMs */
+  def petCatchUpMs: Int = t.petCatchUpMs
+  /** 打死一只怪最多掉几件物品（金币不算；一叠可叠物算一件；表 rates.tsv），多了按 DropRules.cap 留最稀有的 */
+  def maxDropsPerKill: Int = t.maxDropsPerKill
+  /** 诱惑之光收服概率倍数，最高 100%（表 rates.tsv） */
+  def tame: Int = t.tame
   /** 战士的攻击、防御、魔防（上下限都乘，含装备加成，四舍五入）倍数（用户 11-24 在 #1176 定 1.5，11-25 在 #1285 提到 1.8） */
   val warriorBody: Double = 1.8
   /** 法师攻击魔法（火球、雷电、冰咆哮、火墙等）算出的伤害再乘的倍数，四舍五入；不动魔法面板和魔法盾（用户 11-25 在 #1285 定 1.3，11-27 在 #1372 提到 1.5） */
@@ -80,8 +80,8 @@ object Rates:
     attack = StatGrowth(basePermille = 650, scPermille = 12),
     guard = StatGrowth(basePermille = 850, scPermille = 6)
   )
-  /** 技能每级要的熟练度除以这个数（向上取整、至少 1；用户 11-24 在 #1179 定 ÷10，11-27 再除以 10 改 ÷100） */
-  val skillTrain: Int = 100
+  /** 技能每级要的熟练度除以这个数（向上取整、至少 1；表 rates.tsv） */
+  def skillTrain: Int = t.skillTrain
 
   /** 技能从 level（0..2）升到 level+1 实际要的熟练度：数据表数值 ÷ skillTrain。 */
   def trainNeed(d: SkillDef, level: Int): Int = math.max(1, (d.train(level) + skillTrain - 1) / skillTrain)

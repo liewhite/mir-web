@@ -7,6 +7,7 @@ import mir.server.{Account, LinkId}
 import mir.server.store.{Backups, Characters, Freezer, Frozen, StoredChar}
 import mir.social.{Directory, Letter, Seen, Social}
 import mir.server.admin.{AdminCmd, AdminReply}
+import mir.tuning.Tuning
 import mir.world.{Carried, CharacterData, Place, UidSource}
 
 import java.util.concurrent.{CompletableFuture, ConcurrentLinkedQueue, TimeUnit, TimeoutException}
@@ -228,6 +229,7 @@ final class GameServer(
     case LinkEvent.Opened(link) =>
       conns(link.id) = Conn(link, None, now)
       link.send(ServerMsg.loggedIn(link.account.name, release))
+      link.send(ServerMsg.Tables(Tuning.current.files))
     // 要刷新的页面断开：角色留在世界里等新页面顶替（enterGame），没回来就由掉线超时下线
     case LinkEvent.Closed(link) =>
       conns.get(link.id).filterNot(_.reloading).foreach(disconnect)
@@ -270,6 +272,18 @@ final class GameServer(
       AdminReply.Done(s"已$sent")
     case AdminCmd.Bosses() =>
       AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), clock()))
+    case AdminCmd.ReloadTables(dir) =>
+      TableFiles.load(java.nio.file.Paths.get(dir), catalog) match
+        case Left(errs) => AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")
+        case Right(t) =>
+          val before  = Tuning.current.files
+          val changed = (t.files.keySet ++ before.keySet).filter(f => t.files.get(f) != before.get(f)).toList.sorted
+          // 在游戏线程两步之间换：这一步之后算的伤害、掉落、刷新都用新表
+          Tuning.install(t)
+          conns.values.foreach(_.link.send(ServerMsg.Tables(t.files)))
+          val what = if changed.isEmpty then "和线上的一样，没有变化" else s"改了 ${changed.mkString("、")}"
+          System.err.println(s"数值表：换上 $dir（$what）")
+          AdminReply.Done(s"已换上数值表：$what；已发给 ${conns.size} 个连接")
 
   /** 全服公告：发给全部连接（含还在选人的）。 */
   private def broadcast(text: String): Unit = conns.values.foreach(_.link.send(ServerMsg.Announce(text)))

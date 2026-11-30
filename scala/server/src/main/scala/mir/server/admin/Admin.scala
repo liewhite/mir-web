@@ -12,6 +12,8 @@ enum AdminCmd:
   case Announce(text: String)
   /** 列出各 boss 刷怪点现在活着还是几点刷（#1277） */
   case Bosses()
+  /** 不重启换数值表（#1452）：读服务器上 dir 目录里的 *.tsv，整份校验过了才换上并发给全部连接，不过就照旧 */
+  case ReloadTables(dir: String)
 
 object AdminCmd:
   given JsonCodec[AdminCmd] = DeriveJsonCodec.gen

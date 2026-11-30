@@ -50,6 +50,35 @@ lazy val buildInfo = Def.settings(
   }.taskValue
 )
 
+// mir.tuning.Builtin.files：仓库 tables/*.tsv（本服数值表，#1452）的原文，编译进程序当默认值；线上可不重启换一份（deploy/jvm/tables.sh）。
+// 内容没变不重写，免得每次都重编
+lazy val builtinTables = Def.settings(
+  Compile / sourceGenerators += Def.task {
+    val dir   = (ThisBuild / baseDirectory).value.getParentFile / "tables"
+    val f     = (Compile / sourceManaged).value / "mir" / "tuning" / "Builtin.scala"
+    val files = (dir * "*.tsv").get.sortBy(_.getName)
+    def lit(s: String): String = s.flatMap {
+      case '"'  => "\\\""
+      case '\\' => "\\\\"
+      case '\n' => "\\n"
+      case '\r' => "\\r"
+      case '\t' => "\\t"
+      case c    => c.toString
+    }
+    val entries = files.map(t => s"""    "${lit(t.getName)}" -> "${lit(IO.read(t))}"""").mkString(",\n")
+    val text    = s"""package mir.tuning
+                     |
+                     |/** sbt 生成：仓库 tables/ 下各数值表的原文（文件名 → 内容） */
+                     |object Builtin:
+                     |  val files: Map[String, String] = Map(
+                     |$entries
+                     |  )
+                     |""".stripMargin
+    if (!f.exists || IO.read(f) != text) IO.write(f, text)
+    Seq(f)
+  }.taskValue // 每次编译都跑（和 buildInfo 一样），改了表就重新生成；一张表的原文要在 64KB 以内（JVM 字符串常量上限）
+)
+
 // 通讯格式指纹（mir.protocol.Release.wire）由 WireShape 宏在编译期展开协议类型算出，但增量编译只在 Release.scala 自己变了
 // 才重新展开宏：协议用到的类型在别的文件里改了（如 Owned.scala 的 CharSettings 加字段），指纹不变，旧页面就不会马上刷新（#1303）。
 // 所以每次编译前删掉 Release 的产物（.class/.tasty/.sjsir），增量编译见产物缺了就把它和这次的改动一起重编。只多编一个小文件。
@@ -74,6 +103,7 @@ lazy val shared = crossProject(JVMPlatform, JSPlatform)
   .settings(zioTest)
   .settings(libraryDependencies += "dev.zio" %%% "zio-json" % V.zioJson)
   .settings(buildInfo)
+  .settings(builtinTables)
   .settings(wireFresh)
   .jvmSettings(
     Test / fork := true,
