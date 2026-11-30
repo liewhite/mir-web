@@ -4,7 +4,7 @@ import mir.core.Millis
 import mir.data.Catalog
 import mir.server.admin.{AdminCmd, AdminReply, AdminSocket}
 import mir.server.auth.SessionTokens
-import mir.server.game.{GameServer, Headcount, Maps}
+import mir.server.game.{GameServer, Maps}
 import mir.server.http.{AssetVersion, BoardApi, HttpServer, WsCompression}
 import mir.server.store.*
 import mir.server.tools.{Migration, Smoke}
@@ -64,7 +64,7 @@ object Boot:
       maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, siege)
       game     = GameServer(catalog, maps, store.chars, store.uids, Some(Backups(store.db, cfg.backupDir)), clock,
                    idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social,
-                   headcount = Some(Headcount(() => store.accounts.count(), clock())), freezer = store.frozen,
+                   freezer = store.frozen,
                    release = mir.protocol.Release.of(json), siege = siege)
       stopGame <- ZIO.acquireRelease(ZIO.succeed(GameServer.run(game)))(stop => ZIO.attemptBlocking(stop()).orDie)
       _       <- AdminSocket.serve(cfg.adminSocket, game.adminAndWait)
