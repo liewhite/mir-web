@@ -59,3 +59,11 @@ object Lobby:
       val b = $[dom.HTMLButtonElement]("#reload")
       b.onclick = _ => dom.window.location.reload()
       b.classList.remove("hidden")
+
+  /** 页面刷不成新版、旧页面没法接着玩（#1486）：盖住游戏画面显示原因，「重新加载」按钮按 reload 刷新 */
+  def mustReload(text: String, reload: () => Unit): Unit =
+    $[dom.HTMLElement]("#loading").classList.remove("hidden")
+    status(text)
+    val b = $[dom.HTMLButtonElement]("#reload")
+    b.onclick = _ => reload()
+    b.classList.remove("hidden")

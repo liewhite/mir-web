@@ -13,8 +13,13 @@ enum Freshness:
   case Stale
   /** 通讯格式或游戏数据变了，旧页面会看错消息、点错东西：马上刷新（刷新前记下「为这一版刷新过」） */
   case Reload
-  /** 已经为这一版刷新过、还是对不上（浏览器缓存、刷新中途又部署了等）：不再刷，免得一直刷；提示玩家自己刷新 */
+  /** 已经为这一版刷新过、还是旧页面（浏览器缓存、刷新中途又部署了等），但通讯格式和游戏数据都一样：不再刷，免得一直刷；接着玩，提示玩家自己刷新 */
   case Stuck
+  /**
+   * 已经为这一版刷新过、还是旧页面，而通讯格式或游戏数据变了（#1486：微信电脑版刷新后拿到的仍是旧脚本）：
+   * 进去必然看错消息、反复断线重连，所以不进游戏也不选人，停在「请手动刷新」的画面。
+   */
+  case Stranded
 
 /** 页面旧了（Stale）之后等机会刷新（#1289）。 */
 enum PendingUpdate:
@@ -31,6 +36,6 @@ object Freshness:
    */
   def judge(mine: Release, server: Release, reloadedFor: Option[String]): Freshness =
     if server.commit == mine.commit then Current
-    else if reloadedFor.contains(server.commit) then Stuck
+    else if reloadedFor.contains(server.commit) then if mine.compatible(server) then Stuck else Stranded
     else if mine.compatible(server) then Stale
     else Reload

@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicLong}
  * - `assets/…`：素材，登录后才能取（登录画面本身要用的几个文件除外，见 `LoginScreenAssets`）。`assets/version.json` 回服务端开服时算的
  *   各目录的素材版本 `{"dirs":{"data":"…","img/hum":"…"}}`（不缓存）；其余素材地址带 `?v=` 且等于所在目录当前版本的长期缓存，
  *   否则每次拿 ETag 问（见 `AssetVersion`，#1391、#1420）。
- *   其余路径是客户端页面（WEB_DIR），不用登录。
+ *   其余路径是客户端页面（WEB_DIR），不用登录；首页里的脚本地址带上本构建的提交（见 `IndexPage`，#1486）。
  * - 都带 ETag（304），文本类大于 1KB 的 gzip。WebSocket 能协商 permessage-deflate 压缩（见 `WsCompression`）。
  */
 final class HttpServer(
@@ -79,7 +79,8 @@ final class HttpServer(
           StaticFiles.serve(req, assetsDir, rel, cache)
       case (Method.GET | Method.HEAD, _) =>
         val rel = if req.path.segments.isEmpty then Chunk("index.html") else req.path.segments
-        StaticFiles.serve(req, webDir, rel, "private, no-cache")
+        if rel == Chunk(IndexPage.File) then IndexPage.serve(req, webDir, mir.core.Build.commit)
+        else StaticFiles.serve(req, webDir, rel, "private, no-cache")
       case _ => ZIO.succeed(json(Status.MethodNotAllowed, """{"error":"method"}"""))
     result.catchAllCause { c =>
       ZIO.logErrorCause(s"$m $p 出错", c).as(json(Status.InternalServerError, """{"error":"internal"}"""))
@@ -228,6 +229,35 @@ object LoginScreenAssets:
     case List("img", lib, file) if Blocks.contains(lib) => file == "0.json" || Page.matches(file)
     case _                                              => false
 
+/**
+ * 游戏首页（#1486）：把 index.html 里的脚本地址 `js/main.js` 换成 `js/main.js?v=<本构建提交>`。换版后脚本地址就变，
+ * 不守 no-cache 的内置浏览器（微信电脑版）也拿不到旧脚本；页面自己为新版刷新时又给网址加了每次不同的参数（客户端 Main.reload），
+ * 首页本身也是新取的。首页仍是 private, no-cache，ETag 带上提交（换版即变）。
+ */
+object IndexPage:
+  val File = "index.html"
+  private val Script = "src=\"js/main.js\""
+
+  def render(html: String, commit: String): String = html.replace(Script, s"src=\"js/main.js?v=$commit\"")
+
+  def serve(req: Request, webDir: Path, commit: String): Task[Response] =
+    val file = webDir.resolve(File)
+    ZIO.attemptBlocking(Option.when(Files.isRegularFile(file))((Files.readString(file), Files.getLastModifiedTime(file).toMillis))).map {
+      case None => StaticFiles.notFound
+      case Some((html, mtime)) =>
+        val etag = s"\"$commit-${java.lang.Long.toString(mtime, 36)}\""
+        val base = Response(status = Status.Ok)
+          .addHeader("content-type", "text/html; charset=utf-8")
+          .addHeader("etag", etag)
+          .addHeader("cache-control", "private, no-cache")
+          .addHeader("x-content-type-options", "nosniff")
+        if req.rawHeader("if-none-match").contains(etag) then base.status(Status.NotModified)
+        else
+          val bytes = render(html, commit).getBytes(java.nio.charset.StandardCharsets.UTF_8)
+          val r     = base.addHeader("content-length", bytes.length.toString)
+          if req.method == Method.HEAD then r else r.copy(body = Body.fromArray(bytes))
+    }
+
 /** 静态文件：ETag、304、gzip、缓存头。 */
 object StaticFiles:
   private val types = Map(
@@ -266,5 +296,5 @@ object StaticFiles:
               if head then r else r.copy(body = Body.fromStreamChunked(ZStream.fromPath(file)))
       }
 
-  private val notFound =
+  val notFound =
     Response(status = Status.NotFound, body = Body.fromString("""{"error":"not found"}""")).addHeader("content-type", "application/json")
