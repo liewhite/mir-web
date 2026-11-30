@@ -369,7 +369,8 @@ object SkillInfo:
       case Skill.FireSword =>
         List(
           say(s"放后下一刀砍敌人时威力 ×${SwordRules.firePower(100, l) / 100.0}"),
-          say(s"你是 ${melee(SwordRules.firePower(_, l))}，再减防御")
+          say(s"你是 ${melee(SwordRules.firePower(_, l))}，再减防御"),
+          say("这一刀必中，不看准确和对方敏捷")
         )
       case Skill.Rush =>
         def push(below: Int) = chance(r => SpellRules.rushPushes(L, L - below, l)(using r))

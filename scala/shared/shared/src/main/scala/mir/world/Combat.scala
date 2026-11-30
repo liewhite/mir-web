@@ -100,9 +100,12 @@ object Combat:
         case _          => false
       } >= SwordRules.SmartWideHitMin
 
-  /** 一刀：判命中，扣防御（刺杀隔一格的那下不扣）。 */
-  private def physicalHit(w: World, p: Player, t: Actor, power: Int, ignoreArmor: Boolean): Unit =
-    w.vitals.strike(Some(p), t, Blow(if ignoreArmor then Defence.Pierce else Defence.Armor, power, accuracy = Some(p.stats.hit))): Unit
+  /**
+   * 一刀：扣防御（刺杀隔一格的那下不扣）。aim 是判命中用的准确，None 必中
+   * （本服改：烈火那一刀必中，用户 11-30 #1473；原版烈火照样判准确/敏捷）。
+   */
+  private def physicalHit(w: World, p: Player, t: Actor, power: Int, ignoreArmor: Boolean, aim: Option[Int]): Unit =
+    w.vitals.strike(Some(p), t, Blow(if ignoreArmor then Defence.Pierce else Defence.Armor, power, accuracy = aim)): Unit
 
   private def resolveHit(w: World, p: Player, dir: Dir, style: HitStyle, target: Option[Actor]): Unit =
     given rng: Rng = w.rngOf
@@ -117,19 +120,20 @@ object Combat:
         if target.isDefined then train(w, p, Skill.FireSword.id, 1)
       case HitStyle.Wide => w.vitals.spendMp(p, SwordRules.WideHitMp)
       case _             => ()
-    target.foreach(physicalHit(w, p, _, power, ignoreArmor = false))
+    val aim = Some(p.stats.hit)
+    target.foreach(physicalHit(w, p, _, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)))
     if style == HitStyle.Long then
       // 刺杀：隔一格的目标威力按等级打折、不扣防御（SkillAttackDamage + AttackDirect）
       val lp = SwordRules.longPower(power, p.skillLevel(Skill.LongHit))
       w.occupants(p.cell.step(dir, 2)).filter(w.harms(p, _)).foreach { t2 =>
-        if lp > 0 then physicalHit(w, p, t2, lp, ignoreArmor = true)
+        if lp > 0 then physicalHit(w, p, t2, lp, ignoreArmor = true, aim)
         train(w, p, Skill.LongHit.id, 1)
       }
     if style == HitStyle.Wide then
       // 半月：身边一圈（除了正前方）都打到
       val pw = SwordRules.widePower(power, p.skillLevel(Skill.WideHit))
       List(1, 2, 6, 7, 3, 5, 4).foreach { k =>
-        w.occupants(p.cell.step(dir.turn(k))).filter(w.harms(p, _)).foreach(physicalHit(w, p, _, pw, ignoreArmor = false))
+        w.occupants(p.cell.step(dir.turn(k))).filter(w.harms(p, _)).foreach(physicalHit(w, p, _, pw, ignoreArmor = false, aim))
       }
       train(w, p, Skill.WideHit.id, 1)
     // 练剑术、攻杀计数（PlayObject.Attack.cs:360、943）
