@@ -41,15 +41,19 @@ object LuckSpec extends ZIOSpecDefault:
         maxOf(r => SpellRules.mcDamage(fire, 3, mc, 0)(using r)) >= SpellRules.mcDamage(fire, 3, mc, 9)(using Rng.lowest)
       )
     },
-    test("祝福油机会：0→1 必成，1→3 是 1/2，3→7 是 1/(5×max(1,k))，7 封顶") {
+    test("祝福油机会：0→1 必成，1→3 是 1/2，3→4 是 1/(5×max(1,k))、往上每级再多 2.5×k，9 封顶（#1472）") {
       val k = BlessOil.steps(item("裁决之杖"))
+      def oneIn(luck: Int, k: Int) = BlessOil.odds(luck, k).map(_.oneIn)
       assertTrue(
-        BlessOil.odds(0, 6).contains(1),
-        BlessOil.odds(1, 0).contains(2),
-        BlessOil.odds(2, 6).contains(2),
-        BlessOil.odds(3, 0).contains(5),
-        BlessOil.odds(6, 6).contains(30),
-        BlessOil.odds(7, 0).isEmpty,
+        oneIn(0, 6).contains(1.0),
+        oneIn(1, 0).contains(2.0),
+        oneIn(2, 6).contains(2.0),
+        oneIn(3, 0).contains(5.0),
+        oneIn(4, 1).contains(7.5),
+        oneIn(6, 6).contains(75.0),
+        oneIn(8, 0).contains(17.5),
+        oneIn(8, 2).contains(35.0),
+        BlessOil.odds(9, 0).isEmpty,
         k == math.abs(item("裁决之杖").dc.hi - item("裁决之杖").dc.lo) / 5
       )
     },
@@ -66,7 +70,9 @@ object LuckSpec extends ZIOSpecDefault:
         use(Some(ItemBonus.Weapon(luck = 3)), 0) == cursed(ItemBonus.Weapon(luck = 2)),     // 被诅咒先扣幸运
         use(None, 0) == cursed(ItemBonus.Weapon(curse = 1)),
         use(Some(ItemBonus.Weapon(curse = 10)), 0) == cursed(ItemBonus.Weapon(curse = 10)),
-        use(Some(ItemBonus.Weapon(luck = 7)), 1) == BlessOil.Outcome.NoEffect,
+        use(Some(ItemBonus.Weapon(luck = 8)), 1, 1) == blessed(ItemBonus.Weapon(luck = 9)), // 8→9 是 17.5×k 次里中 1 次（掷 2 次的数，0、1 算中）
+        use(Some(ItemBonus.Weapon(luck = 8)), 1, 2) == BlessOil.Outcome.NoEffect,
+        use(Some(ItemBonus.Weapon(luck = 9)), 1) == BlessOil.Outcome.NoEffect,
         use(Some(ItemBonus.Weapon(luck = 1)), 0) == BlessOil.Outcome.Cursed(sword(None))  // 扣光了不留空附加
       )
     },
