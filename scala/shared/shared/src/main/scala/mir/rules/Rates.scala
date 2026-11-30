@@ -37,20 +37,7 @@ object Rates:
   def tame: Int = t.tame
   /** 职业加成（攻防魔防、攻击技能、白送攻速档；表 jobs.tsv，数值和谁哪天定的写在表里） */
   def jobBonus(job: Job): mir.tuning.JobBonus = mir.tuning.Tuning.current.jobs(job)
-  /**
-   * 神兽（两种形态）的成长（用户 11-25 在 #1285 要削弱初始攻防魔防和成长）：技能每级 +30%（骷髅 35%），
-   * 道术上限每点加血 +1.6%（骷髅 1.8%）。
-   * - 攻击：数据表打 85 折、每点道术 +1.2%（#1285；11-26 #1245 从 1.6% 降到 1.2%）；
-   *   11-26 #1334 用户定「数量不变，攻击、防御魔防都砍一点，仍随道术涨」：底数改打 65 折。
-   * - 防御、魔防：打 85 折；每点道术 +1.2% → +0.6%（#1334，同上）。赤月档道士的大神兽防 49 → 40，
-   *   光芒套的宝宝在祖玛仍几乎不掉血，打赤月、魔龙的怪会掉血。
-   */
-  val shinsuGrowth: SummonGrowth = SummonGrowth(
-    levelPermille = 300,
-    hp = StatGrowth(basePermille = 1000, scPermille = 16),
-    attack = StatGrowth(basePermille = 650, scPermille = 12),
-    guard = StatGrowth(basePermille = 850, scPermille = 6)
-  )
+  // 召唤宝宝的成长（骷髅、神兽、白虎各一份）在表 pets.tsv，见 SpellRules.growthOf
   /** 技能每级要的熟练度除以这个数（向上取整、至少 1；表 rates.tsv） */
   def skillTrain: Int = t.skillTrain
 

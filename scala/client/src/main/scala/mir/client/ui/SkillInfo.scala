@@ -4,8 +4,8 @@ import mir.core.{MonsterName, SkillId}
 import mir.data.{Catalog, SkillDef}
 import mir.model.{LearnedSkill, PoisonKind}
 import mir.protocol.SelfStats
-import mir.rules.{Odds, Rates, Rng, Skill, SkillUse, SpellRules, StatGrowth, SummonGrowth, SwordRules}
-import mir.tuning.{Tuning, Versus}
+import mir.rules.{Odds, Rates, Rng, Skill, SkillUse, SpellRules, SwordRules}
+import mir.tuning.{StatGrowth, SummonGrowth, Tuning, Versus}
 
 import scala.collection.mutable
 
@@ -187,7 +187,7 @@ object SkillInfo:
       case Skill.FireWall => Some(l => s"每跳 ${mcDmg(l)}，烧 ${span(r => SpellRules.fireWallSecs(d, l, mc)(using r))} 秒")
       case Skill.Repel  => Some(l => s"推开低 1 级的 ${repelOdds(l, 1)}")
       case Skill.SpaceMove => Some(l => s"成功 ${chance(r => SpellRules.spaceMoveWorks(l)(using r))}")
-      case Skill.MagicShield => Some(l => s"挡 ${pct(SpellRules.shieldAbsorb(l))}，共 ${SpellRules.shieldCap(l)} 点，${span(r => SpellRules.shieldSecs(d, l, mc)(using r))} 秒")
+      case Skill.MagicShield => Some(l => s"挡 ${SpellRules.shield(l).absorbPct}%，共 ${SpellRules.shield(l).cap} 点，${span(r => SpellRules.shieldSecs(d, l, mc)(using r))} 秒")
       case Skill.Tame => Some(l => s"收服 ${tamePct(l, "收服")}")
       case Skill.Healing | Skill.GroupHealing => Some(l => s"回血共 ${heal(l)}")
       case Skill.SoulFireBall => Some(l => s"威力 ${scDmg(l)}${vsBrief(scVs(l))}")
@@ -248,8 +248,8 @@ object SkillInfo:
       case Skill.MagicShield =>
         List(
           say(s"持续 ${span(r => SpellRules.shieldSecs(d, l, mc)(using r))} 秒"),
-          say(s"期间挨打的伤害少 ${pct(SpellRules.shieldAbsorb(l))}"),
-          say(s"一共能挡掉 ${SpellRules.shieldCap(l)} 点伤害，挡满盾就破"),
+          say(s"期间挨打的伤害少 ${SpellRules.shield(l).absorbPct}%"),
+          say(s"一共能挡掉 ${SpellRules.shield(l).cap} 点伤害，挡满盾就破"),
           note("每下至少掉 1 点")
         )
       case Skill.Tame =>
@@ -314,7 +314,7 @@ object SkillInfo:
             List(
               say(s"你 ${SpellRules.WhiteTigerLevel} 级以上，召出的是$tiger"),
               say(s"　贴身咬，物理伤害按防御减，每 ${SpellRules.shinsuHitMs(l) / 1000.0} 秒一口"),
-              note(s"　数值和成长同大神兽；和以前召的骷髅共用 ${SpellRules.SummonsEach} 只的名额")
+              note(s"　基础数值同大神兽；和以前召的骷髅共用 ${SpellRules.SummonsEach} 只的名额")
             )
           else List(note(s"${SpellRules.WhiteTigerLevel} 级起召出的是$tiger（数值同大神兽）"))
         summonHead ++ about ++ petBody(pet.value, l) ++ petRule(SpellRules.growthOf(pet))

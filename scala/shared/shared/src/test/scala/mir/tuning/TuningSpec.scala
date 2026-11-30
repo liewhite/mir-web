@@ -2,8 +2,8 @@ package mir.tuning
 
 import mir.data.Catalog
 import mir.core.MonsterName
-import mir.model.MonsterRank
-import mir.rules.{Rates, Respawn}
+import mir.model.{MonsterRank, PetBreed}
+import mir.rules.{Rates, Respawn, SpellRules}
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -37,7 +37,52 @@ object TuningSpec extends ZIOSpecDefault:
     // 迁移时确认和原来的代码常量一样（行为零变化）；以后改表里的数，这里跟着改，算一次确认
     test("全局倍率是表里写的那些") {
       assertTrue(
-        Tables.builtin.rates == GlobalRates(exp = 100, drop = 20, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300, highEquipLevel = 20)
+        Tables.builtin.rates == GlobalRates(
+          exp = 100, drop = 20, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300, highEquipLevel = 20,
+          tamedMax = 6, summonsEach = 2, tameMaxHp = 2000, whiteTigerLevel = 48
+        )
+      )
+    },
+    test("宝宝成长：和迁移前的 SpellRules.StandardGrowth（骷髅）、Rates.shinsuGrowth（神兽、白虎）一样") {
+      val t        = Tables.builtin.pets
+      val skeleton = SummonGrowth(350, StatGrowth(1000, 18), StatGrowth(1000, 18), StatGrowth(1000, 18))
+      val shinsu   = SummonGrowth(300, StatGrowth(1000, 16), StatGrowth(650, 12), StatGrowth(850, 6))
+      assertTrue(
+        t(PetBreed.Skeleton) == skeleton,
+        t(PetBreed.Shinsu) == shinsu,
+        t(PetBreed.WhiteTiger) == shinsu
+      )
+    },
+    test("魔法盾：和迁移前一样 0–3 级挡 40/50/60/70%、上限 200/400/600/800；表外的等级按 0 级；挡伤算法和迁移前逐点一致") {
+      val t = Tables.builtin.shield
+      // 迁移前的算法（小数比例 + math.round）
+      def old(level: Int, so: Int, in: Int): SpellRules.ShieldHit =
+        val absorb = Vector(0.4, 0.5, 0.6, 0.7).lift(level).getOrElse(0.4)
+        val cap    = Vector(200, 400, 600, 800).lift(level).getOrElse(200)
+        val would  = in - math.max(1, math.round(in * (1 - absorb)).toInt)
+        val block  = math.max(0, math.min(would, cap - so))
+        SpellRules.ShieldHit(in - block, so + block, so + block >= cap)
+      val cases = for l <- -1 to 4; so <- List(0, 150, 399, 790); in <- 0 to 1200 yield (l, so, in)
+      assertTrue(
+        t.levels == Vector(ShieldLevel(40, 200), ShieldLevel(50, 400), ShieldLevel(60, 600), ShieldLevel(70, 800)),
+        t(7) == ShieldLevel(40, 200), t(-1) == ShieldLevel(40, 200),
+        cases.forall((l, so, in) => SpellRules.shieldHit(l, so, in) == old(l, so, in))
+      )
+    },
+    test("宝宝成长表、魔法盾表：缺行、重复、不认识、超范围、两位小数、列名不对都不要") {
+      def pets(edit: String => String)   = errs(good.updated(PetTable.File, edit(good(PetTable.File))))
+      def shield(edit: String => String) = errs(good.updated(ShieldTable.File, edit(good(ShieldTable.File))))
+      def drop(prefix: String)(t: String) = t.split("\n").filterNot(_.startsWith(prefix)).mkString("\n")
+      assertTrue(
+        pets(drop("白虎\t")).exists(_.contains("缺宝宝 白虎")),
+        pets(_ + "骷髅\t35\t100\t1.8\t100\t1.8\t100\t1.8\t\n").exists(_.contains("宝宝 骷髅 写了 2 行")),
+        pets(_ + "猫\t35\t100\t1.8\t100\t1.8\t100\t1.8\t\n").exists(_.contains("不认识的宝宝「猫」")),
+        pets(t => drop("骷髅\t")(t) + "\n骷髅\t35\t100\t1.85\t5\t1.8\t100\t\t\n").count(e => e.contains("一位小数") || e.contains("超出") || e.contains("不是数")) == 3,
+        pets(_.replace("\t血底数%\t", "\t血底数\t")).exists(_.contains("列名要是")),
+        shield(drop("3\t")).exists(_.contains("缺技能等级 3")),
+        shield(_ + "1\t50\t400\t\n").exists(_.contains("技能等级 1 写了 2 行")),
+        shield(_ + "4\t80\t1000\t\n").exists(_.contains("要是 0～3")),
+        shield(t => drop("2\t")(t) + "\n2\t150\t0\t\n").count(_.contains("超出允许范围")) == 2
       )
     },
     test("技能伤害比例：雷电术、疾光电影打不死 150%，地狱雷光不死 100%、其余 10%，没写的 100%") {

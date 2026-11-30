@@ -355,6 +355,7 @@ final class Vitals(w: World):
   /**
    * 召唤的宝宝跟着主人现在的召唤技能等级和道术上限变（用户 11-28 #1406 定，涨跌都跟）：加成变了就按当前形态重算身板、
    * 走路出手节奏，血按比例保留；没变不动。诱惑来的（summoning = None）不管。属性重算（recalc）和宝宝跟主人进图时调。
+   * 加成没变但成长表（pets.tsv）换了时身板也会不同：换表后 World.retune 走 recalc 到这里，按新表重算。
    */
   private[world] def refreshSummons(p: Player): Unit =
     p.pets.flatMap(w.actor).foreach {
@@ -362,11 +363,11 @@ final class Vitals(w: World):
         for
           was   <- m.summoning
           breed <- SpellRules.breedOf(m.defn.name)
-          now    = Summoning(p.skill(breed.skill.id).fold(was.level)(_.level), p.stats.sc.hi)
-          if now != was
+          now    = Summoning(p.skill(SpellRules.skillOf(breed).id).fold(was.level)(_.level), p.stats.sc.hi)
+          body   = now.body(m.defn)
+          if now != was || body != m.body
         do
           val ratio = m.hp.toDouble / math.max(1, m.maxHp)
-          val body  = now.body(m.defn)
           m.summoning = Some(now)
           m.petLevel = now.level
           MonsterAi.petPace(m)

@@ -2,8 +2,8 @@ package mir.rules
 
 import mir.core.MonsterName
 import mir.data.{MonsterDef, SkillDef, Span}
-import mir.model.PoisonKind
-import mir.tuning.{Tuning, Versus}
+import mir.model.{PetBreed, PoisonKind}
+import mir.tuning.{ShieldLevel, SummonGrowth, Tuning, Versus}
 
 /** 一次下的毒：持续秒数和强度（绿毒是每跳掉的血，红毒是挨打加深的百分比）。 */
 final case class PoisonDose(secs: Int, power: Int)
@@ -23,46 +23,6 @@ object PetBody:
  */
 final case class Summoning(level: Int, scMax: Int):
   def body(d: MonsterDef): PetBody = SpellRules.summonedBody(d, level, scMax)
-
-/**
- * 宝宝一项属性（血、攻击、防御魔防）的成长（千分数，免得算出 1.5400000001 这种尾数）：
- * basePermille 数据表底数打几折，scPermille 每点主人道术上限加多少（不封顶）。
- */
-final case class StatGrowth(basePermille: Int, scPermille: Int):
-  def base: Double                = basePermille / 1000.0
-  def scBoost(scMax: Int): Double = (1000 + math.max(scMax, 0) * scPermille) / 1000.0
-  /** 技能说明用：每点道术加的百分数（「1.8」） */
-  def scPctText: String = StatGrowth.pct(scPermille)
-  /** 技能说明用：底数折扣（「0.85」），不打折为 None */
-  def baseText: Option[String] = Option.when(basePermille != 1000)(StatGrowth.ratio(basePermille))
-
-object StatGrowth:
-  private def plain(d: BigDecimal): String = d.bigDecimal.stripTrailingZeros.toPlainString
-  def pct(permille: Int): String   = plain(BigDecimal(permille) / 10)
-  def ratio(permille: Int): String = plain(BigDecimal(permille) / 1000)
-
-/**
- * 召唤出来的宝宝品种：slot 占哪个召唤技能的名额，growth 按哪份成长算；走路出手节奏见 MonsterAi.petPace。
- * 白虎（#1336）占骷髅的名额，成长和节奏同神兽。
- */
-enum PetBreed:
-  case Skeleton, Shinsu, WhiteTiger
-  def slot: MonsterName = this match
-    case Skeleton | WhiteTiger => SpellRules.SkeletonPet
-    case Shinsu                => SpellRules.ShinsuPet
-  /** 召出它的技能（宝宝加成按主人这个技能现在的等级算，#1406） */
-  def skill: Skill = this match
-    case Skeleton | WhiteTiger => Skill.SummonSkeleton
-    case Shinsu                => Skill.SummonShinsu
-  def growth: SummonGrowth = this match
-    case Skeleton             => SpellRules.StandardGrowth
-    case Shinsu | WhiteTiger  => Rates.shinsuGrowth
-
-/**
- * 召唤宝宝的成长：levelPermille 每级技能加血、攻多少；血、攻击、防御魔防（guard）各一份底数折扣和道术加成。
- */
-final case class SummonGrowth(levelPermille: Int, hp: StatGrowth, attack: StatGrowth, guard: StatGrowth):
-  def levelBoost(level: Int): Double = (1000 + level * levelPermille) / 1000.0
 
 /**
  * 技能的数值公式：威力、持续秒数、成功率、范围。出处 ref/Mir176 MagicManager.cs（配置取 GameSvrConf 默认值），
@@ -93,19 +53,19 @@ object SpellRules:
   /** 群体治疗术、集体隐身术、困魔咒：目标周围几格 */
   val GroupRadius = 1
   /**
-   * 诱惑之光收服的宝宝最多几只（原版 MagTammingCount 5 只；用户 11-27 在 #1383 取消上限，11-29 在 #1431 改定 6 只）。
-   * 只算诱惑来的，召唤的（isSummoned）不占名额；已经收了更多的不收走，只是不满上限前不能再诱惑。
-   * 能收哪些怪见 TameMaxHp（原版的 50 级上限 MagTammingLevel 用户 11-28 在 #1414 去掉）。
+   * 诱惑之光收服的宝宝最多几只（数值表 rates.tsv 的 tamedMax，谁哪天定的写在表里）。
+   * 只算诱惑来的，召唤的（isSummoned）不占名额；上线时多出来的去掉（Character），不满上限前不能再诱惑。
+   * 能收哪些怪见 TameMaxHp。
    */
-  val TamedMax = 6
+  def TamedMax: Int = Tuning.current.rates.tamedMax
   /** 已有 tamed 只诱惑来的宝宝时，诱惑之光为什么一定放不了（放之前提示，不扣蓝）；None 表示还有名额。 */
   def tameCapBlocker(tamed: Int): Option[String] =
     Option.when(tamed >= TamedMax)(s"诱惑来的宝宝最多 $TamedMax 只")
   /**
-   * 召唤骷髅、召唤神兽召出的宝宝，同种各最多几只（原版 1 只；用户 11-24 在 #1176 定 3 只，11-27 在 #1374 改成 2 只，骷髅 2 + 神兽 2 一共 4 只）。
+   * 召唤骷髅、召唤神兽召出的宝宝，同种各最多几只（数值表 rates.tsv 的 summonsEach）。
    * 已经召出更多的不收走，只是不满上限前不能再召。
    */
-  val SummonsEach     = 2
+  def SummonsEach: Int = Tuning.current.rates.summonsEach
   val SkeletonPet     = MonsterName("变异骷髅")
   val ShinsuPet       = MonsterName("神兽")
   /** 神兽有仗打时变成的大神兽（原版 g_Config.sDragon1），没仗打 60 秒变回 ShinsuPet */
@@ -113,12 +73,12 @@ object SpellRules:
   /** 大神兽连续多久没仗打变回小神兽（TElfWarriorMonster.Run 6 * 10 * 1000） */
   val ShinsuCalmMs    = 60_000
   /**
-   * 白虎：道士 WhiteTigerLevel 级起「召唤骷髅」召出的是它，占骷髅的名额（用户 11-26 在 #1336 定）。
-   * 原版没有召唤白虎，外观是 1.80 客户端 Mon23 的白虎（Appr 222），贴身物理攻击；
-   * 数值和大神兽一样：数据表行由素材管线照 ShinsuWarrior 抄（tools/data/baihu.json 的 StatsFrom），成长、走路出手间隔同神兽。
+   * 白虎：道士 WhiteTigerLevel 级（数值表 rates.tsv 的 whiteTigerLevel）起「召唤骷髅」召出的是它，占骷髅的名额（用户 11-26 在 #1336 定）。
+   * 原版没有召唤白虎，外观是 1.80 客户端 Mon23 的白虎（Appr 222），贴身物理攻击；数据表行由素材管线照 ShinsuWarrior 抄
+   * （tools/data/baihu.json 的 StatsFrom），走路出手间隔同神兽；成长在宝宝成长表 pets.tsv 单写一行（现在同神兽）。
    */
   val WhiteTigerPet   = MonsterName("白虎")
-  val WhiteTigerLevel = 48
+  def WhiteTigerLevel: Int = Tuning.current.rates.whiteTigerLevel
   /** 「召唤骷髅」这次召出哪种宝宝：按道士等级 */
   def skeletonSkillPet(casterLevel: Int): MonsterName =
     if casterLevel >= WhiteTigerLevel then WhiteTigerPet else SkeletonPet
@@ -128,8 +88,16 @@ object SpellRules:
     else if pet == ShinsuPet || pet == ShinsuWarrior then Some(PetBreed.Shinsu)
     else if pet == WhiteTigerPet then Some(PetBreed.WhiteTiger)
     else None
+  /** 这个品种占哪个召唤技能的名额（白虎占骷髅的） */
+  def slotOf(b: PetBreed): MonsterName = b match
+    case PetBreed.Skeleton | PetBreed.WhiteTiger => SkeletonPet
+    case PetBreed.Shinsu                         => ShinsuPet
+  /** 召出这个品种的技能（宝宝加成按主人这个技能现在的等级算，#1406） */
+  def skillOf(b: PetBreed): Skill = b match
+    case PetBreed.Skeleton | PetBreed.WhiteTiger => Skill.SummonSkeleton
+    case PetBreed.Shinsu                         => Skill.SummonShinsu
   /** 召唤出来的宝宝占哪个召唤技能的名额（同种计数用；大神兽算神兽，白虎算骷髅），不是召唤的为 None */
-  def summonedAs(pet: MonsterName): Option[MonsterName] = breedOf(pet).map(_.slot)
+  def summonedAs(pet: MonsterName): Option[MonsterName] = breedOf(pet).map(slotOf)
   /** 是不是召唤出来的宝宝（不占诱惑之光的名额） */
   def isSummoned(pet: MonsterName): Boolean = summonedAs(pet).isDefined
   /** 圣言术：怪物等级上限（MagTurnUndeadLevel） */
@@ -279,12 +247,11 @@ object SpellRules:
   // ---------------- 诱惑之光 ----------------
 
   /**
-   * 诱惑之光能收的怪最大血量上限（含）。
-   * 原版按等级挡（MagTammingLevel 50 级、不超过施法者 2 级、不死系不行），用户 11-28 在 #1414 改定：只看血量，
-   * 最大血量 1500 及以下都能诱惑（不死系也行），不看怪物和施法者等级；boss 和练功师、宝箱、稻草人类仍不行。
-   * 11-28 用户在 #1416 把上限放宽到 2000（为了鹰卫；连带放开血巨人、虹魔蝎卫和圣域普通怪），boss 仍不能诱惑。
+   * 诱惑之光能收的怪最大血量上限（含；数值表 rates.tsv 的 tameMaxHp）。
+   * 原版按等级挡（MagTammingLevel 50 级、不超过施法者 2 级、不死系不行），用户 11-28 在 #1414 改定：只看血量（不死系也行），
+   * 不看怪物和施法者等级；boss 和练功师、宝箱、稻草人类仍不行。
    */
-  val TameMaxHp = 2000
+  def TameMaxHp: Int = Tuning.current.rates.tameMaxHp
 
   /** 练功师、宝箱、稻草人类：摆设性质的怪，诱惑之光不收（用户 11-28 在 #1414 定）。按名字认，数据表的 Race 和别的怪共用。 */
   def isTameFixture(name: MonsterName): Boolean =
@@ -381,39 +348,29 @@ object SpellRules:
     else TameOutcome.NoEffect
 
   /**
-   * 魔法盾挡掉的伤害比例：技能 0–3 级 40%/50%/60%/70%（挨打至少还掉 1 点）。
-   * 本服原定 30%/40%/50%/60%，用户 11-27 在 #1372 定每级 +10%。
+   * 魔法盾某技能等级的数值：挡掉的伤害百分比（挨打至少还掉 1 点）、一个盾最多挡多少点（挡满就破，原版没有上限）。
+   * 数值表 tables/magic-shield.tsv，谁哪天定的写在表里。
    */
-  def shieldAbsorb(level: Int): Double = Vector(0.4, 0.5, 0.6, 0.7).lift(level).getOrElse(0.4)
-
-  /** 一个魔法盾最多挡掉多少伤害，挡满就破：技能 0–3 级 200/400/600/800（原版没有上限，用户 11-27 在 #1373 定）。 */
-  def shieldCap(level: Int): Int = Vector(200, 400, 600, 800).lift(level).getOrElse(200)
+  def shield(level: Int): ShieldLevel = Tuning.current.shield(level)
 
   /** 开着魔法盾挨一下：taken 实际掉的血，absorbed 这个盾累计挡掉的，broken 这下之后盾破了。 */
   final case class ShieldHit(taken: Int, absorbed: Int, broken: Boolean)
 
-  /** 挡掉 shieldAbsorb 的比例（至少还掉 1 点），但不超过盾剩下的量；挡满 shieldCap 就破。 */
+  /** 挡掉表里的比例（还掉的部分四舍五入、至少 1 点），但不超过盾剩下的量；挡满上限就破。 */
   def shieldHit(level: Int, absorbedSoFar: Int, incoming: Int): ShieldHit =
-    val cap   = shieldCap(level)
-    val would = incoming - math.max(1, math.round(incoming * (1 - shieldAbsorb(level))).toInt)
+    val s     = shield(level)
+    val cap   = s.cap
+    val would = incoming - math.max(1, mir.tuning.Percent.of(incoming, 100 - s.absorbPct))
     val block = math.max(0, math.min(would, cap - absorbedSoFar))
     val total = absorbedSoFar + block
     ShieldHit(incoming - block, total, total >= cap)
 
-  /**
-   * 召唤骷髅（原版每级 +35%）；道术加成是本服加的（#1209），#1258 用户 11-25 定每点道术上限 +1.8%、不封顶。
-   * 血、攻击、防御魔防都不打折、每点 +1.8%（#1334 削神兽时用户 11-26 定「骷髅不要削弱」）。神兽另有一份（Rates.shinsuGrowth）。
-   */
-  val StandardGrowth = SummonGrowth(
-    levelPermille = 350,
-    hp = StatGrowth(basePermille = 1000, scPermille = 18),
-    attack = StatGrowth(basePermille = 1000, scPermille = 18),
-    guard = StatGrowth(basePermille = 1000, scPermille = 18)
-  )
+  /** 这个品种的成长（宝宝成长表 tables/pets.tsv，数值和谁哪天定的写在表里） */
+  def growthOf(b: PetBreed): SummonGrowth = Tuning.current.pets(b)
 
-  /** 召唤出来的这种宝宝按哪份成长算（神兽两种形态、白虎同一份）。 */
+  /** 召唤出来的这种宝宝按哪份成长算（神兽两种形态同一份；不是召唤的按骷髅）。 */
   def growthOf(pet: MonsterName): SummonGrowth =
-    breedOf(pet).fold(StandardGrowth)(_.growth)
+    growthOf(breedOf(pet).getOrElse(PetBreed.Skeleton))
 
   /**
    * 召唤出来的宝宝：血、攻击、防御魔防各按自己那份成长 × 底数折扣 × 道术加成；技能等级加成只乘血量和攻击。
