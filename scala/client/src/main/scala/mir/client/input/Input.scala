@@ -21,7 +21,8 @@ trait Overlay:
   def pointerDown(p: Pt, pointer: Double, button: Int): Press
   def pointerMove(p: Pt, pointer: Double): Unit
   def pointerUp(p: Pt, pointer: Double): Unit
-  def key(k: String): Boolean
+  /** held：按住不放时浏览器自动连发的那些（KeyboardEvent.repeat），只该算一次的操作（用快捷栏、开窗口）要忽略它 */
+  def key(k: String, held: Boolean): Boolean
   /** 滚轮（deltaPx 是往下滚的 CSS 像素，向上为负）：界面接了返回 true（如翻聊天栏 #1364） */
   def wheel(p: Pt, deltaPx: Double): Boolean
   /** 这一点盖着界面（窗口、底栏、按钮）：鼠标在上面时不算指着地图上的东西 */
@@ -216,7 +217,7 @@ final class Input(
     (e: dom.KeyboardEvent) =>
       if !Input.realKey(e) then ()
       else if e.key == "Shift" then follow(keys.shift(true))
-      else if overlay.key(Input.keyName(e)) then e.preventDefault()
+      else if overlay.key(Input.keyName(e), e.repeat) then e.preventDefault()
       else if client.map.isDefined then
         (Input.fKey(e.key), MoveKey.of(e.code).filter(_ => plain(e))) match
           case (Some(n), _) =>

@@ -521,17 +521,21 @@ final class ClassicUi(
         }
 
   /** 键盘：接了返回 true。在聊天框里打字时不管。 */
-  def key(k: String): Boolean = screen match
-    case Screen.Game if !chatBox.isOpen => gameKey(k)
+  def key(k: String, held: Boolean): Boolean = screen match
+    case Screen.Game if !chatBox.isOpen => gameKey(k, held)
     case Screen.Select(s)               => s.key(k)
     case _                              => false
 
-  private def gameKey(k: String): Boolean =
+  /**
+   * 翻聊天栏按住能连着翻；界面操作按一下只做一次，按住不放的自动连发吞掉不做（#1470：按住快捷栏数字键
+   * 会每秒连用二三十次，一叠祝福油一下子用光；原版客户端 EatItem 也是等上一件用完的回话才发下一件）。
+   */
+  private def gameKey(k: String, held: Boolean): Boolean =
     ClassicUi.chatKeys.get(k) match
       case Some(f) => f(chatLog); true
       case None =>
         val act = UiAction.Keys.get(k)
-        act.foreach(run)
+        if !held then act.foreach(run)
         act.isDefined
 
 object ClassicUi:
