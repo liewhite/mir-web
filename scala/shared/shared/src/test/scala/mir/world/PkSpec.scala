@@ -145,6 +145,20 @@ object PkSpec extends ZIOSpecDefault:
       kill(s.w, pet, b)
       assertTrue(calm, defends, b.dead, a.pkPoints == Pk.KillPoints, !a.brawler)
     },
+    test("主人「正打着谁」只认够得着的目标（#1484 审查）：朝空处挥刀报远处的人，宝宝不去打他；贴身出手才算") {
+      val s   = sim()
+      val a   = join(s.w, "甲", Cell(30, 30))
+      val far = join(s.w, "远", Cell(45, 30))
+      val near = join(s.w, "近", Cell(31, 30))
+      val pet = put(s.w, "蛤蟆", Cell(30, 31))
+      pet.adopt(a)
+      a.pets += pet.id
+      PlayerOps.handle(s.w, a, GameCmd.Attack(Dir.Left, Some(far.id)))
+      val forged = s.w.isEnemy(pet, far)
+      s.run(1500)
+      PlayerOps.handle(s.w, a, GameCmd.Attack(Dir.Right, Some(near.id)))
+      assertTrue(!forged, s.w.isEnemy(pet, near))
+    },
     test("PK 值在线每 2 分钟降 1；存档带着 PK 值，旧存档没有这个字段算 0") {
       val s = sim()
       val a = join(s.w, "甲", Cell(30, 30))
