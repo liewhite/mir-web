@@ -97,7 +97,8 @@ object Describe:
       val odds =
         if sure(run.head._1) then "必成"
         else if values.distinct.size == 1 then s"${values.head}$k 瓶里约中 1 次"
-        else s"依次 ${values.mkString("、")}$k 瓶里约中 1 次"
+        else if k.isEmpty then s"依次 ${values.mkString("、")} 瓶里约中 1 次"
+        else s"依次（${values.mkString("、")}）$k 瓶里约中 1 次" // 括起来：×k 乘每一个数，不只最后一个（#1452 审查）
       s"$points：$odds"
     }.mkString("；")
 

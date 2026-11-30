@@ -101,8 +101,8 @@ object TuningSpec extends ZIOSpecDefault:
         pets(_ + "猫\t35\t100\t1.8\t100\t1.8\t100\t1.8\t\n").exists(_.contains("不认识的宝宝「猫」")),
         pets(t => drop("骷髅\t")(t) + "\n骷髅\t35\t100\t1.85\t5\t1.8\t100\t\t\n").count(e => e.contains("一位小数") || e.contains("超出") || e.contains("不是数")) == 3,
         pets(_.replace("\t血底数%\t", "\t血底数\t")).exists(_.contains("列名要是")),
-        shield(drop("3\t")).exists(_.contains("缺技能等级 3")),
-        shield(_ + "1\t50\t400\t\n").exists(_.contains("技能等级 1 写了 2 行")),
+        shield(drop("3\t")).exists(_.contains("每级都要写一行")),
+        shield(_ + "1\t50\t400\t\n").exists(_.contains("「技能等级」1 写了 2 行")),
         shield(_ + "4\t80\t1000\t\n").exists(_.contains("要是 0～3")),
         shield(t => drop("2\t")(t) + "\n2\t150\t0\t\n").count(_.contains("超出允许范围")) == 2
       )
@@ -165,9 +165,7 @@ object TuningSpec extends ZIOSpecDefault:
         .updated(GearTierTable.File, good(GearTierTable.File).replace("\n屠龙\t赤月\t", "\n屠龙\t祖玛\t"))
       def snapshot = (WeaponRefine.levelChance(1), BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))
       val before = snapshot
-      Tuning.install(Tables.decode(edited).toOption.get)
-      val during = snapshot
-      Tuning.install(Tables.builtin)
+      val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
         before == (80, 9, Some(15.0), Some(GearTier.Redmoon)),
         during == (50, 7, None, Some(GearTier.Zuma)),
@@ -187,9 +185,7 @@ object TuningSpec extends ZIOSpecDefault:
         Recovery.pet(750, 4000L), StarterKit.level
       )
       val before = snapshot
-      Tuning.install(Tables.decode(edited).toOption.get)
-      val during = snapshot
-      Tuning.install(Tables.builtin)
+      val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
         before == (Pk.DeathDrop(5, 2), Recovery.Tick(6000, 11, 0), Recovery.Tick(6000, 2, 0), Recovery.Tick(6000, 11, 0), 10),
         during == (Pk.DeathDrop(7, 3), Recovery.Tick(6000, 5, 0), Recovery.Tick(6000, 5, 0), Recovery.Tick(1000, 187, 0), 5),
@@ -354,9 +350,7 @@ object TuningSpec extends ZIOSpecDefault:
         SiegeRules.DurationMs, SiegeRules.HoldMs, SiegeRules.recruits(2, GearTier.Redmoon).size, SiegeRules.mix(7, GearTier.Redmoon)
       )
       val before = snapshot
-      Tuning.install(Tables.decode(edited).toOption.get)
-      val during = snapshot
-      Tuning.install(Tables.builtin)
+      val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       val r = GearTier.Redmoon; val z = GearTier.Zuma; val th = GearTier.Thunder; val u = GearTier.Ultimate; val wo = GearTier.Woma
       assertTrue(
         before._1 == BotTier(4, 4, 35, Exp(200_000), 500, 6, 6, 3), before._2 == 33, before._3 == 600_000L, before._4 == 15,
@@ -368,6 +362,36 @@ object TuningSpec extends ZIOSpecDefault:
         snapshot == before
       )
     },
+    test("审查补的校验（#1452）：01/全角/+1 不算整数、魔法盾重复等级、爆率系数只能打折、职业必须写全、档位只收装备、BOM、控制字符") {
+      def edit(f: String)(g: String => String) = good.updated(f, g(good(f)))
+      val shieldDup  = errs(edit(ShieldTable.File)(_ + "01\t99\t9999\n"))
+      val fullWidth  = errs(setRate("drop", "２０"))
+      val plus       = errs(setRate("drop", "+20"))
+      val sci        = errs(edit(TierTable.File)(_.replace("\t10\t", "\t1e1\t")))
+      val tunedOnly  = errs(edit(TierTable.File)(_.replace("boss\t30\t120", "boss\t\t120")))
+      val tunedSmall = errs(edit(TierTable.File)(_.replace("boss\t30\t120", "boss\t60\t10")))
+      val noWarrior  = errs(edit(JobTable.File)(_.split("\n").filterNot(_.startsWith("战士\t")).mkString("\n")))
+      val potion     = Tables.load(edit(GearTierTable.File)(_ + "金创药(小量)\t终极\n"), catalog).left.getOrElse(Nil)
+      val bom        = Tables.decode(good.updated(GlobalRates.File, "\uFEFF" + good(GlobalRates.File)))
+      val ctrl       = errs(setRate("drop", "2\u000c0"))
+      assertTrue(
+        shieldDup.exists(_.contains("「技能等级」是「01」")),
+        fullWidth.exists(_.contains("不是整数")), plus.exists(_.contains("不是整数")), sci.exists(_.contains("不是数")),
+        tunedOnly.exists(_.contains("就要写「刷新上限分钟」")),
+        tunedSmall.exists(_.contains("不能比「定爆率时刷新上限分钟」10 大")),
+        noWarrior.exists(_.contains("缺职业 战士")),
+        potion.exists(_.contains("不是装备")),
+        bom.map(_.rates) == Right(Tables.builtin.rates),
+        ctrl.exists(_.contains("控制字符")),
+        TierRule(Some(60), Some(10), None, None).dropScale(1440) == 1.0
+      )
+    },
+    test("热换表新加的 boss 不能刷在传送菜单能到的图上（菜单是生成游戏数据时定的，#1452 审查）") {
+      val menuMaps = catalog.data.teleports.filter(_.group != "城市").map(_.map).toSet
+      val pick = catalog.data.spawns.find(s => menuMaps(s.map) && Tables.builtin.ranks(s.monster) == MonsterRank.Common).get.monster
+      val res  = Tables.load(ranks(_ + s"${pick.value}\tboss\n"), catalog).left.getOrElse(Nil)
+      assertTrue(res.exists(_.contains(s"新加的 boss「${pick.value}」")))
+    },
     test("缺表、多出不认识的表都不要") {
       assertTrue(
         errs(good - SpellVsTable.File) == List("缺表 spell-vs.tsv"),
@@ -377,9 +401,7 @@ object TuningSpec extends ZIOSpecDefault:
     test("换表后规则立刻读新值，换回来复原") {
       val before  = Rates.exp
       val doubled = Tables.decode(setRate("exp", (before * 2).toString)).toOption.get
-      Tuning.install(doubled)
-      val during = Rates.exp
-      Tuning.install(Tables.builtin)
+      val during = Tuning.withTables(doubled)(Rates.exp)
       assertTrue(during == before * 2, Rates.exp == before)
     },
     test("换档位表后刷新、爆率系数、走路、名单立刻读新值，换回来复原") {
@@ -389,9 +411,7 @@ object TuningSpec extends ZIOSpecDefault:
       val moved  = edited.updated(MonsterRanks.File, edited(MonsterRanks.File).replace("白野猪\t精英", "白野猪\tboss"))
       def snapshot = (Respawn.minutes(zuma, 180), Respawn.dropScale(zuma, 180), Rates.walkMs(MonsterName("沃玛教主"), 800), Rates.rankOf(pig), Rates.bosses(pig))
       val before = snapshot
-      Tuning.install(Tables.decode(moved).toOption.get)
-      val during = snapshot
-      Tuning.install(Tables.builtin)
+      val during = Tuning.withTables(Tables.decode(moved).toOption.get)(snapshot)
       assertTrue(
         before == (30, 0.25, 333, MonsterRank.Elite, false),
         during == (60, 0.5, 500, MonsterRank.Boss, true),

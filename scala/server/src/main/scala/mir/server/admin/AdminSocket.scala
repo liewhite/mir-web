@@ -21,7 +21,7 @@ import scala.util.control.NonFatal
  */
 object AdminSocket:
   /** 一行最多多少字节（公告 200 字的 UTF-8 加 JSON 外壳远不到） */
-  val MaxLine = 16 * 1024
+  val MaxLine = 1024 * 1024 // 换数值表时整份原文在一行里（#1452，现在约 30KB）
 
   /**
    * 在 path 上监听直到离开 Scope（关掉并删掉自己绑的 socket 文件）。

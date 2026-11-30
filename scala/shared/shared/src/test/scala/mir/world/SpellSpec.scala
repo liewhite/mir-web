@@ -796,10 +796,10 @@ object SpellSpec extends ZIOSpecDefault:
           if c.head == "骷髅" then c.updated(2, "200").mkString("\t") else l
         }.mkString("\n")
       )
-      Tuning.install(Tables.decode(edited).toOption.get)
-      s.w.retune()
-      val during = (m.body, m.hp, SpellRules.summonedBody(m.defn, 3, p.stats.sc.hi))
-      Tuning.install(Tables.builtin)
+      val during = Tuning.withTables(Tables.decode(edited).toOption.get) {
+        s.w.retune()
+        (m.body, m.hp, SpellRules.summonedBody(m.defn, 3, p.stats.sc.hi))
+      }
       s.w.retune()
       val (bodyDuring, hpDuring, want) = during
       assertTrue(

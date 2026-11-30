@@ -791,7 +791,7 @@ object ClientSpec extends ZIOSpecDefault:
         potion.exists(_.text == "每 0.4 秒回复 体力 4，共 5 次"),
         // 祝福油的机会按数值表 bless-oil.tsv 现算，连着写法相同的几点并成一段（#1477）
         Describe.itemLines(catalog, catalog.item(ItemName("祝福油")).get, None, Job.Warrior, me, None).exists(
-          _.text == "武器现在 0 点：必成；1、2 点：2 瓶里约中 1 次；3–8 点：依次 5、7.5、10、12.5、15、17.5×k 瓶里约中 1 次（k = 武器攻击上下限之差 ÷ 5，最少按 1 算）"
+          _.text == "武器现在 0 点：必成；1、2 点：2 瓶里约中 1 次；3–8 点：依次（5、7.5、10、12.5、15、17.5）×k 瓶里约中 1 次（k = 武器攻击上下限之差 ÷ 5，最少按 1 算）"
         ),
         potion.exists(_.text.contains("共回 体力 20")),
         lines.exists(_.text.startsWith("持久")) == false, // 没有实例时不写持久
@@ -1086,9 +1086,7 @@ object ClientSpec extends ZIOSpecDefault:
       val fire    = text("火球术")
       // 给火球术加一行：打不死系 200%
       val changed = Tables.decode(Builtin.files.updated("spell-vs.tsv", Builtin.files("spell-vs.tsv") + "火球术\t\t200\t\t\t测试\n")).toOption.get
-      Tuning.install(changed)
-      val fire2 = text("火球术")
-      Tuning.install(Tables.builtin)
+      val fire2 = Tuning.withTables(changed)(text("火球术"))
       assertTrue(
         thunder.exists(_.startsWith("打不死系（骷髅、僵尸等） ×1.5：")),
         thunder.exists(l => l.contains("威力") && l.contains("（不死 ")),

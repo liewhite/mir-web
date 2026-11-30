@@ -318,7 +318,8 @@ fi
 [[ -d $OPT/web && ! -L $OPT/web ]] && rm -rf $OPT/web
 # 留最近 3 版（在用的那版总留着）
 cur=$(current_release)
-ls -1 $OPT/releases | sort | head -n -3 | while read -r r; do [[ $r == "$cur" ]] || rm -rf "$OPT/releases/$r"; done
+# sudo：热换过表的版本目录里 tables/ 可能是 root 建的（#1452 审查；tables.sh 已改成交给登录账号，这里兜底）
+ls -1 $OPT/releases | sort | head -n -3 | while read -r r; do [[ $r == "$cur" ]] || sudo rm -rf "$OPT/releases/$r"; done
 echo "现有版本：$(ls -1 $OPT/releases | tr '\n' ' ')"
 R
 

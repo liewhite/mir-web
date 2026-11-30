@@ -10,7 +10,7 @@ import java.nio.file.{Path, Paths}
  *   DATA_DIR    数据库和备份（mir.db、backup/）
  *   MIR_SESSION_SECRET  会话 cookie 的签名密钥（至少 16 字符）
  *   BOARD_ADMINS  留言板管理员账号（逗号分隔，能删任何人的帖子，#1280；默认 liewhite）
- *   TABLES_DIR  数值表目录（#1452，里面是仓库 tables 目录下那些 .tsv）；不设就是 jar 旁边的 tables/（线上 /opt/mir176/current/tables，
+ *   TABLES_DIR  数值表目录（#1452，里面是仓库 tables 目录下那些 .tsv）；不设就是 jar 旁边的 tables/（线上是开服那一刻 /opt/mir176/current 指向的 releases/<版本>/tables，
  *               由 deploy/jvm/tables.sh 不重启换表时写入）。目录不在就用编译进程序的那份
  */
 final case class ServerConfig(

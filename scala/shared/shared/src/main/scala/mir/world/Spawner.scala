@@ -40,6 +40,13 @@ final class Spawner(w: World, start: Millis):
   /** 刷怪点 i 刷出来、还活着的怪 */
   private def livingOf(i: Int): Vector[Monster] = w.eachActor.collect { case m: Monster if m.spawn.contains(i) && !m.dead => m }.toVector
 
+  /**
+   * 换了数值表（#1452）：刷新间隔改短的刷怪点，下次补怪时刻不晚于「现在 + 新间隔」（同 thaw）；改长的照已定的时刻刷完这一轮，下一轮起用新间隔。
+   */
+  private[world] def retune(): Unit =
+    val defOf = spawns.map((s, i) => i -> s).toMap
+    due.toList.foreach((i, at) => defOf.get(i).foreach(s => due(i) = Ordering[Millis].min(at, w.now + intervalMs(s))))
+
   /** 刷怪点 i 下次补怪的时刻（数据表里没有那种怪的刷怪点为空） */
   private[world] def nextRefill(i: Int): Option[Millis] = due.get(i)
 

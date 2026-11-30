@@ -361,8 +361,11 @@ object GameServerSpec extends ZIOSpecDefault:
       val f = Fixture()
       def ask(dir: Path): AdminReply =
         var got: Option[AdminReply] = None
-        f.game.admin(AdminCmd.ReloadTables(dir.toString), r => got = Some(r))
-        f.game.step()
+        mir.server.game.TableFiles.read(dir) match
+          case Left(e) => got = Some(AdminReply.Failed(e.mkString("\n")))
+          case Right(files) =>
+            f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r))
+            f.game.step()
         got.getOrElse(throw AssertionError("没回话"))
       def write(files: Map[String, String]): Path =
         val d = Files.createTempDirectory("mir-tables")
