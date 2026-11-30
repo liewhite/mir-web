@@ -45,7 +45,8 @@ object TuningSpec extends ZIOSpecDefault:
           refineJewelPct = 2, refineMaxChance = 95, blessCurseOdds = 100, mineOdds = 2, maxPerBuy = 999,
           slainBagPct = 5, slainWornPct = 2, struckRegenMs = 5000, struckRegenPct = 20,
           petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10,
-          botRespawnMs = 600_000L, botDoorSafe = 15, siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2
+          botRespawnMs = 600_000L, botDoorSafe = 15, siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
+          randomScrollAnywhere = true
         )
       )
     },

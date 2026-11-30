@@ -3,7 +3,6 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.*
-import mir.data.MapFlag
 import mir.rules.{Pace, Rng}
 import scala.collection.mutable
 
@@ -57,12 +56,13 @@ final class Placement(w: World):
   /** 能把人或怪放上去：没人站、且从主区域走得到（#1369：不放进地图边上走不进去的小块）。 */
   def canSettle(c: Cell): Boolean = canEnter(c) && w.reachable(c)
 
-  /** 本图随机一格能站的（MapRandomMove 的取格）；地图带 NORANDOMMOVE 的不许随机传送。 */
+  /**
+   * 本图随机一格能站的（MapRandomMove 的取格）。只管取格，地图的 NORANDOMMOVE 标记由各用处自己判
+   * （随机传送卷看数值表 randomScrollAnywhere，瞬息移动照旧不许）。
+   */
   def randomSpot(using rng: Rng): Either[String, Cell] =
-    if w.mapDef.has(MapFlag.NoRandomMove) then Left("这张地图不能随机传送")
-    else
-      Iterator.fill(RandomSpotTries)(Cell(rng.random(w.terrain.width), rng.random(w.terrain.height)))
-        .find(canSettle).toRight("没找到落脚的地方")
+    Iterator.fill(RandomSpotTries)(Cell(rng.random(w.terrain.width), rng.random(w.terrain.height)))
+      .find(canSettle).toRight("没找到落脚的地方")
 
   /** p 周围由近到远第一个能放的格（canSettle）。 */
   def freeCellNear(p: Cell, radius: Int = 6): Option[Cell] =

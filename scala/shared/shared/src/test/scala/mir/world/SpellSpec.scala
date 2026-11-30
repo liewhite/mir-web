@@ -1283,6 +1283,26 @@ object SpellSpec extends ZIOSpecDefault:
         s.cast(p, 21, None, p.cell)
         s.run(2000)
         assertTrue(p.cell == Cell(30, 30), p.mp == 100_000, s.notices.contains("这张地图不能瞬息移动"))
+      },
+      test("随机传送卷：带 NORANDOMMOVE 的图本服照样能飞、扣一张；数值表关掉时照原版不能用、不扣卷（#1481）") {
+        import mir.tuning.{Tables, Tuning}
+        def useScroll(anywhere: Boolean): (Boolean, Int, Boolean) =
+          val t = Tables.builtin.copy(rates = Tables.builtin.rates.copy(randomScrollAnywhere = anywhere))
+          Tuning.withTables(t) {
+            val m = testMap.copy(flags = Set(MapFlag.NoRandomMove))
+            val s = Sim(World(catalog, m, Terrain.open(60, 60), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0)))
+            val p = caster(s, Job.Warrior, Nil)
+            val scroll = ItemInstance(ItemUid(800L), ItemName("随机传送卷"), 1, 1)
+            p.bag(0) = Some(scroll)
+            p.bag(1) = Some(ItemInstance(ItemUid(801L), ItemName("随机传送卷"), 1, 1))
+            s.w.handle(p.id, GameCmd.UseItem(scroll.uid))
+            s.run(500)
+            val left = p.bag.flatten.filter(_.name == ItemName("随机传送卷")).map(_.count).sum
+            (p.cell != Cell(30, 30), left, s.notices.exists(_.contains("这张地图不能随机传送")))
+          }
+        val (flew, leftOn, _)        = useScroll(anywhere = true)
+        val (moved, leftOff, barred) = useScroll(anywhere = false)
+        assertTrue(Tables.builtin.rates.randomScrollAnywhere, flew, leftOn == 1, !moved, leftOff == 2, barred)
       }
     ),
     suite("智能半月（#1273）")(
