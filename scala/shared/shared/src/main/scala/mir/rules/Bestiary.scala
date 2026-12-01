@@ -1,7 +1,8 @@
 package mir.rules
 
 import mir.core.{Cell, Exp, MapId, MonsterName}
-import mir.data.{Catalog, ItemDef, MapDef, MonsterDef, SpawnDef, Span}
+import mir.data.{Catalog, ItemDef, MapDef, MonsterDef, Span}
+import mir.tuning.SpawnDef
 import mir.model.{GearTier, MonsterRank}
 
 /**
@@ -100,7 +101,7 @@ object Bestiary:
     /** 分散在几处 */
     case Spots(n: Int)
 
-  /** 一张图里刷这种怪：一共保持几只、补怪间隔（分钟，几个刷怪点不同时是区间；已按 Respawn 的表封顶） */
+  /** 一张图里刷这种怪：一共保持几只、补怪间隔（分钟，几个刷怪点不同时是区间；刷怪表 spawns.tsv 的数） */
   final case class Haunt(map: MapDef, count: Int, minutes: Span, spread: Spread)
 
   /**
@@ -126,7 +127,7 @@ object Bestiary:
   /** 这些图里刷的怪：守卫不算；boss 在前，其余按等级从高到低 */
   def entries(c: Catalog, maps: List[MapId], pick: MonsterPick): List[Entry] =
     val order  = maps.zipWithIndex.toMap
-    val spawns = maps.flatMap(c.spawnsByMap.getOrElse(_, Nil))
+    val spawns = maps.flatMap(mir.tuning.Tuning.current.spawns.on(_))
     val byMonster = spawns.groupBy(_.monster).toList.flatMap { (name, ss) =>
       c.monster(name).filterNot(_.isGuard).map(d => d -> ss)
     }
@@ -162,7 +163,7 @@ object Bestiary:
     spawns.map(_.map).distinct.flatMap { id =>
       c.map(id).map { m =>
         val here    = spawns.filter(_.map == id)
-        val minutes = here.map(s => Respawn.minutes(s.monster, s.minutes))
+        val minutes = here.map(_.minutes)
         Haunt(m, here.map(_.count).sum, Span(minutes.min, minutes.max), spread(m, here))
       }
     }

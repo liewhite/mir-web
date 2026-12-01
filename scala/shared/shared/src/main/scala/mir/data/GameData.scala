@@ -95,13 +95,6 @@ final case class RouteDef(from: MapId, x: Int, y: Int, to: MapId, tx: Int, ty: I
 object RouteDef:
   given JsonCodec[RouteDef] = DeriveJsonCodec.gen
 
-/** 刷怪点：在 (x, y) 半径 radius 内保持 count 只，死了 minutes 分钟后补。 */
-final case class SpawnDef(map: MapId, x: Int, y: Int, monster: MonsterName, radius: Int, count: Int, minutes: Int):
-  def at: Cell = Cell(x, y)
-
-object SpawnDef:
-  given JsonCodec[SpawnDef] = DeriveJsonCodec.gen
-
 /** 守卫：固定站位的怪物（卫士、弓箭手）。 */
 final case class GuardDef(monster: MonsterName, map: MapId, x: Int, y: Int, direction: Dir):
   def at: Cell = Cell(x, y)
@@ -332,11 +325,11 @@ object RegionDef:
 
 /**
  * game.json 里还有原版爆率 drops（TS 版对照用），这里不读：本服实际掉率在数值表 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
+ * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）。
  */
 final case class GameData(
     maps: List[MapDef],
     routes: List[RouteDef],
-    spawns: List[SpawnDef],
     guards: List[GuardDef],
     merchants: List[MerchantDef],
     /** 地图 → 小地图图号 */

@@ -176,7 +176,7 @@ object Engaged:
   val HoldMs: Long = 3000
 
 /** 怪物（含守卫、宝宝）。 */
-final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, initSpawn: Option[Int], cell: Cell, dir: Dir, now: Millis)
+final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, initSpawn: Option[SpawnKey], cell: Cell, dir: Dir, now: Millis)
     extends Actor(id, cell, dir, now):
   // 形态：数据表那一行、行为、按外观的画法，三者一起变（只有变身会变，见 morph）
   private var form: MonsterDef        = initDefn
@@ -194,7 +194,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
     formStyle = MonsterLook.of(d)
 
   /** 刷怪点（被诱惑收服后不再算它的，刷怪点会补一只） */
-  private[world] var spawn: Option[Int] = initSpawn
+  private[world] var spawn: Option[SpawnKey] = initSpawn
   private[world] var maxHpNow: Int  = defn.hp
   private[world] var dc: Span       = defn.dc
   /** 防御、魔防底数（不含状态加成）：平时取数据表，召唤的宝宝按道术加成 */

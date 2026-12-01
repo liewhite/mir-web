@@ -28,7 +28,7 @@ object ShengyuSpec extends ZIOSpecDefault:
       val d      = catalog.data
       val in     = d.routes.filter(r => r.from == MapId("H010") && r.to == Sy).map(r => (r.x, r.y)).toSet
       val out    = d.routes.filter(_.from == Sy).map(r => (r.x, r.y, r.to.value))
-      val spawns = d.spawns.filter(_.map == Sy)
+      val spawns = mir.tuning.Tables.builtin.spawns.on(Sy)
       assertTrue(
         catalog.map(Sy).exists(m => m.asset == "R001" && m.title == "圣域" && m.flags.contains(MapFlag.NoRecall)),
         in == Set((371, 377), (371, 376)),

@@ -1,17 +1,22 @@
 package mir.world
 
 import mir.core.*
-import mir.data.{MonsterDef, SpawnDef}
-import mir.rules.{Behavior, Respawn, Watch}
+import mir.data.MonsterDef
+import mir.rules.{Behavior, Watch}
+import mir.tuning.{SpawnDef, Tuning}
 
+import scala.collection.immutable.VectorMap
 import scala.collection.mutable
 
-/** 开图放 NPC、守卫，按刷怪表补怪，以及在某处放一只怪（召唤、复活带来的宝宝也走这里）。 */
+/**
+ * 开图放 NPC、守卫，按刷怪表（数值表 spawns.tsv，#1528）补怪，以及在某处放一只怪（召唤、复活带来的宝宝也走这里）。
+ * 刷怪点按 SpawnKey（怪 + 中心 + 同种同中心第几个）认，换表时（retune）认得出的接着用、新加的马上刷、删掉的不再补。
+ */
 final class Spawner(w: World, start: Millis):
-  private val spawns: Vector[(SpawnDef, Int)] =
-    w.catalog.data.spawns.zipWithIndex.filter(_._1.map == w.mapId).toVector
-  /** 刷怪点（按 game.json 下标）→ 下一次补怪的时刻 */
-  private val due = mutable.Map.from(spawns.map((_, i) => i -> start))
+  /** 本图的刷怪点，按刷怪表的先后 */
+  private var spots: VectorMap[SpawnKey, SpawnDef] = Spawner.keyed(Tuning.current.spawns.on(w.mapId))
+  /** 刷怪点 → 下一次补怪的时刻（只有 spots 里的） */
+  private val due = mutable.Map.from(spots.keys.map(_ -> start))
 
   /** 开图：放上本图的 NPC 和守卫。 */
   private[world] def open(): Unit =
@@ -23,67 +28,65 @@ final class Spawner(w: World, start: Millis):
     }
 
   /** 到点的刷怪点补到满（一次最多补 40 只，大刷怪点分几批）。 */
-  private[world] def run(): Unit = spawns.foreach { (s, i) =>
-    if due.get(i).exists(_ <= w.now) then
+  private[world] def run(): Unit = spots.foreach { (k, s) =>
+    if due.get(k).exists(_ <= w.now) then
       w.catalog.monster(s.monster) match
-        case None => due.remove(i): Unit
+        case None => due.remove(k): Unit
         case Some(d) =>
-          val alive = livingOf(i).size
-          val born  = (alive until math.min(s.count, alive + 40)).flatMap(_ => refillOne(d, i, s))
+          val alive = livingOf(k).size
+          val born  = (alive until math.min(s.count, alive + 40)).flatMap(_ => refillOne(d, k, s))
           if Watch(s.monster) then born.foreach(m => w.out.chronicle(Chronicle.BossSpawned(m.defn.name, m.cell)))
-          due(i) = w.now + intervalMs(s)
+          due(k) = w.now + intervalMs(s)
   }
 
-  /** 刷怪点的补怪间隔（毫秒）：刷怪表的分钟数，按 Respawn 的表封顶 */
-  private def intervalMs(s: SpawnDef): Long = math.max(1, Respawn.minutes(s.monster, s.minutes)) * 60_000L
+  /** 刷怪点的补怪间隔（毫秒）：刷怪表的分钟数 */
+  private def intervalMs(s: SpawnDef): Long = s.minutes * 60_000L
 
-  /** 刷怪点 i 刷出来、还活着的怪 */
-  private def livingOf(i: Int): Vector[Monster] = w.eachActor.collect { case m: Monster if m.spawn.contains(i) && !m.dead => m }.toVector
+  /** 刷怪点 k 刷出来、还活着的怪 */
+  private def livingOf(k: SpawnKey): Vector[Monster] = w.eachActor.collect { case m: Monster if m.spawn.contains(k) && !m.dead => m }.toVector
 
   /**
-   * 换了数值表（#1452）：刷新间隔改短的刷怪点，下次补怪时刻不晚于「现在 + 新间隔」（同 thaw）；改长的照已定的时刻刷完这一轮，下一轮起用新间隔。
+   * 换了数值表（#1452、#1528）：按新的刷怪表重排本图的刷怪点。认得出的刷怪点（怪、中心、第几个都没变）只数、范围下次补怪起按新的，
+   * 间隔改短的下次补怪时刻不晚于「现在 + 新间隔」（同 thaw），改长的照已定的时刻刷完这一轮；新加的马上刷；
+   * 删掉的不再补，已刷出来的怪留着（停服时不进快照）。
    */
   private[world] def retune(): Unit =
-    val defOf = spawns.map((s, i) => i -> s).toMap
-    due.toList.foreach((i, at) => defOf.get(i).foreach(s => due(i) = Ordering[Millis].min(at, w.now + intervalMs(s))))
+    val fresh = Spawner.keyed(Tuning.current.spawns.on(w.mapId))
+    due.keys.filterNot(fresh.contains).toList.foreach(due.remove)
+    fresh.foreach((k, s) => due(k) = due.get(k).fold(w.now)(at => Ordering[Millis].min(at, w.now + intervalMs(s))))
+    spots = fresh
 
-  /** 刷怪点 i 下次补怪的时刻（数据表里没有那种怪的刷怪点为空） */
-  private[world] def nextRefill(i: Int): Option[Millis] = due.get(i)
+  /** 刷怪点 k 下次补怪的时刻（刷怪表里已没有这个刷怪点为空） */
+  private[world] def nextRefill(k: SpawnKey): Option[Millis] = due.get(k)
 
   /** 本图各 boss 刷怪点（含 Watch.extra 里盯的怪，#1404）此刻的样子（#1277） */
-  def bossSpots: Vector[BossSpot] = spawns.collect {
-    case (s, i) if Watch(s.monster) =>
-      BossSpot(s.monster, s.at, s.count, livingOf(i).map(m => BossAlive(m.cell, m.hp, m.maxHp)), due.get(i))
+  def bossSpots: Vector[BossSpot] = spots.toVector.collect {
+    case (k, s) if Watch(s.monster) =>
+      BossSpot(s.monster, s.at, s.count, livingOf(k).map(m => BossAlive(m.cell, m.hp, m.maxHp)), due.get(k))
   }
 
-  private def keyOf(s: SpawnDef, i: Int): SpawnKey = SpawnKey(i, s.monster, s.at)
-
-  /** 停服快照（#1279）：刷怪点刷出来、还活着的野怪（宝宝、被收服的、boss 召出的小怪不算），各刷怪点下次补怪的时刻。 */
+  /** 停服快照（#1279）：刷怪点刷出来、还活着的野怪（宝宝、被收服的、boss 召出的小怪、刷怪表里已删的刷怪点刷的不算），各刷怪点下次补怪的时刻。 */
   private[world] def freeze(): (List[FrozenMonster], List[FrozenRefill]) =
-    val byIndex = spawns.map((s, i) => i -> keyOf(s, i)).toMap
     val alive = w.eachActor.collect {
-      case m: Monster if !m.dead && m.master.isEmpty => m.spawn.flatMap(byIndex.get).map(FrozenMonster(_, m.cell, m.dir, m.hp))
+      case m: Monster if !m.dead && m.master.isEmpty => m.spawn.filter(spots.contains).map(FrozenMonster(_, m.cell, m.dir, m.hp))
     }.flatten.toList
-    (alive, due.toList.flatMap((i, at) => byIndex.get(i).map(FrozenRefill(_, at))))
+    (alive, due.toList.map((k, at) => FrozenRefill(k, at)))
 
   /**
-   * 开图后接上快照：放回活着的野怪（原位被占就放附近）、改回补怪时刻。刷怪点按 matchSlots 认（别的图增删刷怪点不影响），认不出的刷怪点的怪丢掉、
-   * 补怪时刻不改（开图就补满，同没有快照）；一个刷怪点放回的不超过数据表现在的只数。返回放回了几只。
+   * 开图后接上快照：放回活着的野怪（原位被占就放附近）、改回补怪时刻。刷怪点按 matchSlots 认，认不出的刷怪点的怪丢掉、
+   * 补怪时刻不改（开图就补满，同没有快照）；一个刷怪点放回的不超过刷怪表现在的只数。返回放回了几只。
    */
   private[world] def thaw(monsters: List[FrozenMonster], refills: List[FrozenRefill]): Int =
-    val current = Spawner.matchSlots(monsters.map(_.spawn) ++ refills.map(_.spawn), spawns.map((s, i) => keyOf(s, i)))
-    // 数据表把间隔改短了（如 #1437 魔龙怪 4 小时 → 1 小时）：快照里的补怪时刻不晚于「现在 + 新间隔」
-    val defOf = spawns.map((s, i) => i -> s).toMap
-    refills.foreach(r => current.get(r.spawn.index).foreach(i => due(i) = Ordering[Millis].min(r.at, w.now + intervalMs(defOf(i)))))
-    // 数据表把某个刷怪点的只数改少了：只放回新的只数
-    val capped = monsters.flatMap(m => current.get(m.spawn.index).map(_ -> m)).groupBy(_._1).toList.flatMap { (i, ms) =>
-      ms.take(spawns.find(_._2 == i).fold(0)(_._1.count))
-    }
+    val current = Spawner.matchSlots(monsters.map(_.spawn) ++ refills.map(_.spawn), spots.keys)
+    // 刷怪表把间隔改短了（如 #1437 魔龙怪 4 小时 → 1 小时）：快照里的补怪时刻不晚于「现在 + 新间隔」
+    refills.foreach(r => current.get(r.spawn).foreach(k => due(k) = Ordering[Millis].min(r.at, w.now + intervalMs(spots(k)))))
+    // 刷怪表把某个刷怪点的只数改少了：只放回新的只数
+    val capped = monsters.flatMap(m => current.get(m.spawn).map(_ -> m)).groupBy(_._1).toList.flatMap((k, ms) => ms.take(spots(k).count))
     // 原位走不到（停服时卡在地图边上的小块里，#1369）就在刷怪点范围里重新挑格
-    def home(i: Int) = spawns.find(_._2 == i).map(_._1)
-    capped.flatMap { (i, f) =>
-      w.catalog.monster(f.spawn.monster).flatMap { d =>
-        spawnMonster(d, Some(i), f.cell, 0).orElse(home(i).flatMap(s => spawnMonster(d, Some(i), s.at, s.radius)))
+    capped.flatMap { (k, f) =>
+      val home = spots(k)
+      w.catalog.monster(home.monster).flatMap { d =>
+        spawnMonster(d, Some(k), f.cell, 0).orElse(spawnMonster(d, Some(k), home.at, home.radius))
       }.map { m =>
         w.grid.face(m, f.dir)
         w.vitals.setMaxHp(m, m.maxHp, Some(math.max(1, f.hp)))
@@ -94,21 +97,21 @@ final class Spawner(w: World, start: Millis):
    * 刷怪点补一只：先在范围里找；范围里一格能站的都没有（如石墓三/四层 (309,19)，#1371）就照原版 AddBaseObject
    * 往右、换行挪着找（Spawner.originalSlide），这次没找到就等下次补怪再试。
    */
-  private def refillOne(d: MonsterDef, i: Int, s: SpawnDef): Option[Monster] =
-    spawnMonster(d, Some(i), s.at, s.radius).orElse {
+  private def refillOne(d: MonsterDef, k: SpawnKey, s: SpawnDef): Option[Monster] =
+    spawnMonster(d, Some(k), s.at, s.radius).orElse {
       val rng   = w.rngOf
       val start = Cell(s.at.x - s.radius + rng.random(s.radius * 2 + 1), s.at.y - s.radius + rng.random(s.radius * 2 + 1))
-      Spawner.originalSlide(start, w.terrain.width, w.terrain.height, rng).find(w.grid.canSettle).map(place(d, Some(i), _))
+      Spawner.originalSlide(start, w.terrain.width, w.terrain.height, rng).find(w.grid.canSettle).map(place(d, Some(k), _))
     }
 
   /** 在 at 周围 radius 格内找空格放一只怪（找不到就扩大范围找）。 */
-  private[world] def spawnMonster(d: MonsterDef, spawn: Option[Int], at: Cell, radius: Int): Option[Monster] =
+  private[world] def spawnMonster(d: MonsterDef, spawn: Option[SpawnKey], at: Cell, radius: Int): Option[Monster] =
     val rng   = w.rngOf
     val tries = Iterator.fill(20)(Cell(at.x + rng.random(radius * 2 + 1) - radius, at.y + rng.random(radius * 2 + 1) - radius))
     tries.find(w.grid.canSettle).orElse(w.freeCellNear(at, math.max(3, radius))).map(place(d, spawn, _))
 
   /** 把一只怪放在 c 上，不看那格有没有人（调用方先挑好格；Roster 刷回宝宝放不下时叠在主人脚下，#1402）。 */
-  private[world] def place(d: MonsterDef, spawn: Option[Int], c: Cell): Monster =
+  private[world] def place(d: MonsterDef, spawn: Option[SpawnKey], c: Cell): Monster =
     val rng = w.rngOf
     val m   = Monster(w.newActorId(), d, Behavior.of(d), spawn, c, Dir.fromCode(rng.random(8)), w.now)
     m.nextThink = w.now + rng.random(2000)
@@ -132,15 +135,24 @@ object Spawner:
         Cell(x, if height - margin - 1 > c.y then c.y + step else rng.random(height / 2) + margin)
     }.take(31)
 
+  /** 一张图的刷怪点按先后编上 SpawnKey：同种怪同一中心的按出现顺序数第几个。 */
+  def keyed(rows: Iterable[SpawnDef]): VectorMap[SpawnKey, SpawnDef] =
+    val seen = mutable.Map.empty[(MonsterName, Cell), Int]
+    VectorMap.from(rows.map { s =>
+      val n = seen.getOrElse((s.monster, s.at), 0)
+      seen((s.monster, s.at)) = n + 1
+      SpawnKey(n, s.monster, s.at) -> s
+    })
+
   /**
-   * 快照里的刷怪点（停服时 game.json 的下标）→ 现在的下标（#1339）。下标是全表的，别的图加了刷怪点就整体挪动，
-   * 所以不按下标认，按「刷哪种怪、在哪、本图同种同位置的第几个（按下标顺序）」认；只有在本图同一位置插进同种怪的刷怪点时才会认错位。
-   * frozen、present 都是同一张图的刷怪点；对不上的不在结果里。
+   * 快照里的刷怪点 → 现在的刷怪点。按「刷哪种怪、在哪、本图同种同位置的第几个（按 nth 的先后）」认：#1528 起 nth 本来就是第几个，
+   * 之前的快照存的是 game.json 的全表下标（别的图加了刷怪点会整体挪动，#1339），按先后排一遍就换成了第几个。
+   * 只有在本图同一位置插进同种怪的刷怪点时才会认错位。frozen、present 都是同一张图的刷怪点；对不上的不在结果里。
    */
-  def matchSlots(frozen: Iterable[SpawnKey], present: Iterable[SpawnKey]): Map[Int, Int] =
-    def slots(keys: Iterable[SpawnKey]): Map[(MonsterName, Cell, Int), Int] =
-      keys.toVector.distinctBy(_.index).groupBy(k => (k.monster, k.at)).toVector.flatMap { case ((m, at), ks) =>
-        ks.sortBy(_.index).zipWithIndex.map((k, n) => (m, at, n) -> k.index)
+  def matchSlots(frozen: Iterable[SpawnKey], present: Iterable[SpawnKey]): Map[SpawnKey, SpawnKey] =
+    def slots(keys: Iterable[SpawnKey]): Map[(MonsterName, Cell, Int), SpawnKey] =
+      keys.toVector.distinct.groupBy(k => (k.monster, k.at)).toVector.flatMap { case ((m, at), ks) =>
+        ks.sortBy(_.nth).zipWithIndex.map((k, n) => (m, at, n) -> k)
       }.toMap
     val now = slots(present)
     slots(frozen).toVector.flatMap((slot, old) => now.get(slot).map(old -> _)).toMap

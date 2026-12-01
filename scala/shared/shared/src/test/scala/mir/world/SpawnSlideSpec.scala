@@ -37,7 +37,7 @@ object SpawnSlideSpec extends ZIOSpecDefault:
       }
       val terrain = Terrain.fromFlags(map.width, map.height, flags)
       val w       = World(catalog, map, terrain, Rng.seeded(7), UidSource.counter(1_000_000), Millis(0))
-      val blocked = catalog.data.spawns.zipWithIndex.collect { case (s, i) if s.map == map.id && s.at == Cell(309, 19) => i }.toSet
+      val blocked = Spawner.keyed(mir.tuning.Tables.builtin.spawns.on(map.id)).keySet.filter(_.at == Cell(309, 19))
       val d = CharacterData.newbie(catalog, "甲", Job.Warrior, Sex.Male, UidSource.counter(5_000))
       w.join(d.copy(place = Place(w.mapId, Cell(150, 30)))): Unit // 图上有人才刷怪
       run(w, 3000)

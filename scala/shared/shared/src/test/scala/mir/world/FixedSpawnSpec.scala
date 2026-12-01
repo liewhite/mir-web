@@ -20,7 +20,7 @@ object FixedSpawnSpec extends ZIOSpecDefault:
 
   def spec = suite("丛林迷宫鹰卫固定位置刷（#1403，11-28 改到地图正中心）")(
     test("刷怪表：只有一个鹰卫刷怪点，在地图正中心附近 (175,246) 半径 2；只数照原表，刷新 15 分钟（原表 60，用户 11-30 改，#1451）") {
-      val eagles = catalog.data.spawns.filter(s => s.map == jungle && s.monster == MonsterName("鹰卫"))
+      val eagles = mir.tuning.Tables.builtin.spawns.on(jungle).filter(_.monster == MonsterName("鹰卫"))
       val map    = catalog.map(jungle).getOrElse(throw new AssertionError("没有丛林迷宫"))
       assertTrue(
         eagles.size == 1,
