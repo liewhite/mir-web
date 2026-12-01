@@ -75,13 +75,13 @@ object TrialSpec extends ZIOSpecDefault:
 
   private def master(s: Sim): Npc = s.town.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Trial => n }.get
 
-  /** 站在试炼使者旁边、包裹里 5 件祖玛档武器衣服首饰（另多一个极品力量戒指、一顶不收的黑铁头盔）和一瓶药，160 万金币 */
+  /** 站在试炼使者旁边、包裹里 5 件祖玛档装备（含头盔；另多一个极品力量戒指）和一瓶药，160 万金币 */
   private def ready(s: Sim, name: String = "甲"): (Player, Npc, Vector[ItemInstance]) =
     val n = master(s)
     val p = s.join(name, n.cell.step(Dir.Down))
     val fancy = s.item("力量戒指").copy(bonus = Some(ItemBonus.Gear(dc = 1)))
-    val set = Vector(s.item("裁决之杖"), s.item("战神盔甲(男)"), s.item("绿色项链"), s.item("骑士手镯"), fancy, s.item("力量戒指"))
-    (set :+ s.item("黑铁头盔") :+ s.item("金创药(小量)")).zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
+    val set = Vector(s.item("裁决之杖"), s.item("战神盔甲(男)"), s.item("黑铁头盔"), s.item("绿色项链"), fancy, s.item("力量戒指"))
+    (set :+ s.item("金创药(小量)")).zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
     p.gold = Gold(1_600_000)
     (p, n, set.filterNot(_ eq fancy))
 
@@ -116,11 +116,11 @@ object TrialSpec extends ZIOSpecDefault:
         catalog.item(ItemName("超级祝福油")).exists(d => mir.rules.ItemKind.of(d) == mir.rules.ItemKind.Scroll(mir.rules.ScrollEffect.SuperBless))
       )
     },
-    test("门票：同档武器、衣服、首饰任意 5 件（头盔不收），先收不是极品的；缺什么列出来") {
+    test("门票：同档任意装备 5 件（头盔也算），先收不是极品的；缺什么列出来") {
       val s = Sim()
       val (p, _, set) = ready(s)
       val ok = TrialRules.ticket(GearTier.Zuma, p.bag.flatten, p.gold, catalog.item)
-      p.bag(0) = None // 拿掉裁决、战神盔甲：剩 4 件能收的（头盔不算）
+      p.bag(0) = None // 拿掉裁决、战神盔甲：剩 4 件
       p.bag(1) = None
       val short = TrialRules.ticket(GearTier.Zuma, p.bag.flatten, Gold(100_000), catalog.item)
       val woma  = TrialRules.ticket(GearTier.Woma, p.bag.flatten, p.gold, catalog.item)
@@ -129,6 +129,8 @@ object TrialSpec extends ZIOSpecDefault:
         ok.map(_.fee) == Right(Gold(1_500_000)),
         short == Left("门票不够，还缺：祖玛档装备 1 件、金币 1400000"),
         woma == Left("门票不够，还缺：沃玛档装备 5 件"),
+        List("雷霆腰带", "雷霆战靴", "黑铁头盔").forall(n => TrialRules.counts(catalog.item(ItemName(n)).get)),
+        !TrialRules.counts(catalog.item(ItemName("护身符")).get),
         GearTier.values.toList.map(t => TrialRules.tierOf(t).fee.value) == List(1_000_000, 1_500_000, 2_000_000, 2_500_000, 3_000_000)
       )
     },
@@ -144,7 +146,7 @@ object TrialSpec extends ZIOSpecDefault:
         room.mapDef.has(MapFlag.Trial),
         me.cell.chebyshev(TrialRules.Entry) <= 2,
         me.gold == Gold(100_000),
-        (me.bag.flatten ++ me.belt.flatten).map(_.name.value).toSet == Set("力量戒指", "黑铁头盔", "金创药(小量)"), // 极品力量戒指、头盔留着，药进图时挪到快捷栏
+        (me.bag.flatten ++ me.belt.flatten).map(_.name.value).toSet == Set("力量戒指", "金创药(小量)"), // 极品力量戒指留着，药进图时挪到快捷栏
         me.trial.exists(_.foe == Job.Wizard),
         foe.size == 1,
         foe.head.job == Job.Wizard,
@@ -168,7 +170,7 @@ object TrialSpec extends ZIOSpecDefault:
         refusal(r3).contains("离得太远了"),
         s.where("甲").contains(s.town),
         p.gold == Gold(1_600_000),
-        p.bag.flatten.size == 8
+        p.bag.flatten.size == 7
       )
     },
     test("两个人同时进：各进一间；房间满了不收门票") {
