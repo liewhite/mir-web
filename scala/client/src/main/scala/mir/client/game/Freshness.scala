@@ -39,3 +39,11 @@ object Freshness:
     else if reloadedFor.contains(server.commit) then if mine.compatible(server) then Stuck else Stranded
     else if mine.compatible(server) then Stale
     else Reload
+
+  /**
+   * 启动时游戏数据解不开（#1517）：页面部署前打开、停在登录框，部署后才登录，旧脚本读到了新版数据（如新加的地图标记）。
+   * 这时还没连 WebSocket、拿不到服务端的 Release，只有 version.json 里的服务端提交 server。
+   * 和本页提交 mine 不同、本标签页也没为它刷新过：返回要刷新到的提交；否则（同一版、问不到、刷过还解不开）是真的数据有误，None。
+   */
+  def afterBadData(mine: String, server: Option[String], reloadedFor: Option[String]): Option[String] =
+    server.filter(s => s != mine && !reloadedFor.contains(s))

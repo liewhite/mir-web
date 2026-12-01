@@ -873,6 +873,20 @@ object ClientSpec extends ZIOSpecDefault:
         Freshness.judge(mine, server("bbb"), Some("bbb")) == Freshness.Stuck
       )
     },
+    test("启动时游戏数据解不开（#1517）：服务端是另一版、没为它刷过就刷新成它；同一版、问不到、刷过还解不开都算真出错；version.json 里的 build 只认非空字符串") {
+      import mir.client.assets.Assets
+      assertTrue(
+        Freshness.afterBadData("aaa", Some("bbb"), None) == Some("bbb"),
+        Freshness.afterBadData("aaa", Some("bbb"), Some("ccc")) == Some("bbb"),
+        Freshness.afterBadData("aaa", Some("bbb"), Some("bbb")).isEmpty,
+        Freshness.afterBadData("aaa", Some("aaa"), None).isEmpty,
+        Freshness.afterBadData("aaa", None, None).isEmpty,
+        Assets.buildOf(js.JSON.parse("""{"build":"e6e7b26","dirs":{"data":"d1"}}""")) == Some("e6e7b26"),
+        Assets.buildOf(js.JSON.parse("""{"v":1795848493}""")).isEmpty,
+        Assets.buildOf(js.JSON.parse("""{"build":""}""")).isEmpty,
+        Assets.buildOf(js.JSON.parse("""{"build":7}""")).isEmpty
+      )
+    },
     test("连上后先比版本再进游戏（#1289）：要马上刷新就不进游戏也不进选人，免得把停服时留着的宝宝领了又丢；刷不成新版又不兼容的也不进、并断开（#1486）；同一版照常") {
       var logins = 0
       var closed = 0

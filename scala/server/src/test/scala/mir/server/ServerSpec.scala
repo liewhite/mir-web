@@ -85,13 +85,15 @@ object ServerSpec extends ZIOSpecDefault:
         )
       }
     },
-    test("素材带所在目录当前版本的长期缓存、旧版本或别的目录的版本每次问；WebSocket 协商 permessage-deflate（#1391、#1420）") {
+    test("素材带所在目录当前版本的长期缓存、旧版本或别的目录的版本每次问；WebSocket 协商 permessage-deflate（#1391、#1420）；version.json 带服务端提交（#1517）") {
       val cfg = tempConfig()
       cli(cfg, "account", "add", "alice")("secret1"): Unit
       withServer(cfg) { http =>
         val cookie  = http.login("alice", "secret1").get
         val ver     = http.get("/assets/version.json")
-        val dirs    = zio.json.JsonDecoder[Map[String, Map[String, String]]].decodeJson(ver.body).toOption.flatMap(_.get("dirs")).get
+        val top     = zio.json.JsonDecoder[Map[String, zio.json.ast.Json]].decodeJson(ver.body).toOption.get
+        val dirs    = top("dirs").as[Map[String, String]].toOption.get
+        val build   = top("build").as[String].toOption
         val v       = dirs("data")
         val other   = dirs.collectFirst { case (_, x) if x != v => x }.get
         def cache(q: String) = http.get(s"/assets/data/game.json$q", "Cookie" -> cookie).headers.firstValue("cache-control").get
@@ -105,11 +107,12 @@ object ServerSpec extends ZIOSpecDefault:
         ws.sendCompressed("""{"nope":2}""")
         val r2 = refused()
         ws.close()
-        (ver.headers.firstValue("cache-control").get, (dirs, v), cache(s"?v=$v"), cache("?v=123"), cache(""), cache(s"?v=$other"),
+        (ver.headers.firstValue("cache-control").get, (dirs, v, build), cache(s"?v=$v"), cache("?v=123"), cache(""), cache(s"?v=$other"),
           (ws.extensions, rsv1 && first.contains("LoggedIn") && r1 && r2))
-      }.map { case (verCache, (dirs, v), current, stale, bare, otherDir, (extensions, rsv1)) =>
+      }.map { case (verCache, (dirs, v, build), current, stale, bare, otherDir, (extensions, rsv1)) =>
         assertTrue(
           verCache == "no-store", dirs == mir.server.http.AssetVersion.of(assets).dirs, v.length == 12,
+          build.contains(mir.core.Build.commit),
           current.contains("immutable"), stale == "private, no-cache", bare == "private, no-cache", otherDir == "private, no-cache",
           extensions.contains("permessage-deflate"), rsv1
         )
