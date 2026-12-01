@@ -7,7 +7,7 @@ import mir.rules.{AutoRules, SpellRules, SwordRules}
 /** 设置窗的一页 */
 enum SettingTab(val label: String):
   case General extends SettingTab("通用")
-  /** 自动打怪、喝药、捡物、随机这些挂机用的开关（用户 11-30 #1482 从通用页挪出来；#1483 起页面在前台才生效） */
+  /** 自动打怪、喝药、捡物、随机这些挂机用的开关（用户 11-30 #1482 从通用页挪出来；#1483 起由页面执行，#1510 起页面在后台也跑） */
   case AutoPlay extends SettingTab("挂机")
   /** 只管本机画面和声音的开关（通用页放不下了，#1307 拆出来） */
   case Display extends SettingTab("画面")
@@ -18,7 +18,7 @@ enum SettingTab(val label: String):
 /**
  * 设置窗的一行（便利功能，原版靠外挂的做成开关，用户 #1137）。分两类，存的地方不同：
  * - Game：挂在角色上（换设备还在），改了发 UpdateSettings；挂机类（自动喝药、自动捡物……）由本页面执行（#1483，mir.auto.Pilot），
- *   页面在前台才生效；
+ *   页面开着就生效（后台靠 Pulse 推进，#1510）；
  * - Local：只影响本机画面和声音（血条、名字、音效），存浏览器 localStorage。
  */
 enum SettingRow(val label: String):
@@ -46,7 +46,7 @@ final case class SettingCheck(label: String, get: CharSettings => Boolean, set: 
 
 object SettingRow:
   /** 挂机页底下的说明（#1483：挂机在页面里算，用户 11-30 定不支持脱机挂机） */
-  val AutoPlayNote = "挂机只在游戏页面开着、在前台时生效：锁屏、切到后台、断线时停下（自动喝药也停）"
+  val AutoPlayNote = "挂机要游戏页面开着：电脑切到后台照常挂，手机锁屏、电脑睡眠、断线时停下（喝药也停）"
 
   /**
    * 捡装备表某一行的行尾说明（#1485，一行放不下两句，分在两行）：自己职业那行注明通用装备也按它，
