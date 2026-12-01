@@ -378,13 +378,16 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       md.terrain.inside(c) && !md.terrain.walkable(c)
     }).getOrElse(Nil)
 
+  /** 清掉放完的特效（画面每帧画时清；画面停了由后台节拍清，免得后台挂几个小时特效越攒越多，#1510） */
+  def tidy(local: Double): Unit = fx = fx.prune(clock.now(local), local)
+
   def scene(local: Double): Option[Scene] =
     for
       md <- map
       me <- view.me
     yield
       val now = clock.now(local)
-      fx = fx.prune(now, local)
+      tidy(local)
       Scene(
         md, me, actors, view.ground.values, view.fields.values, fx, locked, hovered,
         meInvisible = view.status.invisibleUntil.exists(_ > now),

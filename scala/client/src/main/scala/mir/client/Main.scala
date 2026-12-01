@@ -27,6 +27,9 @@ object Main:
   val PreloadCapMs = 30000
   /** 对时间隔：也是网络统计的往返采样（#1401 从 10 秒改 5 秒，每分钟 12 个样本） */
   val PingEveryMs  = 5000
+  /** 画面停了多久算到了后台、改由后台节拍推进挂机（#1510），和后台节拍的间隔（前台一帧约 16 毫秒） */
+  val BackstageAfterMs = 300
+  val BackstageTickMs  = 100
   val OptionsKey   = "mir176.options"
   /** sessionStorage（只在本标签页）：上次为服务端哪一版刷新过页面、刷新前在玩哪个角色（#1242） */
   val ReloadedForKey = "mir176.reloadedFor"
@@ -152,17 +155,30 @@ object Main:
 
     lobby.status("连接服务器…")
     client.connect(if local then LocalServer(catalog, assets, client.receive) else WsTransport(client.receive))
-    dom.window.setInterval(() => client.ping(), PingEveryMs)
+    // 对时、每分钟的网络统计都走后台也不停的定时（#1510）：后台页面照样按时对时，不被服务端当掉线
+    Pulse.every(PingEveryMs)(() => client.ping())
     // 网络和页面状况（#1401）：前后台切换随时记，每分钟报一次
     net.foreach { w =>
       dom.document.addEventListener("visibilitychange", (_: dom.Event) => w.visibility(visible, dom.window.performance.now()))
-      dom.window.setInterval(() => w.minute(dom.window.performance.now()).foreach(client.send), NetWatch.ReportEveryMs)
+      Pulse.every(NetWatch.ReportEveryMs)(() => w.minute(dom.window.performance.now()).foreach(client.send))
+    }
+
+    // 上一帧画面的时刻：画面停了（页面在后台、窗口被挡住或最小化）就由后台节拍推进挂机和操作（#1510）
+    var lastFrameAt = dom.window.performance.now()
+    Pulse.every(BackstageTickMs) { () =>
+      val t = dom.window.performance.now()
+      if t - lastFrameAt > BackstageAfterMs then
+        try
+          ctl.update()
+          client.tidy(t)
+        catch case NonFatal(e) => ErrorReport.caught("后台节拍", e)
     }
 
     // 鼠标样子跟着界面的指针模式（批量卖出时是 $，#1300），变了才改
     var cursor = ""
     // 一帧出错只上报、接着画下一帧（不接住的话异常抛出去就不再约下一帧，画面定住）
     lazy val frame: js.Function1[Double, Unit] = t =>
+      lastFrameAt = dom.window.performance.now()
       try
         net.foreach(_.frame(t))
         input.frame()
