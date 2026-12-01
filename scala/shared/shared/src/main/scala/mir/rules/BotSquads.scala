@@ -32,7 +32,7 @@ object BotSquads:
   def DoorSafe: Int    = rates.botDoorSafe
   def DoorKeepOut: Int = DoorSafe + SpellRules.CastRange + 1
 
-  /** 这张图的进图落点（别的图传进来的门的落点、传送菜单的落点）；不刷人机的图为空。服务端判定和客户端画分界线共用。 */
+  /** 这张图的进图落点（别的图传进来的门的落点、传送菜单的落点）；不刷人机的图为空。 */
   def doors(d: mir.data.GameData, m: MapId): Vector[mir.core.Cell] =
     if m != map then Vector.empty
     else (d.routes.filter(_.to == m).map(_.target) ++ d.teleports.filter(_.map == m).map(_.at)).distinct.toVector
