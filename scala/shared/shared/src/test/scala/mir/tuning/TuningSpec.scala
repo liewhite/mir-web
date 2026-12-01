@@ -363,12 +363,14 @@ object TuningSpec extends ZIOSpecDefault:
         t(Job.Taoist) == JobBonus.Plain
       )
     },
-    test("怪物表的 boss 和名单：合并前的 25 个 boss 加原 15 种精英、不能诱惑、boss报告，没写的是普通（#1536）") {
+    test("怪物表的 boss 和名单：合并前的 25 个 boss 加原精英里的 12 种、不能诱惑、boss报告，没写的是普通（#1536、#1548）") {
       val t = Tables.builtin.monsters
       def names(s: String) = s.split(" ").map(MonsterName(_)).toSet
-      val elites = names("白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 沃玛战将 虹魔猪卫 虹魔猪卫0 尸王 楔蛾 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将")
+      val elites = names("白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 虹魔猪卫 虹魔猪卫0 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将")
+      val swarm  = names("楔蛾 沃玛战将 尸王") // 成群刷的原精英，12-02 #1548 拿掉
       assertTrue(
-        oldBosses.size == 25, elites.size == 15, t.bosses == oldBosses ++ elites, Rates.bosses == t.bosses, // 原精英 #1536 改成 boss
+        oldBosses.size == 25, elites.size == 12, t.bosses == oldBosses ++ elites, Rates.bosses == t.bosses, // 原精英 #1536 改成 boss
+        swarm.forall(n => t.rankOf(n) == MonsterRank.Common),
         t.rankOf(MonsterName("沃玛教主1")) == MonsterRank.Common, // 带数字后缀的变体不跟着本名（和合并前一样）
         t.rankOf(MonsterName("虎卫")) == MonsterRank.Common,
         // 诱惑只看这个名单和血量（#1536）：原 boss 里血量够低的暗之牛魔王、沃玛教主1 补进名单，保持不能收
