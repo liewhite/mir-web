@@ -55,10 +55,8 @@ final class Vitals(w: World):
           case p: Player => p.statuses.find { case s: Status.Shielded => s }.fold(poisoned)(shieldBlock(p, _, poisoned))
           case _         => poisoned
         target.hp -= dmg
-        target.lastHitBy = source
-        source.foreach(provokeGuard(target, _))
         val src = source.flatMap(w.actor)
-        src.foreach(w.justice.assaulted(target, _))
+        src.foreach(noteAssault(target, _))
         markBrawl(target, src, struck)
         target match
           case m: Monster =>
@@ -68,7 +66,6 @@ final class Vitals(w: World):
             w.out.sound(m.cell, Sounds.struckBody(shape))
             if m.hp > 0 then w.out.sound(m.cell, Sounds.monster(m.defn.appr, Sounds.MonsterCry.Struck))
           case p: Player =>
-            if p.isBot then src.flatMap(w.justice.ownerOf).foreach(w.bots.struck(p, _))
             if p.hp > 0 then w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womStruck else Sounds.manStruck)
           case _ => ()
         w.out.nearby(target.cell, ServerMsg.Damage(target.id, dmg, source))
@@ -96,15 +93,23 @@ final class Vitals(w: World):
    */
   private[world] def assailed(target: Actor, by: Actor): Unit =
     if !target.dead && target.id != by.id then
-      target.lastHitBy = Some(by.id)
-      provokeGuard(target, by.id)
-      w.justice.assaulted(target, by)
+      noteAssault(target, by)
       target match
         case m: Monster if !m.isGuard && w.isEnemy(m, by) => m.target = Some(by.id)
-        case p: Player =>
-          if p.isBot then w.justice.ownerOf(by).foreach(w.bots.struck(p, _))
-          w.out.tell(p, ServerMsg.Assailed(by.id))
-        case _ => ()
+        case p: Player                                    => w.out.tell(p, ServerMsg.Assailed(by.id))
+        case _                                            => ()
+
+  /**
+   * 挨打（damage）和中毒（assailed）共用的记仇：记下谁动的手（人机据此还手）、守卫记仇、给人动手算先动手（变灰）、
+   * 人机记下归属（宝宝动的手算主人）。怪换不换目标两边规则不同，各自处理。
+   */
+  private def noteAssault(target: Actor, by: Actor): Unit =
+    target.lastHitBy = Some(by.id)
+    provokeGuard(target, by.id)
+    w.justice.assaulted(target, by)
+    target match
+      case p: Player if p.isBot => w.justice.ownerOf(by).foreach(w.bots.struck(p, _))
+      case _                    => ()
 
   /**
    * 记下打架（随身仓库的限制，PocketStorage，#1487）：挨打的玩家、打中别的玩家的那个玩家（宝宝打的算主人）。
