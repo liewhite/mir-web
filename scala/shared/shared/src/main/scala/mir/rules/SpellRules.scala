@@ -253,18 +253,20 @@ object SpellRules:
    */
   def TameMaxHp: Int = Tuning.current.rates.tameMaxHp
 
-  /** 练功师、宝箱、稻草人类：摆设性质的怪，诱惑之光不收（用户 11-28 在 #1414 定）。按名字认，数据表的 Race 和别的怪共用。 */
-  def isTameFixture(name: MonsterName): Boolean =
-    val n = name.value
-    n == "练功师" || n == "宝箱" || n.contains("稻草人")
+  /** 去掉末尾数字后缀的本名（沃玛教主1 → 沃玛教主），诱惑之光的名单连带变体 */
+  private def withBase(name: MonsterName): List[MonsterName] =
+    List(name, MonsterName(name.value.reverse.dropWhile(_.isDigit).reverse))
+
+  /** 诱惑之光不收的 boss：Rates.bosses（数值表 monster-ranks.tsv 里的 boss），加上它们带数字后缀的变体（如沃玛教主1）。 */
+  def isTameBoss(name: MonsterName): Boolean = withBase(name).exists(Rates.bosses)
 
   /**
-   * 诱惑之光不收的 boss：Rates.bosses（数值表 monster-ranks.tsv 里的 boss），加上它们带数字后缀的变体（如沃玛教主1），再加触龙神（Rates.bosses 里没有它，
-   * 爆率按普通怪算，但它是猪洞 boss，用户 11-28 在 #1414 定不能诱惑）。
+   * boss 之外诱惑之光不收的怪：数值表 monster-ranks.tsv 「不能诱惑」写了「是」的（连带数字后缀的变体，#1535）。
+   * 现在是练功师、宝箱、稻草人类（摆设性质的怪）和猪洞 boss 触龙神（档位是精英），用户 11-28 在 #1414 定。
    */
-  def isTameBoss(name: MonsterName): Boolean =
-    val base = MonsterName(name.value.reverse.dropWhile(_.isDigit).reverse)
-    Rates.bosses(name) || Rates.bosses(base) || base.value == "触龙神"
+  def isTameBarred(name: MonsterName): Boolean =
+    val listed = mir.tuning.Tuning.current.ranks.noTame
+    withBase(name).exists(listed)
 
   /** 诱惑之光眼里这只怪属于哪一类。 */
   enum TameKind:
@@ -274,8 +276,8 @@ object SpellRules:
     case Animal
     /** boss（isTameBoss） */
     case Boss
-    /** 练功师、宝箱、稻草人类 */
-    case Fixture
+    /** 数值表里写了不能诱惑的（isTameBarred） */
+    case Barred(name: MonsterName)
 
   /** 诱惑之光的对象：最大血量和类别（不看等级、不分不死系，#1414）。 */
   final case class TameTarget(maxHp: Int, kind: TameKind)
@@ -285,7 +287,7 @@ object SpellRules:
       val kind =
         if Behavior.isAnimal(d) then TameKind.Animal
         else if isTameBoss(d.name) then TameKind.Boss
-        else if isTameFixture(d.name) then TameKind.Fixture
+        else if isTameBarred(d.name) then TameKind.Barred(d.name)
         else TameKind.Ordinary
       TameTarget(maxHp, kind)
 
@@ -309,7 +311,7 @@ object SpellRules:
   def tameBlocker(t: TameTarget): Option[String] = t.kind match
     case TameKind.Animal  => Some("鸡、鹿、羊、狼这类动物不能诱惑")
     case TameKind.Boss    => Some("boss 不能诱惑")
-    case TameKind.Fixture => Some("练功师、宝箱、稻草人不能诱惑")
+    case TameKind.Barred(n) => Some(s"${n.value}不能诱惑")
     case TameKind.Ordinary =>
       Option.when(t.maxHp > TameMaxHp)(s"$TameMaxHp 血以上的怪不能诱惑")
 

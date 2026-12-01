@@ -75,7 +75,7 @@ object TuningSpec extends ZIOSpecDefault:
           slainBagPct = 5, slainWornPct = 2, struckRegenMs = 5000, struckRegenPct = 20,
           petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10,
           botRespawnMs = 600_000L, botDoorSafe = 15, siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
-          randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L
+          randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L, weaponWearOdds = 3
         )
       )
     },
@@ -284,9 +284,13 @@ object TuningSpec extends ZIOSpecDefault:
       )
       assertTrue(
         bosses.size == 25, elites.size == 15,
-        t.named(MonsterRank.Boss) == bosses, t.named(MonsterRank.Elite) == elites, t.ranks.size == 40,
+        t.named(MonsterRank.Boss) == bosses, t.named(MonsterRank.Elite) == elites, t.ranks.size == 46,
         t(MonsterName("沃玛教主1")) == MonsterRank.Common, // 带数字后缀的变体不跟着本名（和迁移前一样）
-        t(MonsterName("虎卫")) == MonsterRank.Common
+        t(MonsterName("虎卫")) == MonsterRank.Common,
+        // 只为两个名单写的怪档位是普通：和迁移前 SpellRules.isTameFixture/isTameBoss 里的触龙神、Watch.extra 一样（#1535）
+        t.named(MonsterRank.Common) == names("练功师 宝箱 稻草人 圣域稻草人 虎卫 鹰卫"),
+        t.noTame == names("练功师 宝箱 稻草人 圣域稻草人 触龙神"),
+        t.watched == names("虎卫 鹰卫")
       )
     },
     test("怪物档位规则：boss 走路 333 毫秒；精英、普通照原版（爆率 #1520、刷新 #1528 起不按档位换算）") {
@@ -363,7 +367,9 @@ object TuningSpec extends ZIOSpecDefault:
       )
     },
     test("怪物档位表：不认识的档位、重复、缺档、超范围、怪名写错都不要，错误一次列全") {
-      val badRank  = errs(ranks(_ + "虎卫\t大王\t\n"))
+      val badRank  = errs(ranks(_ + "地狼王\t大王\t\n"))
+      val badFlag  = errs(ranks(_ + "地狼王\t普通\t对\t\n"))
+      val bossFlag = errs(ranks(_ + "地狼王\tboss\t\t是\n"))
       val dupName  = errs(ranks(_ + "沃玛教主\t精英\t\n"))
       val typo     = Tables.load(ranks(_ + "沃玛教猪\tboss\t\n"), catalog).left.getOrElse(Nil)
       val noRow    = errs(tiers(_.split("\n").filterNot(_.startsWith("普通\t")).mkString("\n")))
@@ -373,6 +379,8 @@ object TuningSpec extends ZIOSpecDefault:
       val badCol   = errs(tiers(_.replace("\t走路每格最多毫秒\t", "\t走路\t")))
       assertTrue(
         badRank.exists(_.contains("不认识的档位「大王」")),
+        badFlag.exists(_.contains("「不能诱惑」：要么空着、要么写「是」")),
+        bossFlag.exists(_.contains("「boss报告」：boss 本来就是这样")),
         dupName.exists(_.contains("怪 沃玛教主 写了 2 行")),
         typo == List("monster-ranks.tsv：游戏数据里没有怪「沃玛教猪」"),
         noRow.exists(_.contains("缺档位 普通")),
@@ -502,7 +510,7 @@ object TuningSpec extends ZIOSpecDefault:
     },
     test("传送菜单不传 boss 层：菜单能到的图刷了 boss 整份不要，除非那行写了「有boss照列」；从菜单里删掉那张图就能换（#1532）") {
       val rows = Tables.builtin.teleports.rows
-      val pick = Tables.builtin.spawns.rows.find(s => rows.exists(t => t.map == s.map && !t.bossOk) && Tables.builtin.ranks(s.monster) == MonsterRank.Common).get
+      val pick = Tables.builtin.spawns.rows.find(s => rows.exists(t => t.map == s.map && !t.bossOk) && !Tables.builtin.ranks.ranks.contains(s.monster)).get
       val dest = rows.find(_.map == pick.map).get
       val res  = Tables.load(ranks(_ + s"${pick.monster.value}\tboss\n"), catalog).left.getOrElse(Nil)
       // 往菜单能到的图加一个已有 boss 的刷怪点也一样（#1528）

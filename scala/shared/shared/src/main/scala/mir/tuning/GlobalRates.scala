@@ -64,7 +64,9 @@ final case class GlobalRates(
     /** 随机传送卷（含卷包、自动随机）无视地图的「不能随机传送」标记（表里写 1 开、0 关） */
     randomScrollAnywhere: Boolean,
     /** 随身仓库：打中别的玩家或挨打之后这么多毫秒内不能用（#1487） */
-    pocketStorageCalmMs: Long
+    pocketStorageCalmMs: Long,
+    /** 武器磨损：强度 0 的武器每砍中一刀 1/这个数 的机会掉 1 点持久（#1535） */
+    weaponWearOdds: Int
 )
 
 object GlobalRates:
@@ -102,7 +104,8 @@ object GlobalRates:
     "siegeHoldMs"     -> (1_000L, 3_600_000L),
     "siegeBotsPerPerson" -> (1L, 10L),
     "randomScrollAnywhere" -> (0L, 1L),
-    "pocketStorageCalmMs" -> (0L, 3_600_000L)
+    "pocketStorageCalmMs" -> (0L, 3_600_000L),
+    "weaponWearOdds"  -> (1L, 1_000_000L)
   )
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
@@ -147,6 +150,7 @@ object GlobalRates:
       siegeHoldMs = int("siegeHoldMs"),
       siegeBotsPerPerson = int("siegeBotsPerPerson").toInt,
       randomScrollAnywhere = int("randomScrollAnywhere") == 1L,
-      pocketStorageCalmMs = int("pocketStorageCalmMs")
+      pocketStorageCalmMs = int("pocketStorageCalmMs"),
+      weaponWearOdds = int("weaponWearOdds").toInt
     )
     r.result(rates)

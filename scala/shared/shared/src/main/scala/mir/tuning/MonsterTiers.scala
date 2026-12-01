@@ -46,8 +46,11 @@ object TierTable:
     MonsterRank.values.filterNot(rules.contains).foreach(k => r.fail(s"$File：缺档位 ${k.label}（照原版也要写一行、格子留空）"))
     r.result(TierTable(rules))
 
-/** 怪物档位名单 monster-ranks.tsv：怪名（game.json 里的名字，带数字后缀的变体要单独写）→ 档位；没写的怪是普通。 */
-final case class MonsterRanks(ranks: Map[MonsterName, MonsterRank]):
+/**
+ * 怪物档位名单 monster-ranks.tsv：怪名（game.json 里的名字，带数字后缀的变体要单独写）→ 档位；没写的怪是普通。
+ * 另有两个名单（#1535）：noTame 诱惑之光不收（boss 之外的，如练功师、触龙神），watched boss 报告也盯（boss 之外的，如虎卫）。
+ */
+final case class MonsterRanks(ranks: Map[MonsterName, MonsterRank], noTame: Set[MonsterName], watched: Set[MonsterName]):
   def apply(m: MonsterName): MonsterRank = ranks.getOrElse(m, MonsterRank.Common)
   /** 某档的全部怪 */
   lazy val named: Map[MonsterRank, Set[MonsterName]] =
@@ -57,14 +60,17 @@ object MonsterRanks:
   val File = "monster-ranks.tsv"
   private val NameCol = "怪名"
   private val RankCol = "档位"
+  private val NoTameCol = "不能诱惑"
+  private val WatchCol  = "boss报告"
+  private val Columns   = Vector(NameCol, RankCol, NoTameCol, WatchCol)
 
   def rankNamed(label: String): Option[MonsterRank] = MonsterRank.values.find(_.label == label)
   def unknownRank(label: String): String = s"不认识的档位「$label」（只有${MonsterRank.values.map(_.label).mkString("、")}）"
 
   def decode(s: Sheet): Either[List[String], MonsterRanks] =
     val r = Reader()
-    if s.dataColumns != Vector(NameCol, RankCol) then
-      r.fail(s"$File：列名要是「$NameCol、$RankCol」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
+    if s.dataColumns != Columns then
+      r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
     s.rows.groupBy(_(NameCol)).collect { case (k, rows) if rows.size > 1 => r.fail(s"$File：怪 $k 写了 ${rows.size} 行（第 ${rows.map(_.line).mkString("、")} 行）") }
     val ranks = s.rows.flatMap { row =>
       if row(NameCol).isEmpty then r.fail(s"$File 第 ${row.line} 行：怪名是空的")
@@ -74,7 +80,19 @@ object MonsterRanks:
           None
         case Some(rank) => Some(MonsterName(row(NameCol)) -> rank)
     }.toMap
-    r.result(MonsterRanks(ranks))
+    /** 「是」的行的怪名；boss 两样本来就有，再写算错（免得以为改 boss 为精英后还保留） */
+    def flagged(col: String): Set[MonsterName] = s.rows.flatMap { row =>
+      row(col) match
+        case "" => None
+        case "是" if row(RankCol) == MonsterRank.Boss.label =>
+          r.fail(s"$File 第 ${row.line} 行「$col」：boss 本来就是这样，不用写"); None
+        case "是" => Some(MonsterName(row(NameCol)))
+        case v =>
+          r.fail(s"$File 第 ${row.line} 行「$col」：要么空着、要么写「是」，现在是「$v」"); None
+    }.toSet
+    val noTame  = flagged(NoTameCol)
+    val watched = flagged(WatchCol)
+    r.result(MonsterRanks(ranks, noTame, watched))
 
   def check(t: MonsterRanks, catalog: Catalog): List[String] =
     t.ranks.keys.filterNot(catalog.monster(_).isDefined).map(_.value).toList.sorted.map(n => s"$File：游戏数据里没有怪「$n」")
