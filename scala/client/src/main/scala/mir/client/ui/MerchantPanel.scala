@@ -13,7 +13,7 @@ enum MerchantMode:
   case Fix(kind: RepairKind)
 
 /**
- * 商人和仓库（照 FState.pas DMerchantDlg / DMenuDlg / DSellDlg，TS 版 classic.ts 商人部分）：
+ * 商人和仓库（照 FState.pas DMerchantDlg / DMenuDlg / DSellDlg）：
  * 对话框里点「购买 / 出售 / 保管 / 取回」，买和取在物品列表（ItemList）里双击（手机点一下弹菜单），买时再问买几个；
  * 卖和存把物品放进出售框再点确定（手机在包裹里点物品选「卖出 / 保管」）。全部发指令给服务端。
  * 修理（#1411，原版 dmRepair）同样用这个框：放进去显示修理费，点确定修；身上穿着的也能放。

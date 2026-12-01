@@ -7,7 +7,7 @@ import scala.scalajs.js.typedarray.{ArrayBuffer, DataView, Int8Array, Uint16Arra
 
 /**
  * 一张地图的格子数据：assets/map/<asset>.bin（tools/build_assets.py write_map_bin），行优先 i = y*w + x。
- * 地形（能不能走、挡不挡魔法）交给共用的 Terrain；画图用的前景层、动画、门在这里。照 TS 版 assets/mapdata.ts。
+ * 地形（能不能走、挡不挡魔法）交给共用的 Terrain；画图用的前景层、动画、门在这里。
  */
 final class MapData private (
     val id: MapId,

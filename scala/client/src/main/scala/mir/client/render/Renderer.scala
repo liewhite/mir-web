@@ -18,7 +18,7 @@ final case class Px(x: Double, y: Double)
 
 /**
  * Canvas 2D 渲染：地面（预渲染大块）→ 48×32 平铺物件 → 按行画高物件、地上物品、角色 → 特效 → 名字/血条/飘字/气泡。
- * 坐标和画法照原版 PlayScn.pas：格子 48×32，角色锚点是所在格的左上角，图片按自带偏移画。照 TS 版 render/renderer.ts。
+ * 坐标和画法照原版 PlayScn.pas：格子 48×32，角色锚点是所在格的左上角，图片按自带偏移画。
  */
 final class Renderer(
     canvas: dom.HTMLCanvasElement,

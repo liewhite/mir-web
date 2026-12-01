@@ -8,7 +8,7 @@ import mir.terrain.{Path, Sight}
 
 /**
  * 怪物每次思考做什么：按 Behavior 出招、藏身、附加本领、追人、闲逛。
- * 出处见 Behavior；照 TS 版 monster_ai.ts 移植，多人时「目标」可以是任何一个玩家或宝宝。
+ * 出处见 Behavior；多人时「目标」可以是任何一个玩家或宝宝。
  */
 object MonsterAi:
   import Sounds.MonsterCry

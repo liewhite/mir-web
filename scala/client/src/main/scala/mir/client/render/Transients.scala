@@ -46,5 +46,5 @@ object Transients:
   val FloatMs  = 1100.0
   val BubbleMs = 4000.0
 
-  /** 特效放多久：服务端给的时长（与 TS 版一致，飞行特效在时长内循环放帧）。 */
+  /** 特效放多久：服务端给的时长（飞行特效在时长内循环放帧）。 */
   def effectLife(e: EffectView): Long = e.duration.toLong

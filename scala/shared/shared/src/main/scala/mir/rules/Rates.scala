@@ -6,7 +6,7 @@ import mir.model.{Job, MonsterRank}
 
 /**
  * 倍率（用户 11-23 在 #1137 定：大幅降低升级难度、大幅提高爆率、每只怪能爆什么不变；爆率 11-24 在 #1241 改定）。
- * 原版数值在 game.json 里不动，只在这里换算。照 TS 版 game/src/world/rates.ts 移植。
+ * 原版数值在 game.json 里不动，只在这里换算。
  * 全局倍数（经验、爆率、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路、高级装备等级）#1452 起在数值表 tables/rates.tsv，
  * 怪的档位（boss/精英名单）在 tables/monster-ranks.tsv、各档的刷新封顶/走路加快/高级装备保底在 tables/monster-tiers.tsv
  * （数值和谁哪天定的都写在表里），这里只是按名字取现在生效的那份（mir.tuning.Tuning）。本服改过的数都在 tables/，这里剩下的是照原版的数和机制。
@@ -43,7 +43,7 @@ object Rates:
 
   /** 技能从 level（0..2）升到 level+1 实际要的熟练度：数据表数值 ÷ skillTrain。 */
   def trainNeed(d: SkillDef, level: Int): Int = trainNeed(d, level, t)
-  /** 同上，按给定的一份全局倍率算（和 TS 版对照时用 TS 的倍率） */
+  /** 同上，按给定的一份全局倍率算（RulesGoldenSpec 和冻结的对照值比时用当时的倍率） */
   def trainNeed(d: SkillDef, level: Int, g: mir.tuning.GlobalRates): Int = math.max(1, (d.train(level) + g.skillTrain - 1) / g.skillTrain)
 
   /** 职业白送的攻速档（表 jobs.tsv）。 */
@@ -52,7 +52,7 @@ object Rates:
   /** 一行爆率实际的掉落概率（0..1）：原版 × drop；高级装备按档位保底（表 monster-tiers.tsv）。item 为空表示金币。 */
   def dropChance(rank: MonsterRank, d: DropDef, item: Option[ItemDef]): Double =
     dropChance(mir.tuning.Tuning.current.tiers(rank), d, item, t)
-  /** 同上，按给定的档位规则和全局倍率算（和 TS 版对照时用 TS 的倍率） */
+  /** 同上，按给定的档位规则和全局倍率算 */
   def dropChance(tier: mir.tuning.TierRule, d: DropDef, item: Option[ItemDef], g: mir.tuning.GlobalRates): Double =
     val scaled = math.min(1.0, d.numerator.toDouble / d.denominator * g.drop)
     if item.exists(isHighEquip(_, g)) then tier.floorHighEquip(scaled) else scaled

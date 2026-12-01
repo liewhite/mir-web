@@ -14,7 +14,7 @@ import java.nio.file.{Files, Path}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicLong}
 
 /**
- * HTTP 与 WebSocket（接管旧 server/server.mjs 的职责）：
+ * HTTP 与 WebSocket：
  * - `POST api/login {account,password}` 设会话 cookie（失败 401，同一 IP 10 分钟失败 10 次后 429）；`GET api/me`；`POST api/logout`。
  * - `POST api/register {account,password}`：自助注册（完全开放，#1197），成功就已登录（设 cookie）；格式不对 400、重名 409，
  *   正文 `{error}` 是给玩家看的中文；同一 IP 1 小时试 10 次后 429。

@@ -1,6 +1,6 @@
 package mir.world
 
-/** 原版音效编号（Sound/SoundUtil.pas、Actor.pas SetSound）。这里只决定「什么事发什么声」，播放在客户端。照 TS 版 sounds.ts。 */
+/** 原版音效编号（Sound/SoundUtil.pas、Actor.pas SetSound）。这里只决定「什么事发什么声」，播放在客户端。 */
 object Sounds:
   val walkGround: (Int, Int) = (1, 2)
   val runGround: (Int, Int)  = (3, 4)

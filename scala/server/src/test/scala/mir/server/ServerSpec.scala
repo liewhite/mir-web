@@ -481,7 +481,7 @@ object ServerSpec extends ZIOSpecDefault:
     }
   ) @@ TestAspect.sequential @@ TestAspect.withLiveClock @@ TestAspect.timeout(2.minutes)
 
-  /** 旧单机版存档（game/src/save/save.ts，version 1）的小样本。 */
+  /** 旧单机版存档（version 1）的小样本。 */
   private val TsSaveSample = """{
     "version": 1, "savedAt": 1,
     "player": {

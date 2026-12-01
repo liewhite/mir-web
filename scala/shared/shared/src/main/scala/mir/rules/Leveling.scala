@@ -19,7 +19,7 @@ object Leveling:
     catalog.expToNext(math.min(level, LinearFrom)).getOrElse(Exp(Long.MaxValue))
 
   /**
-   * 加经验，够了就连升（world.ts gainExp）：每升一级扣掉这一级要的经验（expToNext，没有满级）。
+   * 加经验，够了就连升：每升一级扣掉这一级要的经验（expToNext，没有满级）。
    * 返回新的等级经验，升了几级由调用方比较 level 得出（升级回满血等副作用归世界）。
    * 以前卡在满级攒下的经验，下次得经验时一并按这个算连升。
    */

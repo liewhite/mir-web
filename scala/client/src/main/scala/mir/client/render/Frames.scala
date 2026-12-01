@@ -5,7 +5,7 @@ import mir.data.{ActionInfo, GateLook, MonsterActionTable, MonsterLook}
 import mir.model.{ActKind, Cover, HitStyle, Sex}
 import mir.protocol.ActionView
 
-/** 动作 → 图库帧号，动作表照原版客户端 Actor.pas（HA、MA*），照 TS 版 render/frames.ts。 */
+/** 动作 → 图库帧号，动作表照原版客户端 Actor.pas（HA、MA*）。 */
 object Frames:
   /** 人物动作表 HA（每套衣服 600 帧）。 */
   object HA:

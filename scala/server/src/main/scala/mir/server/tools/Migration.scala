@@ -6,7 +6,7 @@ import mir.world.{CharacterData, Place, UidSource}
 import zio.json.*
 
 /**
- * 旧单机版存档（game/src/save/save.ts 的 SaveData，version 1）→ 多人版角色存档。
+ * 旧单机版存档（早期 TS 单机版的 SaveData，version 1，代码 12-01 #1521 已删，格式以这里的解码为准）→ 多人版角色存档。
  * 物品重新编号（全服唯一）；便利设置取多人版有的那几项（只影响画面声音的开关留在客户端）。
  */
 object Migration:

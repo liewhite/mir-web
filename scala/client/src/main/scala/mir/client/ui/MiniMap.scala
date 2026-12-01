@@ -27,7 +27,7 @@ object MiniMark:
     case _: Look.Monster                     => Monster
 
 /**
- * 右上角小地图（PlayScn.DrawMiniMap，TS 版 ui/classic/classic.ts）：常驻 HUD，不算窗口；
+ * 右上角小地图（PlayScn.DrawMiniMap）：常驻 HUD，不算窗口；
  * 底栏小按钮或 Tab 在「半透明 → 不透明 → 关」之间切。点小地图打开全景地图（WorldMap，原版没有）。
  */
 final class MiniMap(ui: ClassicUi):

@@ -11,7 +11,7 @@ object GameDataSpec extends ZIOSpecDefault:
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(s"game.json 解码失败：$e"), identity)
 
   def spec = suite("游戏数据 game.json")(
-    test("完整解码，条数与 TS 版读到的一致") {
+    test("完整解码，条数对得上") {
       val d = catalog.data
       assertTrue(
         d.maps.size == 265 + 16 + 10 + 1 + 20, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）

@@ -27,7 +27,7 @@ enum Tint(val color: String):
 final case class Line(text: String, tint: Tint = Tint.Plain)
 
 /**
- * 原版界面的绘图小工具（照 TS 版 ui/classic/gfx.ts）：按图库帧号画图（界面图按左上角摆，不带偏移），画 12 像素宋体字。
+ * 原版界面的绘图小工具：按图库帧号画图（界面图按左上角摆，不带偏移），画 12 像素宋体字。
  */
 final class Gfx(val ctx: dom.CanvasRenderingContext2D, sprites: SpriteStore):
   import Gfx.*

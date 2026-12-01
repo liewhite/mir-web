@@ -9,8 +9,8 @@ import mir.data.Span
 import mir.rules.{Rates, Skill, SpellRules}
 
 /**
- * 常驻的 HUD：原版 800×251 底栏（照 FState.pas DBottom，TS 版 ui/classic/layout.ts），
- * 叠在底栏上方的触屏操作件（摇杆、攻击键、F1–F8 技能环，TS 版 controls.ts；原版鼠标操作 #1353 不画）、锁定对象信息卡，左上角「传送」键。
+ * 常驻的 HUD：原版 800×251 底栏（照 FState.pas DBottom），
+ * 叠在底栏上方的触屏操作件（摇杆、攻击键、F1–F8 技能环；原版鼠标操作 #1353 不画）、锁定对象信息卡，左上角「传送」键。
  */
 final class Board(ui: ClassicUi):
   import Board.*

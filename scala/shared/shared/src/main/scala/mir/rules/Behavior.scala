@@ -6,7 +6,7 @@ import mir.data.{GroundFx, MissileFx, MonsterDef, MonsterLook}
 /**
  * 怪物行为的描述：按数据表的 Race（服务端怪物类型）决定怎么出招、会不会藏起来、能不能动、附加本领。
  * 出处：ref/Mir176 GameSrv WorldServer.MonGen.cs CreateMonster（Race → 类）与 M2Server/Monster/Monsters 目录下的各类；
- * 按外观（RaceImg）的画法和特效在 mir.data.MonsterLook。照 TS 版 monster_ai.ts 移植，执行在 MonsterAi。
+ * 按外观（RaceImg）的画法和特效在 mir.data.MonsterLook。执行在 MonsterAi。
  */
 
 /** 出招方式。 */

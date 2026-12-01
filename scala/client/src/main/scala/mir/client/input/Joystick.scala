@@ -10,7 +10,7 @@ final case class Stick(dir: Dir, run: Boolean)
 
 /**
  * 左半屏虚拟摇杆（用户 #1140）：手指按下的位置就是摇杆中心，拖动方向按 8 方向取整（原版人物只走 8 个方向），
- * 推过半径的 60% 就跑。照 TS 版 game/joystick.ts。
+ * 推过半径的 60% 就跑。
  */
 final class Joystick:
   /** 按着摇杆的手指；没有为 None */

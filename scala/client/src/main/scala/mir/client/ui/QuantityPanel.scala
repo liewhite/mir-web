@@ -16,7 +16,7 @@ final case class QuantityAsk(
 )
 
 /**
- * 数量框（#1159，照 TS 版 ui/classic/quantity.ts）：卖、存、取一叠东西时问要几个，默认全部。原版不叠物品，没有这个窗，
+ * 数量框（#1159）：卖、存、取一叠东西时问要几个，默认全部。原版不叠物品，没有这个窗，
  * 商店买东西（#1304）也用它问买几个（默认 1 个）。画成和传送窗同色调的面板。−10 −1 +1 +10 调数，「1 个」「一半」「全部」一键设；点数字可以直接输入；最下面取消、确定。
  */
 final class QuantityPanel(ui: ClassicUi) extends Window:

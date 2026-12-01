@@ -10,7 +10,7 @@ enum StatePage:
   case Equip, Stats, Ability, Magic
 
 /**
- * 状态窗（照 FState.pas DStateWin，TS 版 ui/classic/classic.ts）：装备、属性、能力、技能 4 页。
+ * 状态窗（照 FState.pas DStateWin）：装备、属性、能力、技能 4 页。
  * 底栏「状态」开装备页、「技能」开技能页；点技能图标设快捷键（KeyDialog）。
  */
 final class StateWindow(ui: ClassicUi) extends Window:

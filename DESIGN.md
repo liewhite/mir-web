@@ -1,4 +1,4 @@
-# 传奇 1.76 单机网页版（issue #1137）设计与进度
+# 传奇 1.76 网页版（issue #1137）设计与进度
 
 > 怎么准备素材、本机跑、部署到服务器见 [README.md](README.md)。本文记设计、架构和进度；文中 `#数字` 是作者自己看板上的任务号。
 
@@ -15,9 +15,8 @@
 
 ## 部署（用户 11-23 定）
 - 不放 muliao 页面（sandbox 无存储），做成独立 B/S：小服务端（静态+素材长缓存、登录、存档读写）。
-- 部署到 kaojiang 服务器（k3s + Traefik + cert-manager letsencrypt，admin@kaojiang，ssh 证书要用户批），域名 mir.leeliewhite.com（DNS 由 muliao 加）。
+- 部署到游戏服服务器（阿里云 ECS，ssh 别名 mir，前面是 Caddy；11-30 前在 kaojiang，#1446），域名 mir.leeliewhite.com（DNS 由 muliao 加）。
 - 公网域名 → 必须登录，素材和存档都要登录后才能取（登录画面本身用的几张图和开门声除外）；11-24 起完全开放自助注册（用户定，不加邀请码，#1197），拿到网址的人都能注册。
-- kaojiang 服务器同时是 muliao 公网入口：不动 Traefik 本身，只加 Ingress；改网络前先问用户。
 
 ## 架构（领域划分）
 - `tools/`（Python，离线）：`wemade.py` 解析 WIL/WZL/MAP；`build_assets.py` 产出 `public/assets/`：
@@ -25,21 +24,15 @@
   - `ground/<map>/<cx>_<cy>.jpg`：地面层（Tiles+SmTiles）预渲染大块。
   - `map/<map>.bin`：格子数据（可走、前景图号、图库、动画、门、光）。
   - `data/*.json`：从 catalog 编译的游戏数据。
-- `game/src`（TypeScript，esbuild 打包成 `public/app.js`）：
-  - `assets/`：图集按需加载、帧查询。
-  - `world/`：纯逻辑模拟（实体、移动、战斗公式、AI、刷怪、掉落、技能、升级），不碰渲染，可单测。
-  - `render/`：地图/角色/特效/飘字 绘制（Canvas2D）。
-  - `ui/`：HUD、背包、商店、属性面板、设置。
-  - `input/`：鼠标/触屏/键盘 → 指令。
-  - `save/`：SaveStore 接口。
+- `scala/`：游戏本体，见下一节。早期还有一版 TypeScript 单机版（`game/`、`server/server.mjs`，11-23 停止上线），12-01 代码已删（#1521），要看去 git 历史。
 
-## Scala 3 多人版（#1148，进行中；替换前线上仍是上面的 TS 单机版）
+## Scala 3 多人版（#1148，11-23 起线上跑的就是它）
 - `scala/`（sbt；JDK 用 `JAVA_HOME=/opt/homebrew/opt/openjdk@21`；`sbt test` 同时跑 JVM 和 JS）：
   - `shared/`（JVM+JS 交叉编译，纯逻辑，不碰网络/文件/DOM）：
     - `mir.core`：编号与数值的不透明类型（ActorId、ItemUid、ItemName、MonsterName、MapId、SkillId、CharId、Hp、Mp、Gold、Exp、Millis）、格子 Cell、八方向 Dir（ordinal = 原版编号）。
     - `mir.model`：职业、性别、装备位、动作、攻击种类、藏身、中毒等枚举；物品实例、身上位置、学会的技能、角色便利设置。
     - `mir.data`：game.json 解码（GameData，格式不变）与索引 Catalog（查不到返回 None）。
-    - `mir.rules`：ItemKind/ItemEffects/Requirement（items.ts）、Rules（rules.ts，随机数经 Rng 传入）、Rates（rates.ts）、Leveling；`Pace`（走跑挥刀施法冲撞的时长、NPC 对话距离）和 `Side`（阵营、谁和谁敌对），服务端判定和客户端预测共用（#1173）。
+    - `mir.rules`：ItemKind/ItemEffects/Requirement、Rules（随机数经 Rng 传入）、Rates、Leveling；`Pace`（走跑挥刀施法冲撞的时长、NPC 对话距离）和 `Side`（阵营、谁和谁敌对），服务端判定和客户端预测共用（#1173）。
     - `mir.terrain`：地形 `Terrain`（能不能走、挡不挡魔法）和八方向 A* `Path`，服务端和客户端共用。
     - `mir.protocol`：`ClientCmd = SessionCmd | GameCmd | SocialCmd`（登录选人对时归服务端连接；游戏指令归世界；社交指令归服务端的 `mir.social`）、`ServerMsg`（事件）+ 视野类型，zio-json 编码（外层键是分支名）。敌我按外观判：`Look.hostile(a, b, catalog.isGuard)`（服务端结算和客户端选目标同一条，守卫按 `MonsterDef.isGuard`）。走路按原版：客户端带起点格和方向，服务端回 MoveOk / MoveDenied(拉回格)。
     - `mir.world`（#1153）：一张图一个 `World`（单线程用，内部可变，对外「`handle(玩家, GameCmd)` / `tick(时刻)` 进，`flush(): Outbox` 出」；随机数 Rng、物品编号 UidSource、时钟都从外面给；没玩家的图 tick 不做事）。
@@ -49,7 +42,7 @@
       - `Inventory`（#1159）：身上和仓库物品进出，同名可叠的并叠、按格判满、重量按个数、拆分；进图时 normalize（旧存档补数量、合并）。`GameCmd.Sell/Deposit/Withdraw` 带 `count`（空 = 整叠）。
       - `Behavior`（描述在 `mir.rules.Behavior`，怪物图鉴也用，#1384 从 world 挪过去；Race → 出招/藏身/附加本领；每种本领的状态是 world 里的 `ExtraState`（初值 `ExtraState.initial`），存在 `Monster.extras`，加 Boss 本领只加 Extra/ExtraState 分支和 MonsterAi 里的处理，不往 Monster 加字段）+ `MonsterAi`；按外观 RaceImg 的画法和特效（钻地类、固定朝向、攻击帧、攻击特效、飞行物）只在 `mir.data.MonsterLook` 一张表，服务端 AI 和客户端 `Frames` 共用；`Combat`（普攻剑术；放技能的共通流程：扣蓝、冷却、施法动作、熟练度）；技能（#1171）：`mir.rules.Skill` 枚举（名字代替编号，带用法 被动/开关/蓄力/冲撞/魔法，耗蓝和冷却随用法），施放效果在 `mir.world.skills`（Wizard/Taoist/Warrior，每个技能一个 `SkillHandler`，含起手特效），`SkillHandlers.of` 按 Skill 穷举注册——加技能：Skill 加一项、写处理器、注册一行，说明在客户端 `SkillInfo` 按 Skill 穷举（漏了编译不过）；`PlayerOps`（指令：移动校验、物品、NPC 买卖存取，非法的回 Refused）；挂机（#1483，用户 11-30 定「客户端计算、服务端只执行、不支持脱机挂机」）不在服务端跑：服务端只记玩家最近亲手出手的目标 `Player.engaged`（3 秒内算在打，宝宝护主、宝宝帮打人看它），视野里多发怪的归属 `ActorView.claim`、待回治疗量 `ActorView.mending`、地上东西的保护 `GroundView.ward`，挂机发的指令可带 `quiet`（放不出来、用不了不回原因），自动捡物用 `GameCmd.PickUpOnly` 只捡挑好的几件。
       - 视野：flush 时按切比雪夫 14 格算每个玩家的出现/消失，对象的动作/血量/外观按「和上次发出去的比，变了才发」，特效声音飘字只发给附近的人，自己的属性背包等变了才发。
-      - 守卫按 Race 认（11/12/20/112），不再按名字（TS 版把沃玛卫士、祖玛卫士当成了守卫）。
+      - 守卫按 Race 认（11/12/20/112），不再按名字（早期单机版把沃玛卫士、祖玛卫士当成了守卫）。
       - 守卫可被玩家选中攻击（#1205）：`Look.attackable` = 敌对或「玩家打守卫」，只用于亲手选中的单个目标（`World.canAttack`，`Vitals.strike` 总闸）；范围攻击、自动找怪、宝宝仍只认 `isEnemy`。守卫被出手（躲开/防住也算）就记仇 30 秒（`Monster.grudge`），期间 `isEnemy(守卫, 他)` 为真；Race 11/12 出招 `Strike.Warp`：不走动、目标多远都一刀砍到。
       - 守卫打谁看种类 `GuardKind`（#1216，`MonsterDef.guard` 按 Race 认）：`Blade`（11 卫士、带刀护卫，原版 SuperGuard AttackPet=True）主动打 Race ≥ 80 的野怪和宝宝（诱惑来的鸡鹿、野狼不打）；`PetSparing`（12，数据里没有）宝宝只打正把它当目标的；`Archer`（20/112 弓箭守卫）不打宝宝、野怪除鸡鹿羊都打。宝宝阵营上仍跟玩家一边，守卫与宝宝之间的敌我在 `Hostility.guardVsPet` 补：守卫正打着某人或他的任何一只宝宝时，他的宝宝都把这个守卫当敌人（原版 IsAttackTarget），挨砍的宝宝还手、同主人的围上去。玩家体验：骷髅、神兽等宝宝走进卫士、带刀护卫附近会被砍死。
     - `mir.social`（#1220 起，跨地图的社交，服务端单线程用，每个操作返回要发的 `Letter(收信人名字, ServerMsg)`）：门面 `Social`（实现 `Company`，`handle(me, SocialCmd, Directory)` 按指令分给下面几块；`Directory` 是查人的两种方式：在线角色、全部角色（加好友，服务端查库 `Characters.canonicalName`））；`Book` 存在线角色的社交偏好（有记录即在线），组队、好友共用。`Groups` 组队，照原版 ObjPlay.pas——「允许组队」开关（`SocialPrefs.allowGroup`，默认关，存档；建组的人自动打开；队员关掉 = 退队，队长关不掉）；建组（对方在线、活着、不在组、允许组队）、队长加人（最多 `GroupRules.MaxMembers` 11 人）、队长删人（删自己 = 解散，剩 1 人也散）；队员下线退队、队长下线全队解散（原版不转让）；队伍聊天 `SocialCmd.GroupSay`（聊天框「!!」开头，`Speech.command` 分流）发全队，`ChatKind.Group`，客户端照原版前缀〖组队〗、只进聊天框。人按角色名认（不分大小写）。社交偏好在 `CharacterData.social`：世界只原样带着，在线时的值归 `Social` 的 `Book`，`GameServer.save` 存档时填进去（所以下线先存档再 `offline`）。世界经 `Company.mates(名字)` 查队友（`World` 构造参数，服务端传同一个 `Social`）：打死怪时同图、活着、横竖 12 格内的队友不止一人，经验 ×`GroupRules.Bonus(人数)`（2 人 1.3 … 11 人 2.2，原版表按人数取）后按等级比例分（`GroupRules.share`；原版只判了横坐标，这里横竖都判）。客户端：`ui.GroupWindow`（prguse 120 原版组队窗口，底栏组队键或 P；新建/添加/删除弹聊天框位置的输入框，预填锁定的玩家或点选的成员）、锁定别的玩家时信息卡下有组队键（没组队「组队」，队长「加入小组」/「踢出小组」）；`ViewState.group`（换图不清）。原版没有队员血条、小地图标记，没做。
@@ -60,19 +53,19 @@
   - `server/`（JVM，#1154；包 `mir.server`）：
     - `http/HttpServer`（zio-http）：`POST api/login {account,password}` 设 cookie `mir_sess`（HMAC 签名、90 天，换 MIR_SESSION_SECRET 全部失效；同 IP 10 分钟失败 10 次 429）、`POST api/register {account,password}`（#1197：自助注册，账号/密码格式同开号命令，重名 409、格式错 400，`{error}` 是给玩家看的中文；同 IP 1 小时试 10 次 429；成功即设 cookie）、`GET api/me`、`POST api/logout`、`GET ws`（cookie 有效才升级，一帧一条 JSON：客户端 ClientCmd、服务端 ServerMsg；连上先发 LoggedIn；解不开的指令回 Refused 并记日志「看不懂的指令」，每账号每分钟最多 5 条）、`POST api/client-error {message,stack?,char?,version?}`（#1228：登录才收，浏览器里的报错打成日志 `客户端报错：消息 ｜ 账号 角色 版本 ｜ UA` 加 `    at …` 堆栈行；每账号 30 条/小时、每 IP 60 条/小时，超了 429，大于 16KB 413；字段去换行、截短）；`assets/…` 登录后才给（`LoginScreenAssets` 白名单除外：version.json、chrsel 和 prguse 图集第 0 块、开门声 100）；`assets/version.json` 回服务端开服时对素材目录现算的版本（`AssetVersion`：全部文件的路径、大小、修改时刻摘要，素材任一文件变了重启后版本就变，不靠管线改 version.json），素材地址带 `?v=` 等于当前版本的 `immutable` 缓存一年、不带或过时的每次拿 ETag 问（#1391）；其余路径是 WEB_DIR 的客户端页面；ETag/304、文本类 gzip。WebSocket 协商 permessage-deflate（#1391，`WsCompression`：带上下文，游戏消息压到约 15%；zio-http 没有改 Netty 管道的口子，`zio/http/netty/server/PipelineHook` 照抄它的驱动组装、在请求处理器前插压缩握手处理器，升级 zio-http 时要对照新版核一遍；帧解码器要允许扩展位）。
     - `game/GameServer`：一个游戏线程每 50ms 一步（网络线程只投事件）：会话指令（列/建/删角色、进游戏、对时）自己办，游戏指令交给角色所在图的 World；推进有人的图 → flush → 按对象编号发给连接 → 换图的人交给目的地图（`game/Maps` 按需开图，开过的留着）。同一角色再登录踢旧连接（Kicked）、接着用在线状态；断线、换图、升级、每 30 秒、停服时存档；进不了存档里的图就回城、再不行回新手村。掉线超时（#1218）：一个连接 30 秒没收到任何消息（客户端每 10 秒 Ping）就关连接、存档下线，管手机锁屏/断网不发关闭帧的情况；日志里每次上线、下线都打「在线 N 人」（部署前看有没有人在玩）。加载日志（#1327，查新人流失）：客户端 `game/LoadTimer` 每页报两次 `SessionCmd.Loaded(设备, 阶段)`——连上服务器时（怎么登录的：带 cookie 回来报打开页面到确认登录；出了登录框的分新号注册/没 cookie 登录，报打开页面到出登录框（纯下载）、输账号密码（框出现到成功那次提交）、提交到开门完；再报登录好到读完游戏数据）和第一次进图可玩时（选人画面停留（含建角色起名，刷新后直接接着玩的没有）、点进游戏到可玩、打开页面到可玩），#1345 起人在操作的时间和下载分开；设备 `Device.of(UA, 触屏)` 分手机/平板/电脑（iPad 冒充 Mac 时看触屏）；服务端打「加载 角色（账号）：手机，…」（`game/LoadLog`），「上线」那行也带设备和来源 IP（#1418，`game/NetLog.joined`，取 X-Forwarded-For 第一个，只进服务器日志；`deploy/jvm/netstats.sh` 用离线库 ip2region 查运营商，网络事件时看受影响的人是不是同一家线路）。本地模式不报。只停在登录框就走的人连不上服务器，这里看不到。一步超过 500ms 打「游戏一步耗时 N 毫秒」（`game/SlowSteps`，每分钟最多一行，#1228）。客户端 `ErrorReport` 把 window 报错、未处理的 Promise 失败、脚本/样式加载失败、主循环和启动里接住的异常、看不懂的服务端消息报给 `api/client-error`（同条本页只报一次、每页最多 20 条，版本取 sbt 生成的 `BuildInfo.commit`）；主循环一帧出错不再定住画面。巡检 watch/mir-health/check.py 按这几个行首关键字发现。无感重启（#1279）：正常停服时先取在线角色带的（宝宝、限时状态、没回完的药、PK 降值计时）和小组，再存档下线，最后把开着的每张图（刷怪点活着的野怪及血量、地上的东西及掉落保护、各刷怪点补怪时刻）拍成快照存进 mir.db 的 snapshot 表（`store/Snapshots`，每张图/每个角色一行，各自 JSON，带格式版本，解不开的行跳过）；开服 `GameServer.resume` 读完即删：快照里的图立即开好放回，角色重连进游戏时领回自己带的，小组恢复后 2 分钟没回来的人按下线处理。时刻都是墙上时间，停服那几秒照算。崩溃不写快照（防物品复制）。顶号/掉线重连也带上宝宝和状态。
-    - `store/`：SQLite（DATA_DIR/mir.db，WAL）：accounts（scrypt，与旧 Node 版同参数）、characters（存档是 CharacterData JSON；每号最多 2 个，名字全服唯一、GBK 不超过 14 字节，删除只做标记）、counters（全服物品编号按 1000 一块领，服务端和命令行同时发也不撞）；每天备份 backup/mir-日期.db 留 30 份。
+    - `store/`：SQLite（DATA_DIR/mir.db，WAL）：accounts（scrypt，与早期单机版 Node 服务端同参数）、characters（存档是 CharacterData JSON；每号最多 2 个，名字全服唯一、GBK 不超过 14 字节，删除只做标记）、counters（全服物品编号按 1000 一块领，服务端和命令行同时发也不撞）；每天备份 backup/mir-日期.db 留 30 份。
     - 命令行（`Main`）：`account add|passwd <账号>`（密码从标准输入读）、`account list`、`migrate <账号> <save.json> [角色名]`（旧单机存档导成角色，物品重新编号）。
     - 环境变量：PORT、HOST、ASSETS_DIR（public/assets）、WEB_DIR（scala/client/web）、DATA_DIR、MIR_SESSION_SECRET。本机：`cd scala && ASSETS_DIR=../public/assets WEB_DIR=client/web DATA_DIR=/tmp/mir-data MIR_SESSION_SECRET=<16位以上> sbt "server/run account add 名字"` 再 `sbt "server/run serve"`（起服务必须带 serve，不带参数只打印用法，#1292）。
     - 测试 `GameServerSpec`：不起网络，假连接 + 假时钟测主循环（掉线超时、交易成交双方立刻存档、停服快照往返）。
     - 测试 `ServerSpec`：真起服务，两个机器人账号 HTTP 登录 + WebSocket：开号命令、素材要登录、自助注册（成功即登录、重名、格式错、限频、登录画面素材免登录）、建角色规则、互相看见、走和打、断线重连、踢旧连接、换图（含图上只剩一人时传走）、迁移命令。
-    - 部署 `deploy/jvm/deploy.sh`（sbt-assembly 打成 mir176.jar；JRE 21 放 /opt/mir176/jre；systemd 单元仍叫 mir176、端口和 Ingress 不变；服务器上命令行 `/opt/mir176/bin/mir176ctl`）。从 Node 版切过来在 #1148 做。
+    - 部署 `deploy/jvm/deploy.sh`（sbt-assembly 打成 mir176.jar；JRE 21 放 /opt/mir176/jre；systemd 单元叫 mir176，前面是 Caddy；服务器上命令行 `/opt/mir176/bin/mir176ctl`）。从 Node 版切过来在 #1148 做。
     - 全服公告（#1243）：服务端在数据目录开管理入口 `admin.sock`（unix socket，权限 600，只有服务账号 mir176 和 root 连得上，不监听网络端口、不经 Ingress；`server/admin/AdminSocket`，指令 `AdminCmd`）。`mir176ctl announce "内容"`（或从标准输入读）经它让游戏线程给全部连接发 `ServerMsg.Announce`，聊天框照原版 SendBroadCastMsg(t_Notice) 显示「〖公告〗内容」白字红底；本机用 `deploy/jvm/announce.sh "内容"` 经 ssh 发。回话列出游戏里在线的角色。
     - boss 日志和现状（#1277）：`Rates.bosses` 里的怪被刷怪点刷出、死亡时，世界经 `Outbox.chronicle`（`mir.world.Chronicle`）报给服务端，服务端打一行 `boss 刷出：…` / `boss 死亡：怪 地图 坐标，归属 X，最后一下 Y，下次刷新 MM-dd HH:mm`（北京时间）。`mir176ctl bosses`（`AdminCmd.Bosses`，World.bossSpots）列每个 boss 刷怪点：活着的坐标血量、死了的几点刷、到点时没人在图上的「有人进图就刷」、没开过的图「没人进过」。本机 `deploy/jvm/bosses.sh`（现状）、`bosses.sh log`（近 2 天记录）。补怪是刷怪点按间隔定时补满，不是从死亡时刻起算。
     - 玩家死亡日志（#1338）：`Justice.died` 报 `Chronicle.PlayerSlain`（角色、等级、格子、凶手 `Slayer`：怪/玩家/宝宝及主人/不明、PK 判定 `DeathVerdict`、死时 PK 值、被人杀掉的东西），服务端 `ChronicleLog` 加上账号和地图名打一行 `玩家死亡：…`。本机 `deploy/jvm/deaths.sh [-d 天数] [角色名]` 查（默认近 2 天）。
     - 留言板（#1280）：玩家反馈渠道，全公开。页面 `client/web/board.html`（独立的纯 HTML+JS，不加载 main.js，内容一律 textContent 插入），入口：登录画面右上角「留言板」链接（index.html `#page-links`，LoginScene 显示/收起）、游戏里左上角「传送」右边的「留言」键（`UiAction.OpenPage(WebPage.MessageBoard)`，新标签页打开，游戏不断）。接口 `http/BoardApi`：`GET api/board?page=N` 不登录也能看（每页 20 帖、按最后活跃倒序、每帖带全部回复，`me` 是登录者能用的署名和是否管理员，每条带 canDelete）；`POST api/board/topics`、`POST api/board/topics/<帖>/replies`（`{name,body}`，署名只能是自己没删的角色名或账号名，帖 1000 字、回复 500 字，每账号 10 分钟 10 条）；`DELETE api/board/topics/<帖>`、`DELETE api/board/replies/<回复>`（作者或管理员，`BOARD_ADMINS` 环境变量，默认 liewhite）。规则在 `mir.server.board`（Viewer/Rejected/BoardRules），存取 `store/BoardStore`（表 board_topics、board_replies，库版本 2；删除只标记 deleted_at/deleted_by）。发帖、回复、删除都打日志「留言板：…」。测试 `BoardSpec`。
     - 更新日志：`client/web/changelog.html`，纯静态页（不登录也能看），每次部署在最上面加一节，只写玩家感受得到的变化，节前注释记这次部署到的提交号，下次从它往后看 git log。入口：登录画面右上角「更新日志」链接（同在 `#page-links`）、留言板页头、游戏左上角「更新」键（`WebPage.Changelog`；左上角一排键是 `Board.TopKeys`）。
     - 定时公告（#1244）：12-01 用户定去掉（#1504），服务端不再定时发；要发就手动（`deploy/jvm/announce.sh`）或由 agent 触发器调它。
-  - `client/`（Scala.js，#1155；照 TS 版 assets/render/audio/input/joystick/viewport 移植，画面与 TS 版逐像素对得上）：
+  - `client/`（Scala.js，#1155）：
     - 构建：`sbt client/fastLinkJS`（开发）/ `client/fullLinkJS`（发布，约 5MB）产物在 `client/web/js/main.js`（不进 git）；`client/web/` 是服务端在 `/` 提供的静态目录（index.html、style.css、图标）。
     - 选人画面用 ChrSel 图库（build_assets.py 整库导出的 `chrsel`）。
     - 本机看：`client/dev-serve.sh [端口]`（默认 18190，只听 127.0.0.1）后开 `http://127.0.0.1:18190/?local`：`net.LocalServer` 在浏览器里跑共用的世界当服务端（同一协议，指令消息都过 JSON），不用起服务端。`window.__mir` 给 browser-cli 测试：`state()`、`stick(方向,跑)`、`release()`、`tap(对象)`、`attack()`、`teleport(下标)`。
@@ -81,9 +74,9 @@
     - `net`：`Transport`（WsTransport / LocalServer）、`ServerClock`（进图粗定、Ping/Pong 按往返一半校正，只采信快的）。
     - `game`：`GameClient`（视野副本 + 一次性画面 + 发指令，不碰 DOM，测试里直接接 World 跑）、`SelfMotion`（本地先走：发 Walk/Run 同时本地走，MoveOk 才发下一步，MoveDenied 丢掉本地的回到服务端位置）、`Controller`（意图：摇杆走跑、点 NPC 走过去对话、点物品去捡、锁定攻击；每帧接着推进挂机）；挂机（#1483）的决策是共用的纯函数 `mir.auto.Pilot`（读 `Sight`：视野副本和本地状态，`ClientSight` 实现；出 `Order`：喝药、走、打、放技能、捡、提示，照手动操作同一条指令发；记忆 `Pilot` 存在 `GameClient.pilot`）：自动喝药两档、血少随机、自动技能（治愈、魔法盾、战甲、幽灵盾、施毒、召唤、隐身、烈火）、点怪打到死、持续施法、自动打怪/还手/捡物/随机；亲手在做事时让着亲手的；页面在前台才跑（锁屏、后台、断线停），测试 `client/src/test/scala/mir/world/AutoPilotSpec.scala`、`UiEvents`（给界面的一次性事件）。
     - `assets`（素材版本、图集块、地图格子 MapData、重试下载）、`render`（Frames 动作表、Renderer、Scene、Transients 特效飘字气泡）、`audio`、`input`（Joystick、Input：界面 Overlay 先接触摸和按键，按下结果 Press = 界面接了/就地起摇杆/交给地图；底栏左下角血魔球一块是摇杆区 `Hits.stick`，满地物品和怪时也能起摇杆，#1278）；操作方式 `ControlMode`（#1353，用户 11-26 定）：触屏只有摇杆模式；电脑默认原版鼠标操作（照 ClMain.pas：左键按住地面走、Ctrl+左键或右键按住跑，左键点怪锁定并打、别的玩家/宝宝按住 Shift 才打，点脚下捡、点矿壁挖，Ctrl+右键点玩家看装备；F1–F8 技能 `Aim.Mouse`：指着的敌人、其次锁定的、都没有打向鼠标所在格，`SkillAim.Ground`（火墙、困魔咒）落在鼠标指的对象或格子、不看锁定；不画摇杆、攻击键、技能环；鼠标指着的对象显示名字），设置「通用」页第一行可关（存 localStorage `ViewOptions.classicControls`）。WASD 两种模式都能走。
-    - `ui`（#1156，照 TS 版 ui/classic 移植，外观操作一致）：`ClassicUi`（实现 UiEvents + Overlay；画面 Lobby/Select/Game、点击登记 `Hits`、悬停说明）、窗口统一管理（#1174）：每个窗口实现 `Window`（isOpen/draw/close，可选 itemAt/hover 给悬停说明），`ClassicUi.windows` 按从下到上排好，绘制、点击叠放、悬停、closeAll 都遍历它——新加窗口只写一个实现、在列表里排位置；底栏按钮和键盘共用 `UiAction`（键位表 `UiAction.Keys` 是数据）。窗口：`MerchantPanel`（买卖存取）、`BagWindow`、`StateWindow`（4 页 `StatePage`）、`SettingsWindow`、`TeleportPanel`、`KeyDialog`（技能快捷键）、`QuantityPanel`、`ItemMenuWindow`（触屏说明+操作弹框，最上层）；常驻 HUD：`Board`（原版底栏 + 叠在上方的摇杆/攻击键/F1–F8 技能环/锁定怪信息 + 传送键）、`MiniMap`、`CharSelect`（原版选人/建角色画面，ChrSel 图库）、`ChatInput`（回车或点聊天框弹网页输入框，「!」开头喊话）、`Describe`/`SkillInfo`（物品/属性/技能说明，纯函数；#1165 数值全部调 shared 规则现算：区间用 `Rng.lowest/highest`，概率用 `Odds` 枚举随机分支，规则常量在 Rules/Recovery/PotionRules/Durability/Pricing/SpellRules/SwordRules，不在说明里抄公式；技能环长按看说明）、`Hand`（拖物品：只是界面状态，放下时发 MoveItem/UseItem/DropItem，结果以服务端为准）、`SettingRow`（设置分两类：玩法类发 UpdateSettings 存角色上，画面声音类存 localStorage）、`Lobby`（加载页；没登录先进 `LoginScene`）、`LoginScene`（#1197，原版登录画面：石门 ChrSel 22 + 登录框 prguse 60，账号密码是盖在框上的网页表单；「提交」登录、「新用户」用框里的账号密码注册，成功后石门打开 ChrSel 23-32 再淡出进选人；不经 ClassicUi，自己管画布和监听，调 `net.AccountApi`）。所有改状态的操作都发 GameCmd，画的永远是视野副本。触屏设备（pointer: coarse）点物品弹说明+操作菜单（按触屏倍数放大），电脑点一下拿起、再点放下、双击使用。
+    - `ui`（#1156，照原版客户端 FState.pas）：`ClassicUi`（实现 UiEvents + Overlay；画面 Lobby/Select/Game、点击登记 `Hits`、悬停说明）、窗口统一管理（#1174）：每个窗口实现 `Window`（isOpen/draw/close，可选 itemAt/hover 给悬停说明），`ClassicUi.windows` 按从下到上排好，绘制、点击叠放、悬停、closeAll 都遍历它——新加窗口只写一个实现、在列表里排位置；底栏按钮和键盘共用 `UiAction`（键位表 `UiAction.Keys` 是数据）。窗口：`MerchantPanel`（买卖存取）、`BagWindow`、`StateWindow`（4 页 `StatePage`）、`SettingsWindow`、`TeleportPanel`、`KeyDialog`（技能快捷键）、`QuantityPanel`、`ItemMenuWindow`（触屏说明+操作弹框，最上层）；常驻 HUD：`Board`（原版底栏 + 叠在上方的摇杆/攻击键/F1–F8 技能环/锁定怪信息 + 传送键）、`MiniMap`、`CharSelect`（原版选人/建角色画面，ChrSel 图库）、`ChatInput`（回车或点聊天框弹网页输入框，「!」开头喊话）、`Describe`/`SkillInfo`（物品/属性/技能说明，纯函数；#1165 数值全部调 shared 规则现算：区间用 `Rng.lowest/highest`，概率用 `Odds` 枚举随机分支，规则常量在 Rules/Recovery/PotionRules/Durability/Pricing/SpellRules/SwordRules，不在说明里抄公式；技能环长按看说明）、`Hand`（拖物品：只是界面状态，放下时发 MoveItem/UseItem/DropItem，结果以服务端为准）、`SettingRow`（设置分两类：玩法类发 UpdateSettings 存角色上，画面声音类存 localStorage）、`Lobby`（加载页；没登录先进 `LoginScene`）、`LoginScene`（#1197，原版登录画面：石门 ChrSel 22 + 登录框 prguse 60，账号密码是盖在框上的网页表单；「提交」登录、「新用户」用框里的账号密码注册，成功后石门打开 ChrSel 23-32 再淡出进选人；不经 ClassicUi，自己管画布和监听，调 `net.AccountApi`）。所有改状态的操作都发 GameCmd，画的永远是视野副本。触屏设备（pointer: coarse）点物品弹说明+操作菜单（按触屏倍数放大），电脑点一下拿起、再点放下、双击使用。
     - `window.__mir` 另有 `screen()`、`chat()`、`bag()`、`worn()`、`gold()`、`sent()`（最近发出的游戏、社交指令）、`goTo(x,y)`、`group()`（开关组队窗口）、`friends()`（开关好友窗口）。
-- 测试：怪物行为（TS 版 7 项）、多人（互相看见、各打各的、掉落、换图消失、60 秒随机操作每步副本与世界一致、比奇省满图性能）、非法指令；game.json 完整解码与引用检查；规则与 TS 版逐条对照（`scala/testdata/ts-golden.json`，TS 规则改了就跑 `scala/testdata/gen-golden.sh` 重算）；协议每种消息往返（新加消息必须补样例，测试会查）。
+- 测试：怪物行为 7 项、多人（互相看见、各打各的、掉落、换图消失、60 秒随机操作每步副本与世界一致、比奇省满图性能）、非法指令；game.json 完整解码与引用检查；规则对照（`RulesGoldenSpec` 比 `scala/testdata/rules-golden.json`：移植时从单机版算出的等级属性、物品用途加成要求、人物最终属性，12-01 起冻结不再重算；有意改了老物品的规则就手改那一条）；协议每种消息往返（新加消息必须补样例，测试会查）。
 
 ## 怎么加技能/怪物/状态/窗口（#1175，按「加代码 + 加表」）
 路径省略前缀 `scala/shared/shared/src/main/scala/` 与 `scala/client/src/main/scala/`。
@@ -108,19 +101,19 @@
 - [x] WIL/WZL/MAP 解析，比奇地图渲染验证
 - [x] 资源管线（tools/build_assets.py、build_data.py；改素材后 bump_version）
 - [x] 引擎骨架、战斗/怪物/掉落/升级（战士验证过打鸡）
-- [x] 界面：用户要求「尽量接近原版 UI」→ ui/classic 照 FState.pas 移植（底栏、状态窗4页、包裹、商人、菜单、出售/保管、快捷键、设置）
-- [x] 服务端 server/server.mjs（登录、存档、ETag 缓存）；本机 dev：`set -a; . server/dev.env` 后 node server.mjs，密码 test
+- [x] 界面：用户要求「尽量接近原版 UI」→ 照 FState.pas 移植（底栏、状态窗4页、包裹、商人、菜单、出售/保管、快捷键、设置）
+- [x] 早期单机版服务端（Node，登录、存档、ETag 缓存；12-01 代码已删，#1521）
 - [x] 技能特效校准（tools/sheet.py 出帧号对照图）、骷髅洞、触屏技能按钮
-- [x] 部署 kaojiang（Node 单机版，已停用）：systemd mir176（/opt/mir176，监听 cni0 10.42.0.1:18176），k3s ns mir176 Ingress；存档 /var/lib/mir176；密码 vault MIR176_PASSWORD
-- [x] 11-23 线上换成 Scala 多人版（#1148）：部署只用 `deploy/jvm/deploy.sh`（旧 deploy/deploy.sh 已停用）；用户账号 liewhite（密码 vault MIR176_PASSWORD），旧单机存档已导成角色；给朋友开号在服务器上 `/opt/mir176/bin/mir176ctl account add <账号>`。Node 版最后的存档留在 /var/lib/mir176/backup/save-node-final-pre-jvm.json。TS 版 game/ 不再上线，改玩法只改 scala/（TS 版只留作规则对照，scala/testdata/gen-golden.sh 用它算对照值）。
+- [x] 部署 kaojiang（Node 单机版，11-23 停用；11-30 游戏服迁到 mir，#1446）
+- [x] 11-23 线上换成 Scala 多人版（#1148）：部署只用 `deploy/jvm/deploy.sh`；用户账号 liewhite（密码 vault MIR176_PASSWORD），旧单机存档已导成角色；给朋友开号在服务器上 `/opt/mir176/bin/mir176ctl account add <账号>`。Node 版最后的存档留在 /var/lib/mir176/backup/save-node-final-pre-jvm.json。TS 单机版 12-01 整个删掉（#1521），仓库只维护 scala/。
 - [x] 小地图、音效（tools/build_sounds.py → assets/sound/*.m4a）、远程怪、首屏预加载、物件 10 帧分块
 - [x] 全景地图（#1195）：点小地图或按 M 打开，整张小地图缩放铺满屏幕，标商人、出口、视野里的怪和人；点哪走哪（client/game/Travel：先按地形算整条路再分段就近寻路，墙里的点挪到最近能走的格）
-- [x] 手机布局（#1140，用户定）：`ui/viewport.ts` 按屏幕选布局——电脑/平板用原版底栏（`ui/classic/layout.ts` BoardLayout），触屏且短边 < 600 用手机布局（`ui/classic/touch.ts`）：界面与地图分开缩放、左半屏虚拟摇杆（`game/joystick.ts`）、点怪锁定并显示怪物信息、攻击键+F1–F8 技能环、物品点一下弹说明和操作菜单；安全区、添加到主屏幕全屏
+- [x] 手机布局（#1140，用户定）：`ui.Viewport` 按屏幕定缩放（早期单机版另有手机布局，Scala 版所有设备都用原版底栏）：界面与地图分开缩放、左半屏虚拟摇杆（`input.Joystick`）、点怪锁定并显示怪物信息、攻击键+F1–F8 技能环、物品点一下弹说明和操作菜单；安全区、添加到主屏幕全屏
 - [x] 第二阶段地图（#1139）：从比奇沿传送点走得到的 188 张地图全上（毒蛇山谷、盟重、沃玛森林/寺庙、石墓、祖玛、矿区、地牢等）；内容相同的地图共用素材（MapDef.asset），素材约 2.4G。
 - [x] 第三阶段地图（#1144，用户定「都加进去」）：数据表里有地图文件的 265 张全上（素材 3.6G），没路进去的白日门、封魔谷、苍月岛作为城市、未知暗殿和不归路作为独立地区进传送菜单（build_data.py TOWNS / ENTRIES），赤月、封魔殿、尸魔洞、骨魔洞、牛魔寺庙等按城后的路分组。
-- [x] 怪物行为（#1139）：game/src/world/monster_ai.ts 按 Race 描述出招/藏身/附加本领（食人花钻地、石像、僵尸电光与复活、洞蛆麻痹、蜘蛛喷毒、角蝇巢/幻影蜘蛛放小怪、爆裂蜘蛛自爆、沃玛教主狂暴瞬移、祖玛教主召唤、赤月恶魔/触龙神范围攻击）；测试 `cd game && npm test`
-- [x] 传送菜单（#1139，用户要求）：左上「传送」键或 T 键，分组列城中心和各打怪地区入口（tools/build_data.py teleports；ui/classic/teleport.ts）。#1315（用户 11-25 定）：不列刷 boss 的图（BOSSES，同 Rates.bosses）、迷宫（石墓阵、祖玛阁）和只能穿过它们才到的更深的图，祖玛、牛魔只到五层、赤月只到抉择之地（DEEPEST）；未知暗殿没路进去，照列。迷宫的门对照 1.76 服务端 MapInfo（GeeM2 仓库 Envir/mapinfo.txt）核对过，唯一不同的祖玛阁 D5061 (66,16) 按原版改（ROUTE_FIXES）。
-- [x] 物品叠放（#1159，用户定，原版不叠）：药、卷轴、技能书、捆装药同名叠一格不设上限（`ItemKind.stacks` / items.ts `stacks`），装备、符毒、矿石不叠；`world/inventory.ts` 管并叠、拆分、按格判满、重量按个数；卖/存/取一叠弹数量框（`ui/classic/quantity.ts`，默认全部）；旧存档读档补数量 1 并合并同名。
+- [x] 怪物行为（#1139）：`mir.rules.Behavior` 按 Race 描述出招/藏身/附加本领（食人花钻地、石像、僵尸电光与复活、洞蛆麻痹、蜘蛛喷毒、角蝇巢/幻影蜘蛛放小怪、爆裂蜘蛛自爆、沃玛教主狂暴瞬移、祖玛教主召唤、赤月恶魔/触龙神范围攻击）；测试 WorldSpec「怪物行为」
+- [x] 传送菜单（#1139，用户要求）：左上「传送」键或 T 键，分组列城中心和各打怪地区入口（tools/build_data.py teleports；客户端 `ui.TeleportPanel`）。#1315（用户 11-25 定）：不列刷 boss 的图（BOSSES，同 Rates.bosses）、迷宫（石墓阵、祖玛阁）和只能穿过它们才到的更深的图，祖玛、牛魔只到五层、赤月只到抉择之地（DEEPEST）；未知暗殿没路进去，照列。迷宫的门对照 1.76 服务端 MapInfo（GeeM2 仓库 Envir/mapinfo.txt）核对过，唯一不同的祖玛阁 D5061 (66,16) 按原版改（ROUTE_FIXES）。
+- [x] 物品叠放（#1159，用户定，原版不叠）：药、卷轴、技能书、捆装药同名叠一格不设上限（`ItemKind.stacks`），装备、符毒、矿石不叠；`mir.world.Inventory` 管并叠、拆分、按格判满、重量按个数；卖/存/取一叠弹数量框（`ui.QuantityPanel`，默认全部）；旧存档读档补数量 1 并合并同名。
 - [x] 法师、道士技能实际效果（#1163，Scala 版）：公式在 `mir.rules.SpellRules`（MagicManager.cs，随机数经 Rng，技能说明可求上下限）；施放效果按技能注册在 `mir.world.skills`（#1171）；地上持续法术（火墙、困魔咒光圈）是世界里的 `Field`，按视野发 `FieldAppear/FieldDisappear`，客户端照 ClEvent.pas 画；怪物被定住/发狂、神圣战甲术/幽灵盾都是 `Actor.statuses` 里的状态（#1170），外观 `Look.Monster.mood` 让名字变色。本机 `?local&hero` 新建 40 级满技能角色看效果。
 - [x] 战士野蛮冲撞（#1168）：`world.Rush` 照 DoMotaebo/CharPushed，公式 `SpellRules.rush*`；被推用 `grid.pushBack`（抗拒火环共用），动作 `ActKind.Rush`（from 为空＝撞不动原地冲）/`Backstep`（脸朝推的人倒退），客户端按原版 ActRushLeft/Right、倒放走路帧画。
 - [x] 瞬息移动改传当前地图随机位置（#1177，用户定，原版 MagSaceMove 传回城点那张图）：取格用 `Placement.randomSpot`（随机传送卷共用）；带 NORANDOMMOVE 的图瞬息移动不能用（照原版，不扣蓝）；随机传送卷原版也不能用（EatUseItems 2，卷轴不消耗），本服 11-30 #1481 用 rates.tsv `randomScrollAnywhere` 放开到所有地图（地图标记本身不删，`Placement.randomSpot` 只管取格，标记由用处自己判）。

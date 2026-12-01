@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `scala/` | 现在线上跑的版本：`shared/`（共用的游戏逻辑）、`server/`（服务端）、`client/`（浏览器客户端） | 在 |
 | `tools/` | Python 素材管线：把原版的 WZL/WIL 图库、MAP 地图、WAV 音效、数据表转成网页用的格式 | 在 |
-| `deploy/` | 部署脚本、systemd 单元、k3s Ingress 示例 | 在 |
-| `game/`、`server/`、`public/app.js` | 早期的 TypeScript 单机版，已不上线，只用来对照规则（`scala/testdata/gen-golden.sh` 用它算对照值） | 在 |
+| `deploy/jvm/` | 部署脚本、systemd 单元、服务器上的运维小脚本 | 在 |
+| `tables/` | 本服在原版数据上改过的数值表 | 在 |
 | `raw/` | 原版客户端素材（WZL 图库、地图、音效） | **不在**，自己放 |
 | `ref/` | 原版数据表、参考源码 | **不在**，自己放 |
 | `public/assets/` | 素材管线生成的网页素材（约 3.6 GB） | **不在**，自己生成 |
@@ -142,7 +142,7 @@ client/dev-serve.sh          # 只听 127.0.0.1:18190
 
 ### 改倍率
 
-本服在原版数据上改过的数值（经验、爆率、熟练度、职业加成、技能伤害比例、boss/精英名单与刷新、宝宝成长、魔法盾、武器升级、祝福油、装备档位、人机等）都在 [`tables/`](tables) 下的 11 张数值表里，格式和每个数的来历写在各表表头和备注列；照原版的数和机制在 `scala/shared/shared/src/main/scala/mir/rules/` 的代码里。改完表跑测试，再重新打包；服务在跑时也可以不重启换：把表放进 jar 旁边的 `tables/` 以外的临时目录，`java -jar mir176.jar tables <目录>`，换上后把它挪成 jar 旁边的 `tables/`（重启也用它；或者用环境变量 `TABLES_DIR` 指定目录）。用 deploy.sh 部署的用 [`deploy/jvm/tables.sh`](deploy/jvm/tables.sh) 一步做完。只改了数能这样换；表的列、新表、新的 boss 刷在传送菜单的图上要改代码或重新生成游戏数据、发版。
+本服在原版数据上改过的数值（经验、爆率、熟练度、职业加成、技能伤害比例、boss/精英名单与刷新、宝宝成长、魔法盾、武器升级、祝福油、装备档位、人机等）都在 [`tables/`](tables) 下的数值表里（一张表一个 .tsv），格式和每个数的来历写在各表表头和备注列；照原版的数和机制在 `scala/shared/shared/src/main/scala/mir/rules/` 的代码里。改完表跑测试，再重新打包；服务在跑时也可以不重启换：把表放进 jar 旁边的 `tables/` 以外的临时目录，`java -jar mir176.jar tables <目录>`，换上后把它挪成 jar 旁边的 `tables/`（重启也用它；或者用环境变量 `TABLES_DIR` 指定目录）。用 deploy.sh 部署的用 [`deploy/jvm/tables.sh`](deploy/jvm/tables.sh) 一步做完。只改了数能这样换；表的列、新表、新的 boss 刷在传送菜单的图上要改代码或重新生成游戏数据、发版。
 
 ### 跑测试
 
@@ -240,5 +240,3 @@ server {
     }
 }
 ```
-
-k3s + Traefik + cert-manager：参考 [`deploy/k8s.yaml`](deploy/k8s.yaml)（Service + EndpointSlice 指到宿主机上的服务，Ingress 配域名和证书；把域名、宿主机地址换成自己的，服务的 `HOST` 要设成集群能访问到的宿主机地址，例如 cni0 网卡的 `10.42.0.1`）。

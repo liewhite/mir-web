@@ -18,7 +18,6 @@ final case class SpellTarget(cell: Cell, actor: Option[Actor])
 /**
  * 玩家的攻击与技能结算。公式出处：ref/Mir176 PlayObject.Attack.cs（剑术）、MagicManager.cs（魔法）。
  * 各技能自己的施放效果在 mir.world.skills（按技能注册的处理器），这里只做共通的扣蓝、冷却、施法动作、熟练度。
- * 照 TS 版 combat.ts 和 world.ts playerAttack 移植。
  */
 object Combat:
   import Sounds.SpellPhase

@@ -208,7 +208,7 @@ object Anchor:
   given JsonCodec[Anchor] = DeriveJsonCodec.gen
 
 /**
- * 特效：图库 + 起始帧 + 帧数，放在格子或对象身上，可从 from 飞到 at（与 TS 版 VisualEffect 一致）。
+ * 特效：图库 + 起始帧 + 帧数，放在格子或对象身上，可从 from 飞到 at。
  * dirStride：飞行特效每个方向的帧组间隔（如火球 10 帧一组）。
  */
 final case class EffectView(

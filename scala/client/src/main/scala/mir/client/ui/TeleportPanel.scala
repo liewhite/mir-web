@@ -4,7 +4,7 @@ import mir.core.TeleportRef
 import mir.protocol.GameCmd
 
 /**
- * 传送窗口（用户 #1139：任意地方直接传到城中心、打怪地图入口；照 TS 版 ui/classic/teleport.ts）。原版没有，画成同色调的面板。
+ * 传送窗口（用户 #1139：任意地方直接传到城中心、打怪地图入口）。原版没有，画成同色调的面板。
  * 两层：先选分组（城市、骷髅洞、沃玛、祖玛寺庙……），再选地图；点了就发 Teleport，窗口关掉。目的地来自 game.json teleports。
  */
 final class TeleportPanel(ui: ClassicUi) extends ToggleWindow:

@@ -5,7 +5,7 @@ import mir.model.{ItemInstance, ItemPlace}
 import mir.protocol.GameCmd
 
 /**
- * 包裹（照 FState.pas DItemBag，TS 版 ui/classic/classic.ts）：8×N 格、金币、物品信息栏、「使用」框。
+ * 包裹（照 FState.pas DItemBag）：8×N 格、金币、物品信息栏、「使用」框。
  * 商人开着时挪到商人窗右边，随身仓库（#1487）开着时挪到仓库窗右边。
  */
 final class BagWindow(ui: ClassicUi) extends ToggleWindow:
