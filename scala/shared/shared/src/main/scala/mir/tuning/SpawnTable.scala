@@ -51,7 +51,4 @@ object SpawnTable:
   def check(t: SpawnTable, catalog: Catalog): List[String] =
     val maps     = t.rows.map(_.map).distinct.filterNot(catalog.map(_).isDefined).map(m => s"$File：游戏数据里没有地图「${m.value}」")
     val monsters = t.rows.map(_.monster).distinct.filterNot(catalog.monster(_).isDefined).map(m => s"$File：游戏数据里没有怪「${m.value}」")
-    val titles = t.titles.toList.flatMap { (id, title) =>
-      catalog.map(id).filter(_.title != title).map(m => s"$File：地图 ${id.value} 叫「${m.title}」，表里写的是「$title」（图编号写错了？）")
-    }
-    (maps ++ monsters ++ titles).toList.sorted
+    (maps ++ monsters ++ MapTitles.check(File, t.titles, catalog)).toList.sorted

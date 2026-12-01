@@ -61,7 +61,4 @@ object TeleportTable:
           Some(s"$File：「${d.group} · ${d.name}」的落点 (${d.x},${d.y}) 在图 ${d.map.value} 外（图是 ${m.width}×${m.height}）")
         case Some(_) => None
     }
-    val titles = t.titles.toList.flatMap { (id, title) =>
-      catalog.map(id).filter(_.title != title).map(m => s"$File：地图 ${id.value} 叫「${m.title}」，表里写的是「$title」（图编号写错了？）")
-    }
-    (places ++ titles).toList.distinct.sorted
+    (places ++ MapTitles.check(File, t.titles, catalog)).toList.distinct.sorted
