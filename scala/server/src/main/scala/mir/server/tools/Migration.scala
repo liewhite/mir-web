@@ -44,7 +44,6 @@ object Migration:
       CharacterData(
         name = name.getOrElse(p.name), job = job, sex = sex, hair = p.hair, level = p.level, exp = Exp(p.exp), gold = Gold(p.gold),
         hp = Hp(p.hp), mp = Mp(p.mp), place = Place(MapId(p.map), Cell(p.x, p.y)), dir = Dir.Down,
-        home = Place(MapId(p.home.map), Cell(p.home.x, p.home.y)),
         bag = p.bag.map(_.map(item)).padTo(Capacity.bag, None).take(Capacity.bag),
         belt = p.belt.map(_.map(item)).padTo(Capacity.belt, None).take(Capacity.belt),
         worn = worn.view.mapValues(item).toMap,

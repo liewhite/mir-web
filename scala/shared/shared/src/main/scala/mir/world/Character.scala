@@ -29,8 +29,6 @@ final case class CharacterData(
     mp: Mp,
     place: Place,
     dir: Dir,
-    /** 回城点（回城卷、死后复活） */
-    home: Place,
     bag: Vector[Option[ItemInstance]],
     belt: Vector[Option[ItemInstance]],
     worn: Map[EquipSlot, ItemInstance],
@@ -57,7 +55,7 @@ final case class CharacterData(
    * 上线进哪儿：死着下线的（血为 0）照原版回城复活（UsrEngn.pas 上线时 HP≤0 放回城，#1510），不原地复活；
    * 血量由 Vitals.restore 补成三分之一。活着的回存档里的地方。
    */
-  def landing: Place = if hp.value <= 0 then home else place
+  def landing: Place = if hp.value <= 0 then CharacterData.start else place
 
   /** 身上和仓库里全部物品（找最大编号、查重用）。 */
   def allItems: List[ItemInstance] = bag.flatten.toList ++ belt.flatten ++ worn.values ++ storage
@@ -76,8 +74,13 @@ object CharacterData:
     }
   )
 
-  /** 新人出生点：比奇省（tools/build_data.py 的城中心也取这里） */
-  val start: Place = Place(MapId("0"), Cell(333, 272))
+  /**
+   * 出生的城的那一点：新角色出生、回城卷、死后回城复活都到这里（地图表 maps.tsv 写「出生」的城，#1545 用户 12-02 定每座城只留一个点）。
+   * 人人都一样、不存档（#1545 前存档里各带一份「回城点」，从没变过；旧存档里的这个字段读时忽略）。
+   */
+  def start: Place =
+    val t = mir.tuning.Tuning.current.maps
+    Place(t.homeMap, t.homeAt)
 
   /**
    * 新建角色：直接 StarterKit.level 级（经验从 0 起），穿 StarterKit 那身基础装（#1310），300 金币，
@@ -92,7 +95,7 @@ object CharacterData:
     val stats   = mir.rules.Rules.computeStats(job, StarterKit.level, effects, mir.rules.PassiveSkills())
     CharacterData(
       name = name, job = job, sex = sex, hair = 1, level = StarterKit.level, exp = Exp.zero, gold = Gold(300),
-      hp = Hp(stats.maxHp), mp = Mp(stats.maxMp), place = start, dir = Dir.Down, home = start,
+      hp = Hp(stats.maxHp), mp = Mp(stats.maxMp), place = start, dir = Dir.Down,
       bag = Vector.fill(Capacity.bag)(None),
       belt = potions.padTo(Capacity.belt, None).take(Capacity.belt).toVector,
       worn = worn, storage = Nil, skills = Nil, settings = CharSettings(), longHitOn = true, wideHitOn = false
