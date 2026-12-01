@@ -124,7 +124,10 @@ final class Placement(w: World):
   /** 玩家停在新格上：踩到传送点就传送。 */
   private[world] def arrived(p: Player): Unit =
     // 人机（#1440）只待在自己的图上：踩到传送点不走（它本来也绕开传送点，见 BotAi）
-    if !p.isBot then w.catalog.routesByMap.getOrElse(w.mapDef.id, Nil).find(_.at == p.cell).foreach(r => w.roster.transfer(p, Place(r.to, r.target)))
+    p match
+      case person: Person =>
+        w.catalog.routesByMap.getOrElse(w.mapDef.id, Nil).find(_.at == p.cell).foreach(r => w.roster.transfer(person, Place(r.to, r.target)))
+      case _: Bot => ()
 
   /** a 能不能被往 dir 推一格：活着、那一格能走又没人（抗拒火环、冲撞推人都看它；人机也用它判断推不推得动，#1527） */
   private[world] def canShove(a: Actor, dir: Dir): Boolean = !a.dead && canEnter(a.cell.step(dir))

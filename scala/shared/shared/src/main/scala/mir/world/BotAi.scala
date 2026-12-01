@@ -15,7 +15,8 @@ import mir.data.ItemKind
  * Placement.move），所以伤害、冷却、耗蓝、护身符、施法动作都和玩家一样，不作弊。
  *
  * 选目标（用户 11-29 15:52 补充「尽量不被遛、只打人」）：
- *  - 一组共用一个目标（Squad.focus），只挑玩家：身边 AggroRange 格内的、或刚打了组里谁的（宝宝打的算它的主人）；
+ *  - 一组共用一个目标（Squad.focus），只挑玩家：身边 AggroRange 格内的、或 Grudge.Ms（30 秒）内打过组里谁的（宝宝打的算它的主人；
+ *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，用户 12-01 同意：以前看一眼就忘，现在 30 秒内都会找回打它的人）；
  *    先挑残血的，再按法师、带宝宝的道士、其他；
  *  - 锁定后不轻易换：目标跑远了接着追，被别人打也不换；只有目标死了、离开本图、进了安全区或隐身了才放下，
  *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
@@ -86,10 +87,8 @@ object BotAi:
    * （攻沙巴克的人机只打对面带旗的，#1441，Look.hostile）。
    */
   private def valid(w: World, me: Player, t: Actor): Boolean =
-    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !t.statuses.has(StatusKind.Invisible) && (t match
-      case q: Player  => !q.isBot
-      case m: Monster => m.master.flatMap(w.player).exists(!_.isBot)
-      case _: Npc     => false) && w.isEnemy(me, t)
+    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !t.statuses.has(StatusKind.Invisible) &&
+      w.justice.personOf(t).isDefined && w.isEnemy(me, t)
 
   private def near(members: Vector[Player], a: Actor, r: Int): Boolean = members.exists(_.cell.chebyshev(a.cell) <= r)
 
@@ -104,12 +103,8 @@ object BotAi:
       squad.decidedAt = w.now
       def near(a: Actor, r: Int) = BotAi.near(members, a, r)
       def valid(t: Actor) = BotAi.valid(w, me, t) && reaches(squad, members, t)
-      // 刚打了组里谁的（看过就清掉，下次只认新挨的打）
-      val hitters = members.flatMap { b =>
-        val h = b.lastHitBy.flatMap(w.actor)
-        b.lastHitBy = None
-        h
-      }
+      // 30 秒内打过组里谁的
+      val hitters = members.flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
       val avengers = hitters.flatMap(w.justice.ownerOf).collect { case q: Player if valid(q) && near(q, HelpRange) => q }
       val nearby   = w.players.filter(q => valid(q) && near(q, AggroRange)).toVector
       val people   = (avengers ++ nearby).distinctBy(_.id)

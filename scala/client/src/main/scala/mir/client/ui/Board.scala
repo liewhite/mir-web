@@ -3,7 +3,7 @@ package mir.client.ui
 import mir.client.input.{ControlMode, Joystick, Pt}
 import mir.client.render.Renderer
 import mir.core.*
-import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode}
+import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode, Pilot}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
 import mir.data.Span
 import mir.rules.{Rates, Skill, SpellRules}
@@ -275,7 +275,7 @@ final class Board(ui: ClassicUi):
       ui.button(Button(close, () => ui.ctl.unlock()))
       a.look match
         // 人机（#1440）不组队、不私聊、不交易
-        case h: Look.Human if h.name != m.name && !h.isBot => drawPlayerKeys(m, a.id, h.name, Rect(x, r.y + r.h + 2, TargetW, 24))
+        case h: Look.Human if h.name != m.name && h.pilot == Pilot.Person => drawPlayerKeys(m, a.id, h.name, Rect(x, r.y + r.h + 2, TargetW, 24))
         case _                                 => ()
 
   /** 锁定别的玩家时信息卡下面的一排键，平分 row 的宽。 */
@@ -333,7 +333,7 @@ final class Board(ui: ClassicUi):
    * 自己召唤的再提醒属性跟着自己的道术和技能等级变（#1406）。
    */
   private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
-    case h: Look.Human if h.isBot =>
+    case h: Look.Human if h.pilot == Pilot.Bot =>
       Some(TargetCard(s"${Renderer.humanName(h)._1}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
     case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
@@ -346,7 +346,7 @@ final class Board(ui: ClassicUi):
             val resummon = pet.master == me && SpellRules.isSummoned(m.kind)
             TargetCard(
               s"${Renderer.petName(pet, kind)._1}  ${d.level} 级",
-              friend = !m.isBot, // 人机的宝宝是敌人（#1445）
+              friend = pet.pilot == Pilot.Person, // 人机的宝宝是敌人（#1445）
               stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
             )
           case None =>

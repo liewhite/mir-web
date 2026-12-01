@@ -90,7 +90,7 @@ object TrialSpec extends ZIOSpecDefault:
 
   private def refusal(r: Vector[ServerMsg]): Option[String] = r.collectFirst { case ServerMsg.Refused(why, _) => why }
 
-  private def foes(w: World): Vector[Player] = w.characters.filter(_.isBot)
+  private def foes(w: World): Vector[Player] = w.characters.collect { case b: Bot => b }
 
   /** 进一间祖玛档、对手法师的试炼房，返回挑战者（在房里的那个）和房间 */
   private def entered(s: Sim, name: String = "甲"): (Player, World) =

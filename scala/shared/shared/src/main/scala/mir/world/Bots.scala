@@ -2,13 +2,14 @@ package mir.world
 
 import mir.core.*
 import mir.model.*
-import mir.rules.{BotSquads, Claim, Rates, Rng, Ward}
+import mir.rules.{BotSquads, Rates, Rng, Ward}
 
 import scala.collection.mutable
 
 /**
  * 人机（#1440，规则和用户定的数在 mir.rules.BotSquads，打法在 BotAi）：本图的人机位、刷出与重刷、挨打归属、死了给经验掉装备。
- * 人机是 Player（pilot = Bot），放在对象表里和真人一样走、打、放技能；这里只管它们的生老病死和组。
+ * 人机是 Player 的一种（Bot），放在对象表里和真人一样走、打、放技能；这里只管它们的生老病死和组。
+ * 挨打的归属和怪共用 Vitals 的一份（Claimable，#1542）。
  * 两种来路，死了都不重刷：攻沙巴克放的（enlist，#1441：带旗、往皇宫冲的从皇宫门换到皇宫那张图 → Outbox.botsLeaving → 目的地图 admit）；
  * 试炼房的对手（challenge，#1515）。牛魔寺庙大厅刷人机（开图刷、死了重刷、门口保护区）11-29 撤掉，代码 12-01 #1536 删了。
  */
@@ -21,7 +22,7 @@ final class Bots(w: World):
    */
   private final class Seat(val slot: BotSquads.Slot, val squad: Squad, val spoils: Spoils, val level: Int):
     def this(slot: BotSquads.Slot, squad: Squad) = this(slot, squad, Spoils.Worn, slot.rules.level)
-    var bot: Option[Player]          = None
+    var bot: Option[Bot]             = None
     var corpseGoneAt: Option[Millis] = None
 
   private val squads = mutable.ArrayBuffer.empty[Squad]
@@ -60,10 +61,9 @@ final class Bots(w: World):
     val q = squadFor(t.slot.squad, t.side, t.next)
     q.order = t.next
     q.home = q.home.orElse(BotOrder.anchor(t.next)).orElse(Some(t.data.place.cell))
-    val p = w.roster.place(t.data, t.carried, Pilot.Bot)
-    p.banner = Some(t.side)
+    val d = t.data
+    val p = w.roster.place(d, t.carried, Some(t.side))(Bot(_, d.name, d.job, d.sex, d.hair, _, d.dir, w.now))
     p.attackMode = AttackMode.All
-    p.pets.flatMap(w.actor).foreach(_.banner = p.banner)
     val s = Seat(t.slot, q)
     s.bot = Some(p)
     seats += s
@@ -125,7 +125,7 @@ final class Bots(w: World):
     }
   }
 
-  private[world] def think(p: Player): Unit =
+  private[world] def think(p: Bot): Unit =
     for
       seat <- byBot.get(p.id)
       mind <- minds.get(p.id)
@@ -134,7 +134,7 @@ final class Bots(w: World):
       breach(p, seat)
 
   /** 往别的图冲的组（BotOrder.March）：走到通往那张图的门旁边就过去（#1441 从盟重进皇宫） */
-  private def breach(p: Player, seat: Seat): Unit = seat.squad.order match
+  private def breach(p: Bot, seat: Seat): Unit = seat.squad.order match
     case BotOrder.March(_, to, _, next) if !p.dead && w.present(p) =>
       w.catalog.routesByMap.getOrElse(w.mapId, Nil).find(r => r.to == to && r.at.chebyshev(p.cell) <= 1).foreach { r =>
         val data = w.roster.snapshot(p).copy(place = mir.world.Place(r.to, r.target))
@@ -147,27 +147,20 @@ final class Bots(w: World):
     case _ => ()
 
   /** 同组活着、在图上的人机（含自己） */
-  private def mates(q: Squad): Vector[Player] =
+  private def mates(q: Squad): Vector[Bot] =
     seats.iterator.filter(_.squad eq q).flatMap(_.bot).filter(b => !b.dead && w.present(b)).toVector
 
   /** 本图人机的组（测试、BotAi 看） */
   private[world] def squadOf(p: Player): Option[Squad] = byBot.get(p.id).map(_.squad)
 
-  /** 人机挨了 by（背后的玩家）打：照怪的归属规则（Claim，先打者归属）记下经验和掉落归谁 */
-  private[world] def struck(p: Player, by: Player): Unit =
-    if !by.isBot then minds.get(p.id).foreach(m => m.claim = Some(Claim.struck(heldClaim(m).map(_._1), by.id, w.now)))
-
-  private def heldClaim(m: BotMind): Option[(Claim, Player)] =
-    m.claim.filter(_.freshAt(w.now)).flatMap(c => w.player(c.owner).filter(o => !o.dead && !o.isBot).map(c -> _))
-
   /**
    * 人机死了（Vitals.kill 调）：归属者拿经验（BotSquads 定的数，已含倍率；照打怪经验分给附近队友）、身上每件装备按档位概率掉地上
    * （带归属者的掉落保护）；尸体照怪的时长留着，不重刷。
    */
-  private[world] def slain(p: Player): Unit =
+  private[world] def slain(p: Bot): Unit =
     byBot.get(p.id).foreach { seat =>
       val tier  = seat.slot.rules
-      val owner = minds.get(p.id).flatMap(heldClaim).map(_._2)
+      val owner = w.vitals.claimant(p)
       w.grid.vacate(p)
       seat.spoils match
         case Spoils.Worn =>
@@ -179,12 +172,12 @@ final class Bots(w: World):
             }
           }
         case Spoils.Trial => w.trials.foeDown()
-      minds.get(p.id).foreach(_.claim = None)
+      p.claim = None
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
     }
 
   /** 尸体清掉、换图：人和它的宝宝离开本图 */
-  private def clear(p: Player): Unit =
+  private def clear(p: Bot): Unit =
     p.pets.flatMap(w.actor).foreach(w.remove)
     if w.present(p) then w.remove(p)
     byBot.remove(p.id): Unit
@@ -196,7 +189,7 @@ final class Bots(w: World):
     val cell = w.freeCellNear(near, 6).filter(BotAi.allowed(w, _)).getOrElse(near)
     val sex  = if rng.random(2) == 0 then Sex.Male else Sex.Female
     val slot = s.slot
-    val p    = Player(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now, Pilot.Bot)
+    val p    = Bot(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now)
     p.level = s.level
     BotSquads.outfit(slot.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
     // 不能用药的图（试炼房，#1515）不带药，只带道士的符和药粉
@@ -253,10 +246,9 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
   /** 地盘：没目标时回这里（刷出的地方；守岗的就是岗位） */
   private[world] var home: Option[Cell] = None
 
-/** 一个人机此刻的心思：下次想事的时刻、归属、上次喝药、上次想事时的血（看有没有挨打）、上一下是不是躲了（往后退、踩火挪开、换位；躲过一下下一下就出手）。 */
+/** 一个人机此刻的心思：下次想事的时刻、上次喝药、上次想事时的血（看有没有挨打）、上一下是不是躲了（往后退、踩火挪开、换位；躲过一下下一下就出手）。 */
 final class BotMind(born: Millis):
   private[world] var nextThink: Millis = born
-  private[world] var claim: Option[Claim] = None
   private[world] var lastPotion: Millis = Millis.zero
   private[world] var lastHp: Int = 0
   private[world] var dodged: Boolean = false

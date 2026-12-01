@@ -38,7 +38,7 @@ object BotSpec extends ZIOSpecDefault:
     p.arrivedAt = Millis(-Pk.ArrivalGraceMs)
     p
 
-  private def bots(w: World): Vector[Player] = w.characters.filter(_.isBot)
+  private def bots(w: World): Vector[Player] = w.characters.collect { case b: Bot => b }
 
   /** 玩家 p 照真人的走法死追 b：贴身就砍，不贴身就朝它跑；推进 ms 毫秒，返回 p 挨了几下打（掉血的次数） */
   private def chase(w: World, p: Player, b: Player, ms: Long, each: () => Unit = () => ()): Int =
@@ -226,6 +226,34 @@ object BotSpec extends ZIOSpecDefault:
       }
       assertTrue(first.contains(a.id), w.bots.squadOf(b).flatMap(_.focus).contains(a.id))
     },
+    test("挨打后 30 秒内都记着（#1542）：打了人机就隐身，30 秒内现身人机照样找回他；过了 30 秒现身就不认了") {
+      val w   = world()
+      clearMonsters(w)
+      val p   = join(w, "道长", Cell(70, 70), Job.Taoist)
+      val b   = lone(w, GearTier.Woma, Job.Warrior)
+      val far = mir.rules.BotTactics.AggroRange + 3 // HelpRange 内、AggroRange 外：只有记了仇才会去打他
+      def focus = w.bots.squadOf(b).flatMap(_.focus)
+      def hide(ms: Long) = w.conditions.addStatus(p, Status.Invisible, ms)
+      // 人机没目标时会走开：每次现身前把两人放回原处（离同组挪走的人机都远）
+      def reveal() =
+        p.statuses.remove(StatusKind.Invisible): Unit
+        w.grid.teleportActor(b, Cell(70 + far, 70))
+        w.grid.teleportActor(p, Cell(70, 70))
+      w.grid.teleportActor(b, Cell(70 + far, 70))
+      w.vitals.damage(b, 1, Some(p.id))
+      hide(60_000)
+      run(w, 1000)
+      val hidden = focus
+      reveal()
+      run(w, 1000)
+      val back = focus
+      hide(60_000)
+      run(w, Grudge.Ms + 1000)
+      val lost = focus
+      reveal()
+      run(w, 1000)
+      assertTrue(hidden.isEmpty, back.contains(p.id), lost.isEmpty, focus.isEmpty)
+    },
     suite("打法加强（用户 12-01 #1519）")(
       test("药喝完了也不逃：两成血以下的法师人机照样放招打人") {
         val w = world(other)
@@ -259,7 +287,7 @@ object BotSpec extends ZIOSpecDefault:
           w
         val results = List("背靠墙" -> wallWorld, "身后有人" -> blockedWorld).map { (why, w) =>
           val p = join(w, "勇士", Cell(50, 50))
-          w.characters.filterNot(_.isBot).foreach(q => q.settings = q.settings.copy(autoHunt = false, autoFightBack = false))
+          w.characters.collect { case p: Person => p }.foreach(q => q.settings = q.settings.copy(autoHunt = false, autoFightBack = false))
           p.level = 20
           w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(51, 50))
           val b = bots(w).head

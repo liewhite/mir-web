@@ -1,19 +1,49 @@
 package mir.rules
 
-/** 阵营：玩家和宝宝、野怪、守卫、发狂的怪（和谁都是敌人，原版 CrazyMode）。NPC 不属于任何阵营。 */
+/**
+ * 阵营：玩家和他们的宝宝、人机和它们的宝宝（#1440 / #1542）、野怪、守卫、发狂的怪（和谁都是敌人，原版 CrazyMode）。
+ * NPC 不属于任何阵营。真人和人机按「谁在操控」分（Look.controller），野怪、守卫、发狂按怪物表和状态分。
+ */
 enum Side:
-  case Players, Wild, Guards, Crazy
+  case Players, Bots, Wild, Guards, Crazy
+
+/**
+ * a 阵营对 b 阵营的态度（有方向）：
+ *  - Hostile：见了就打（自动找目标、范围攻击都算）；
+ *  - Provoked：平时不打，b 那边的谁 30 秒内打过 a 就还手（记仇，Hostility.isEnemy 看 Actor.hitBy）；
+ *  - Peaceful：不打，挨了打也不还手。
+ */
+enum Stance:
+  case Hostile, Provoked, Peaceful
 
 object Side:
+  import Stance.*
+
   /**
-   * a 阵营会不会把 b 阵营当目标（有方向）：
-   *  - 同阵营不打（玩家之间的 PK 另见 Look.duel，#1225）；守卫和玩家（含宝宝）平时不互打
-   *    （守卫砍红名见 Look.hostile；守卫和宝宝另见 Hostility.guardVsPet）；
-   *  - 野怪不打守卫（#1217，原版 ObjBase.IsAttackTarget：没主人的怪只认玩家、宝宝），守卫照样打野怪；
-   *  - 发狂的怪谁都打。
+   * 敌我表（#1542：原来散在 Side.attacks、人机判断、守卫记仇几处，合成这一张）。玩家之间的 PK 不在表里，看攻击模式（Look.duel、Pk.allows）；
+   * 守卫砍红名、守卫和宝宝、宝宝护主是在表之外按原版补的几条（Look.hostile、Hostility.guardVsPet、Justice.petDefends）。
+   *  - 同阵营不打；发狂的怪和谁都互为敌人；
+   *  - 玩家（含宝宝）和野怪、人机互为敌人（人机长得像玩家，算怪，#1440）；
+   *  - 守卫：见了野怪就打（不主动找哪些怪另见 GuardKind.huntsWild）；玩家、人机和他们的宝宝打了它才还手
+   *    （原版 GuardUnit 认 LastHiter，#1205；守卫和宝宝另看守卫种类 GuardKind.huntsPet）；
+   *  - 玩家、野怪、人机都不打守卫（#1217，原版 ObjBase.IsAttackTarget：没主人的怪只认玩家、宝宝；玩家亲手打守卫见 Look.attackable）；
+   *  - 野怪和人机互不相干。
    */
-  def attacks(a: Side, b: Side): Boolean = (a, b) match
-    case _ if a == b                           => false
-    case (Players, Guards) | (Guards, Players) => false
-    case (Wild, Guards)                        => false
-    case _                                     => true
+  def stance(a: Side, b: Side): Stance = (a, b) match
+    case _ if a == b                                     => Peaceful
+    case (Crazy, _) | (_, Crazy)                         => Hostile
+    case (Guards, Players | Bots)                        => Provoked
+    case (Guards, Wild)                                  => Hostile
+    case (_, Guards)                                     => Peaceful
+    case (Players, Wild | Bots) | (Wild | Bots, Players) => Hostile
+    case (Wild, Bots) | (Bots, Wild)                     => Peaceful
+    case _                                               => Peaceful
+
+  /** a 阵营见了 b 阵营就打 */
+  def attacks(a: Side, b: Side): Boolean = stance(a, b) == Hostile
+
+  /** a 阵营挨了 b 阵营的打会还手（见了就打的当然也还手） */
+  def retaliates(a: Side, b: Side): Boolean = stance(a, b) != Peaceful
+
+  /** 只把玩家一边（和发狂的怪）当敌人的阵营：找目标时只看玩家一边就够（Hostility.prey） */
+  def huntsPlayersOnly(s: Side): Boolean = s == Wild || s == Bots

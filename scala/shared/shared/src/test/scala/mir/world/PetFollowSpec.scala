@@ -122,7 +122,7 @@ object PetFollowSpec extends ZIOSpecDefault:
     test("人机死了，它的宝宝也跟着死") {
       val w = world()
       w.bots.muster(BotSquads.squadJobs.map(GearTier.Woma -> _), Cell(70, 70), Spoils.Worn)
-      val tao = w.characters.find(b => b.isBot && b.job == Job.Taoist).get
+      val tao = w.characters.collectFirst { case b: Bot if b.job == Job.Taoist => b }.get
       val pet = summon(w, tao, "神兽", tao.cell.step(Dir.Left))
       slay(w, tao, None)
       assertTrue(tao.dead, pet.dead, tao.pets.isEmpty)

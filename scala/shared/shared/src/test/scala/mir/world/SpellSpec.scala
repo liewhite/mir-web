@@ -357,7 +357,7 @@ object SpellSpec extends ZIOSpecDefault:
         val m     = sturdy(s, Cell(34, 30))
         m.target = Some(other.id)
         s.cast(p, 6, Some(m), m.cell)
-        assertTrue(m.statuses.has(StatusKind.RedPoison), m.target.contains(p.id), m.lastHitBy.contains(p.id))
+        assertTrue(m.statuses.has(StatusKind.RedPoison), m.target.contains(p.id), m.hitBy.exists(_.by == p.id))
       },
       test("给玩家下毒：下毒那刻就记下是谁，页面收到 Assailed（红毒不掉血也一样）") {
         val s = sim()
@@ -367,7 +367,7 @@ object SpellSpec extends ZIOSpecDefault:
         s.w.flush(): Unit
         s.w.conditions.poison(q, PoisonKind.Red, 60_000, 25, p.id)
         val got = s.w.flush().messages.getOrElse(q.id, Vector.empty)
-        assertTrue(got.contains(ServerMsg.Assailed(p.id)), q.lastHitBy.contains(p.id))
+        assertTrue(got.contains(ServerMsg.Assailed(p.id)), q.hitBy.exists(_.by == p.id))
       }
     ),
     suite("神兽照原版变身喷火（#1255）")(

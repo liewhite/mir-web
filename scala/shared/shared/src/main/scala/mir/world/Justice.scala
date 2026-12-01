@@ -23,6 +23,9 @@ final class Justice(w: World):
     case m: Monster => m.master.flatMap(w.player)
     case _: Npc     => None
 
+  /** 对象背后的真人（ownerOf 里不是人机的）：PK 只在真人之间算，打人机和它的宝宝、被它们打都是打怪（#1440）。 */
+  private[world] def personOf(a: Actor): Option[Person] = ownerOf(a).collect { case p: Person => p }
+
   /**
    * 玩家 a 能不能打 b（玩家之间、玩家打宝宝，双方都在安全区外）：地形上的规则在 Look.duel、攻击模式在 Pk.allows，客户端同两条；
    * 服务端另加一条：双方任一方刚进图、传送 Pk.ArrivalGraceMs 内不算（原版 IsProtectTarget，免得在传送点堵人；客户端不知道别人几时到的，打了也白打）。
@@ -57,8 +60,10 @@ final class Justice(w: World):
     case _         => false
 
   /**
-   * 宝宝 pet 会不会去打 b（b 是别的玩家或别人的宝宝；原版 IsAttackTarget 有主人那一段）：
-   * 主人最近 Grudge.Ms 内挨过 b 那边的人打、主人正打着 b 或 b 的主人、b 正打着主人或主人的宝宝、b 正打着这只宝宝；
+   * 宝宝 pet 会不会去打 b（b 是别的玩家或别人的宝宝；原版 IsAttackTarget 有主人那一段）：两条任一条（#1542 用户 12-01 同意由四条减成两条）——
+   *  - 主人或同主人的宝宝（含它自己）Grudge.Ms 内挨过 b 那边（b 的主人或他的宝宝）的打（Actor.hitBy）；
+   *  - 主人正打着 b 或 b 的主人。
+   * 去掉的是「b 只把主人、宝宝选成目标还没打中就先动手」。
    * b 在安全区里不打；主人的攻击模式不让打的也不打（#1438，如主人和平模式时宝宝不碍人、编组模式不碍队友）。
    * b 是野怪、守卫的另归 Look.hostile / Hostility.guardVsPet 管。
    */
@@ -67,34 +72,19 @@ final class Justice(w: World):
       master <- pet.master.flatMap(w.player)
       rival  <- ownerOf(b) if rival.id != master.id
     yield
-      val hitMaster = master.assailant.exists(g => g.by == rival.id && w.now - g.at <= Grudge.Ms)
-      val hunted    = huntOf(master).exists(t => t == b.id || t == rival.id)
-      val mine      = (id: ActorId) => id == master.id || id == pet.id || master.pets.contains(id)
-      val threat    = targetOf(b).exists(mine)
-      !inSafeZone(b) && permits(master, b) && (hitMaster || hunted || threat)
+      val ours    = master +: master.pets.toVector.flatMap(w.actor)
+      val wounded = ours.exists(_.recentHitter(w.now).flatMap(w.actor).flatMap(ownerOf).exists(_.id == rival.id))
+      val hunted  = master.foe(w.now).exists(t => t == b.id || t == rival.id)
+      !inSafeZone(b) && permits(master, b) && (wounded || hunted)
     ).getOrElse(false)
 
-  /** 玩家正打着谁（最近出手的目标，Player.engaged） */
-  private def huntOf(p: Player): Option[ActorId] = p.foe(w.now)
-
-  /** 这个对象正打着谁：玩家看按住攻击的目标，怪看它的目标 */
-  private def targetOf(a: Actor): Option[ActorId] = a match
-    case p: Player  => huntOf(p)
-    case m: Monster => m.target
-    case _: Npc     => None
-
   /**
-   * victim 挨了 by 一下（打中、下毒；Vitals.damage 和下毒时调）。只算玩家亲手打的（原版宝宝打人不让主人变灰）：
-   *  - 挨打的是玩家：记下是谁打的（宝宝护主用）；
-   *  - 挨打的是玩家或他的宝宝：按 Pk.brands 让打人的变灰 Pk.FlagMs（原版 SetPKFlag，已灰的重新计时）。
+   * victim 挨了 by 一下（打中、下毒；Vitals.noteAssault 调）。只算真人亲手打真人或他的宝宝（原版宝宝打人不让主人变灰；
+   * 打人机和它的宝宝是打怪，#1440）：按 Pk.brands 让打人的变灰 Pk.FlagMs（原版 SetPKFlag，已灰的重新计时）。
    */
   private[world] def assaulted(victim: Actor, by: Actor): Unit = by match
-    case a: Player if !arena && !a.isBot =>
-      victim match
-        case v: Player if v.id != a.id => v.assailant = Some(Grudge(a.id, w.now))
-        case _                         => ()
-      // 打人机和它的宝宝是打怪（#1440），不变灰
-      ownerOf(victim).filter(v => v.id != a.id && !v.isBot).foreach { v =>
+    case a: Person if !arena =>
+      personOf(victim).filter(_.id != a.id).foreach { v =>
         if Pk.brands(v.pkPoints, v.brawler, a.pkPoints) then
           val was = a.brawler
           a.statuses.put(Status.Brawler, w.now + Pk.FlagMs)
@@ -115,7 +105,7 @@ final class Justice(w: World):
       else if v.banner.isDefined then (DeathVerdict.Siege, Vector.empty) // 攻沙巴克战死（#1441）：出局，不算 PK、不掉东西
       else
         // 被人机或它的宝宝杀是普通死亡（#1440）
-        val person   = by.flatMap(ownerOf).filter(k => k.id != v.id && !k.isBot)
+        val person   = by.flatMap(personOf).filter(_.id != v.id)
         val murderer = person.filter(_ => !Pk.isRed(v.pkPoints))
         val verdict  = murderer.fold(DeathVerdict.Ordinary) { k =>
           if Pk.isMurder(v.pkPoints, v.brawler) then
@@ -131,10 +121,7 @@ final class Justice(w: World):
     w.out.chronicle(Chronicle.PlayerSlain(v.charName, v.level, v.cell, slayer(by), verdict, v.pkPoints, lost))
 
   /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */
-  private[world] def petDied(pet: Monster, master: Player, killer: Option[ActorId]): Unit =
-    if !master.isBot then petDiedOfPerson(pet, master, killer)
-
-  private def petDiedOfPerson(pet: Monster, master: Player, killer: Option[ActorId]): Unit =
+  private[world] def petDied(pet: Monster, master: Person, killer: Option[ActorId]): Unit =
     val by   = slayer(killer.flatMap(w.actor))
     val name = pet.defn.name.value
     val text = killerText(by, master).fold(s"你的宝宝 $name 死了")(k => s"你的宝宝 $name 被 $k 打死了")
@@ -153,7 +140,8 @@ final class Justice(w: World):
 
   /** 打死玩家或宝宝的那一下是谁（日志用） */
   private def slayer(by: Option[Actor]): Slayer = by match
-    case Some(p: Player)  => if p.isBot then Slayer.Bot(p.charName) else Slayer.Human(p.charName)
+    case Some(p: Person)  => Slayer.Human(p.charName)
+    case Some(b: Bot)     => Slayer.Bot(b.charName)
     case Some(m: Monster) => m.master.fold(Slayer.Mob(m.defn.name))(id => Slayer.Pet(m.defn.name, w.player(id).map(_.charName)))
     case Some(_: Npc) | None => Slayer.Unknown
 

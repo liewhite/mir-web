@@ -136,9 +136,9 @@ final class World(
   // ---------------- 查询 ----------------
 
   /** 真人玩家（不含人机，#1440）：发消息、算视野、自动功能、降 PK 值都只对他们 */
-  def players: Iterable[Player] = actors.values.collect { case p: Player if !p.isBot => p }
+  def players: Iterable[Person] = actors.values.collect { case p: Person => p }
   /** 图上有没有真人：只有人机的图和空图一样不推进 */
-  def hasPlayers: Boolean       = actors.valuesIterator.exists { case p: Player => !p.isBot; case _ => false }
+  def hasPlayers: Boolean       = actors.valuesIterator.exists { case _: Person => true; case _ => false }
   /** 要不要推进：有真人，或有攻沙巴克的人机（守军要回防、攻方要往皇宫冲，就算这张图上没真人，#1441） */
   def awake: Boolean            = hasPlayers || bots.enlisted
   def actor(id: ActorId): Option[Actor] = actors.get(id)
@@ -218,7 +218,7 @@ final class World(
         if actors.contains(a.id) then
           a match
             case m: Monster            => MonsterAi.think(this, m)
-            case p: Player if p.isBot  => bots.think(p)
+            case b: Bot                => bots.think(b)
             case _                     => ()
           vitals.tickPoison(a)
           vitals.tickMending(a)
@@ -249,7 +249,7 @@ final class World(
 
   /** 把本图的一个真人送到某处（攻沙巴克开打时传进战场）：同图直接挪，别的图经 Outbox.departures 交给服务端。 */
   def relocate(id: ActorId, to: Place): Unit =
-    player(id).filter(!_.isBot).foreach(roster.transfer(_, to))
+    player(id).collect { case p: Person => p }.foreach(roster.transfer(_, to))
 
   /** 放一批攻沙巴克的人机（见 Bots.enlist） */
   def enlistBots(side: Banner, squads: Vector[SiegeSquad]): Unit = bots.enlist(side, squads)

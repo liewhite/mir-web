@@ -145,6 +145,26 @@ object PkSpec extends ZIOSpecDefault:
       kill(s.w, pet, b)
       assertTrue(calm, defends, b.dead, a.pkPoints == Pk.KillPoints, !a.brawler)
     },
+    test("宝宝护主两条（#1542）：同主人的另一只宝宝挨了谁的打也算，30 秒后不算；对方只把主人选成目标、没打中，宝宝不动手") {
+      val s    = sim()
+      val a    = join(s.w, "甲", Cell(30, 30))
+      val b    = join(s.w, "乙", Cell(34, 30))
+      val c    = join(s.w, "丙", Cell(30, 34))
+      val pet1 = put(s.w, "蛤蟆", Cell(31, 30))
+      val pet2 = put(s.w, "蛤蟆", Cell(29, 30))
+      List(pet1, pet2).foreach { m =>
+        m.adopt(a)
+        a.pets += m.id
+      }
+      // 丙按住攻击对着甲、还没打中：以前宝宝就先动手，现在不
+      c.engaged = Some(Engaged(a.id, s.w.now))
+      val aimOnly = s.w.isEnemy(pet1, c)
+      hit(s.w, b, pet2)
+      val sibling = s.w.isEnemy(pet1, b)
+      s.run(Grudge.Ms + 1000)
+      val forgot = !s.w.isEnemy(pet1, b)
+      assertTrue(!aimOnly, sibling, forgot)
+    },
     test("主人「正打着谁」只认够得着的目标（#1484 审查）：朝空处挥刀报远处的人，宝宝不去打他；贴身出手才算") {
       val s   = sim()
       val a   = join(s.w, "甲", Cell(30, 30))
