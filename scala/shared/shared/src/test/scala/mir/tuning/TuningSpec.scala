@@ -27,6 +27,17 @@ object TuningSpec extends ZIOSpecDefault:
   private def setRate(k: String, v: String) = setRates(k -> v)
   private def spellVs(edit: String => String) = good.updated(SpellVsTable.File, edit(good(SpellVsTable.File)))
   private def mons(edit: String => String)    = good.updated(MonsterTable.File, edit(good(MonsterTable.File)))
+  private val monCols = MonsterTable.Columns :+ "备注"
+  /** 怪物表里 name 那一行改几格（列名 → 新值） */
+  private def editMon(name: String, cells: (String, String)*)(text: String): String =
+    text.split("\n", -1).map { line =>
+      val cs = line.split("\t", -1)
+      if cs.head == name then monCols.indices.map(i => cells.toMap.getOrElse(monCols(i), cs(i))).mkString("\t") else line
+    }.mkString("\n")
+  /** 照 base 那一行抄一行新的（改名、改几格），接在表末尾用 */
+  private def monLine(base: String, name: String, cells: (String, String)*): String =
+    val cs = good(MonsterTable.File).split("\n").find(_.startsWith(base + "\t")).get.split("\t", -1)
+    monCols.indices.map(i => (cells.toMap + ("怪名" -> name)).getOrElse(monCols(i), cs(i))).mkString("\t") + "\n"
   private def spawns(edit: String => String)  = good.updated(SpawnTable.File, edit(good(SpawnTable.File)))
   private def menu(edit: String => String)    = good.updated(TeleportTable.File, edit(good(TeleportTable.File)))
 
@@ -107,10 +118,11 @@ object TuningSpec extends ZIOSpecDefault:
       )
     },
     test("宝宝品种（#1539）：和搬表前代码里写死的一样（骷髅、神兽 ↔ 神兽1、48 级起召唤骷髅召出白虎并占骷髅的名额）") {
-      import mir.rules.{Behavior, Extra, ShiftWhen, Skill}
+      import mir.rules.Skill
+      import mir.data.{Extra, ShiftWhen}
       val t = Tables.builtin.pets
       def m(s: String) = MonsterName(s)
-      def shift(n: String) = Behavior.of(catalog.monster(m(n)).get).extras.collect { case Extra.Shapeshift(into, when) => (into, when) }
+      def shift(n: String) = catalog.monster(m(n)).get.behavior.extras.collect { case Extra.Shapeshift(when) => (t.otherForm(m(n)), when) }
       assertTrue(
         t.row(PetBreed.Skeleton).copy(growth = null) == PetRow(m("变异骷髅"), None, Skill.SummonSkeleton, PetBreed.Skeleton, 0, null),
         t.row(PetBreed.Shinsu).copy(growth = null) == PetRow(m("神兽"), Some(m("神兽1")), Skill.SummonShinsu, PetBreed.Shinsu, 0, null),
@@ -123,9 +135,9 @@ object TuningSpec extends ZIOSpecDefault:
         List("神兽", "神兽1", "白虎", "变异骷髅").map(n => t.otherForm(m(n))) == List(Some(m("神兽1")), Some(m("神兽")), None, None),
         SpellRules.summonedAs(m("白虎")).contains(m("变异骷髅")), SpellRules.summonedAs(m("神兽1")).contains(m("神兽")),
         SpellRules.skillOf(PetBreed.WhiteTiger) == Skill.SummonSkeleton,
-        // 神兽两种形态的变身（原来写死在 Behavior 的 Race 113/114 里）
-        shift("神兽") == List((m("神兽1"), ShiftWhen.Engaged)),
-        shift("神兽1") == List((m("神兽"), ShiftWhen.Calm(SpellRules.ShinsuCalmMs))),
+        // 神兽两种形态的变身（原来写死在 Behavior 的 Race 113/114 里；#1540 起什么时候变写在怪物表「本领」）
+        shift("神兽") == List((Some(m("神兽1")), ShiftWhen.Engaged)),
+        shift("神兽1") == List((Some(m("神兽")), ShiftWhen.Calm)),
         shift("白虎").isEmpty, shift("变异骷髅").isEmpty
       )
     },
@@ -144,25 +156,16 @@ object TuningSpec extends ZIOSpecDefault:
         chain.exists(_.contains("骷髅 占白虎的名额，白虎自己却占骷髅的")),
         ladder.exists(_.contains("召唤骷髅 没有「道士几级起召出」写 0 的一行")), ladder.exists(_.contains("召唤骷髅 有几行「道士几级起召出」都是 48")),
         dupMon.exists(_.contains("怪 神兽1 在几种宝宝里都写了")),
-        typo == List("pets.tsv：游戏数据里没有怪「神兽2」")
+        typo.contains("pets.tsv：怪物表 monsters.tsv 里没有怪「神兽2」"),
+        typo.contains("pets.tsv：神兽1 在怪物表里会变身，这里没写它变成什么（「变身成」）")
       )
     },
-    test("怪物类别和不能诱惑（#1539）：每只怪都和搬表前一样（类别按数据表 Undead、Race 51～53 算，不能诱惑按原名单连带数字后缀变体再加动物）") {
-      val t       = Tables.builtin.monsters
-      val animal  = Set(51, 52, 53)
-      // 搬表前 monsters.tsv「不能诱惑」写了的 7 个（代码连带去掉末尾数字后的本名）
-      val oldList = Set("练功师", "宝箱", "稻草人", "圣域稻草人", "触龙神", "暗之牛魔王", "沃玛教主1")
-      def base(n: String) = n.reverse.dropWhile(_.isDigit).reverse
-      val all = catalog.monstersByName.values.toList
-      def oldKind(d: mir.data.MonsterDef) =
-        if d.undead > 0 then mir.model.MonsterKind.Undead else if animal(d.race) then mir.model.MonsterKind.Animal else mir.model.MonsterKind.Common
-      def oldBarred(d: mir.data.MonsterDef) = animal(d.race) || oldList(d.name.value) || oldList(base(d.name.value))
-      val kindDiff   = all.filter(d => t.kindOf(d.name) != oldKind(d)).map(_.name.value)
-      val barredDiff = all.filter(d => t.flagged(MonsterFlag.NoTame)(d.name) != oldBarred(d)).map(_.name.value)
+    test("怪物类别（#1539）：不死 151 种、动物 5 种（照原版数据表 Undead、Race 51～53 填，#1539、#1540 搬表时逐只和原数据比对过）") {
+      val all = Tables.builtin.monsters.rows.values.map(_.defn).toList
       assertTrue(
-        all.size == 231, kindDiff.isEmpty, barredDiff.isEmpty,
-        all.count(d => t.kindOf(d.name) == mir.model.MonsterKind.Undead) == 151,
-        all.filter(d => t.kindOf(d.name) == mir.model.MonsterKind.Animal).map(_.name.value).toSet == Set("鸡", "鹿", "羊", "狼", "护卫")
+        all.size == 231,
+        all.count(_.kind == mir.model.MonsterKind.Undead) == 151,
+        all.filter(_.kind == mir.model.MonsterKind.Animal).map(_.name.value).toSet == Set("鸡", "鹿", "羊", "狼", "护卫")
       )
     },
     test("魔法盾：和迁移前一样 0–3 级挡 40/50/60/70%、上限 200/400/600/800；表外的等级按 0 级；挡伤算法和迁移前逐点一致") {
@@ -344,19 +347,13 @@ object TuningSpec extends ZIOSpecDefault:
         t.flagged(MonsterFlag.Watched) == names("虎卫 鹰卫")
       )
     },
-    test("boss 走路写在怪物表（#1536）：合并前的 25 个 boss 走路间隔是游戏数据和 333 里小的那个（和合并前按档位封顶一样），别的怪照游戏数据") {
-      val t = Tables.builtin.monsters
+    test("boss 走路写在怪物表（#1536）：原「boss 每格最多 333」管到的 boss 写成 333，游戏数据本来更快或不走的照旧") {
       def walk(n: MonsterName) = catalog.monster(n).get.walkSpeed
-      def raw(n: MonsterName)  = catalog.monstersByName(n).walkSpeed
-      val others = catalog.monstersByName.keySet.filterNot(t.rows.contains)
+      def walks(s: String)     = s.split(" ").toList.map(n => walk(MonsterName(n)))
       assertTrue(
-        oldBosses.forall(b => walk(b) == math.min(raw(b), 333)),
-        t.bosses.diff(oldBosses).forall(b => walk(b) == raw(b)), // 原精英不受那条规则管
-        walk(MonsterName("沃玛教主")) == 333, walk(MonsterName("祖玛教主")) == 300, walk(MonsterName("赤月恶魔")) == 0,
-        others.forall(n => walk(n) == raw(n)),
-        // 只为 boss 走路加的 14 行（沃玛教主、暗之沃玛教主等）只写了走路
-        t.rows.filter((_, r) => r.stats.values.keySet == Set(MonsterStat.WalkMs)).forall(_._2.rank == MonsterRank.Boss),
-        t.rows.count((_, r) => r.stats.values.keySet == Set(MonsterStat.WalkMs)) == 14
+        oldBosses.forall(walk(_) <= 333),
+        walks("沃玛教主 千年树妖 牛魔王 魔龙教主 暗之魔龙教主").forall(_ == 333),
+        walks("祖玛教主 赤月恶魔 暗之赤月恶魔") == List(300, 0, 0)
       )
     },
     test("爆率表（#1520）：211 种怪有掉落（原版数据 230 种里守卫、城墙、宝宝等 19 种没东西掉），怪名、物品、地图、图名写错整份不要") {
@@ -391,44 +388,50 @@ object TuningSpec extends ZIOSpecDefault:
         stray.exists(_.contains("祖玛教主 刷在 D514，表里既没有这张图的行也没有 * 行"))
       )
     },
-    test("怪物属性表（#1533）：本服加的 42 种怪；查怪套上表，换表后立刻读新数，空格子照游戏数据，换回来复原") {
-      def mstats(edit: String => String) = good.updated(MonsterTable.File, edit(good(MonsterTable.File)))
-      val t      = Tables.builtin.monsters
+    test("怪物表（#1540）：查怪读现在生效的表，换表后立刻读新数，换回来复原；行为、守卫也写在表里") {
+      import mir.data.{GuardKind, GuardPrey, Hiding, MissileFx, Retarget, Strike}
       val moth   = MonsterName("魔龙巨蛾")
       val now    = catalog.monster(moth).get
-      // 巨蛾血 6000 → 9000、出手留空（照游戏数据）
-      val edited = Tables.decode(mstats(_.replace("魔龙巨蛾\t是\t\t\t不死\t57\t2500\t6000\t20\t20\t70\t130\t20\t15\t1500\t", "魔龙巨蛾\t是\t\t\t不死\t57\t2500\t9000\t20\t20\t70\t130\t20\t15\t\t"))).toOption.get
+      val edited = Tables.decode(mons(editMon("魔龙巨蛾", "血" -> "9000"))).toOption.get
       val during = Tuning.withTables(edited)(catalog.monster(moth).get)
-      val after  = catalog.monster(moth).get
+      def mon(n: String) = catalog.monster(MonsterName(n)).get
       assertTrue(
-        // 本服加的 42 种怪（魔龙、暗之魔龙教主/暗之赤月恶魔、圣域）写了全套属性
-        t.rows.count((n, r) => r.stats.values.size > 1 && Set("魔龙", "圣域", "暗之").exists(n.value.startsWith)) == 42,
         now.hp == 6000, now.dc == mir.data.Span(70, 130),
-        during == now.copy(hp = 9000, attackSpeed = catalog.monstersByName(moth).attackSpeed),
-        after == now,
-        catalog.monster(MonsterName("鸡")) == catalog.monstersByName.get(MonsterName("鸡"))
+        during == now.copy(hp = 9000),
+        catalog.monster(moth).get == now,
+        // 巨蛾远程带毒（原来用编造的 Race 121），毒刺照外观
+        now.behavior.strike == Strike.Missile(7, Some(MissileFx("mon22", 350, 10, 6, eightDirs = true)), poison = true),
+        mon("食人花").behavior == mir.data.Behavior(Strike.Melee, Hiding.Burrow(4, 4), rooted = true, retarget = Retarget.EachAttack),
+        mon("赤月恶魔").behavior.strike == Strike.Area(16, poison = false, mark = Some(mir.data.Behavior.BigHeartSpike)),
+        mon("卫士").guard.contains(GuardKind.Blade), mon("弓箭守卫").guard.contains(GuardKind.Archer),
+        mon("狼").guardPrey == GuardPrey.ArcherOnly, mon("鸡").guardPrey == GuardPrey.Nobody, mon("骷髅").guardPrey == GuardPrey.All,
+        mon("僵尸10").display == MonsterName("僵尸1"), catalog.displayName(MonsterName("僵尸10")) == MonsterName("僵尸1"),
+        mon("白虎").lib == "mon23"
       )
     },
-    test("怪物表（#1533、#1536）：列名不对、重复、空行、超范围、不是整数、名单格子不是「是」、怪名写错、攻下限大于上限都不要，错误一次列全") {
-      def mstats(edit: String => String) = good.updated(MonsterTable.File, edit(good(MonsterTable.File)))
-      // 列：怪名、boss、不能诱惑、boss报告、类别，再 11 项属性
-      def row(name: String, flags: String*)(stats: (Int, String)*) =
-        (name +: (flags.padTo(4, "") ++ (0 until 11).map(i => stats.toMap.getOrElse(i, ""))) :+ "").mkString("\t") + "\n"
-      val badCol = errs(mstats(_.replace("\t出手间隔毫秒\t", "\t出手\t")))
-      val cells  = errs(mstats(_ + row("魔龙教主")(2 -> "1") + row("蛤蟆")() + row("半兽人")(2 -> "0", 9 -> "50") + row("多钩猫")(2 -> "1.5") +
-        row("地狼王", "", "对")() + row("钉耙猫", "大王")() + row("红蛇", "", "", "", "妖怪")()))
-      val typo   = Tables.load(mstats(_ + row("魔龙教猪")(2 -> "100") + row("半兽人")(5 -> "1000")), catalog).left.getOrElse(Nil)
+    test("怪物表（#1533、#1536、#1540）：列名不对、重复、空格子、超范围、不是整数、名单格子不是「是」、行为写法不对、放的小怪没有、攻下限大于上限、画法没有动作表都不要，错误一次列全") {
+      val badCol = errs(mons(_.replace("\t出手间隔毫秒\t", "\t出手\t")))
+      val cells = errs(mons(_ + monLine("鸡", "魔龙教主") + monLine("鸡", "测血", "血" -> "0") + monLine("鸡", "测出手", "出手间隔毫秒" -> "60001") +
+        monLine("鸡", "测小数", "血" -> "1.5") + monLine("鸡", "测空", "经验" -> "") + monLine("鸡", "测诱惑", "不能诱惑" -> "对") +
+        monLine("鸡", "测boss", "boss" -> "大王") + monLine("鸡", "测类别", "类别" -> "妖怪") + monLine("鸡", "测出招", "出招" -> "飞天") +
+        monLine("鸡", "测本领", "本领" -> "复活 复活") + monLine("鸡", "测换", "换目标" -> "每0秒") + monLine("鸡", "测守卫", "守卫" -> "大刀") +
+        monLine("鸡", "测放怪", "出招" -> "放怪 天兵") + monLine("鸡", "测攻", "攻下限" -> "1000")))
+      val load = Tables.load(mons(t => editMon("鸡", "怪名" -> "母鸡")(t) + monLine("鹿", "测画法", "画法" -> "999")), catalog).left.getOrElse(Nil)
       assertTrue(
         badCol.exists(_.contains("列名要是")),
         cells.exists(_.contains("怪 魔龙教主 写了 2 行")),
-        cells.exists(_.contains("蛤蟆 一项都没写")),
-        cells.exists(_.contains("「类别」：只能写「普通」「不死」「动物」或空着，现在是「妖怪」")),
-        cells.exists(_.contains("「血」：0 超出允许范围")), cells.exists(_.contains("「出手间隔毫秒」：50 超出允许范围")),
-        cells.exists(_.contains("「血」：「1.5」不是整数")),
-        cells.exists(_.contains("「不能诱惑」：要么空着、要么写「是」，现在是「对」")),
-        cells.exists(_.contains("「boss」：要么空着、要么写「是」，现在是「大王」")),
-        typo.exists(_.contains("游戏数据里没有怪「魔龙教猪」")),
-        typo.exists(_.contains("半兽人 攻下限 1000 大于攻上限"))
+        cells.exists(_.contains("「血」：0 超出允许范围")), cells.exists(_.contains("「出手间隔毫秒」：60001 超出允许范围")),
+        cells.exists(_.contains("「血」：「1.5」不是整数")), cells.exists(_.contains("「经验」：「」不是整数")),
+        cells.exists(_.contains("「不能诱惑」：只能写「是」或空着，现在是「对」")),
+        cells.exists(_.contains("「boss」：只能写「是」或空着，现在是「大王」")),
+        cells.exists(_.contains("「类别」：只能写空着、「不死」、「动物」，现在是「妖怪」")),
+        cells.exists(_.contains("「出招」：只能写近战、")), cells.exists(_.contains("现在是「飞天」")),
+        cells.exists(_.contains("「本领」：只能写空着或这几个")), cells.exists(_.contains("「换目标」：只能写每N秒、每次出手、不换，现在是「每0秒」")),
+        cells.exists(_.contains("「守卫」：只能写空着、「刀卫」")),
+        cells.exists(_.contains("测放怪 会放出「天兵」，表里没有这种怪")),
+        cells.exists(_.contains("测攻 攻下限 1000 大于攻上限")),
+        load.exists(_.contains("测画法 的画法 999、外观 161 在游戏数据里没有动作表")),
+        load.exists(_.contains("spawns.tsv：怪物表 monsters.tsv 里没有怪「鸡」")), load.exists(_.contains("drops.tsv：怪物表 monsters.tsv 里没有怪「鸡」"))
       )
     },
     test("百分比四舍五入和迁移前的 floor(v × 倍数 + 0.5) 一样") {
@@ -589,8 +592,8 @@ object TuningSpec extends ZIOSpecDefault:
     },
     test("传送菜单不查 boss（#1536 用户定：不传 boss 层是编辑规矩，代码不查）：往菜单能到的图加 boss 照样换得上") {
       val rows = Tables.builtin.teleports.rows
-      val pick = Tables.builtin.spawns.rows.find(s => rows.exists(_.map == s.map) && !Tables.builtin.monsters.rows.contains(s.monster)).get
-      assertTrue(Tables.load(mons(_ + s"${pick.monster.value}\t是\n"), catalog).isRight)
+      val pick = Tables.builtin.spawns.rows.find(s => rows.exists(_.map == s.map) && !Tables.builtin.monsters.bosses.contains(s.monster)).get
+      assertTrue(Tables.load(mons(editMon(pick.monster.value, "boss" -> "是")), catalog).isRight)
     },
     test("传送菜单表：同组重名、没有的图、落点在图外、图名对不上都不要（#1532）") {
       def errs(row: String) = Tables.load(menu(_ + row), catalog).left.getOrElse(Nil)
@@ -629,7 +632,7 @@ object TuningSpec extends ZIOSpecDefault:
     test("换怪物表后 boss 名单、走路立刻读新值，换回来复原（#1536）") {
       val pig    = MonsterName("多钩猫")
       val woma   = MonsterName("沃玛教主")
-      val edited = mons(_.replace("沃玛教主\t是\t\t\t不死\t\t\t\t\t\t\t\t\t\t\t333\t", "沃玛教主\t是\t\t\t不死\t\t\t\t\t\t\t\t\t\t\t500\t") + "多钩猫\t是\n")
+      val edited = mons(t => editMon("多钩猫", "boss" -> "是")(editMon("沃玛教主", "走路间隔毫秒" -> "500")(t)))
       def snapshot = (catalog.monster(woma).get.walkSpeed, Rates.rankOf(pig), Rates.bosses(pig))
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)

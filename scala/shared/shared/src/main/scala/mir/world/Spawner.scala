@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.data.MonsterDef
-import mir.rules.{Behavior, Watch}
+import mir.rules.Watch
 import mir.tuning.{SpawnDef, Tuning}
 
 import scala.collection.immutable.VectorMap
@@ -113,7 +113,7 @@ final class Spawner(w: World, start: Millis):
   /** 把一只怪放在 c 上，不看那格有没有人（调用方先挑好格；Roster 刷回宝宝放不下时叠在主人脚下，#1402）。 */
   private[world] def place(d: MonsterDef, spawn: Option[SpawnKey], c: Cell): Monster =
     val rng = w.rngOf
-    val m   = Monster(w.newActorId(), d, Behavior.of(d), spawn, c, Dir.fromCode(rng.random(8)), w.now)
+    val m   = Monster(w.newActorId(), d, spawn, c, Dir.fromCode(rng.random(8)), w.now)
     m.nextThink = w.now + rng.random(2000)
     w.enter(m)
     MonsterAi.init(w, m)

@@ -12,6 +12,8 @@ object GameDataSpec extends ZIOSpecDefault:
 
   /** 刷怪点在数值表 spawns.tsv（#1528），不在 game.json */
   private def spawns = mir.tuning.Tables.builtin.spawns.rows
+  /** 怪在数值表 monsters.tsv（#1540），不在 game.json */
+  private def monsters = mir.tuning.Tables.builtin.monsters.rows.values.map(_.defn).toList
 
   def spec = suite("游戏数据 game.json")(
     test("完整解码，条数对得上") {
@@ -24,8 +26,8 @@ object GameDataSpec extends ZIOSpecDefault:
         d.merchants.size == 69 + 8 + 1, // + 试炼使者（#1515）
         d.minimaps.size == 117 + 14 + 9 + 1,
         d.items.size == 264 + 42 + 20 + 1, // + 1.80 新装备补充表（#1312）+ 荣誉勋章 20 种（#1332）+ 超级祝福油（#1515）
-        d.monsters.size == 188 + 7 + 2 + 33 + 1, // + 暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域怪（#1332）、白虎（#1336，召唤的，没有爆率表）
-        d.displayNames.size == 66,
+        monsters.size == 188 + 7 + 2 + 33 + 1, // 怪物表（#1540）：1.76 + 魔龙 + 暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域怪（#1332）、白虎（#1336，召唤的，没有爆率表）
+        monsters.count(m => m.display != m.name) == 66, // 带数字的变体显示本名
         d.skills.size == 33,
         d.exp.size == 47,
         d.monsterActions.size == 38,
@@ -36,7 +38,6 @@ object GameDataSpec extends ZIOSpecDefault:
       assertTrue(
         catalog.itemsByName.size == catalog.data.items.size,
         catalog.itemsById.size == catalog.data.items.size,
-        catalog.monstersByName.size == catalog.data.monsters.size,
         catalog.skillsById.size == catalog.data.skills.size,
         catalog.mapsById.size == catalog.data.maps.size
       )
@@ -49,7 +50,7 @@ object GameDataSpec extends ZIOSpecDefault:
       val badTeleports = mir.tuning.Tables.builtin.teleports.rows.filter(t => catalog.map(t.map).isEmpty)
       val badRegions   = d.regions.flatMap(_.maps).filter(catalog.map(_).isEmpty)
       val badRoutes    = d.routes.filter(r => catalog.map(r.from).isEmpty || catalog.map(r.to).isEmpty)
-      val badActs      = d.monsters.filter(m => catalog.actions(m).isEmpty)
+      val badActs      = monsters.filter(m => catalog.actions(m).isEmpty)
       assertTrue(
         badSpawns.isEmpty,
         badGuards.isEmpty,
@@ -69,7 +70,7 @@ object GameDataSpec extends ZIOSpecDefault:
       val gate    = catalog.data.routes.head
       assertTrue(
         chicken.hp == 5,
-        chicken.act.contains("MA11"),
+        catalog.data.monsterActs.of(chicken.raceImg, chicken.appr).contains("MA11"),
         catalog.actions(chicken).isDefined,
         potion.ac == Span(20, 0),
         potion.price == 80,
@@ -131,7 +132,7 @@ object GameDataSpec extends ZIOSpecDefault:
         boss.toSet == Set("66", "H010"), // 幻境十层也刷（#1329）
         highMaps == Set("66", "65", "H010"),
         mir.rules.Rates.bosses(MonsterName("魔龙教主")),
-        d.monsters.filter(_.name.value.startsWith("魔龙")).forall(m => catalog.actions(m).isDefined)
+        monsters.filter(_.name.value.startsWith("魔龙")).forall(m => catalog.actions(m).isDefined)
       )
     },
     test("1.80 爆率（#1314，#1520 起在爆率表 drops.tsv）：低级魔龙怪掉祖玛档、高级掉赤月和雷霆档、教主掉雷霆和终极全套；普通腰带靴子有老怪掉") {

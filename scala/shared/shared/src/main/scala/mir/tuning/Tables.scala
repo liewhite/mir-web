@@ -63,10 +63,10 @@ object Tables:
       for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; c <- prices; d <- drops; sp <- spawns; tp <- tele; ms <- mons
       yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, c, d, sp, tp, ms)
 
-  /** 和游戏数据对一遍（表里写的技能名、怪名、装备名、地图在 game.json 里有），爆率表和刷怪表互相对得上；空表示没问题。 */
+  /** 和游戏数据对一遍（表里写的技能名、装备名、地图在 game.json 里有），怪名在怪物表里有，爆率表和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
-    SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
-      ItemPriceTable.check(t.prices, catalog) ++ SpawnTable.check(t.spawns, catalog) ++ DropTable.check(t.drops, t.spawns, catalog) ++
+    SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, t.monsters, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
+      ItemPriceTable.check(t.prices, catalog) ++ SpawnTable.check(t.spawns, t.monsters, catalog) ++ DropTable.check(t.drops, t.spawns, t.monsters, catalog) ++
       TeleportTable.check(t.teleports, catalog)
 
   /** 解码再对游戏数据：服务端开服、重载时用 */

@@ -69,7 +69,7 @@ object SpellRules:
 
   // 召唤品种（12-01 #1539 起按宝宝表 pets.tsv 查）：召出哪种怪、另一种形态、召唤技能、名额、几级起召出。
   // 白虎（用户 11-26 #1336）：原版没有召唤白虎，外观是 1.80 客户端 Mon23 的白虎（Appr 222），贴身物理攻击；
-  // 数据表行由素材管线照大神兽抄（tools/data/baihu.json 的 StatsFrom），走路出手间隔同神兽。
+  // 怪物表 monsters.tsv 的属性 #1540 搬表时照大神兽抄（之前是 tools/data/baihu.json 的 StatsFrom），走路出手间隔同神兽。
 
   /** 这个品种召出来的怪（会变身的是平时那种形态） */
   def petOf(b: PetBreed): MonsterName = Tuning.current.pets.row(b).monster
@@ -131,7 +131,7 @@ object SpellRules:
   def addHealing(pool: Int, amount: Int): Int = if pool + amount < HealingPoolCap then pool + amount else HealingPoolCap
 
   /** 怪的类别（数值表 monsters.tsv 「类别」列，#1539）：技能伤害比例、圣言术、不死系标记都看它。 */
-  def kindOf(d: MonsterDef): MonsterKind = Tuning.current.monsters.kindOf(d.name)
+  def kindOf(d: MonsterDef): MonsterKind = d.kind
 
   /** 怪在技能伤害比例表里算哪一类（玩家是 Versus.Human，见 SpellCtx.versusOf）。 */
   def versusOf(d: MonsterDef): Versus = Versus.of(kindOf(d))

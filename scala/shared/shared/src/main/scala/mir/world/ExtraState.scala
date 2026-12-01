@@ -1,7 +1,8 @@
 package mir.world
 
 import mir.core.{Millis, MonsterName}
-import mir.rules.{Extra, Rng, ShiftWhen}
+import mir.rules.{Rng, SpellRules}
+import mir.data.{Extra, ShiftWhen}
 
 /** 一项附加本领在某只怪身上的状态（不可变，处理完换新的）。 */
 enum ExtraState:
@@ -24,12 +25,12 @@ enum Rage:
   case Calm, Ready, Crazy
 
 object ExtraState:
-  /** 刚刷出来时的状态。 */
-  def initial(e: Extra, now: Millis)(using rng: Rng): ExtraState = e match
+  /** self 这种怪刚刷出来（或刚变身）时这项本领的状态；变身找不到另一种形态（宝宝表 pets.tsv 没写「变身成」）就没有这项。 */
+  def initial(e: Extra, self: MonsterName, now: Millis)(using rng: Rng): Option[ExtraState] = e match
     // 1/3 的僵尸能复活 1~3 次（ZilKinZombi.Create）
-    case Extra.Revive     => ExtraState.Revive(left = if rng.random(3) == 0 then rng.random(3) + 1 else 0, at = None, times = 0)
-    case Extra.SummonZuma => ExtraState.SummonZuma(level = 5, lastCheck = Millis.zero)
+    case Extra.Revive     => Some(ExtraState.Revive(left = if rng.random(3) == 0 then rng.random(3) + 1 else 0, at = None, times = 0))
+    case Extra.SummonZuma => Some(ExtraState.SummonZuma(level = 5, lastCheck = Millis.zero))
     // 档位初值 0（CowKingMonster 构造 CrazyCount = 0）。早期单机版和祖玛教主共用字段、初值误为 5，血刚好在第 5 档时第一次检查不狂暴
-    case Extra.CowKing    => ExtraState.CowKing(level = 0, rage = Rage.Calm, rageAt = Millis.zero, lastCheck = Millis.zero)
+    case Extra.CowKing    => Some(ExtraState.CowKing(level = 0, rage = Rage.Calm, rageAt = Millis.zero, lastCheck = Millis.zero))
     // 没仗打的计时从出现那一刻算（TElfWarriorMonster.AppearNow dwDigDownTick := GetTickCount）
-    case Extra.Shapeshift(into, when) => ExtraState.Shapeshift(into, when, engagedAt = now)
+    case Extra.Shapeshift(when) => SpellRules.otherForm(self).map(ExtraState.Shapeshift(_, when, engagedAt = now))

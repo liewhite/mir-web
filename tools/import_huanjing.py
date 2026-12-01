@@ -10,10 +10,8 @@
   怪换成攻略里那层的怪；小 boss（攻略写的）和每层另加的 2 个 boss 刷在整张图随机位置。数值、爆率都用数据表里同名怪的。
   #1528 起刷怪点写在数值表 tables/spawns.tsv（唯一来源），这个脚本不再生成。
 - 不做双倍经验/爆率（用户 11-26）。入口在传送菜单（tables/teleports.tsv），一层出口回盟重。
-- 十层另刷 1.80 的魔龙教主和本服加的暗之魔龙教主（用户 11-26，#1329），暗之魔龙教主定义在 DARK_LORD；
-  另刷本服加的暗之赤月恶魔（用户 11-26，#1331），定义在 DARK_MOON；还另刷少量高级魔龙怪和一些普通魔龙怪（#1330）。
-
-暗之魔龙教主、暗之赤月恶魔的属性 #1533 起以数值表 tables/monsters.tsv 为准，下面 DARK_LORD、DARK_MOON 里的数值只是导入的初值。
+- 十层另刷 1.80 的魔龙教主和本服加的暗之魔龙教主（用户 11-26，#1329）、暗之赤月恶魔（用户 11-26，#1331），还另刷少量高级魔龙怪和一些普通魔龙怪（#1330）。
+  这两只本服加的怪 #1540 起只在数值表 tables/monsters.tsv（来历写在表的备注列），这里不再生成怪。
 
 用法：uv run --no-project --with numpy python import_huanjing.py
 """
@@ -22,35 +20,8 @@ from __future__ import annotations
 import json
 
 from catalog import CATALOG, EXTRA_DIR, map_file
-from import_v180 import MONSTERS as MOLONG_MONSTERS
 from wemade import MapFile
 
-
-def _dark_lord() -> dict:
-    """暗之魔龙教主（用户 11-26 定，#1329）：血 32000、攻击上下限是魔龙教主的 1.2 倍，其余（含外观、经验）同魔龙教主。
-    攻击倍率：#1329 原定 1.5 倍，用户 11-27 在 #1377 改成 1.2 倍（比魔龙教主高 20%）。
-    1.80 素材和 GeeM2 数据库里都没有这只怪，外观用魔龙教主的；爆率同魔龙教主（import_v180_drops.py）。"""
-    lord = next(m for m in MOLONG_MONSTERS if m["Name"] == "魔龙教主")
-    return lord | {"Name": "暗之魔龙教主", "HP": 32000,
-                   "DC": round(lord["DC"] * 1.2), "DCMAX": round(lord["DCMAX"] * 1.2)}
-
-
-DARK_LORD = _dark_lord()
-
-
-def _dark_moon() -> dict:
-    """暗之赤月恶魔（用户 11-26 定，#1331）：血 20000，其余（外观、原地不动打周围一圈、防御、经验）同 1.76 数据表的赤月恶魔；
-    爆率同魔龙教主（import_v180_drops.py）。
-    攻击 180~250：用户 11-26 在 #1340 定（#1331 原定魔龙教主的 80% 即 200~280，45 级道士两下就死；
-    先削到 130~170，用户 19:07 说降太多了，改成 180~250）。"""
-    moon = next(m for m in json.loads(CATALOG.read_text())["monsters"] if m["Name"] == "赤月恶魔")
-    return {k: v for k, v in moon.items() if k != "Idx"} | {"Name": "暗之赤月恶魔", "HP": 20000,
-                   "DC": 180, "DCMAX": 250}
-
-
-DARK_MOON = _dark_moon()
-# 本服加的、数据表里没有的怪，爆率都同魔龙教主
-DARK_BOSSES = [DARK_LORD, DARK_MOON]
 
 # 编号、标题、用的旧图。各层刷什么怪（当初沿用旧图刷怪点换成攻略里那层的怪，小 boss 和每层另加的 boss 刷整图随机位置；
 # 十层另刷魔龙教主、暗之魔龙教主 #1329，暗之赤月恶魔 #1331，少量魔龙怪 #1330）#1528 起写在 tables/spawns.tsv。
@@ -107,11 +78,11 @@ def main() -> None:
 
     out = {
         "_说明": "幻境一层～十层（#1317），由 tools/import_huanjing.py 生成，格式同 ref/Mir176 catalog.json，见 tools/catalog.py",
-        "maps": maps, "routes": routes, "minimaps": minimaps, "monsters": DARK_BOSSES,
+        "maps": maps, "routes": routes, "minimaps": minimaps,
     }
     EXTRA_DIR.mkdir(exist_ok=True)
     (EXTRA_DIR / "huanjing.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
-    print(f"地图 {len(maps)}、门 {len(routes)}、小地图 {len(minimaps)}、怪 {len(DARK_BOSSES)}")
+    print(f"地图 {len(maps)}、门 {len(routes)}、小地图 {len(minimaps)}")
 
 
 if __name__ == "__main__":

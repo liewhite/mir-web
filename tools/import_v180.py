@@ -1,10 +1,10 @@
 """生成 1.80 魔龙系列的补充表 tools/data/v180-molong.json（#1313，一次性导入，结果进仓库）。
-怪物属性 #1533 起以数值表 tables/monsters.tsv 为准（改数改表，换表即生效），这里的 MONSTERS 数值只是当初导入的初值。
+魔龙怪（刀兵、破甲兵、射手、巨蛾、力士、战将、教主）#1540 起只在数值表 tables/monsters.tsv（外观照 GeeM2 数据库、数值按用户 11-25 #1245 认可的强度，
+来历写在表的备注列），这里不再生成怪。
 
 来源（都不进仓库）：
 - 地图文件：1.80 官方客户端镜像 qigedashen/mir2-1.80-mirror 的 Map，放本机 raw/c180/Map/（魔龙城以官方为准）。
 - 地图门、NPC 位置：cjlaaa/Mir2-GeeM2 的 Envir/mapinfo.txt、merchant.txt（UTF-8）；刷怪当初照 mongen.txt，#1528 起在 tables/spawns.tsv。
-- 怪物外观（RaceImg、Appr）：GeeM2 数据库；数值按用户 11-25 认可的 #1245 评论（见 MONSTERS）。
 
 用法：uv run --no-project --with numpy python import_v180.py <GeeM2 目录>
 """
@@ -41,33 +41,6 @@ GATE_FIXES = {
 }
 
 
-def monster(name, race, race_img, appr, lvl, hp, ac, dc, hit, attack_ms, exp, speed, walk_ms, cool_eye):
-    return {
-        "Name": name, "Race": race, "RaceImg": race_img, "Appr": appr, "Lvl": lvl, "Undead": 1, "CoolEye": cool_eye,
-        "Exp": exp, "HP": hp, "MP": 0, "AC": ac, "MAC": ac, "DC": dc[0], "DCMAX": dc[1], "MC": 0, "SC": 0,
-        "SPEED": speed, "HIT": hit, "WALK_SPD": walk_ms, "WalkStep": 1, "WaLkWait": 0, "ATTACK_SPD": attack_ms,
-        "ViewRange": 0,
-    }
-
-
-# 当初导入的初值（现在的数在 tables/monsters.tsv）：用户 11-25 认可的强度（#1245 评论）：低级 攻 50~90 防/魔防 15 血 1200 出手 1.8 秒 准确 18 经验 1500 等级 54；
-# 高级 攻 70~130 防 20 血 2000（11-26 改 6000）出手 1.5 秒 准确 20 经验 2500 等级 57；教主 攻 250~350 防 30 血 2 万 出手 1.5 秒 准确 30
-# 经验 2 万 等级 60。外观 Appr 照 GeeM2（mon22 各槽位）；躲避、走路间隔照 GeeM2。
-# Race（服务端出招，见 scala Behavior.of）：81 普通近战；104 远程射箭；121 远程带毒（巨蛾，本服加）。
-# RaceImg（客户端画法，见 Actor.pas）：19 普通（TCatMon，MA19）；45 弓箭手（TArcherMon）；78 魔龙教主（TBanyaGuardMon，MA40）。
-# 战将 GeeM2 是 RaceImg 21（沃玛教主的画法，会放 mon4 的沃玛特效），这里按普通的 19 画。
-LOW = dict(lvl=54, hp=1200, ac=15, dc=(50, 90), hit=18, attack_ms=1800, exp=1500)
-HIGH = dict(lvl=57, hp=6000, ac=20, dc=(70, 130), hit=20, attack_ms=1500, exp=2500)
-MONSTERS = [
-    monster("魔龙刀兵", 81, 19, 213, speed=16, walk_ms=900, cool_eye=10, **LOW),
-    monster("魔龙破甲兵", 81, 19, 214, speed=16, walk_ms=900, cool_eye=10, **LOW),
-    monster("魔龙射手", 104, 45, 215, speed=15, walk_ms=1000, cool_eye=10, **LOW),
-    monster("魔龙巨蛾", 121, 45, 210, speed=15, walk_ms=500, cool_eye=10, **HIGH),
-    monster("魔龙力士", 81, 19, 211, speed=18, walk_ms=800, cool_eye=50, **HIGH),
-    monster("魔龙战将", 81, 19, 212, speed=17, walk_ms=800, cool_eye=50, **HIGH),
-    monster("魔龙教主", 81, 78, 218, lvl=60, hp=20000, ac=30, dc=(250, 350), hit=30, attack_ms=1500, exp=20000,
-            speed=25, walk_ms=700, cool_eye=100),
-]
 # 刷怪点（GeeM2 mongen.txt；高级魔龙怪只刷魔龙血域、龙源血路少量 #1245，刷新高级 1 小时、小怪 10 分钟 #1437）
 # #1528 起写在 tables/spawns.tsv（唯一来源），这里不再生成。
 
@@ -131,12 +104,12 @@ def main() -> None:
 
     out = {
         "_说明": "1.80 魔龙系列（#1313），由 tools/import_v180.py 生成，格式同 ref/Mir176 catalog.json，见 tools/catalog.py",
-        "maps": maps, "routes": routes, "merchants": merchants, "monsters": MONSTERS,
+        "maps": maps, "routes": routes, "merchants": merchants,
         "minimaps": [{"map": m, "image": i} for m, i in MINIMAPS.items()],
     }
     EXTRA_DIR.mkdir(exist_ok=True)
     (EXTRA_DIR / "v180-molong.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
-    print(f"地图 {len(maps)}、门 {len(routes)}、NPC {len(merchants)}、怪 {len(MONSTERS)}")
+    print(f"地图 {len(maps)}、门 {len(routes)}、NPC {len(merchants)}")
 
 
 if __name__ == "__main__":

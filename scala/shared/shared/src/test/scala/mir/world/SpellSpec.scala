@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Durability, PetBody, PoisonDose, Rng, Skill, SkillUse, SpellRules, Strike, Summoning, SwordRules}
+import mir.rules.{Durability, PetBody, PoisonDose, Rng, Skill, SkillUse, SpellRules, Summoning, SwordRules}
+import mir.data.Strike
 import mir.terrain.Terrain
 import mir.rules.SpellRules.{TameKind, TameOutcome, TameTarget}
 import mir.testkit.TestFiles
@@ -139,21 +140,29 @@ object SpellSpec extends ZIOSpecDefault:
           b("圣域将军").isEmpty,
           b("圣域教主").isDefined,
           // 高等级低血量：原版挡的高级怪，现在只要血够少就能收
-          mon("白野猪").level >= 50 && mon("白野猪").undead != 0 && b("白野猪").isEmpty,
+          mon("白野猪").level >= 50 && mon("白野猪").kind == mir.model.MonsterKind.Undead && b("白野猪").isEmpty,
           mon("血僵尸0").level > 60 && b("血僵尸0").isEmpty,
-          mon("骷髅").undead != 0 && b("骷髅").isEmpty,
+          mon("骷髅").kind == mir.model.MonsterKind.Undead && b("骷髅").isEmpty,
           // 名单在数值表 monsters.tsv「不能诱惑」列（#1535），变体单写（#1539）
           b("稻草人1").contains("稻草人1不能诱惑"),
           b("触龙神").contains("触龙神不能诱惑"),
           b("圣域稻草人").isDefined
         )
       },
-      test("诱惑之光不收的名单换表即生效（#1535）：去掉触龙神那行就能收、给鹰卫写上就不收") {
+      test("诱惑之光不收的名单换表即生效（#1535）：清掉触龙神那格就能收、给鹰卫写上就不收") {
         import mir.tuning.{MonsterTable, Tables, Tuning}
         def mon(name: String) = catalog.monster(MonsterName(name)).get
         def b(name: String)   = SpellRules.tameBlocker(TameTarget.of(mon(name), mon(name).hp))
         val files = Tables.builtin.files
-        val text  = files(MonsterTable.File).split("\n", -1).filterNot(_.startsWith("触龙神\t")).mkString("\n").replace("鹰卫\t\t\t是", "鹰卫\t\t是\t是")
+        val col   = MonsterTable.Columns.indexOf("不能诱惑")
+        // 触龙神那格清空、鹰卫那格写上
+        val text  = files(MonsterTable.File).split("\n", -1).map { line =>
+          val cs = line.split("\t", -1)
+          cs.head match
+            case "触龙神" => cs.updated(col, "").mkString("\t")
+            case "鹰卫"   => cs.updated(col, "是").mkString("\t")
+            case _        => line
+        }.mkString("\n")
         val t     = Tables.decode(files.updated(MonsterTable.File, text)).toOption.get
         // assertTrue 是事后才求值的，换表期间的结果先取出来
         val (dragon, hawk) = Tuning.withTables(t)((b("触龙神"), b("鹰卫")))
@@ -291,7 +300,7 @@ object SpellSpec extends ZIOSpecDefault:
         mine.count(_.defn.name == SpellRules.SkeletonPet) == 1, // 48 级前召的骷髅留着
         tigers.size == 1,                                        // 骷髅 + 白虎一共 2 只
         s.notices.exists(_.contains(s"变异骷髅和白虎一共最多 ${SpellRules.SummonsEach} 只")),
-        PetBody.of(td) == PetBody.of(big),                       // 数据表数值照大神兽抄（tools/data/baihu.json StatsFrom）
+        PetBody.of(td) == PetBody.of(big),                       // 怪物表的数照大神兽抄（#1540 前是 baihu.json StatsFrom）
         td.hit == big.hit && td.speed == big.speed,
         SpellRules.growthOf(SpellRules.WhiteTigerPet) == SpellRules.growthOf(SpellRules.ShinsuPet),
         tiger.summoning.exists(how => tiger.body == how.body(big)),

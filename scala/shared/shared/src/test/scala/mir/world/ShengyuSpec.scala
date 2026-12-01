@@ -17,6 +17,8 @@ object ShengyuSpec extends ZIOSpecDefault:
 
   private val Sy = MapId("SY01")
   private def mon(n: String): MonsterDef = catalog.monster(MonsterName(n)).get
+  /** 圣域的 33 种怪（怪物表 monsters.tsv，#1540） */
+  private def shengyu = mir.tuning.Tables.builtin.monsters.rows.values.map(_.defn).filter(_.name.value.startsWith("圣域")).toList
   private def item(n: String): ItemDef   = catalog.item(ItemName(n)).get
   /** 爆率表 drops.tsv 里这只怪在圣域的行（#1520） */
   private def drops(n: String)           = mir.tuning.Tables.builtin.drops.on(MonsterName(n), Sy)
@@ -41,9 +43,9 @@ object ShengyuSpec extends ZIOSpecDefault:
     test("圣域金刚血 12000、攻击 200~300（用户定）；四档算 boss，其余不算；外观借 1.76 的怪") {
       val jg = mon("圣域金刚")
       assertTrue(
-        jg.hp == 12000, jg.dc == Span(200, 300), jg.appr == mon("双头金刚").appr, jg.race == mon("双头金刚").race,
+        jg.hp == 12000, jg.dc == Span(200, 300), jg.appr == mon("双头金刚").appr, jg.behavior == mon("双头金刚").behavior,
         Tier4.forall(n => Rates.bosses(MonsterName(n))),
-        catalog.data.monsters.filter(_.name.value.startsWith("圣域")).count(m => Rates.bosses(m.name)) == 6,
+        shengyu.count(m => Rates.bosses(m.name)) == 6,
         mon("圣域稻草人").hp == 1000, mon("圣域稻草人").appr == mon("稻草人").appr
       )
     },
@@ -66,7 +68,7 @@ object ShengyuSpec extends ZIOSpecDefault:
         // 原版 1/500 ×20 = 4%，四档算 boss、勋章要 28 级算高级装备，保底 1/10，刷新 60 → 30 分钟再 ×1/2；一档 1/100 ×20 = 1/5（#1520 起直接写在爆率表）
         jgMedal.odds == mir.tuning.DropOdds(1, 20),
         cowMedal.odds == mir.tuning.DropOdds(1, 5),
-        catalog.data.monsters.filter(_.name.value.startsWith("圣域")).forall(m => medalsOf(m.name.value).size == 1)
+        shengyu.size == 33, shengyu.forall(m => medalsOf(m.name.value).size == 1)
       )
     },
     test("戴上勋章加属性，视野里勋章格有它；脱下还原") {

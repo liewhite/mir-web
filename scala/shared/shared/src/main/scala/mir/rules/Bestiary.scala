@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.{Cell, Exp, MapId, MonsterName}
-import mir.data.{Catalog, ItemDef, MapDef, MonsterDef, Span}
+import mir.data.{Behavior, Catalog, ItemDef, MapDef, MonsterDef, Span}
 import mir.tuning.SpawnDef
 import mir.model.{GearTier, MonsterRank}
 
@@ -139,7 +139,7 @@ object Bestiary:
       .sortBy(e => (e.rank != MonsterRank.Boss, -e.stats.level, e.name.value))
 
   private def entry(c: Catalog, d: MonsterDef, spawns: List[SpawnDef]): Entry =
-    val behavior = Behavior.of(d)
+    val behavior = d.behavior
     Entry(d, c.displayName(d.name), Rates.rankOf(d.name), body(d, behavior), behavior, haunts(c, spawns), loot(c, d, spawns.map(_.map).distinct))
 
   def body(d: MonsterDef, b: Behavior): Body =

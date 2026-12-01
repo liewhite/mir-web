@@ -95,4 +95,37 @@ object MonsterLook:
   )
 
   def of(raceImg: Int): MonsterLook = table.getOrElse(raceImg, Plain)
-  def of(d: MonsterDef): MonsterLook = byAppr.getOrElse(d.appr, of(d.raceImg))
+  def of(raceImg: Int, appr: Int): MonsterLook = byAppr.getOrElse(appr, of(raceImg))
+  def of(d: MonsterDef): MonsterLook = of(d.raceImg, d.appr)
+
+  /** 外观 → 图库（原版 Actor.pas aGetMonImg：每 10 个外观一个图库）。素材管线 tools/monsters.py monster_lib 同一条规则，按它导出图库。 */
+  def lib(appr: Int): String = s"mon${appr / 10 + 1}"
+
+  /**
+   * 外观 → 图库里的起始帧（原版 Actor.pas GetOffset）：外观的十位以上是图库号、个位是库里第几只，各图库每只占的帧数不同。
+   * #1540 前在 tools/monsters.py monster_offset 算好写进 game.json。
+   */
+  def offset(appr: Int): Int =
+    if appr >= 1000 then 0
+    else
+      val (lib, pos) = (appr / 10, appr % 10)
+      lib match
+        case 0 => pos * 280
+        case 1 => pos * 230
+        case 2 | 3 | 7 | 8 | 9 | 10 | 11 | 12 | 14 | 15 | 16 | 49 | 50 | 51 | 52 | 53 => pos * 360
+        case 4  => if pos == 1 then 600 else pos * 360
+        case 5  => pos * 430
+        case 6  => pos * 440
+        case 17 => OffsetTables(17).getOrElse(pos, pos * 350)
+        case 13 => OffsetTables(13).getOrElse(pos, pos * 360)
+        case l  => OffsetTables.get(l).fold(0)(_.getOrElse(pos, 0))
+
+  private val OffsetTables: Map[Int, Map[Int, Int]] = Map(
+    13 -> Map(0 -> 0, 1 -> 360, 2 -> 440, 3 -> 550),
+    17 -> Map(2 -> 920),
+    18 -> Map(0 -> 0, 1 -> 520, 2 -> 950),
+    19 -> Map(0 -> 0, 1 -> 370, 2 -> 810, 3 -> 1250, 4 -> 1630, 5 -> 2010, 6 -> 2390),
+    20 -> Map(0 -> 0, 1 -> 360, 2 -> 720, 3 -> 1080, 4 -> 1440, 5 -> 1800, 6 -> 2350, 7 -> 3060),
+    21 -> Map(0 -> 0, 1 -> 460, 2 -> 820, 3 -> 1180, 4 -> 1540, 5 -> 1900, 6 -> 2440, 7 -> 2570, 8 -> 2700),
+    22 -> Map(0 -> 0, 1 -> 430, 2 -> 1290, 3 -> 1810)
+  )
