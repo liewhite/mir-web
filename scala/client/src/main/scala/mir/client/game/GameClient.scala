@@ -7,7 +7,7 @@ import mir.client.render.*
 import mir.core.*
 import mir.data.Catalog
 import mir.model.{GearTier, ItemBonus}
-import mir.rules.{GearTiers, Pace, Pk, PkStanding, Rates, Rival, Rules, Skill, SkillUse, Upgrade}
+import mir.rules.{GearTiers, Pace, Rates, Rules, Skill, SkillUse, Upgrade}
 import mir.protocol.*
 import mir.view.ViewState
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
@@ -323,7 +323,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
 
   /**
    * 锁定了能亲手打的：敌人，加上守卫（#1205，同原版；服务端同一条规则 Look.attackable），
-   * 加上安全区外、攻击模式允许的玩家和宝宝（PK，#1225 / #1438，服务端 Justice.duel 同两条 Look.duel + Pk.allows）。
+   * 加上安全区外、攻击模式允许的玩家和宝宝（PK，#1225 / #1438，服务端 Justice.duel 同两条 Look.duel + Look.modeAllows）。
    * 自动找怪仍只找 isEnemy，不会自己挑上人；攻击模式不让打的（如和平模式下的人）点了只锁定。
    */
   def canAttack(a: ActorView): Boolean =
@@ -333,25 +333,15 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
     }
 
   /**
-   * 自己的攻击模式让不让打 a（玩家或宝宝，#1438，和服务端 Justice.permits 同一条 Pk.allows）。
-   * 宝宝按主人算：队友看外观上的主人名，红名要主人在视野里才认得出（认不出当不是，服务端照样为准）。
+   * 自己的攻击模式让不让打 a（玩家或宝宝，#1438）：和服务端 Justice.permits 共用 Look.modeAllows，这里只给队伍名单和视野里的人。
+   * 红名要主人在视野里才认得出（认不出当不是，服务端照样为准）。
    */
   private def modeAllows(me: ActorView, a: ActorView): Boolean =
-    def red(v: ActorView) = v.look match
-      case h: Look.Human => h.pk == PkStanding.Red
-      case _             => false
-    val rival = a.look match
-      case m: Look.Monster => m.pet match
-        case Some(p) if p.master == me.id => Rival.Myself
-        case Some(p)                      => Rival.Other(view.group.members.contains(p.masterName), actor(p.master).exists(red))
-        case None                         => Rival.Other(mate = false, red = false)
-      case h: Look.Human   => Rival.Other(view.group.members.contains(h.name), red(a))
-      case _: Look.Npc     => Rival.Other(mate = false, red = false)
-    Pk.allows(view.attackMode, red(me), rival)
+    Look.modeAllows(view.attackMode, me.id, me.look, a.id, a.look, view.group.members.contains, actor(_).map(_.look))
 
-  /** 自己人（治疗、加防的对象）：活着的别的玩家和宝宝（所有玩家都算；和服务端 SpellCtx.isFriend 同一口径）。 */
+  /** 自己人（治疗、加防的对象）：活着的别的玩家和宝宝，和服务端 SpellCtx.isFriend 同一条 Look.ally（人机一边、攻沙对面不算）。 */
   def isFriend(a: ActorView): Boolean =
-    !a.dead && self.exists(_.id != a.id) && a.look.side(catalog.isGuard).contains(mir.rules.Side.Players)
+    !a.dead && self.exists(me => me.id != a.id && Look.ally(me.look, a.look, catalog.isGuard))
 
   /**
    * 此刻哪些格子能走进去：地形能走、没有别的玩家或 NPC 站着——人物穿怪，怪（含宝宝）不挡路（#1240，
