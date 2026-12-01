@@ -51,12 +51,15 @@ object AutoPilotSpec extends ZIOSpecDefault:
 
   private val testMap = MapDef(MapId("T"), "T", "测试", Set.empty, Size, Size)
 
-  /** 世界 + 客户端，同步推进：每 50 毫秒客户端走一帧、世界 tick 一次，消息立刻（走一遍 JSON）交给客户端。 */
-  private final class Rig(seed: Long = 1, company: Company = Company.Alone):
+  /**
+   * 世界 + 客户端，同步推进：每 50 毫秒客户端走一帧、世界 tick 一次，消息立刻（走一遍 JSON）交给客户端。
+   * routes 是测试图上的门：只给客户端看，世界里踩上去不换图，好看挂机有没有踩。
+   */
+  private final class Rig(seed: Long = 1, company: Company = Company.Alone, routes: List[RouteDef] = Nil):
     val md = MapData.parse(testMap.id, "T", mapBin).fold(e => throw new AssertionError(e), identity)
     var now = 0.0
     val w   = World(catalog, testMap, md.terrain, Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0), company)
-    val client = GameClient(Catalog(catalog.data.copy(maps = testMap :: catalog.data.maps)), ClientEnv(() => now, _ => Future.successful(md), (_, _, _) => ()))
+    val client = GameClient(Catalog(catalog.data.copy(maps = testMap :: catalog.data.maps, routes = routes ++ catalog.data.routes)), ClientEnv(() => now, _ => Future.successful(md), (_, _, _) => ()))
     val ctl    = Controller(client)
     var me     = ActorId(0)
     /** 聊天栏里的提示（服务端的 Notice/Refused 和挂机自己的提示） */
@@ -312,6 +315,24 @@ object AutoPilotSpec extends ZIOSpecDefault:
         m2.claim = Some(Claim(other.id, r.w.now + 600_000))
         r.run(5000)
         assertTrue(idle, killed, m2.hp == 100_000, !m2.dead)
+      },
+      test("自动打怪、自动捡物走路绕开门，不踩上去被传到别的图；门上的东西不捡（#1510）") {
+        val door  = Cell(31, 30)
+        val door2 = Cell(30, 27)
+        val r = Rig(routes = List(door, door2).map(c => RouteDef(MapId("T"), c.x, c.y, MapId("0"), 333, 272)))
+        val p = r.join()
+        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
+        val m = r.put("鸡", Cell(33, 30))
+        pin(m)
+        r.w.dropAt(door2, Loot.Coins(Gold(77)))
+        var trod = false
+        def watch(ms: Int)(done: => Boolean): Unit = r.until(ms) {
+          if p.cell == door || p.cell == door2 then trod = true
+          done
+        }: Unit
+        watch(10_000)(m.dead)
+        watch(3000)(false)
+        assertTrue(m.dead, !trod, r.w.groundItems.exists(_.cell == door2))
       },
       test("自动打怪优先于捡东西：附近的怪都打死了才去捡，哪怕东西就在脚边（#1337）") {
         val r = Rig()

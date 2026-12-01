@@ -19,4 +19,5 @@ final class ClientSight(client: GameClient, val me: ActorView, val now: Millis) 
   def canAttack(a: ActorView): Boolean = client.canAttack(a)
   lazy val passable: Cell => Boolean   = client.passable
   def walkable: Cell => Boolean        = c => client.map.exists(_.terrain.walkable(c))
+  lazy val doors: Set[Cell]            = client.view.map.fold(Set.empty)(catalog.routesByMap.getOrElse(_, Nil).map(_.at).toSet)
   def inSafeZone(c: Cell): Boolean     = client.view.map.flatMap(catalog.map).exists(SafeZone.covers(_, c))

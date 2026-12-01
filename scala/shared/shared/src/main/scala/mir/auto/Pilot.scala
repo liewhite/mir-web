@@ -240,7 +240,7 @@ object Pilot:
         // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走（#1264）
         val r = reach(s)
         if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(fireFirst(s).toList :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
-        else if free(s, t.m) then walk(t, MeleeReach.path(r, s.passable, s.walkable, s.me.cell, a.cell, PathNodes))
+        else if free(s, t.m) then walk(t, MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes))
         else t
 
   /**
@@ -272,7 +272,7 @@ object Pilot:
         val (t1, hitter) = takeHitter(s, t)
         hitter match
           case Some(a) => t1.mind(_.copy(chore = engage(barrageSpell(s, t1.m))(a)))
-          case None    => if free(s, t1.m) then walk(t1, Path.find(s.passable, s.me.cell, g.cell, PathNodes, adjacent = false)) else t1
+          case None    => if free(s, t1.m) then walk(t1, Path.find(roam(s), s.me.cell, g.cell, PathNodes, adjacent = false)) else t1
 
   /** 沿算好的路走一步；没路就原地等（下一步再算） */
   private def walk(t: Turn, path: Option[List[Dir]]): Turn =
@@ -342,7 +342,7 @@ object Pilot:
     def reachable(a: ActorView): Boolean = spell match
       case Some(_) => me.chebyshev(a.cell) <= SpellRules.CastRange
       case None =>
-        MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, s.passable, s.walkable, me, a.cell, PathNodes).isDefined
+        MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, roam(s), s.walkable, me, a.cell, PathNodes).isDefined
     def wild(a: ActorView): Boolean = a.look match
       case Look.Monster(_, Cover.Open, None, _) => true
       case _                                    => false
@@ -351,10 +351,10 @@ object Pilot:
       .toVector.sortBy(a => me.chebyshev(a.cell)).iterator.take(HuntTries)
       .find(reachable)
 
-  /** 附近最近的、设置里勾了这一类、包裹放得下、捡得起（不在别人保护期内）、没人站着的地上物品（#1178、#1158）。 */
+  /** 附近最近的、设置里勾了这一类、包裹放得下、捡得起（不在别人保护期内）、没人站着、不在门上的地上物品（#1178、#1158、#1510）。 */
   private def nearestLoot(s: Sight, m: Pilot): Option[GroundView] =
     s.view.ground.values.filter { g =>
-      !m.collecting.contains(g.id) && s.me.cell.chebyshev(g.cell) <= LootRadius && !occupied(s, g.cell) && worth(s, g)
+      !m.collecting.contains(g.id) && s.me.cell.chebyshev(g.cell) <= LootRadius && !occupied(s, g.cell) && !s.doors(g.cell) && worth(s, g)
     }.minByOption(g => s.me.cell.chebyshev(g.cell))
 
   /**
@@ -512,6 +512,14 @@ object Pilot:
 
   /** 视野里活着的对象 */
   private def actor(s: Sight, id: ActorId): Option[ActorView] = s.actors.find(a => a.id == id && !a.dead)
+
+  /**
+   * 挂机自己走路（追怪、捡东西）能走进去的格子：此刻能走，且不是门——踩上门就被传到别的图（#1510，和人机 BotAi 一样躲开）。
+   * 亲手走照旧能进门。
+   */
+  private def roam(s: Sight): Cell => Boolean =
+    val ok = s.passable
+    c => ok(c) && !s.doors(c)
 
   /** 别人（怪、人）站着的格子 */
   private def occupied(s: Sight, c: Cell): Boolean = s.actors.exists(a => a.cell == c && !a.dead && a.id != s.me.id)

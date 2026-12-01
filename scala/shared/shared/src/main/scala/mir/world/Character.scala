@@ -51,6 +51,12 @@ final case class CharacterData(
      */
     pets: List[PetData] = Nil
 ):
+  /**
+   * 上线进哪儿：死着下线的（血为 0）照原版回城复活（UsrEngn.pas 上线时 HP≤0 放回城，#1510），不原地复活；
+   * 血量由 Vitals.restore 补成三分之一。活着的回存档里的地方。
+   */
+  def landing: Place = if hp.value <= 0 then home else place
+
   /** 身上和仓库里全部物品（找最大编号、查重用）。 */
   def allItems: List[ItemInstance] = bag.flatten.toList ++ belt.flatten ++ worn.values ++ storage
 
