@@ -164,6 +164,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.Appear(ActorView(ActorId(104), Look.Human("赤月战士·1", Job.Warrior, Sex.Male, 1, None, None, pilot = Pilot.Bot, banner = Some(Banner.Defend)), c1, Dir.Down, Hp(19), Hp(19), act, false)),
     ServerMsg.Announce("5 分钟后重启更新"),
     ServerMsg.Tables(Map("rates.tsv" -> "键\t值\nexp\t100\n")),
+    ServerMsg.BuiltinTables,
     ServerMsg.Pong(1700000000000L, t0)
   )
 

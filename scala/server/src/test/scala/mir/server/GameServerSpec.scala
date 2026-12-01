@@ -386,14 +386,17 @@ object GameServerSpec extends ZIOSpecDefault:
         files.foreach((n, t) => Files.writeString(d.resolve(n), t))
         d
       val a       = f.connect(1)
-      // 连上只发 LoggedIn，比过版本要选人（ListChars）时才发表：要刷新的旧页面收不到不认识的消息
-      val atOpen  = a.got.collect { case ServerMsg.Tables(t) => t }.toList
+      // 连上只发 LoggedIn，比过版本要选人（ListChars）时才发表：要刷新的旧页面收不到不认识的消息。
+      // 用的是内置那份只说一声 BuiltinTables，不发原文；一个连接只发一次（#1520）
+      def tables  = a.got.collect { case m @ (ServerMsg.Tables(_) | ServerMsg.BuiltinTables) => m }.toList
+      val atOpen  = tables
       f.say(a, SessionCmd.ListChars)
-      val onOpen  = a.got.collect { case ServerMsg.Tables(t) => t }.toList
+      f.say(a, SessionCmd.ListChars)
+      val onOpen  = tables
       val before  = Tuning.current
       // 只改说明行：数值不变（别的测试同时在跑，不能真改倍率），但算一次换表
       val same    = ask(write(Builtin.files.updated("rates.tsv", Builtin.files("rates.tsv") + "# 测试加的一行说明\n")))
-      val pushed  = a.got.collect { case ServerMsg.Tables(t) => t }.toList
+      val pushed  = tables
       val swapped = Tuning.current
       val typo    = ask(write(Builtin.files.updated("spell-vs.tsv", Builtin.files("spell-vs.tsv") + "雷电数\t\t200\n")))
       val noDir   = ask(Paths.get("/nonexistent/mir-tables"))
@@ -401,9 +404,9 @@ object GameServerSpec extends ZIOSpecDefault:
       Tuning.install(before)
       f.store.db.close()
       assertTrue(
-        atOpen.isEmpty, onOpen == List(before.files),
+        atOpen.isEmpty, onOpen == List(ServerMsg.BuiltinTables), before.files == Builtin.files,
         same match { case AdminReply.Done(t) => t.contains("改了 rates.tsv") && t.contains("1 个连接"); case _ => false },
-        pushed.size == 2 && pushed.last == swapped.files && swapped.rates == before.rates,
+        pushed.size == 2 && pushed.last == ServerMsg.Tables(swapped.files) && swapped.rates == before.rates,
         typo match { case AdminReply.Failed(t) => t.contains("游戏数据里没有技能「雷电数」") && t.contains("线上照旧"); case _ => false },
         noDir match { case AdminReply.Failed(t) => t.contains("没有目录"); case _ => false },
         after eq swapped

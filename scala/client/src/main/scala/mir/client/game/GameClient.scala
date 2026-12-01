@@ -182,6 +182,9 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       case ServerMsg.Tables(files)          =>
         if files != mir.tuning.Tuning.current.files then
           mir.tuning.Tables.decode(files).fold(e => println(s"数值表解不开，接着用手上这份：${e.mkString("；")}"), mir.tuning.Tuning.install)
+      // 服务端用的就是内置那份（#1520）：之前收过热换的表就换回来
+      case ServerMsg.BuiltinTables          =>
+        if mir.tuning.Tuning.current.files != mir.tuning.Tables.builtin.files then mir.tuning.Tuning.install(mir.tuning.Tables.builtin)
       case ServerMsg.Notice(text, tone)     => ui.notice(text, tone)
       case ServerMsg.Refused(why, kind)     =>
         ui.notice(why, Tone.Bad)

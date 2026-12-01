@@ -65,6 +65,9 @@ object DropTable:
   /** 地图列写它表示「没单写的图」 */
   val Elsewhere = "*"
 
+  /** 表里的一行（解码中间用） */
+  private final case class Row(monster: MonsterName, map: String, line: DropLine)
+
   def decode(s: Sheet): Either[List[String], DropTable] =
     val r = Reader()
     if s.dataColumns != Columns then
@@ -79,21 +82,34 @@ object DropTable:
         o <- odds
         a <- Sheet.int(row, File, AmountCol, 1, 100_000_000)
         n <- Sheet.int(row, File, RollsCol, 1, 1_000)
-      yield (MonsterName(row(MonsterCol)), row(MapCol), DropLine(ItemName(row(ItemCol)), o, a.toInt, n.toInt))
+      yield Row(MonsterName(row(MonsterCol)), row(MapCol), DropLine(ItemName(row(ItemCol)), o, a.toInt, n.toInt))
       line.fold(e => { r.fail(e); None }, Some(_))
     }
-    val monsters = lines.groupBy(_._1).map { (m, ls) =>
-      def keyed(xs: Vector[(MonsterName, String, DropLine)]) = VectorMap.from(xs.map(x => x._3.item -> x._3))
-      val (star, placed) = ls.partition(_._2 == Elsewhere)
-      m -> MonsterDrops(keyed(star), placed.groupBy(x => MapId(x._2)).view.mapValues(keyed).toMap)
+    val monsters = lines.groupBy(_.monster).map { (m, ls) =>
+      def keyed(xs: Vector[Row]) = VectorMap.from(xs.map(x => x.line.item -> x.line))
+      val (star, placed) = ls.partition(_.map == Elsewhere)
+      m -> MonsterDrops(keyed(star), placed.groupBy(x => MapId(x.map)).view.mapValues(keyed).toMap)
     }
     r.result(DropTable(monsters))
 
-  /** 怪名、物品、地图在游戏数据里有 */
+  /**
+   * 和游戏数据对一遍：怪名、物品、地图在游戏数据里有；单写了某张图的怪真刷在那张图上（图编号写错时那张图会悄悄退回 * 行）；
+   * 表里有的怪，每个刷它的图都查得到行（没有 * 行的怪刷到新图上会悄悄什么都不掉）。
+   */
   def check(t: DropTable, catalog: Catalog): List[String] =
     val monsters = t.monsters.keys.filterNot(catalog.monster(_).isDefined).map(m => s"$File：游戏数据里没有怪「${m.value}」")
     val all      = t.monsters.values.toList
     val items = all.flatMap(d => d.elsewhere.keys ++ d.maps.values.flatMap(_.keys)).distinct
       .filterNot(i => i == DropLine.Gold || catalog.item(i).isDefined).map(i => s"$File：游戏数据里没有物品「${i.value}」")
     val maps = all.flatMap(_.maps.keys).distinct.filterNot(catalog.map(_).isDefined).map(m => s"$File：游戏数据里没有地图「${m.value}」")
-    (monsters.toList ++ items ++ maps).sorted
+    val haunts = catalog.data.spawns.map(s => (s.monster, s.map)).toSet
+    val stray = for
+      (m, d) <- t.monsters.toList
+      map    <- d.maps.keys
+      if catalog.map(map).isDefined && !haunts((m, map))
+    yield s"$File：${m.value} 单写了地图 ${map.value}，但它不刷在那张图（图编号写错了？）"
+    val bare = haunts.toList.collect {
+      case (m, map) if t.monsters.contains(m) && t.on(m, map).isEmpty =>
+        s"$File：${m.value} 刷在 ${map.value}，表里既没有这张图的行也没有 * 行，在那里打死什么都不掉"
+    }
+    (monsters.toList ++ items ++ maps ++ stray ++ bare).sorted

@@ -103,6 +103,8 @@ final class GameServer(
    */
   private final class Conn(val link: Link, var playing: Option[CharId], var heardAt: Millis):
     var reloading = false
+    /** 这个连接收过数值表没有（选人、进游戏只发一次；换表时另行广播） */
+    var tablesSent = false
     /** 页面报来的设备（#1327，连上后第一条就报）：「上线」那行日志带上 */
     var device = Option.empty[Device]
   /** 一个在线角色：哪个连接、在哪张图、在图里的对象编号。 */
@@ -280,10 +282,20 @@ final class GameServer(
           // 在游戏线程两步之间换：这一步之后算的伤害、掉落、刷新都用新表
           Tuning.install(t)
           maps.loaded.foreach(w => guard(s"换表后重算属性 ${w.mapId}")(w.retune()))
-          conns.values.foreach(_.link.send(ServerMsg.Tables(t.files)))
+          conns.values.foreach(_.link.send(tablesMsg(t)))
           val what = if changed.isEmpty then "和线上的一样，没有变化" else s"改了 ${changed.mkString("、")}"
           System.err.println(s"数值表：换上 $dir（$what）")
           AdminReply.Done(s"已换上数值表：$what；已发给 ${conns.size} 个连接")
+
+  /** 数值表消息：和编进程序的一样只说「用内置的」，不一样才发整份原文（#1520：爆率表几百 KB，重连多时会挤满出网） */
+  private def tablesMsg(t: mir.tuning.Tables): ServerMsg =
+    if t.files == mir.tuning.Tables.builtin.files then ServerMsg.BuiltinTables else ServerMsg.Tables(t.files)
+
+  /** 选人、进游戏前给这个连接发一次数值表 */
+  private def sendTables(c: Conn): Unit =
+    if !c.tablesSent then
+      c.tablesSent = true
+      c.link.send(tablesMsg(Tuning.current))
 
   /** 全服公告：发给全部连接（含还在选人的）。 */
   private def broadcast(text: String): Unit = conns.values.foreach(_.link.send(ServerMsg.Announce(text)))
@@ -303,7 +315,7 @@ final class GameServer(
         System.err.println(NetLog.line(account.name, c.playing.flatMap(online.get).map(_.name), device, report))
       // 数值表等页面比过版本、要选人或进游戏时才发：要刷新的旧页面收不到它不认识的消息（#1452 审查）
       case SessionCmd.ListChars   =>
-        c.link.send(ServerMsg.Tables(Tuning.current.files))
+        sendTables(c)
         charList()
       case SessionCmd.CreateChar(name, job, sex) =>
         chars.create(account.id, CharacterData.newbie(catalog, name.trim, job, sex, uids)).fold(refuse, _ => charList())
@@ -312,7 +324,7 @@ final class GameServer(
         else if chars.delete(account.id, id) then charList()
         else refuse("没有这个角色")
       case SessionCmd.EnterGame(id) =>
-        c.link.send(ServerMsg.Tables(Tuning.current.files))
+        sendTables(c)
         chars.get(id).filter(_.account == account.id) match
           case None     => refuse("没有这个角色")
           case Some(sc) => enterGame(c, sc)

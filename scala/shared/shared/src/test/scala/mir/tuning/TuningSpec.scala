@@ -273,7 +273,11 @@ object TuningSpec extends ZIOSpecDefault:
       val d = Tables.builtin.drops
       def drops(edit: String => String) = good.updated(DropTable.File, edit(good(DropTable.File)))
       val typo = Tables.load(drops(_ + "鸡\t*\t鸡腿\t1/2\t1\t1\n沃玛教猪\t*\t肉\t1/2\t1\t1\n鸡\tXX9\t肉\t1/2\t1\t1\n"), catalog).left.getOrElse(Nil)
+      // 祖玛教主只单写了刷它的几张图、没有 * 行：把 D515 的行写成 D514（图存在但不刷教主），D515 就什么都不掉
+      val moved = Tables.load(drops(_.replace("祖玛教主\tD515\t", "祖玛教主\tD514\t")), catalog).left.getOrElse(Nil)
       assertTrue(
+        moved.exists(_.contains("祖玛教主 单写了地图 D514，但它不刷在那张图")),
+        moved.exists(_.contains("祖玛教主 刷在 D515，表里既没有这张图的行也没有 * 行")),
         d.monsters.size == 211,
         d.monsters.keys.forall(catalog.monster(_).isDefined),
         typo.exists(_.contains("没有物品「鸡腿」")), typo.exists(_.contains("没有怪「沃玛教猪」")), typo.exists(_.contains("没有地图「XX9」"))
