@@ -60,7 +60,7 @@ object GameServerSpec extends ZIOSpecDefault:
       val jewels = List("绿色项链", "骑士手镯", "骑士手镯", "力量戒指", "力量戒指").map(n => ItemInstance.fresh(f.store.uids.next(), catalog.item(ItemName(n)).get))
       val data = CharacterData.newbie(catalog, "试炼者", Job.Taoist, Sex.Female, f.store.uids)
       val sc = f.store.chars.create(f.acc.id, data.copy(
-        place = Place(rule.ExitMap, npcAt.step(Dir.Down)), gold = Gold(600_000),
+        place = Place(rule.ExitMap, npcAt.step(Dir.Down)), gold = Gold(1_600_000),
         bag = jewels.map(Some(_)).toVector ++ Vector.fill(data.bag.size - jewels.size)(None)
       )).toOption.get
       val a = f.connect(1)

@@ -506,21 +506,21 @@ object PlayerOps:
       w.out.notice(p, s"取回 ${label(got)}", Tone.Item)
 
   /**
-   * 盟重试炼使者：交门票进试炼房（#1515，规则见 TrialRules）。玩家确认时看到的要收走的首饰和此刻配出来的不一样就拒绝；
+   * 盟重试炼使者：交门票进试炼房（#1515，规则见 TrialRules）。玩家确认时看到的要收走的装备和此刻配出来的不一样就拒绝；
    * 试炼房都有人时不收钱。收了门票就挂上凭证（TrialPass）送进房，房里的事归那张图的 Trials。
    */
   def enterTrial(w: World, p: Player, npc: ActorId, tier: GearTier, foe: Job, seen: Set[ItemUid]): Result =
     for
       _      <- npcFor(w, p, npc, _ == MerchantService.Trial)
       ticket <- TrialRules.ticket(tier, p.bag.flatten, p.gold, w.catalog.item)
-      _      <- Either.cond(ticket.uids == seen, (), "包裹里的东西变了，请重新确认要收走的首饰")
+      _      <- Either.cond(ticket.uids == seen, (), "包裹里的东西变了，请重新确认要收走的装备")
       until   = w.now + TrialRules.tierOf(tier).limitMs
       room   <- w.desk.book(p.charName, until + TrialRules.HoldGraceMs, w.now).toRight("试炼房都有人在用，请稍后再来")
     yield
       ticket.uids.foreach(uid => Inventory.take(p, uid, None, () => w.newUid()))
       p.gold = p.gold - ticket.fee
       w.out.selfSound(p, Sounds.money)
-      w.out.notice(p, s"交了门票（${ticket.jewels.map(_.name.value).mkString("、")}，${ticket.fee.value} 金币），进入试炼房", Tone.System)
+      w.out.notice(p, s"交了门票（${ticket.pieces.map(_.name.value).mkString("、")}，${ticket.fee.value} 金币），进入试炼房", Tone.System)
       p.trial = Some(TrialPass(tier, foe, until))
       w.roster.transfer(p, Place(room, TrialRules.Entry))
 

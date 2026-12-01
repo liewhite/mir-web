@@ -9,8 +9,8 @@ import mir.tuning.{TrialTier, Tuning}
  * 试炼房（#1515，用户 12-01 定，原版没有）：在盟重找「试炼使者」，挑一档（沃玛～终极）和对手职业，交门票进一间只有自己的试炼房，
  * 和一个同档的人机一对一；打赢必得一件（祝福油，终极档超级祝福油），另有机会得一件高一档、对手职业的装备。
  *
- * - 门票（用户定）：所选档的首饰——项链 1、手镯 2、戒指 2（档位按 GearTiers，不限职业，只收包裹里的）——加金币（trial.tsv），进房时扣掉，
- *   输了、超时、认输都不退。同类首饰多于要的件数时先收不是极品的、再收持久低的（好的留给玩家）；客户端按同一个函数列出要收走哪几件。
+ * - 门票（用户定）：所选档的武器、衣服、首饰任意 5 件（档位按 GearTiers，不限职业，只收包裹里的；12-01 13:34 起不用凑一套）加金币（trial.tsv），
+ *   进房时扣掉，输了、超时、认输都不退。多于 5 件时先收不是极品的、再收持久低的（好的留给玩家）；客户端按同一个函数列出要收走哪几件。
  * - 对手：照人机（BotSquads）那一档的等级、装备、技能，房里不带药（地图标 NODRUG，谁都不能用药，mir176 自定、用户没说）。
  * - 试炼房：游戏数据里标了 TRIAL 的图（tools/data/trial.json 的 SL01～SL20），一间同时只给一个挑战者（mir.world.TrialRooms），
  *   没有门、不进传送菜单；进房、限时、胜负、送回在 mir.world.Trials。
@@ -20,40 +20,37 @@ object TrialRules:
   /** 一档的数（试炼房表 trial.tsv 的一行） */
   def tierOf(t: GearTier): TrialTier = Tuning.current.trials(t)
 
-  /** 门票里的一类首饰：叫法、认哪个装备位、要几件 */
-  enum Jewel(val label: String, val slot: EquipSlot, val need: Int):
-    case Necklace extends Jewel("项链", EquipSlot.Necklace, 1)
-    case Bracelet extends Jewel("手镯", EquipSlot.BraceletL, 2)
-    case Ring     extends Jewel("戒指", EquipSlot.RingL, 2)
+  /** 门票要几件装备（用户 12-01 13:34 定：所选档的武器、衣服、首饰任意 5 件，不用凑一套） */
+  val TicketPieces = 5
 
-  /** 这件算哪类首饰（护身符、药粉虽能戴手镯位但不是首饰，不算） */
-  def jewelOf(d: ItemDef): Option[Jewel] = ItemKind.of(d) match
-    case ItemKind.Equip(slots) => Jewel.values.find(j => slots.contains(j.slot))
-    case _                     => None
+  /** 门票收哪些装备：武器、衣服、项链、手镯、戒指（头盔、腰带靴子不收；护身符、药粉虽能戴手镯位但不是装备，不算） */
+  private val TicketSlots: Set[EquipSlot] = Set(EquipSlot.Weapon, EquipSlot.Dress, EquipSlot.Necklace, EquipSlot.BraceletL, EquipSlot.RingL)
 
-  /** 交得起的门票：要收走的首饰（按项链、手镯、戒指排）和金币 */
-  final case class Ticket(tier: GearTier, jewels: Vector[ItemInstance], fee: Gold):
-    def uids: Set[ItemUid] = jewels.map(_.uid).toSet
+  /** 这件能不能当门票（只看种类，不看档位） */
+  def counts(d: ItemDef): Boolean = ItemKind.of(d) match
+    case ItemKind.Equip(slots) => slots.exists(TicketSlots)
+    case _                     => false
+
+  /** 交得起的门票：要收走的装备和金币 */
+  final case class Ticket(tier: GearTier, pieces: Vector[ItemInstance], fee: Gold):
+    def uids: Set[ItemUid] = pieces.map(_.uid).toSet
 
   /**
-   * 从包裹 bag 里配 tier 档的门票：每类首饰挑够件数；缺的列出来（「还缺：祖玛档手镯 1 件、金币 200000」）。
-   * item：物品名 → 物品表（查不到的不算）。
+   * 从包裹 bag 里配 tier 档的门票：挑 TicketPieces 件这一档的武器、衣服、首饰，多的先收不是极品的、再收持久低的（好的留给玩家）；
+   * 缺的列出来（「还缺：祖玛档装备 2 件、金币 200000」）。item：物品名 → 物品表（查不到的不算）。
    */
   def ticket(tier: GearTier, bag: Iterable[ItemInstance], gold: Gold, item: ItemName => Option[ItemDef]): Either[String, Ticket] =
-    val fee = tierOf(tier).fee
-    val ofTier = bag.toVector.filter(it => GearTiers.of(it.name).contains(tier))
-    val picked = Jewel.values.toVector.map { j =>
-      val have = ofTier.filter(it => item(it.name).flatMap(jewelOf).contains(j)).sortBy(it => (it.bonus.isDefined, it.dura))
-      j -> have.take(j.need)
-    }
-    val missing = picked.collect { case (j, got) if got.size < j.need => s"${tier.label}档${j.label} ${j.need - got.size} 件" } ++
+    val fee  = tierOf(tier).fee
+    val have = bag.toVector.filter(it => GearTiers.of(it.name).contains(tier) && item(it.name).exists(counts)).sortBy(it => (it.bonus.isDefined, it.dura))
+    val got  = have.take(TicketPieces)
+    val missing = Option.when(got.size < TicketPieces)(s"${tier.label}档装备 ${TicketPieces - got.size} 件") ++
       Option.when(gold < fee)(s"金币 ${fee.value - gold.value}")
     if missing.nonEmpty then Left(s"门票不够，还缺：${missing.mkString("、")}")
-    else Right(Ticket(tier, picked.flatMap(_._2), fee))
+    else Right(Ticket(tier, got, fee))
 
-  /** 门票说明：「祖玛档项链 1 件、手镯 2 件、戒指 2 件（不限职业，从包裹里收），加 500000 金币」 */
+  /** 门票说明：「祖玛档的武器、衣服、首饰任意 5 件（不限职业，从包裹里收），加 1500000 金币」 */
   def ticketText(tier: GearTier): String =
-    s"${tier.label}档${Jewel.values.map(j => s"${j.label} ${j.need} 件").mkString("、")}（不限职业，从包裹里收），加 ${tierOf(tier).fee.value} 金币"
+    s"${tier.label}档的武器、衣服、首饰任意 $TicketPieces 件（不限职业，从包裹里收），加 ${tierOf(tier).fee.value} 金币"
 
   /**
    * 打赢的奖励 tier 档、对手 foe、挑战者 sex：必得 trial.tsv 的必掉，另有机会得一件高一档装备（upgradeChoices 里随机一件）。
