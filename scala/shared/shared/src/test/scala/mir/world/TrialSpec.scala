@@ -75,14 +75,14 @@ object TrialSpec extends ZIOSpecDefault:
 
   private def master(s: Sim): Npc = s.town.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Trial => n }.get
 
-  /** 站在试炼使者旁边、包裹里一套祖玛首饰（另多一个极品力量戒指）和一瓶药，60 万金币 */
+  /** 站在试炼使者旁边、包裹里 5 件祖玛档武器衣服首饰（另多一个极品力量戒指、一顶不收的黑铁头盔）和一瓶药，160 万金币 */
   private def ready(s: Sim, name: String = "甲"): (Player, Npc, Vector[ItemInstance]) =
     val n = master(s)
     val p = s.join(name, n.cell.step(Dir.Down))
     val fancy = s.item("力量戒指").copy(bonus = Some(ItemBonus.Gear(dc = 1)))
-    val set = Vector(s.item("绿色项链"), s.item("骑士手镯"), s.item("骑士手镯"), fancy, s.item("力量戒指"), s.item("力量戒指"))
-    (set :+ s.item("金创药(小量)")).zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
-    p.gold = Gold(600_000)
+    val set = Vector(s.item("裁决之杖"), s.item("战神盔甲(男)"), s.item("绿色项链"), s.item("骑士手镯"), fancy, s.item("力量戒指"))
+    (set :+ s.item("黑铁头盔") :+ s.item("金创药(小量)")).zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
+    p.gold = Gold(1_600_000)
     (p, n, set.filterNot(_ eq fancy))
 
   private def ticketOf(s: Sim, p: Player, tier: GearTier = GearTier.Zuma): Set[ItemUid] =
@@ -116,21 +116,23 @@ object TrialSpec extends ZIOSpecDefault:
         catalog.item(ItemName("超级祝福油")).exists(d => mir.rules.ItemKind.of(d) == mir.rules.ItemKind.Scroll(mir.rules.ScrollEffect.SuperBless))
       )
     },
-    test("门票：每类挑够件数，先收不是极品的；缺什么列出来") {
+    test("门票：同档武器、衣服、首饰任意 5 件（头盔不收），先收不是极品的；缺什么列出来") {
       val s = Sim()
       val (p, _, set) = ready(s)
       val ok = TrialRules.ticket(GearTier.Zuma, p.bag.flatten, p.gold, catalog.item)
-      p.bag(1) = None // 拿掉一个骑士手镯
+      p.bag(0) = None // 拿掉裁决、战神盔甲：剩 4 件能收的（头盔不算）
+      p.bag(1) = None
       val short = TrialRules.ticket(GearTier.Zuma, p.bag.flatten, Gold(100_000), catalog.item)
       val woma  = TrialRules.ticket(GearTier.Woma, p.bag.flatten, p.gold, catalog.item)
       assertTrue(
         ok.map(_.uids) == Right(set.map(_.uid).toSet),
-        ok.map(_.fee) == Right(Gold(500_000)),
-        short == Left("门票不够，还缺：祖玛档手镯 1 件、金币 400000"),
-        woma == Left("门票不够，还缺：沃玛档项链 1 件、沃玛档手镯 2 件、沃玛档戒指 2 件")
+        ok.map(_.fee) == Right(Gold(1_500_000)),
+        short == Left("门票不够，还缺：祖玛档装备 1 件、金币 1400000"),
+        woma == Left("门票不够，还缺：沃玛档装备 5 件"),
+        GearTier.values.toList.map(t => TrialRules.tierOf(t).fee.value) == List(1_000_000, 1_500_000, 2_000_000, 2_500_000, 3_000_000)
       )
     },
-    test("交门票进房：收走 5 件首饰和 50 万金币，送进空着的试炼房，放一个同档、所选职业的对手（不带药）") {
+    test("交门票进房：收走 5 件装备和 150 万金币，送进空着的试炼房，放一个同档、所选职业的对手（不带药）") {
       val s = Sim()
       val (p, n, set) = ready(s)
       val r = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, set.map(_.uid).toSet))
@@ -142,7 +144,7 @@ object TrialSpec extends ZIOSpecDefault:
         room.mapDef.has(MapFlag.Trial),
         me.cell.chebyshev(TrialRules.Entry) <= 2,
         me.gold == Gold(100_000),
-        (me.bag.flatten ++ me.belt.flatten).map(_.name.value).toSet == Set("力量戒指", "金创药(小量)"), // 极品力量戒指留着，药进图时挪到快捷栏
+        (me.bag.flatten ++ me.belt.flatten).map(_.name.value).toSet == Set("力量戒指", "黑铁头盔", "金创药(小量)"), // 极品力量戒指、头盔留着，药进图时挪到快捷栏
         me.trial.exists(_.foe == Job.Wizard),
         foe.size == 1,
         foe.head.job == Job.Wizard,
@@ -161,12 +163,12 @@ object TrialSpec extends ZIOSpecDefault:
       s.town.grid.teleportActor(p, n.cell.step(Dir.Down, 10))
       val r3 = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, seen))
       assertTrue(
-        refusal(r1).contains("包裹里的东西变了，请重新确认要收走的首饰"),
+        refusal(r1).contains("包裹里的东西变了，请重新确认要收走的装备"),
         refusal(r2).exists(_.startsWith("门票不够")),
         refusal(r3).contains("离得太远了"),
         s.where("甲").contains(s.town),
-        p.gold == Gold(600_000),
-        p.bag.flatten.size == 7
+        p.gold == Gold(1_600_000),
+        p.bag.flatten.size == 8
       )
     },
     test("两个人同时进：各进一间；房间满了不收门票") {
@@ -180,7 +182,7 @@ object TrialSpec extends ZIOSpecDefault:
       assertTrue(
         roomA.mapId != roomB.mapId,
         refusal(r).contains("试炼房都有人在用，请稍后再来"),
-        p.gold == Gold(600_000)
+        p.gold == Gold(1_600_000)
       )
     },
     test("诱惑来的宝宝不进试炼房（进房寄存，出房放回），召唤的照带（用户 12-01 定）") {
@@ -364,7 +366,7 @@ object TrialSpec extends ZIOSpecDefault:
     },
     test("试炼房表：五档都要写，终极档的高一档掉率只能是 0") {
       val text = Tables.builtin.files(TrialTable.File)
-      val bad  = text.replace("终极\t500000\t超级祝福油\t0", "终极\t500000\t超级祝福油\t5")
+      val bad  = text.replace("终极\t3000000\t超级祝福油\t0", "终极\t3000000\t超级祝福油\t5")
       val dec  = (t: String) => Sheet.parse(TrialTable.File, t).flatMap(TrialTable.decode)
       assertTrue(
         dec(text).isRight,

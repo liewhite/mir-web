@@ -177,19 +177,19 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     )
 
   /**
-   * 地址带 &trial（#1515，本机看试炼房用）：新建的角色 45 级、生在盟重试炼使者身边，包裹里放一套祖玛首饰和两瓶祝福油、一瓶超级祝福油，
-   * 60 万金币（配 &gear180 能打得过）。
+   * 地址带 &trial（#1515，本机看试炼房用）：新建的角色 45 级、生在盟重试炼使者身边，包裹里放 5 件祖玛档武器衣服首饰和祝福油、超级祝福油各一瓶，
+   * 160 万金币（配 &gear180 能打得过）。
    */
   private def trial: Boolean = dom.window.location.search.contains("trial")
 
   private def trialOf(d: CharacterData): CharacterData =
     def one(n: String) = catalog.item(ItemName(n)).map(it => mir.model.ItemInstance.fresh(uids.next(), it))
-    val kit  = List("绿色项链", "骑士手镯", "骑士手镯", "力量戒指", "力量戒指", "祝福油", "超级祝福油").flatMap(one)
+    val kit  = List("绿色项链", "骑士手镯", "裁决之杖", "力量戒指", "战神盔甲(男)", "祝福油", "超级祝福油").flatMap(one)
     val free = d.bag.indices.filter(d.bag(_).isEmpty)
     val npc  = catalog.data.merchants.find(_.service == mir.data.MerchantService.Trial)
     d.copy(
       level = math.max(d.level, 45),
-      gold = Gold(600_000),
+      gold = Gold(1_600_000),
       bag = free.zip(kit).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
       place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
     )

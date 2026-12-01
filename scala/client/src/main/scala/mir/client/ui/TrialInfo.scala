@@ -11,7 +11,7 @@ import mir.view.ViewState
  * 对手、奖励、规矩。纯函数，数值全部从 shared 的 TrialRules 和数值表现算。
  */
 object TrialInfo:
-  /** 说明各行，和（门票够时）要给服务端核对的首饰 */
+  /** 说明各行，和（门票够时）要给服务端核对的装备 */
   def apply(catalog: Catalog, view: ViewState, gold: Gold, sex: Sex, tier: GearTier): (List[Line], Option[Set[ItemUid]]) =
     val t      = TrialRules.tierOf(tier)
     val ticket = TrialRules.ticket(tier, view.bag.flatten, gold, catalog.item)
@@ -26,7 +26,7 @@ object TrialInfo:
         Line(s"门票：${TrialRules.ticketText(tier)}", Tint.Plain)
       ) ++
         (ticket match
-          case Right(tk) => List(Line(s"会收走：${tk.jewels.map(_.name.value).mkString("、")}", Tint.Plain))
+          case Right(tk) => List(Line(s"会收走：${tk.pieces.map(_.name.value).mkString("、")}", Tint.Plain))
           case Left(why) => List(Line(why, Tint.Bad))) ++
         List(Line(s"打赢必得：${t.prize.value}", Tint.Good)) ++ upgrade ++
         List(
