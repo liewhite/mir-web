@@ -427,6 +427,9 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
   /** 能做下一个动作了：上一步走完、服务端也回了，攻击、施法也做完了。不满足时发的动作服务端会丢掉或拉回。 */
   def canAct(s: ActorView, now: Millis): Boolean = motion.ready(now) && actionDone(s, now)
 
+  /** 能放下一个魔法了：能做动作，而且离上一个魔法够了施法间隔（#1525）。 */
+  def canSpell(s: ActorView, now: Millis): Boolean = canAct(s, now) && pace.spellReady(s.action, now)
+
   /** 朝 dir 出一刀（挖矿也是它）：调用方先确认 actionDone。 */
   def attack(dir: Dir, target: Option[ActorId]): Unit =
     send(GameCmd.Attack(dir, target))
@@ -439,11 +442,11 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    */
   def cast(skill: SkillId, target: Option[ActorId], cell: Cell, quiet: Boolean = false): Unit =
     val now = serverNow
-    val likely = self.exists(canAct(_, now)) && castable(skill, now)
+    val likely = self.exists(canSpell(_, now)) && castable(skill, now)
     send(GameCmd.Cast(skill, target, cell, quiet))
     // 隐身术放出来不现身，别的出手都现身（服务端 Combat.reveal）
     if !Skill.of(skill).contains(Skill.Invisible) then revealedAt = Some(now)
-    if likely then pace = pace.sent(now, Pace.SpellIntervalMs)
+    if likely then pace = pace.spellSent(now)
 
   private def castable(id: SkillId, now: Millis): Boolean =
     (for

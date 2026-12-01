@@ -777,7 +777,27 @@ object AutoPilotSpec extends ZIOSpecDefault:
           val moved = cast + r.until(2000)(p.cell != from)
           (cast, moved)
         }
-        assertTrue(results.forall((cast, moved) => cast <= Pace.WalkMs && moved - cast <= Pace.SpellIntervalMs + 50))
+        assertTrue(results.forall((cast, moved) => cast <= Pace.WalkMs && moved - cast <= Pace.SpellAnimMs + 50))
+      },
+      test("站着放火球、马上推摇杆：施法动作做完（0.6 秒）就迈步；连按火球仍是 0.8 秒一个") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(1))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(500)
+        r.castAt(1, m)
+        r.ctl.stick(Dir.Left, run = true)
+        val step = r.until(3000)(p.cell != Cell(30, 30))
+        r.ctl.stickReleased()
+        r.run(2000)
+        // 一直按着火球（每帧都按）：放出来的间隔不少于施法间隔
+        val mp0 = p.mp
+        val casts = (0 until 80).count { _ =>
+          val before = p.mp
+          r.castAt(1, m)
+          r.run(50)
+          p.mp < before
+        }
+        assertTrue(step <= Pace.SpellAnimMs + 50, casts >= 4, casts <= 4000 / Pace.SpellIntervalMs + 1, p.mp < mp0)
       }
     )
   )

@@ -15,6 +15,7 @@ final class ClientSight(client: GameClient, val me: ActorView, val now: Millis) 
   def arrivedAt: Millis                = client.arrivedAt
   def revealedAt: Option[Millis]       = client.revealedAt
   def ready: Boolean                   = client.canAct(me, now)
+  def spellReady: Boolean              = client.canSpell(me, now)
   def isEnemy(a: ActorView): Boolean   = client.isEnemy(a)
   def canAttack(a: ActorView): Boolean = client.canAttack(a)
   lazy val passable: Cell => Boolean   = client.passable
