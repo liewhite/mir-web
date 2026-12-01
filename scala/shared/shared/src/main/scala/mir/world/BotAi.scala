@@ -213,7 +213,7 @@ object BotAi:
             (crowd >= 2 && (cast(w, p, Skill.IceStorm, Some(t)) || cast(w, p, Skill.FireBang, Some(t)))) ||
               (!burnt && d >= 2 && cast(w, p, Skill.FireWall, Some(t))) ||
               cast(w, p, Skill.Thunder, Some(t)) || cast(w, p, Skill.FireBall, Some(t))
-          if !done && w.now >= p.busyUntil then closeIn(w, p, t, sight)
+          if !done && w.now >= p.busyUntil && w.now >= p.spellUntil then closeIn(w, p, t, sight)
 
   private def taoist(w: World, p: Player, squad: Squad, mind: BotMind, sight: Sight, mates: Vector[Player]): Unit =
     // 召满骷髅（48 级起白虎）和神兽各 SpellRules.SummonsEach 只（用户 11-29 17:35 #1441），死了补召
@@ -239,7 +239,7 @@ object BotAi:
         else
           val done =
             (Amulets.canAddPoison(w, p, t) && cast(w, p, Skill.Poisoning, Some(t))) || cast(w, p, Skill.SoulFireBall, Some(t))
-          if !done && w.now >= p.busyUntil then closeIn(w, p, t, sight)
+          if !done && w.now >= p.busyUntil && w.now >= p.spellUntil then closeIn(w, p, t, sight)
 
   // ---------------- 出手与走位 ----------------
 
@@ -248,7 +248,10 @@ object BotAi:
     case m: Monster => m.defn.level
     case _: Npc     => 0
 
-  /** 放一个技能（目标为空是对自己），放出去了返回 true；没学会、冷却中、没蓝没符都是 false */
+  /**
+   * 放一个技能（目标为空是对自己），放出去了返回 true；没学会、冷却中、没蓝没符、离上一个魔法不够施法间隔都是 false。
+   * 不够施法间隔（#1525 起放完魔法 0.6 秒就能走、0.8 秒才能再放）时法师道士不贴上去近身打，站着等下一个魔法。
+   */
   private def cast(w: World, p: Player, s: Skill, target: Option[Actor]): Boolean =
     p.knows(s) && Combat.cast(w, p, s.id, SpellTarget(target.fold(p.cell)(_.cell), target)) == Outcome.Done
 

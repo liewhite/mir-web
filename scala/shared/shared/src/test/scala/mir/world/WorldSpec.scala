@@ -1008,6 +1008,24 @@ object WorldSpec extends ZIOSpecDefault:
         val cooled = paced(cd)(castAt(thunder))
         assertTrue(walked, hit, cast, cooled, cd > Pace.SpellIntervalMs)
       },
+      test("放完魔法走跑只等施法动作、再放魔法等满施法间隔（#1525）") {
+        val s = sim()
+        val p = join(s.w, "甲", Cell(30, 30), job = Job.Wizard)
+        p.skills += LearnedSkill(SkillId(1), 3, 0, None)
+        val dummy = put(s.w, "鸡", Cell(30, 26))
+        dummy.hp = 1_000_000
+        s.flush()
+        def fire() = Combat.cast(s.w, p, SkillId(1), SpellTarget(dummy.cell, Some(dummy)))
+        val t0 = s.w.now + 1000
+        s.w.tick(t0)
+        val first = fire()
+        s.w.tick(t0 + Pace.SpellAnimMs)
+        val again = fire()
+        val walked = s.cmd(p, GameCmd.Walk(p.cell, Dir.Down)).contains(ServerMsg.MoveOk)
+        s.w.tick(t0 + Pace.SpellIntervalMs + Pace.WalkMs)
+        val later = fire()
+        assertTrue(first == Outcome.Done, again == Outcome.Busy, walked, later == Outcome.Done)
+      },
       test("每次都抢早发雷电术（冷却 1000）：10 次至少花 9×冷却−余量 毫秒（#1321 冷却加了余量也不累积）") {
         val s  = sim()
         val p  = join(s.w, "甲", Cell(30, 30), job = Job.Wizard)

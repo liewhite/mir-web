@@ -115,6 +115,11 @@ final class Player(
   private[world] var lastPoison: Option[PoisonKind] = None
   /** 技能冷却：技能 → 可再用的时刻 */
   private[world] val cooldown: mutable.Map[SkillId, Millis] = mutable.Map.empty
+  /**
+   * 下一个魔法最早什么时候能放（施法间隔 Pace.SpellIntervalMs）。和 busyUntil 分开：放完魔法走跑、出刀只等施法动作，
+   * 再放魔法要等满施法间隔（#1525，用户 12-01 定，照原版）。和 busyFor 一样从原来的时刻接着算，早到量不累积。
+   */
+  private[world] var spellUntil: Millis = Millis.zero
   /** 宝宝 */
   private[world] val pets: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
   /** 寄存的诱惑宝宝（攻沙巴克参战期间不进战场，#1441）：不出现在图上，存档和换图时照样带着，出局或打完放回来 */

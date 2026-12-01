@@ -112,7 +112,7 @@ final class Controller(client: GameClient):
    */
   def castSkill(id: SkillId, aim: Aim = Aim.Auto): Unit =
     val now = client.serverNow
-    if takesTurn(id) && !client.self.exists(client.canAct(_, now)) then queued = Some(Queued(id, aim, now))
+    if takesTurn(id) && !client.self.exists(client.canSpell(_, now)) then queued = Some(Queued(id, aim, now))
     else fire(id, aim)
 
   /**
@@ -275,7 +275,7 @@ final class Controller(client: GameClient):
   /** 记下的技能：空下来就放（排在这一帧的走路、出刀前），记了太久没空下来就作罢。 */
   private def castQueued(me: ActorView, now: Millis): Unit = queued.foreach { q =>
     if now - q.at > QueuedCastMs then queued = None
-    else if client.canAct(me, now) then
+    else if client.canSpell(me, now) then
       queued = None
       fire(q.skill, q.aim)
   }

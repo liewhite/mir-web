@@ -174,7 +174,8 @@ object Combat:
           case Some(skill) =>
             if p.dead then Outcome.Refused("你已经死了")
             // 冷却和「忙到」一样容忍早到 slack 毫秒，下一次冷却从原来的到期时刻接着算，提前量不累积（#1321）
-            else if w.now + slack < p.busyUntil || p.cooldown.get(skillId).exists(_ > w.now + slack) then Outcome.Busy
+            else if w.now + slack < p.busyUntil || w.now + slack < p.spellUntil || p.cooldown.get(skillId).exists(_ > w.now + slack) then
+              Outcome.Busy
             else
               val cost = Skill.manaCost(d, s.level)
               if p.mp < cost then Outcome.Refused("魔法值不够", RefuseKind.Shortage)
@@ -194,7 +195,8 @@ object Combat:
                     w.out.sound(p.cell, Sounds.magic(skillId, SpellPhase.Start))
                     handler.castFx.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnActor(p.id)))
                     w.grid.setAction(p, ActKind.Spell, Pace.SpellAnimMs, spellEffect = Some(d.effect))
-                    p.busyFor(w.now, Pace.SpellIntervalMs)
+                    p.busyFor(w.now, Pace.SpellAnimMs)
+                    p.spellUntil = (if p.spellUntil > w.now then p.spellUntil else w.now) + Pace.SpellIntervalMs
                     if e == Effect.Cast then train(w, p, skillId, 1 + rng.random(3))
                     if !handler.keepsInvisible then reveal(w, p)
                     Outcome.Done

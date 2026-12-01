@@ -24,6 +24,8 @@ trait Sight:
   def revealedAt: Option[Millis]
   /** 能出下一个动作：上一步有回音、攻击施法动作做完 */
   def ready: Boolean
+  /** 能放下一个魔法：ready 且离上一个魔法够了施法间隔（#1525：放完魔法走路只等动作，再放魔法等间隔） */
+  def spellReady: Boolean
   /** 能自己去打的（野怪等，和服务端 Look.hostile 同一条） */
   def isEnemy(a: ActorView): Boolean
   /** 能亲手打的（含守卫、PK 对象） */

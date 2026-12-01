@@ -494,7 +494,7 @@ object Pilot:
         if mp < Skill.manaCost(d, known.level) then Left("魔法值不够")
         // 没护符就不发：服务端反正拒，发了只会白占出手、卡住亲手走路（#1511）
         else if !hasReagent(s.view, s.catalog, skill) then Left(lacking(skill))
-        else Right(!s.view.cooldowns.get(skill.id).exists(_ > s.now))
+        else Right(s.spellReady && !s.view.cooldowns.get(skill.id).exists(_ > s.now))
       case _ => Right(false)
 
   private def knows(s: Sight, k: Skill): Boolean = s.view.skills.exists(_.id == k.id)

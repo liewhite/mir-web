@@ -540,9 +540,17 @@ object ClientSpec extends ZIOSpecDefault:
       val autoMag = SelfPace().readyAt(act(ActKind.Spell, 1000, Pace.SpellAnimMs), 900)
       val fast    = SelfPace().readyAt(act(ActKind.Attack, 1000, Pace.HitAnimMs), 300)
       val walking = SelfPace().readyAt(act(ActKind.Walk, 1000, Pace.WalkMs), 900)
+      // #1525：放完魔法走跑只等施法动作，下一个魔法等满施法间隔
+      val ownMag   = SelfPace().spellSent(Millis(1000))
+      val ownMagAt = ownMag.readyAt(act(ActKind.Spell, 1030, Pace.SpellAnimMs), 900)
+      val spell    = act(ActKind.Spell, 1000, Pace.SpellAnimMs)
       assertTrue(
-        ownHit == Millis(1900), autoHit == Millis(1000 + 900 - Pace.EarlyMs + SelfPace.LagMs), autoMag == Millis(1000 + 800 - Pace.EarlyMs + SelfPace.LagMs),
-        fast == Millis(1510), walking == Millis.zero
+        ownHit == Millis(1900), autoHit == Millis(1000 + 900 - Pace.EarlyMs + SelfPace.LagMs), autoMag == Millis(1000 + Pace.SpellAnimMs),
+        fast == Millis(1510), walking == Millis.zero,
+        ownMagAt == Millis(1030 + Pace.SpellAnimMs), !ownMag.spellReady(spell, Millis(1000 + Pace.SpellIntervalMs - 1)),
+        ownMag.spellReady(spell, Millis(1000 + Pace.SpellIntervalMs)),
+        !SelfPace().spellReady(spell, Millis(1000 + Pace.SpellIntervalMs - Pace.EarlyMs + SelfPace.LagMs - 1)),
+        SelfPace().spellReady(spell, Millis(1000 + Pace.SpellIntervalMs - Pace.EarlyMs + SelfPace.LagMs))
       )
     },
     test("点全景地图走过去：寻路走到那一格停下") {
