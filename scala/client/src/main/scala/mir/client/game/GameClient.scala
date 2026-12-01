@@ -261,7 +261,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       }
     case _ => ()
 
-  /** 活的 boss 进入视野时在聊天栏红字提示一次（用户 11-26 在 #1323 提）；boss 名单用爆率那份 Rates.bosses。 */
+  /** 活的 boss 进入视野时在聊天栏红字提示一次（用户 11-26 在 #1323 提）；boss 名单是 Rates.bosses（怪物表 monsters.tsv 的 boss 列，#1536）。 */
   private def sighted(a: ActorView): Unit = a.look match
     case m: Look.Monster if arrived && !a.dead && m.pet.isEmpty && Rates.bosses(m.kind) && !bossesSeen(a.id) =>
       bossesSeen += a.id
