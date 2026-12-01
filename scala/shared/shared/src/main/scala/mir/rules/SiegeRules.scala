@@ -14,15 +14,18 @@ import mir.model.{GearTier, Job}
  *  - 奖励：人机身上的装备照 #1440 的概率掉（bots.tsv），经验也照它。
  * 用户定的数在数值表（#1479 迁入）：坚守时长 siegeDurationMs、站住时长 siegeHoldMs、人机倍数 siegeBotsPerPerson 在 rates.tsv，
  * 各档底子比例是 bots.tsv 的「攻沙巴克比例」。一场开打时定下结束时刻和人机配比，换表从下一场起生效（站住时长对正在打的那场马上生效）。
- * 坐标、路点、岗位是地图数据，留在代码里。
+ * 战场是哪两张图在地图表 tables/maps.tsv 的「攻沙」列（#1544）；城门、路点、岗位等坐标是那两张图的地形，留在代码里。
  */
 object SiegeRules:
-  val CityMap: MapId   = MapId("3")
-  val PalaceMap: MapId = MapId("0150")
-  /** 战场的两张图：参战的真人到了别的图就算出局 */
-  val Battlefield: Set[MapId] = Set(CityMap, PalaceMap)
-
+  private def maps  = mir.tuning.Tuning.current.maps
   private def rates = mir.tuning.Tuning.current.rates
+
+  /** 沙巴克城区所在的图（盟重省） */
+  def CityMap: MapId = maps.siegeCity
+  /** 沙巴克皇宫 */
+  def PalaceMap: MapId = maps.siegePalace
+  /** 战场的两张图：参战的真人到了别的图就算出局 */
+  def Battlefield: Set[MapId] = maps.battlefield
 
   /** 守方坚守多久算赢（毫秒） */
   def DurationMs: Long = rates.siegeDurationMs

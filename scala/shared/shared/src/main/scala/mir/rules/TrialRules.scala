@@ -81,9 +81,9 @@ object TrialRules:
   val Entry: Cell = Cell(11, 22)
   val FoeAt: Cell = Cell(19, 14)
 
-  /** 结束后送回哪儿：盟重试炼使者（356,343）旁边 */
-  val ExitMap: MapId = MapId("3")
-  val ExitAt: Cell   = Cell(355, 345)
+  /** 结束后送回哪儿：地图表 tables/maps.tsv 的「试炼出口」（#1544；现在是盟重试炼使者（356,343）旁边） */
+  def ExitMap: MapId = mir.tuning.Tuning.current.maps.trialExitMap
+  def ExitAt: Cell   = mir.tuning.Tuning.current.maps.trialExitAt
 
   /** 打赢后过多久送回（这段时间可以捡掉在地上的奖励） */
   val LeaveMs: Long = 30_000

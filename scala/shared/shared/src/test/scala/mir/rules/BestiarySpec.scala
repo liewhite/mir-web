@@ -23,10 +23,11 @@ object BestiarySpec extends ZIOSpecDefault:
     (mir.tuning.DropLine(ItemName(item), mir.tuning.DropOdds(num, den), amount, 1), catalog.item(ItemName(item)).get)
 
   def spec = suite("怪物图鉴（#1384）")(
-    test("每一栏的地区、地图都在数据里，都有怪；守卫不列") {
-      val bad = Bestiary.Shelves.flatMap(s => Bestiary.mapsOf(catalog, s.maps).left.toOption)
+    test("每一栏的图都在数据里（地图表 maps.tsv 的「图鉴」列，#1544），都有怪；守卫不列") {
+      val bad = Bestiary.Shelves.flatMap(_.maps).filter(catalog.map(_).isEmpty)
       assertTrue(
         bad.isEmpty,
+        Bestiary.Shelves.forall(_.maps.nonEmpty),
         sections.map(_.label) == Bestiary.Shelves.map(_.label),
         sections.forall(_.entries.nonEmpty),
         sections.flatMap(_.entries).forall(!_.monster.isGuard)

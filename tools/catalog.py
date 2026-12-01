@@ -8,7 +8,7 @@
 怪物（#1540）只在数值表 tables/monsters.tsv（游戏服直接读它，game.json 里没有怪），catalog.json 里的怪和原版爆率都不用；
 load_catalog 把表里的怪读进 cat["monsters"]（名字、外观、画法、等级），给素材导出（按外观导图库）这些地方用。补充表里写 monsters 会报错。
 刷怪点（spawns）同理：#1528 起唯一来源是数值表 tables/spawns.tsv，load_catalog 把它读进 cat["spawns"]（map、x、y、monster、radius、count、minutes），
-给地区、怪物图库这些按刷怪点算的地方用。爆率只在 tables/drops.tsv（#1520），补充表里写 drops 会报错。
+给怪物图库这些按刷怪点算的地方用。爆率只在 tables/drops.tsv（#1520），补充表里写 drops 会报错。
 """
 from __future__ import annotations
 

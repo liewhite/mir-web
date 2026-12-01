@@ -85,7 +85,7 @@ object PkSpec extends ZIOSpecDefault:
       val petSafe = !s.w.harms(b, pet) && !s.w.canAttack(b, pet)
       s.w.grid.teleportActor(b, Cell(341, 266))
       assertTrue(
-        SafeZone.covers(bichi, Cell(340, 276)), !SafeZone.covers(bichi, Cell(341, 266)),
+        SafeZone.covers(bichi.id, Cell(340, 276)), !SafeZone.covers(bichi.id, Cell(341, 266)),
         inside, edge,
         s.w.canAttack(a, b), s.w.harms(a, b), !s.w.isEnemy(a, b), hit(s.w, a, b) == StrikeResult.Wounded(10),
         s.w.harms(b, pet), petSafe
@@ -368,16 +368,17 @@ object PkSpec extends ZIOSpecDefault:
       s.run(Pk.ArrivalGraceMs)
       assertTrue(fresh, s.w.canAttack(a, b), s.w.canAttack(b, a))
     },
-    test("城里的店铺房屋（带 FIGHT、不是竞技场）整张算安全区（#1230）；数据表里只有竞技场还能打") {
+    test("城里的店铺房屋（带 FIGHT、不是竞技场）整张算安全区（#1230，#1544 起写在地图表）；数据表里只有竞技场还能打") {
       val s = sim(shop)
       val a = join(s.w, "甲", Cell(30, 30))
       val b = join(s.w, "乙", Cell(31, 30))
       s.run(Pk.ArrivalGraceMs + 100)
       val fightMaps = catalog.data.maps.filter(_.has(MapFlag.Fight))
+      val whole     = (m: MapDef) => mir.tuning.Tables.builtin.maps.safeArea(m.id).contains(mir.tuning.SafeArea.Whole)
       assertTrue(
         !s.w.canAttack(a, b), hit(s.w, a, b) == StrikeResult.Ignored, b.hp == b.maxHp,
-        fightMaps.size == 78, fightMaps.filterNot(SafeZone.wholeMap).map(_.id) == List(MapId("0137")),
-        !catalog.data.maps.filterNot(_.has(MapFlag.Fight)).exists(SafeZone.wholeMap)
+        fightMaps.size == 78, fightMaps.filterNot(whole).map(_.id) == List(MapId("0137")),
+        !catalog.data.maps.filterNot(_.has(MapFlag.Fight)).exists(whole)
       )
     },
     test("玩家死了报一条 PlayerSlain 给服务端记日志（#1338）：谁、几级、哪格、被谁杀、PK 怎么算、被人杀掉了什么") {

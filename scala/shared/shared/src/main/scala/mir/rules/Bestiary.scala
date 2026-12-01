@@ -11,53 +11,37 @@ import mir.model.{GearTier, MonsterRank}
  * 改了倍率或数据表图鉴自动跟着变，不另抄数字。客户端 ui.BestiaryWindow 只负责画。
  */
 object Bestiary:
-  /** 图鉴的一栏取哪些地图：地区名见 game.json regions（RegionDef，tools/build_data.py 算） */
-  enum MapPick:
-    /** 这些地区的全部刷怪图，去掉 except */
-    case Regions(names: List[String], except: Set[MapId] = Set.empty)
-    /** 只要这几张图 */
-    case Maps(ids: List[MapId])
-
   /** 一栏列哪些怪 */
   enum MonsterPick:
     case All
     /** 只列 boss（城外野地里只有 boss 够格，如封魔谷的千年树妖） */
     case Bosses
 
-  final case class Shelf(label: String, maps: MapPick, monsters: MonsterPick = MonsterPick.All)
-
-  private def regions(names: String*): MapPick = MapPick.Regions(names.toList)
+  /** 图鉴的一栏：哪些图归这一栏写在地图表 tables/maps.tsv 的「图鉴」列（#1544），按表里的先后 */
+  final case class Shelf(label: String, monsters: MonsterPick = MonsterPick.All):
+    def maps: List[MapId] = mir.tuning.Tuning.current.maps.shelf(label)
 
   /**
    * 图鉴的栏目，按难度大致排（用户 11-27 定范围「沃玛寺庙及更高级」：沃玛、祖玛、赤月、牛魔、魔龙、幻境等）。
    * 没收的地区：几座城外的野地（封魔谷只收千年树妖）、骷髅洞、天然洞穴、毒蛇山谷、废矿、地牢、香石古墓、虎卫堂、封魔皇宫。
-   * 加一栏只加一行；地区名对不上数据时测试（BestiarySpec）报错。
+   * 加一栏：这里加一行，再在地图表的「图鉴」列写上它的图；栏目名对不上表、或一张图都没有时换表校验（MapTable.check）报错。
    */
   val Shelves: List[Shelf] = List(
-    Shelf("沃玛寺庙", MapPick.Regions(List("沃玛"), except = Set(MapId("1")))), // 沃玛森林是野外低级图
-    Shelf("石墓（猪洞）", regions("石墓（猪洞）")),
-    Shelf("祖玛寺庙", regions("祖玛寺庙")),
-    Shelf("赤月", regions("丛林迷宫·赤月")),
-    Shelf("封魔殿", regions("封魔矿区·封魔殿")),
-    Shelf("尸魔洞", regions("尸魔洞")),
-    Shelf("骨魔洞", regions("骨魔洞")),
-    Shelf("牛魔寺庙", regions("牛魔寺庙")),
-    Shelf("魔龙", regions("魔龙城", "魔龙")),
-    Shelf("幻境", MapPick.Regions(List("幻境"), except = Set(MapId("SY01")))),
-    Shelf("圣域", MapPick.Maps(List(MapId("SY01")))),
-    Shelf("暗殿·不归路", regions("未知暗殿", "不归路", "地狱烈焰")),
-    Shelf("暗之教主", regions("钳虫巢穴", "死亡神殿")),
-    Shelf("封魔谷", regions("封魔谷"), MonsterPick.Bosses)
+    Shelf("沃玛寺庙"),
+    Shelf("石墓（猪洞）"),
+    Shelf("祖玛寺庙"),
+    Shelf("赤月"),
+    Shelf("封魔殿"),
+    Shelf("尸魔洞"),
+    Shelf("骨魔洞"),
+    Shelf("牛魔寺庙"),
+    Shelf("魔龙"),
+    Shelf("幻境"),
+    Shelf("圣域"),
+    Shelf("暗殿·不归路"),
+    Shelf("暗之教主"),
+    Shelf("封魔谷", MonsterPick.Bosses)
   )
-
-  /** 栏目里的地图，按走过去的先后；地区名在数据里找不到为 Left */
-  def mapsOf(c: Catalog, pick: MapPick): Either[String, List[MapId]] = pick match
-    case MapPick.Regions(names, except) =>
-      names.foldLeft[Either[String, List[MapId]]](Right(Nil)) { (acc, n) =>
-        acc.flatMap(ms => c.data.regions.find(_.name == n).toRight(s"没有地区「$n」").map(r => ms ++ r.maps))
-      }.map(_.filterNot(except))
-    case MapPick.Maps(ids) =>
-      ids.find(c.map(_).isEmpty).fold(Right(ids))(m => Left(s"没有地图 ${m.value}"))
 
   /** 整理好的一栏 */
   final case class Section(label: String, entries: List[Entry])
@@ -120,9 +104,9 @@ object Bestiary:
   object Loot:
     private def oneIn(p: Double): Int = math.max(1, math.round(1 / p).toInt)
 
-  /** 按 Shelves 整理全部栏目；地区名对不上的栏目跳过（测试保证不会） */
+  /** 按 Shelves 整理全部栏目 */
   def build(c: Catalog): List[Section] =
-    Shelves.flatMap(shelf => mapsOf(c, shelf.maps).toOption.map(ms => Section(shelf.label, entries(c, ms, shelf.monsters))))
+    Shelves.map(shelf => Section(shelf.label, entries(c, shelf.maps, shelf.monsters)))
 
   /** 这些图里刷的怪：守卫不算；boss 在前，其余按等级从高到低 */
   def entries(c: Catalog, maps: List[MapId], pick: MonsterPick): List[Entry] =
