@@ -3,7 +3,7 @@ package mir.protocol
 import mir.core.*
 import mir.data.Span
 import mir.model.*
-import mir.rules.{PkStanding, SafeZone, Side, Stats, Ward}
+import mir.rules.{Pk, PkStanding, Rival, SafeZone, Side, Stats, Ward}
 import zio.json.*
 
 /** 协议里用到的「看到的东西」：服务端只发客户端画面和界面需要的，不发怪物的内部状态。 */
@@ -127,6 +127,32 @@ object Look:
    */
   def attackable(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
     hostile(a, b, isGuard) || (a.isInstanceOf[Human] && b.exposed && b.side(isGuard).contains(Side.Guards))
+
+  /**
+   * 自己人（治疗、加防的对象）：有人操控的（玩家、宝宝）且 a 不把它当敌人（Look.hostile：真人和人机两边、攻沙对面不算）。
+   * 服务端 SpellCtx.isFriend（含自己）和客户端锁定（不含自己）共用；死活、是不是自己由调用方看。
+   */
+  def ally(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
+    b.controller.isDefined && !hostile(a, b, isGuard)
+
+  /**
+   * 玩家 me 的攻击模式让不让打 b（玩家或宝宝，#1438，规则在 Pk.allows）：服务端 Justice.permits 和客户端锁定共用，
+   * 两边只各自提供队友名单（mate，按角色名）和按编号找人（lookOf：服务端找本图上的玩家，客户端找视野里的）。
+   * b 背后的人：玩家是他自己，宝宝是外观上的主人；红名看背后那人的外观，找不到（主人不在本图/视野）当不是红名。
+   */
+  def modeAllows(
+      mode: AttackMode, meId: ActorId, me: Look, bId: ActorId, b: Look,
+      mate: String => Boolean, lookOf: ActorId => Option[Look]
+  ): Boolean =
+    def red(l: Look) = l match
+      case h: Human => h.pk == PkStanding.Red
+      case _        => false
+    def other(id: ActorId, name: String) = if id == meId then Rival.Myself else Rival.Other(mate(name), lookOf(id).exists(red))
+    val rival = b match
+      case h: Human   => other(bId, h.name)
+      case m: Monster => m.pet.fold(Rival.Other(mate = false, red = false))(p => other(p.master, p.masterName))
+      case _: Npc     => Rival.Other(mate = false, red = false)
+    Pk.allows(mode, red(me), rival)
 
 /** 一个动作：种类、开始时刻、持续多久；移动的起点；攻击的种类；施法的特效编号。 */
 final case class ActionView(

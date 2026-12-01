@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.{Look, Tone}
-import mir.rules.{Pk, Rival, SafeZone}
+import mir.rules.{Pk, SafeZone}
 
 /**
  * PK（#1225，规则在 mir.rules.Pk / SafeZone，照原版 M2Server）：谁能打谁（玩家之间、玩家和别人的宝宝）、
@@ -35,24 +35,13 @@ final class Justice(w: World):
         case p: Player => permits(p, b)
         case _         => false)
 
-  /** 玩家 p 的攻击模式让不让打 b 那一方（玩家或宝宝，#1438）。 */
-  private[world] def permits(p: Player, b: Actor): Boolean =
-    Pk.allows(p.attackMode, Pk.isRed(p.pkPoints), rivalOf(p, b))
-
   /**
-   * b 背后的人和 p 的关系：自己（自己的宝宝），或别人（同不同队、红不红名）。
+   * 玩家 p 的攻击模式让不让打 b 那一方（玩家或宝宝，#1438）：和客户端共用 Look.modeAllows，这里只给队友名单和本图上的玩家。
    * 主人不在本图的宝宝按外观上的主人名认队友，红名认不出算不是。
    */
-  private def rivalOf(p: Player, b: Actor): Rival =
-    def mate(name: String) = w.company.mates(p.charName).contains(name)
-    ownerOf(b) match
-      case Some(o) if o.id == p.id => Rival.Myself
-      case Some(o)                 => Rival.Other(mate(o.charName), Pk.isRed(o.pkPoints))
-      case None =>
-        val host = b.look match
-          case m: Look.Monster => m.pet.map(_.masterName)
-          case _               => None
-        Rival.Other(host.exists(mate), red = false)
+  private[world] def permits(p: Player, b: Actor): Boolean =
+    val mates = w.company.mates(p.charName)
+    Look.modeAllows(p.attackMode, p.id, p.look, b.id, b.look, mates.contains, w.player(_).map(_.look))
 
   private def justArrived(a: Actor): Boolean = a match
     case p: Player => w.now - p.arrivedAt < Pk.ArrivalGraceMs
