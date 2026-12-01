@@ -421,6 +421,23 @@ object GameServerSpec extends ZIOSpecDefault:
         after eq kept
       )
     },
+    test("传送菜单（#1532）：内置表的落点都能走；换表时新加、挪了的落点不能走就整份不换") {
+      import mir.tuning.{Builtin, TeleportTable}
+      val f = Fixture()
+      val blocked = mir.tuning.Tables.builtin.teleports.rows.flatMap(d => f.maps.terrain(d.map).fold(e => Some(s"${d.name}：$e"), t => Option.unless(t.walkable(d.at))(s"${d.name} (${d.x},${d.y})")))
+      val town  = f.maps.terrain(MapId("0")).fold(e => throw AssertionError(e), identity)
+      val wall  = (for y <- 0 until town.height; x <- 0 until town.width yield Cell(x, y)).find(!town.walkable(_)).get
+      val dir   = Files.createTempDirectory("mir-tables")
+      Builtin.files.updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t0\t\t${wall.x}\t${wall.y}\t\t\n").foreach((n, t) => Files.writeString(dir.resolve(n), t))
+      var got: Option[AdminReply] = None
+      mir.server.game.TableFiles.read(dir).foreach(files => f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r)))
+      f.game.step()
+      f.store.db.close()
+      assertTrue(
+        blocked.isEmpty,
+        got.exists { case AdminReply.Failed(t) => t.contains(s"「城市 · 墙里」的落点 (${wall.x},${wall.y}) 在图 0 上不能走"); case _ => false }
+      )
+    },
     test("管理命令 bosses（#1277）：没开过的图写「没人进过」；开过的图写活着的坐标血量或死了几点刷（北京时间）") {
       val f = Fixture()
       def ask(): String =

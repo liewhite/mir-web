@@ -63,7 +63,7 @@ def game_maps(catalog: dict) -> dict[str, str]:
     """游戏里的地图 → 它用的素材名（map/<素材名>.bin、ground/<素材名>/）。
 
     选图：数据表（含补充表，见 catalog.py）里有地图文件的全部放（用户 11-23 #1144）。从比奇走不到的（白日门、封魔谷、
-    苍月岛等原版靠 NPC 传送的）由传送菜单进（build_data.py TOWNS / ENTRIES）。
+    苍月岛等原版靠 NPC 传送的）由传送菜单进（tables/teleports.tsv）。
     素材名：内容相同的地图（sha256 一样，如祖玛阁 D5061–D5069）共用一份，取组里最小的文件名。"""
     meta = {m["id"]: m for m in catalog["maps"] if map_file(m["asset"]) is not None}
     by_sha: dict[str, str] = {}

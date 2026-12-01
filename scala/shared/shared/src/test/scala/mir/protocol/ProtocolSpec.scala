@@ -48,7 +48,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     GameCmd.PickUp,
     GameCmd.PickUpOnly(Set(GroundId(5), GroundId(6))),
     GameCmd.Revive,
-    GameCmd.Teleport(TeleportRef(3)),
+    GameCmd.Teleport(TeleportRef("城市", "封魔谷")),
     GameCmd.UseItem(ItemUid(42L)),
     GameCmd.UseItem(ItemUid(43L), quiet = true),
     GameCmd.Equip(ItemUid(43L), Some(EquipSlot.RingR)),

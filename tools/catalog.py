@@ -9,7 +9,7 @@
 怪物条目可以写 StatsFrom（另一只怪的名字）：只写名字和外观（Race、RaceImg、Appr），其余数值照那只怪抄，
 免得同一份数值抄两处（白虎照大神兽，#1336）。
 刷怪点（spawns）不从数据表和补充表来：#1528 起唯一来源是数值表 tables/spawns.tsv（游戏服直接读它），
-load_catalog 把它读进 cat["spawns"]（同数据表的写法：map、x、y、monster、radius、count、minutes），给传送菜单、地区、怪物图库这些按刷怪点算的地方用。
+load_catalog 把它读进 cat["spawns"]（同数据表的写法：map、x、y、monster、radius、count、minutes），给地区、怪物图库这些按刷怪点算的地方用。
 """
 from __future__ import annotations
 

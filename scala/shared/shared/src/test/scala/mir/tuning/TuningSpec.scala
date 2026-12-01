@@ -29,6 +29,7 @@ object TuningSpec extends ZIOSpecDefault:
   private def ranks(edit: String => String)   = good.updated(MonsterRanks.File, edit(good(MonsterRanks.File)))
   private def tiers(edit: String => String)   = good.updated(TierTable.File, edit(good(TierTable.File)))
   private def spawns(edit: String => String)  = good.updated(SpawnTable.File, edit(good(SpawnTable.File)))
+  private def menu(edit: String => String)    = good.updated(TeleportTable.File, edit(good(TeleportTable.File)))
   /** 把档位规则表里某档那一行换成这些格子（不管表里现在是多少） */
   private def setTier(label: String, cells: String*) =
     tiers(_.split("\n", -1).map(l => if l.startsWith(s"$label\t") then (label +: cells).mkString("\t") else l).mkString("\n"))
@@ -466,15 +467,40 @@ object TuningSpec extends ZIOSpecDefault:
         ctrl.exists(_.contains("控制字符"))
       )
     },
-    test("热换表新加的 boss 不能刷在传送菜单能到的图上（菜单是生成游戏数据时定的，#1452 审查）") {
-      val menuMaps = catalog.data.teleports.filter(_.group != "城市").map(_.map).toSet
-      val pick = Tables.builtin.spawns.rows.find(s => menuMaps(s.map) && Tables.builtin.ranks(s.monster) == MonsterRank.Common).get
+    test("传送菜单不传 boss 层：菜单能到的图刷了 boss 整份不要，除非那行写了「有boss照列」；从菜单里删掉那张图就能换（#1532）") {
+      val rows = Tables.builtin.teleports.rows
+      val pick = Tables.builtin.spawns.rows.find(s => rows.exists(t => t.map == s.map && !t.bossOk) && Tables.builtin.ranks(s.monster) == MonsterRank.Common).get
+      val dest = rows.find(_.map == pick.map).get
       val res  = Tables.load(ranks(_ + s"${pick.monster.value}\tboss\n"), catalog).left.getOrElse(Nil)
       // 往菜单能到的图加一个已有 boss 的刷怪点也一样（#1528）
-      val added = Tables.load(spawns(_ + s"${pick.map.value}\t\t沃玛教主\t${pick.x}\t${pick.y}\t3\t1\t30\t\n"), catalog).left.getOrElse(Nil)
+      val bossRow = s"${pick.map.value}\t\t沃玛教主\t${pick.x}\t${pick.y}\t3\t1\t30\t\n"
+      val added   = Tables.load(spawns(_ + bossRow), catalog).left.getOrElse(Nil)
+      // 同时把那张图从菜单里删掉，或写明例外，就不再拦传送菜单（爆率表没有这张图的沃玛教主时另报那一条，不关这里，所以只看传送菜单的检查）
+      def menuErrs(files: Map[String, String]) = Tables.decode(files).map(t => TeleportTable.check(t.teleports, t.spawns, t.ranks, catalog)).getOrElse(List("解不开"))
+      val withBoss = spawns(_ + bossRow)
+      val removed  = menuErrs(withBoss.updated(TeleportTable.File, withBoss(TeleportTable.File).split("\n", -1).filterNot(_.split("\t").lift(2).contains(pick.map.value)).mkString("\n")))
+      val excepted = menuErrs(withBoss.updated(TeleportTable.File, withBoss(TeleportTable.File).split("\n", -1).map { l =>
+        val c = l.split("\t", -1)
+        if c.lift(2).contains(pick.map.value) then c.updated(6, "是").mkString("\t") else l
+      }.mkString("\n")))
       assertTrue(
-        res.exists(_.contains(s"新加的 boss「${pick.monster.value}」")),
-        added.exists(_.contains(s"新加的 boss「沃玛教主」刷在传送菜单能到的图 ${pick.map.value}"))
+        res.exists(_.contains(s"「${dest.group} · ${dest.name}」去的图 ${pick.map.value} 刷 boss「${pick.monster.value}」")),
+        added.exists(_.contains(s"去的图 ${pick.map.value} 刷 boss「沃玛教主」")),
+        removed.isEmpty,
+        excepted.isEmpty
+      )
+    },
+    test("传送菜单表：同组重名、没有的图、落点在图外、图名对不上、「有boss照列」乱写都不要（#1532）") {
+      def errs(row: String) = Tables.load(menu(_ + row), catalog).left.getOrElse(Nil)
+      assertTrue(
+        errs("城市\t比奇省\t0\t\t333\t272\t\t\n").exists(_.contains("分组「城市」里「比奇省」写了 2 行")),
+        errs("城市\t乱写\tNOPE\t\t1\t1\t\t\n").exists(_.contains("地图「NOPE」游戏数据里没有")),
+        errs("城市\t图外\t0\t\t700\t1\t\t\n").exists(_.contains("在图 0 外")),
+        errs("城市\t图名\t0\t盟重省\t1\t1\t\t\n").exists(_.contains("地图 0 叫「比奇省」")),
+        errs("城市\t例外\t0\t\t1\t1\t对\t\n").exists(_.contains("要么空着、要么写「是」")),
+        // 内置菜单：12-01 从 game.json 原样导出的 120 条，刻意照列的只有封魔谷（城外的千年树妖）、未知暗殿、幻境一～五层
+        Tables.builtin.teleports.rows.size == 120,
+        Tables.builtin.teleports.rows.filter(_.bossOk).map(_.map.value) == Vector("4", "M001", "H001", "H002", "H003", "H004", "H005")
       )
     },
     test("技能伤害比例表只收认它的技能，战士的攻击技能格要留空（#1452 审查）") {

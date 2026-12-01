@@ -15,21 +15,20 @@ ROOT = Path(__file__).resolve().parent.parent
 EXP = ROOT / "ref/Mir176/content/level-experience.json"
 
 
-# ---------------- 传送菜单（用户 11-23 #1139：任意地方直接传到城中心、打怪地图入口） ----------------
+# ---------------- 地区（怪物图鉴分组，#1384） ----------------
+# 传送菜单 12-01 起是数值表 tables/teleports.tsv（#1532，mir176 手动编辑，换表即生效），不在 game.json，这里不再生成；
+# 下面的城、入口只用来从城里沿传送点走遍地图、给图鉴分地区（地区名和传送菜单的分组一样起）。
 
-# 城中心：比奇是出生点（Scala 版 mir.world.Character 新人出生点），其余取城里商店、守卫中间（都核对过是可走格）
-# 白日门、封魔谷、苍月岛数据表里没有路通过去（原版靠 NPC 传送），只能从这里进（#1144）
+# 城：图编号、名字（坐标是 BFS 的起点，和传送菜单里城的落点一样）
+# 白日门、封魔谷、苍月岛数据表里没有路通过去（原版靠 NPC 传送），只能从传送菜单进（#1144）
 TOWNS = [
     ("0", "比奇省", 333, 272), ("3", "盟重省", 350, 340),
     ("11", "白日门", 178, 325), ("4", "封魔谷", 241, 230), ("5", "苍月岛", 140, 325),
-    # 1.80 魔龙城（#1313，补充表 tools/data/v180-molong.json）：国服从盟重找 NPC 传过去，本服只从传送菜单进；落点是 GeeM2 StartPoint 的出生点
+    # 1.80 魔龙城（#1313，补充表 tools/data/v180-molong.json）：国服从盟重找 NPC 传过去，本服只从传送菜单进
     ("6", "魔龙城", 124, 156),
 ]
-# 不在任何城后面、也没有路进去的打怪地图：自成一个地区，落点取地图中间附近的可走格
-ENTRIES = [("M001", 139, 140), ("T1341", 20, 21)]
-# 幻境（#1317，补充表 tools/data/huanjing.json）：原版从盟重找老兵进一层（脚本 mapmove H001 73 67），本服只从传送菜单进；
-# 每层都有随机位置的 boss，但用户 11-26 定传送到五层（见 BOSS_OK、DEEPEST）
-ENTRIES.append(("H001", 73, 67))
+# 不在任何城后面、也没有路进去的打怪地图：自成一个地区（未知暗殿、不归路；幻境 #1317 原版从盟重找老兵进一层，本服只从传送菜单进）
+ENTRIES = [("M001", 139, 140), ("T1341", 20, 21), ("H001", 73, 67)]
 # 地区名：按「出城后第一张图」起名；没列出的用那张图的标题去掉「一层/入口/大殿/出入口」
 REGION_NAMES = {
     "D001": "骷髅洞", "1": "沃玛", "D401": "废矿", "D601": "地牢", "D701": "香石古墓",
@@ -39,10 +38,6 @@ REGION_NAMES = {
     # 魔龙东郊、西郊两条路合成一组（用户 11-26）
     "61": "魔龙", "62": "魔龙",
 }
-# 城市另在这个地区组的最前面再列一次（魔龙城放进「魔龙」组，用户 11-26）
-TOWN_IN_GROUP = {"6": "魔龙"}
-# 传送菜单不到 boss 层（用户 11-25 #1245/#1315）：刷这些怪的图、迷宫、以及只能穿过它们才到得了的更深的图都不列，剩下自己走。
-# boss 名单读本服数值表 tables/monster-ranks.tsv 里档位为 boss 的怪（和服务端同一份；GameDataSpec 核对传送菜单里没有刷 boss 的图）。
 
 
 def ranked_monsters(rank: str) -> set[str]:
@@ -54,19 +49,8 @@ def ranked_monsters(rank: str) -> set[str]:
     return {r[name].strip() for r in rows[1:] if len(r) > tier and r[tier].strip() == rank}
 
 
+# boss 名单（import_v180_drops.py 用：boss 不按小怪的爆率套）
 BOSSES = ranked_monsters("boss")
-# 迷宫（一个标题拆成很多张图、靠门互通的）：石墓阵 D716xx、祖玛阁 D506x
-MAZE_TITLES = {"石墓阵", "祖玛阁"}
-# 用户点名的最深一层：祖玛、牛魔到五层，赤月到抉择之地；这些图列，再往里的不列
-DEEPEST = {"D505", "D2076", "D1004"}
-# 魔龙：到魔龙谷为止，龙源血路、魔龙血域自己走（用户 11-26）；幻境到五层（用户 11-26）
-DEEPEST |= {"64", "H005"}
-# 传送菜单另加的落点（不按 DEEPEST 那套自动推）：组名 -> [(名字, 图, x, y)]，接在那组最后。
-# 牛魔寺庙六层通大厅的门口（用户 11-29 #1440 要「直接传送到牛七层门口」：大厅刷人机，大家把大厅叫七层）：
-# 门在 (255,255)/(255,256)，落点往左上 3 格的空地，走两步进门；六层本身没有 boss。
-EXTRA_TELEPORTS = {"牛魔寺庙": [("牛魔寺庙大厅门口", "D2078", 253, 252)]}
-# 刷 boss 也照列的图：幻境每层的 boss 是本服随机位置加的（#1317），不算 boss 层；用户点名传到五层
-BOSS_OK = {"H002", "H003", "H004", "H005"}
 # 迷宫门照原版改的地方（Mir176 数据表与 1.76 服务端 MapInfo 不同处；核对见 #1315）：(图, x, y) -> (去的图, x, y)
 ROUTE_FIXES = {
     # 祖玛阁第一格的这扇门数据表直通祖玛六层大厅（等于跳过迷宫），原版通往迷宫另一格
@@ -78,7 +62,7 @@ ROUTE_LOOKS = {
     ("D717", 80, 28): "zombie-pit",
 }
 # 刷怪点不在 game.json：#1528 起游戏服直接读数值表 tables/spawns.tsv（本服挪过的、改过刷新的行在表的备注列），
-# 这里的 cat["spawns"] 也是 catalog.load_catalog 从那张表读的，传送菜单、地区按它算。
+# 这里的 cat["spawns"] 也是 catalog.load_catalog 从那张表读的，地区按它算。
 
 
 def fixed_routes(cat: dict) -> list[dict]:
@@ -103,7 +87,7 @@ class Walk:
     """从比奇出发沿传送点走遍所有地图（BFS），记下每张图从哪条路先到、属于哪个地区。
     比奇走不到的从 TOWNS、ENTRIES 依次接着搜（先搜完比奇，原有地图的来路不变）。
     地区 = 沿来路往回找，最后一座城之后的第一张图（地区入口）；路上没有城（ENTRIES 搜到的）就是起点那张。
-    传送菜单（teleports）和怪物图鉴的地区（regions）共用。"""
+    怪物图鉴的地区（regions）用。"""
 
     def __init__(self, cat: dict, maps: dict[str, str]):
         self.towns = [t for t in TOWNS if t[0] in maps]  # 本机没有地图文件的城（如没下 1.80 魔龙城）不列
@@ -154,57 +138,6 @@ def regions(cat: dict, walk: Walk) -> list[dict]:
             name = town_names.get(m) or walk.group_name(walk.root(m))
             out.setdefault(name, []).append(m)
     return [{"name": name, "maps": ms} for name, ms in out.items()]
-
-
-def teleports(cat: dict, walk: Walk) -> list[dict]:
-    """传送目的地：城市一组；其余按地区（Walk）分组，每组是出城后第一张图（入口）和组里有怪的地图。
-    落点 = 从比奇走过去时进这张图的传送点落点（BFS 先到的那条路），同名的只留最近的一张；
-    ENTRIES 自己是地区入口，落点用表里给的。
-    只列不穿过 boss 图、迷宫、DEEPEST 就走得到的图（城和 ENTRIES 本身总列：ENTRIES 没有路进去）。"""
-    towns, town_ids, seeds, titles = walk.towns, walk.town_ids, walk.seeds, walk.titles
-    routes, came, order = walk.routes, walk.came, walk.order
-    with_monsters = {s["map"] for s in cat["spawns"]}
-    boss_maps = {s["map"] for s in cat["spawns"] if s["monster"] in BOSSES} - town_ids - BOSS_OK
-    blocked = boss_maps | {m for m in came if titles[m] in MAZE_TITLES}
-    open_maps = set(seeds)  # 不穿过 blocked、DEEPEST 走得到的
-    frontier = list(seeds)
-    while frontier:
-        m = frontier.pop()
-        if m in DEEPEST and m not in town_ids:
-            continue
-        for r in routes.get(m, []):
-            if r["to"] not in open_maps and r["to"] not in blocked:
-                open_maps.add(r["to"])
-                frontier.append(r["to"])
-
-    def landing(m: str) -> tuple[int, int]:
-        r = came[m]
-        return seeds[m] if r is None else (r["tx"], r["ty"])
-
-    out = [{"group": "城市", "name": name, "map": m, "x": x, "y": y} for m, name, x, y in towns]
-
-    # 按组名归并：几个入口（如魔龙东郊、西郊）同名就合成一组，按从比奇走过去的先后排
-    groups: dict[str, list[str]] = {}
-    for m in order:
-        root = None if m in town_ids else walk.root(m)
-        if root and m in open_maps and (m == root or m in with_monsters):
-            groups.setdefault(walk.group_name(root), []).append(m)
-    town_by_group = {g: t for t, g in TOWN_IN_GROUP.items() if t in town_ids}
-    for group, ms in groups.items():
-        if not any(m in with_monsters for m in ms):
-            continue  # 城里的店铺、房屋
-        if (t := town_by_group.get(group)) is not None:
-            out.append(next(o | {"group": group} for o in out if o["map"] == t and o["group"] == "城市"))
-        seen: set[str] = set()
-        for m in ms:
-            if titles[m] in seen:
-                continue
-            seen.add(titles[m])
-            x, y = landing(m)
-            out.append({"group": group, "name": titles[m], "map": m, "x": x, "y": y})
-        for name, m, x, y in EXTRA_TELEPORTS.get(group, []):
-            out.append({"group": group, "name": name, "map": m, "x": x, "y": y})
-    return out
 
 
 def pair(lo, hi) -> list[int]:
@@ -261,7 +194,6 @@ def main() -> None:
         "items": items, "monsters": monsters, "drops": drops, "displayNames": display, "skills": skills,
         "exp": json.loads(EXP.read_text())["experience_to_next_level"],
         "monsterActions": ACT["tables"],
-        "teleports": teleports(cat, walk),
         "regions": regions(cat, walk),
     }
     out = OUT / "data"

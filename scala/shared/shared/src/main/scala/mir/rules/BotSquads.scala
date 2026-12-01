@@ -35,7 +35,7 @@ object BotSquads:
   /** 这张图的进图落点（别的图传进来的门的落点、传送菜单的落点）；不刷人机的图为空。 */
   def doors(d: mir.data.GameData, m: MapId): Vector[mir.core.Cell] =
     if m != map then Vector.empty
-    else (d.routes.filter(_.to == m).map(_.target) ++ d.teleports.filter(_.map == m).map(_.at)).distinct.toVector
+    else (d.routes.filter(_.to == m).map(_.target) ++ Tuning.current.teleports.on(m).map(_.at)).distinct.toVector
 
   /** 离最近的落点几格（切比雪夫）；没有落点为 Int.MaxValue */
   def fromDoor(doors: Vector[mir.core.Cell], c: mir.core.Cell): Int = doors.map(_.chebyshev(c)).minOption.getOrElse(Int.MaxValue)

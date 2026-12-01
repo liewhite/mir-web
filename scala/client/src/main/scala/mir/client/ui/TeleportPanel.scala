@@ -2,10 +2,12 @@ package mir.client.ui
 
 import mir.core.TeleportRef
 import mir.protocol.GameCmd
+import mir.tuning.Tuning
 
 /**
  * 传送窗口（用户 #1139：任意地方直接传到城中心、打怪地图入口）。原版没有，画成同色调的面板。
- * 两层：先选分组（城市、骷髅洞、沃玛、祖玛寺庙……），再选地图；点了就发 Teleport，窗口关掉。目的地来自 game.json teleports。
+ * 两层：先选分组（城市、骷髅洞、沃玛、祖玛寺庙……），再选地图；点了就发 Teleport，窗口关掉。
+ * 目的地来自现在生效的传送菜单表 teleports.tsv（#1532）：服务端换表后页面收到新表，下一次画就是新菜单。
  */
 final class TeleportPanel(ui: ClassicUi) extends ToggleWindow:
   import TeleportPanel.*
@@ -22,15 +24,17 @@ final class TeleportPanel(ui: ClassicUi) extends ToggleWindow:
   private final case class Entry(label: String, active: Boolean, onClick: () => Unit)
 
   def draw(m: Me): Unit =
-    val all     = ui.catalog.data.teleports.zipWithIndex
+    val menu    = Tuning.current.teleports
     val here    = m.view.map
+    // 换表后正在看的分组没了，回到选地区那一页
+    if group.exists(gr => !menu.groups.contains(gr)) then group = None
     val entries = group match
       case None =>
-        val activeGroups = all.collect { case (t, _) if here.contains(t.map) => t.group }.toSet
-        all.map(_._1.group).distinct.map(name => Entry(name, activeGroups(name), () => group = Some(name)))
+        val activeGroups = menu.rows.collect { case t if here.contains(t.map) => t.group }.toSet
+        menu.groups.map(name => Entry(name, activeGroups(name), () => group = Some(name)))
       case Some(gr) =>
-        all.collect { case (t, i) if t.group == gr =>
-          Entry(t.name, here.contains(t.map), () => go(i, if t.group == "城市" then t.name else s"${t.group} · ${t.name}"))
+        menu.rows.collect { case t if t.group == gr =>
+          Entry(t.name, here.contains(t.map), () => go(t.ref, if t.group == "城市" then t.name else s"${t.group} · ${t.name}"))
         }
     def width(cols: Int) = Pad * 2 + cols * BtnW + (cols - 1) * Gap
     val want = ui.ctlScale
@@ -61,8 +65,8 @@ final class TeleportPanel(ui: ClassicUi) extends ToggleWindow:
     }
     buttons.foreach((r, _, onClick, _) => ui.button(Button(toUi(r), onClick)))
 
-  private def go(i: Int, label: String): Unit =
-    ui.send(GameCmd.Teleport(TeleportRef(i)))
+  private def go(dest: TeleportRef, label: String): Unit =
+    ui.send(GameCmd.Teleport(dest))
     ui.message(s"传送到 $label")
     close()
 

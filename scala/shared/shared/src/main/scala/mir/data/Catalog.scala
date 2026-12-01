@@ -11,7 +11,6 @@ final class Catalog(val data: GameData):
   val skillsByName: Map[String, SkillDef]       = data.skills.map(s => s.name -> s).toMap
   val mapsById: Map[MapId, MapDef]              = data.maps.map(m => m.id -> m).toMap
   private val merchantsVec: Vector[MerchantDef] = data.merchants.toVector
-  private val teleportsVec: Vector[TeleportDef] = data.teleports.toVector
   val routesByMap: Map[MapId, List[RouteDef]]   = data.routes.groupBy(_.from)
   val guardsByMap: Map[MapId, List[GuardDef]]   = data.guards.groupBy(_.map)
   val merchantsByMap: Map[MapId, List[MerchantDef]] = data.merchants.groupBy(_.map)
@@ -23,7 +22,6 @@ final class Catalog(val data: GameData):
   def skill(id: SkillId): Option[SkillDef]           = skillsById.get(id)
   def map(id: MapId): Option[MapDef]                 = mapsById.get(id)
   def merchant(r: MerchantRef): Option[MerchantDef] = merchantsVec.lift(r.index)
-  def teleport(r: TeleportRef): Option[TeleportDef] = teleportsVec.lift(r.index)
 
   /** 怪物的动作表；没有动作表名或表里没有时为 None。 */
   def actions(m: MonsterDef): Option[MonsterActionTable] = m.act.flatMap(data.monsterActions.get)

@@ -247,8 +247,8 @@ object ServerSpec extends ZIOSpecDefault:
         val (aId3, again) = a3.await("新连接进图") { case ServerMsg.EnterMap(you, _, c, _, _) => (you, c) }
         Thread.sleep(300)
 
-        // 换图：用传送菜单去盟重（teleports[1]），小波看到他消失；断线重连还在盟重
-        a3.send(GameCmd.Teleport(TeleportRef(1)))
+        // 换图：用传送菜单去盟重（teleports.tsv 「城市 · 盟重省」），小波看到他消失；断线重连还在盟重
+        a3.send(GameCmd.Teleport(TeleportRef("城市", "盟重省")))
         val moved = a3.await("进盟重") { case ServerMsg.EnterMap(_, m, _, _, _) if m != MapId("0") => m }
         b.await("阿狸传走消失") { case ServerMsg.Disappear(`aId3`) => () }
         a3.drop()
@@ -258,7 +258,7 @@ object ServerSpec extends ZIOSpecDefault:
         a4.send(SessionCmd.EnterGame(aChar))
         val stillThere = a4.await("重连还在盟重") { case ServerMsg.EnterMap(_, m, _, _, _) => m }
         // 一个人在图上时传走（图上没人了也要把换图的人交出去）
-        a4.send(GameCmd.Teleport(TeleportRef(0)))
+        a4.send(GameCmd.Teleport(TeleportRef("城市", "比奇省")))
         val home = a4.await("独自传回比奇") { case ServerMsg.EnterMap(_, m, _, _, _) if m == MapId("0") => m }
 
         (dupName, dupCase, tooMany, delOnline, aSeesB, bSeesA, dest, walked, hit, back, kicked, again, a2.closed, moved, stillThere, home)
@@ -289,7 +289,7 @@ object ServerSpec extends ZIOSpecDefault:
         d.send(SocialCmd.AllowGroup(true))
         d.await("打开允许组队") { case ServerMsg.Group(g) if g.allowGroup => () }
         // 阿甲去盟重，隔着地图建组
-        c.send(GameCmd.Teleport(TeleportRef(1)))
+        c.send(GameCmd.Teleport(TeleportRef("城市", "盟重省")))
         c.await("进盟重") { case ServerMsg.EnterMap(_, m, _, _, _) if m != MapId("0") => () }
         c.send(SocialCmd.CreateGroup("阿乙"))
         val cg = c.await("阿甲的小组") { case ServerMsg.Group(g) if g.members.nonEmpty => g.members }

@@ -33,7 +33,7 @@ object ShengyuSpec extends ZIOSpecDefault:
         catalog.map(Sy).exists(m => m.asset == "R001" && m.title == "圣域" && m.flags.contains(MapFlag.NoRecall)),
         in == Set((371, 377), (371, 376)),
         out == List((55, 94, "H010")),
-        !d.teleports.exists(_.map == Sy),
+        !mir.tuning.Tables.builtin.teleports.rows.exists(_.map == Sy),
         spawns.size == 33, spawns.map(_.count).sum == 213,
         spawns.forall(_.monster.value.startsWith("圣域"))
       )

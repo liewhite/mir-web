@@ -26,7 +26,8 @@ final case class Tables(
     trials: TrialTable,
     prices: ItemPriceTable,
     drops: DropTable,
-    spawns: SpawnTable
+    spawns: SpawnTable,
+    teleports: TeleportTable
 ):
   /** 这只怪所在档位的规则 */
   def tierOf(m: mir.core.MonsterName): TierRule = tiers(ranks(m))
@@ -34,7 +35,7 @@ final case class Tables(
 object Tables:
   /** 一份表必须正好是这些文件 */
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, MonsterRanks.File, TierTable.File, PetTable.File, ShieldTable.File,
-    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, TrialTable.File, ItemPriceTable.File, DropTable.File, SpawnTable.File)
+    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, TrialTable.File, ItemPriceTable.File, DropTable.File, SpawnTable.File, TeleportTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -56,31 +57,18 @@ object Tables:
     val prices  = table(ItemPriceTable.File, ItemPriceTable.decode)
     val drops   = table(DropTable.File, DropTable.decode)
     val spawns  = table(SpawnTable.File, SpawnTable.decode)
-    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots, trials, prices, drops, spawns).flatMap(_.left.getOrElse(Nil))
+    val tele    = table(TeleportTable.File, TeleportTable.decode)
+    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots, trials, prices, drops, spawns, tele).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
-      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; x <- trials; c <- prices; d <- drops; sp <- spawns
-      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b, x, c, d, sp)
+      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; x <- trials; c <- prices; d <- drops; sp <- spawns; tp <- tele
+      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b, x, c, d, sp, tp)
 
-  /** 和游戏数据对一遍（表里写的技能名、怪名、装备名、地图在 game.json 里有），爆率表和刷怪表互相对得上；空表示没问题。 */
+  /** 和游戏数据对一遍（表里写的技能名、怪名、装备名、地图在 game.json 里有），爆率表、传送菜单和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
     SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
       ItemPriceTable.check(t.prices, catalog) ++ SpawnTable.check(t.spawns, catalog) ++ DropTable.check(t.drops, t.spawns, catalog) ++
-      teleportBosses(t, catalog)
-
-  /**
-   * 传送菜单不传 boss 层（用户 11-25 #1315）：菜单是生成游戏数据时按当时的 boss 名单和刷怪点（内置表）挑的，热换表改不了它。
-   * 所以 boss 不许刷在传送菜单的野外图上（改档位名单把刷在那里的怪改成 boss、或往那里加 boss 刷怪点都算），否则要重新生成游戏数据、发版。
-   * 生成时就刷着 boss 的图本来不在菜单里；BOSS_OK 那几张（tools/build_data.py，幻境二～五层随机位置的 boss）和城是例外，所以只拦比内置表新的。
-   */
-  private def teleportBosses(t: Tables, catalog: Catalog): List[String] =
-    val menuMaps = catalog.data.teleports.filter(_.group != "城市").map(_.map).toSet
-    val boss     = mir.model.MonsterRank.Boss
-    val old      = builtin.spawns.rows.collect { case s if builtin.ranks(s.monster) == boss => (s.map, s.monster) }.toSet
-    t.spawns.rows.collect {
-      case s if menuMaps(s.map) && t.ranks(s.monster) == boss && !old((s.map, s.monster)) =>
-        s"新加的 boss「${s.monster.value}」刷在传送菜单能到的图 ${s.map.value}（${MonsterRanks.File} / ${SpawnTable.File}），热换表改不了传送菜单，要重新生成游戏数据并发版"
-    }.distinct.sorted.toList
+      TeleportTable.check(t.teleports, t.spawns, t.ranks, catalog)
 
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =

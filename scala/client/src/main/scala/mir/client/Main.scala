@@ -288,7 +288,7 @@ object DebugHandle:
       tap = (id: Int) => ctl.tapActor(ActorId(id)),
       attack = () => ctl.attack(),
       goTo = (x: Int, y: Int) => ctl.goTo(Cell(x, y)),
-      teleport = (i: Int) => client.send(mir.protocol.GameCmd.Teleport(TeleportRef(i))),
+      teleport = (i: Int) => mir.tuning.Tuning.current.teleports.rows.lift(i).foreach(t => client.send(mir.protocol.GameCmd.Teleport(t.ref))),
       cast = (skill: Int) => ctl.castSkill(SkillId(skill)),
       newChar = (name: String, job: Int) =>
         client.send(mir.protocol.SessionCmd.CreateChar(name, mir.model.Job.fromOrdinal(job), mir.model.Sex.Male)),

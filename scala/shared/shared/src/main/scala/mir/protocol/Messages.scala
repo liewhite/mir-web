@@ -169,7 +169,7 @@ enum GameCmd:
   case PickUpOnly(items: Set[GroundId])
   /** 死后复活回城 */
   case Revive
-  /** 用传送菜单传送：dest 是 game.json teleports 里的下标 */
+  /** 用传送菜单传送：dest 是传送菜单表 teleports.tsv 里的「分组 + 名字」（#1532） */
   case Teleport(dest: TeleportRef)
 
   // ---- 物品 ----
