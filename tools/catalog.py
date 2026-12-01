@@ -1,13 +1,15 @@
 """游戏数据的来源：1.76 数据表（ref/Mir176 catalog.json，不进仓库）+ 仓库里的补充表（tools/data/*.json）。
 
 补充表是 1.76 数据表之外加的内容（如 1.80 魔龙系列，#1313），格式和 catalog.json 一样，按键合并：
-- 列表（maps、routes、spawns、merchants、guards、minimaps、monsters、items）接在后面；
+- 列表（maps、routes、merchants、guards、minimaps、monsters、items）接在后面；
 - 字典（drops、monster_display_names）按键补上；
 - drops_append（怪名 → 爆率行）接在已有怪的爆率表后面（全部补充表合并完再接，怪没有爆率表就报错）。
 地图条目的 asset 是地图文件名（不带 .map），在 MAP_DIRS 里按顺序找，可以指向 1.76 已有的地图文件
 （内容相同的地图共用素材）；没写 sha256 的按文件现算。同名的地图编号、怪物名、物品名重复就报错。
 怪物条目可以写 StatsFrom（另一只怪的名字）：只写名字和外观（Race、RaceImg、Appr），其余数值照那只怪抄，
 免得同一份数值抄两处（白虎照大神兽，#1336）。
+刷怪点（spawns）不从数据表和补充表来：#1528 起唯一来源是数值表 tables/spawns.tsv（游戏服直接读它），
+load_catalog 把它读进 cat["spawns"]（同数据表的写法：map、x、y、monster、radius、count、minutes），给传送菜单、地区、怪物图库这些按刷怪点算的地方用。
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "ref/Mir176/content/catalog.json"
+SPAWNS = ROOT / "tables/spawns.tsv"
 EXTRA_DIR = Path(__file__).resolve().parent / "data"
 # 地图文件：1.76 客户端素材，1.80 官方客户端镜像 qigedashen/mir2-1.80-mirror 的 Map（只放本机，不进仓库）
 MAP_DIRS = [ROOT / "raw/m176/Map", ROOT / "raw/c180/Map"]
@@ -33,10 +36,29 @@ def map_file(asset: str) -> Path | None:
     return None
 
 
+def load_spawns() -> list[dict]:
+    """数值表 tables/spawns.tsv 的刷怪点（格式见表头；# 开头的行和空行跳过，第一行是列名）。"""
+    rows: list[dict] = []
+    header: list[str] | None = None
+    for line in SPAWNS.read_text(encoding="utf-8").split("\n"):
+        if not line.strip() or line.strip().startswith("#"):
+            continue
+        cells = [c.strip() for c in line.split("\t")]
+        if header is None:
+            header = cells
+            continue
+        r = dict(zip(header, cells))
+        rows.append({"map": r["地图"], "x": int(r["X"]), "y": int(r["Y"]), "monster": r["怪名"],
+                     "radius": int(r["范围"]), "count": int(r["数量"]), "minutes": int(r["刷新分钟"])})
+    return rows
+
+
 def _merge(cat: dict, extra: dict, source: str, append: list[tuple[str, dict]]) -> None:
     for key, val in extra.items():
         if key.startswith("_"):
             continue  # 说明
+        if key == "spawns":
+            raise SystemExit(f"{source}: 刷怪点写在 tables/spawns.tsv（#1528），补充表里不再写 spawns")
         if key == "drops_append":
             append.append((source, val))
             continue
@@ -87,6 +109,7 @@ def load_catalog() -> dict:
                 raise SystemExit(f"{source}: drops_append 的 {monster} 没有爆率表")
             cat["drops"][monster].extend(rows)
     _fill_stats_from(cat["monsters"])
+    cat["spawns"] = load_spawns()
     for m in cat["maps"]:
         if "sha256" not in m and (p := map_file(m["asset"])) is not None:
             m["sha256"] = hashlib.sha256(p.read_bytes()).hexdigest()

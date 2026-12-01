@@ -7,7 +7,7 @@
   和幻境一样不能回城、不进传送菜单。
 - 怪：原版圣域掉落表（17173 2005-04-09「勋章暴率的一些看法」）里的「圣域××」，外观和打法照搬 1.76 同名
   或相近的怪（BASE），按原版表分 4 档，数值按档统一（TIERS）；四档算 boss（数值表 tables/monster-ranks.tsv）。原版的冥狼、神鹰
-  1.76 没有像样的外观，不做。全部刷整张图随机位置。
+  1.76 没有像样的外观，不做。全部刷整张图随机位置（#1528 起刷怪点写在 tables/spawns.tsv，这里不再生成）。
 - 勋章：荣誉勋章 11~45 号（GeeM2 StdItems：StdMode 30、图标 393、要 28 级），十位是档次、个位是属性
   （1 防御、2 魔防、3 攻击、4 魔法、5 道术）；数值是原版的两倍（MEDAL_SPAN）。戴在原版状态窗的照明物格
   （本服叫「勋章」格，EquipSlot.Medal）。
@@ -32,12 +32,12 @@ ROUTES = [
     (MAP_ID, 55, 94, "H010", 370, 376),
 ]
 
-# 档次 -> (等级, 血, 攻击下限, 上限, 防御=魔防, 经验, 每种只数, 刷新分钟, 原版勋章爆率 1/N)
+# 档次 -> (等级, 血, 攻击下限, 上限, 防御=魔防, 经验, 原版勋章爆率 1/N)；每档刷几只、几分钟刷 #1528 起写在 tables/spawns.tsv
 TIERS = {
-    4: (62, 12000, 200, 300, 30, 12000, 1, 60, 500),
-    3: (58, 4000, 100, 160, 25, 4000, 3, 30, 300),
-    2: (55, 2000, 70, 120, 20, 2000, 6, 10, 200),
-    1: (52, 1000, 50, 90, 15, 1200, 12, 10, 100),
+    4: (62, 12000, 200, 300, 30, 12000, 500),
+    3: (58, 4000, 100, 160, 25, 4000, 300),
+    2: (55, 2000, 70, 120, 20, 2000, 200),
+    1: (52, 1000, 50, 90, 15, 1200, 100),
 }
 # 圣域怪 -> (借谁的外观和打法, 档次, 掉几号勋章)；顺序同原版表
 BASE = {
@@ -124,12 +124,6 @@ def main() -> None:
             raise SystemExit(f"门不对：{a} {x},{y} -> {b} {tx},{ty}")
         routes.append({"from": a, "x": x, "y": y, "to": b, "tx": tx, "ty": ty})
 
-    spawns = []
-    for name, (_, tier, _) in BASE.items():
-        *_, count, minutes, _ = TIERS[tier]
-        spawns.append({"map": MAP_ID, "x": w // 2, "y": h // 2, "monster": name,
-                       "radius": max(w, h) // 2, "count": count, "minutes": minutes})
-
     drops = {}
     for name, (_, tier, medal) in BASE.items():
         drops[name] = [row(n, item, amount) for n, item, amount in CONSUMABLES[tier]] + [row(TIERS[tier][-1], medal_name(medal))]
@@ -138,12 +132,12 @@ def main() -> None:
     out = {
         "_说明": "圣域（#1332），由 tools/import_shengyu.py 生成，格式同 ref/Mir176 catalog.json，见 tools/catalog.py",
         "maps": [{"id": MAP_ID, "asset": ASSET, "title": TITLE, "flags": FLAGS, "width": w, "height": h}],
-        "routes": routes, "spawns": spawns, "minimaps": minimap,
+        "routes": routes, "minimaps": minimap,
         "monsters": monsters(cat), "items": medals(), "drops": drops,
     }
     EXTRA_DIR.mkdir(exist_ok=True)
     (EXTRA_DIR / "shengyu.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
-    print(f"怪 {len(BASE)} 种 {sum(s['count'] for s in spawns)} 只、勋章 {len(out['items'])} 种、门 {len(routes)}")
+    print(f"怪 {len(BASE)} 种、勋章 {len(out['items'])} 种、门 {len(routes)}")
 
 
 if __name__ == "__main__":

@@ -11,10 +11,11 @@ import zio.json.*
  */
 
 /**
- * 刷怪点：停服时 game.json 里的下标 + 刷哪种怪、在哪。开服时不直接认下标（别的图加了刷怪点会整体挪动，#1339），
- * 按 Spawner.matchSlots 认；本图把这个刷怪点删了或改了怪、位置就认不出，按新开图处理。
+ * 认一个刷怪点：本图刷哪种怪、中心在哪、同种同中心的第几个（从 0 起，按刷怪表 spawns.tsv 的先后，#1528）。
+ * 怪记着自己是哪个刷怪点刷的（Monster.spawn），换表、停服快照都按它认；本图把这个刷怪点删了或改了怪、中心就认不出。
+ * 12-01 #1528 之前快照里存的是刷怪点在 game.json 里的全表下标（JSON 字段 index），开服时按 Spawner.matchSlots 把下标的先后换成第几个。
  */
-final case class SpawnKey(index: Int, monster: MonsterName, at: Cell)
+final case class SpawnKey(@jsonAliases("index") nth: Int, monster: MonsterName, at: Cell)
 
 /** 刷怪点刷出来、还活着的一只野怪：哪种、位置、朝向、血。身上的毒等状态、归属（6 秒就过期）不留。 */
 final case class FrozenMonster(spawn: SpawnKey, cell: Cell, dir: Dir, hp: Int)

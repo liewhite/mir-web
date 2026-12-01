@@ -18,7 +18,7 @@ object ReachableSpec extends ZIOSpecDefault:
 
   /** 有 boss 刷怪点的一张图 */
   private lazy val bossMap: MapDef =
-    catalog.data.spawns.find(s => Rates.rankOf(s.monster) == MonsterRank.Boss && catalog.monster(s.monster).isDefined)
+    mir.tuning.Tables.builtin.spawns.rows.find(s => Rates.rankOf(s.monster) == MonsterRank.Boss && catalog.monster(s.monster).isDefined)
       .flatMap(s => catalog.map(s.map)).getOrElse(throw new AssertionError("数据表里没有 boss 刷怪点"))
 
   /** x = wallX 一整列是墙，左边是跟主区域不通的小块。 */

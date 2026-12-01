@@ -9,7 +9,7 @@ import mir.model.{Job, MonsterRank}
  * 原版数值在 game.json 里不动，只在这里换算。
  * 全局倍数（经验、熟练度、诱惑、每只最多掉几件、掉落保护、骷髅赶路）#1452 起在数值表 tables/rates.tsv，
  * 爆率 #1520 起不再换算：每只怪每张图每样东西的实际掉率直接写在 tables/drops.tsv（用户 12-01 定）。
- * 怪的档位（boss/精英名单）在 tables/monster-ranks.tsv、各档的刷新封顶/走路加快在 tables/monster-tiers.tsv
+ * 怪的档位（boss/精英名单）在 tables/monster-ranks.tsv、各档的走路加快在 tables/monster-tiers.tsv，刷怪点和刷新间隔在 tables/spawns.tsv
  * （数值和谁哪天定的都写在表里），这里只是按名字取现在生效的那份（mir.tuning.Tuning）。本服改过的数都在 tables/，这里剩下的是照原版的数和机制。
  */
 object Rates:
@@ -20,7 +20,7 @@ object Rates:
   def rankOf(m: MonsterName): MonsterRank = mir.tuning.Tuning.current.ranks(m)
   /** 现在算 boss 的怪（表 monster-ranks.tsv 里档位写 boss 的） */
   def bosses: Set[MonsterName] = mir.tuning.Tuning.current.ranks.named(MonsterRank.Boss)
-  // 刷新间隔封顶见 Respawn（按档位查表 monster-tiers.tsv）；爆率不在这里换算，每只怪每张图的实际掉率直接写在表 drops.tsv（#1520）
+  // 刷新间隔不在这里换算，每个刷怪点的实际间隔写在表 spawns.tsv（#1528）；爆率同样直接写在表 drops.tsv（#1520）
 
   /** 怪平时的走路间隔（毫秒）：数据表的 WALK_SPD，再按档位封顶（表 monster-tiers.tsv，boss 加快 #1333） */
   def walkMs(m: MonsterName, tableMs: Int): Int = mir.tuning.Tuning.current.tierOf(m).walkMs(tableMs)

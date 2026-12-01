@@ -77,38 +77,8 @@ ROUTE_LOOKS = {
     # 石墓七层去桃源之门：原版要尸王钻出留下的坑才能进（NEEDHOLE），地上没画，补画坑、门常开（#1352）
     ("D717", 80, 28): "zombie-pit",
 }
-# 刷怪点照本服改的地方：(图, 怪, 原 x, 原 y) -> (x, y, 半径)；只数、刷新时间不变
-SPAWN_FIXES = {
-    # 丛林迷宫鹰卫：原表中心 (175,250) 半径 175 = 全图随机，夹在 200 只蜘蛛里很难找；
-    # 用户 11-28 #1403 定固定位置刷；11-28 02:43 在 #1406 改定刷在地图正中心。正中心 (175,250) 是障碍，
-    # 取往上 4 格的 (175,246)：周围 5×5 格都能走，从白日门落点 (322,475) 走得到（约 300 步）
-    ("12", "鹰卫", 175, 250): (175, 246, 2),
-}
-# 刷新时间（分钟）照本服改的怪：(图, 怪) -> 分钟，这张图里这种怪的刷怪点全改；boss 和精英怪另有 scala 的 Respawn 表封顶（#1471）
-SPAWN_MINUTES = {
-    # 鹰卫（丛林迷宫）、虎卫（虎卫堂）：数据表 60 分钟，用户 11-30 定改 15 分钟（#1451）
-    ("12", "鹰卫"): 15,
-    ("1002", "虎卫"): 15,
-}
-
-
-def fixed_spawns(cat: dict) -> list[dict]:
-    """数据表的刷怪点，套上 SPAWN_FIXES 和 SPAWN_MINUTES；每条都得对上数据表里的刷怪点，对不上（数据表变了）就报错。"""
-    def key(s: dict) -> tuple:
-        return (s["map"], s["monster"], s["x"], s["y"])
-    out = []
-    for s in cat["spawns"]:
-        if (fix := SPAWN_FIXES.get(key(s))) is not None:
-            x, y, radius = fix
-            s = s | {"x": x, "y": y, "radius": radius}
-        if (minutes := SPAWN_MINUTES.get((s["map"], s["monster"]))) is not None:
-            s = s | {"minutes": minutes}
-        out.append(s)
-    if missing := set(SPAWN_FIXES) - {key(s) for s in cat["spawns"]}:
-        raise SystemExit(f"SPAWN_FIXES 对不上数据表的刷怪点：{sorted(missing)}")
-    if missing := set(SPAWN_MINUTES) - {(s["map"], s["monster"]) for s in cat["spawns"]}:
-        raise SystemExit(f"SPAWN_MINUTES 对不上数据表的刷怪点：{sorted(missing)}")
-    return out
+# 刷怪点不在 game.json：#1528 起游戏服直接读数值表 tables/spawns.tsv（本服挪过的、改过刷新的行在表的备注列），
+# 这里的 cat["spawns"] 也是 catalog.load_catalog 从那张表读的，传送菜单、地区按它算。
 
 
 def fixed_routes(cat: dict) -> list[dict]:
@@ -285,7 +255,6 @@ def main() -> None:
         "maps": [{"id": i, "asset": a, "title": map_meta[i]["title"], "flags": map_meta[i]["flags"],
                   "width": map_meta[i]["width"], "height": map_meta[i]["height"]} for i, a in maps.items()],
         "routes": [r for r in fixed_routes(cat) if r["from"] in maps and r["to"] in maps],
-        "spawns": [s for s in fixed_spawns(cat) if in_maps(s)],
         "guards": [g for g in cat["guards"] if in_maps(g)],
         "merchants": [m for m in cat["merchants"] if in_maps(m)],
         "minimaps": {m["map"]: m["image"] for m in cat["minimaps"] if m["map"] in maps},

@@ -10,13 +10,16 @@ object GameDataSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(s"game.json 解码失败：$e"), identity)
 
+  /** 刷怪点在数值表 spawns.tsv（#1528），不在 game.json */
+  private def spawns = mir.tuning.Tables.builtin.spawns.rows
+
   def spec = suite("游戏数据 game.json")(
     test("完整解码，条数对得上") {
       val d = catalog.data
       assertTrue(
         d.maps.size == 265 + 16 + 10 + 1 + 20, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）
         d.routes.size == 1301 + 173 + 19 + 3,
-        d.spawns.size == 2378 + 100 + 227 + 33, // 魔龙 100（高级怪只留血域和龙源血路的，#1245）；幻境含十层两只魔龙教主（#1329）、6 种魔龙怪（#1330）、暗之赤月恶魔（#1331）；圣域 33 种怪
+        spawns.size == 2378 + 100 + 227 + 33, // 魔龙 100（高级怪只留血域和龙源血路的，#1245）；幻境含十层两只魔龙教主（#1329）、6 种魔龙怪（#1330）、暗之赤月恶魔（#1331）；圣域 33 种怪
         d.guards.size == 49,
         d.merchants.size == 69 + 8 + 1, // + 试炼使者（#1515）
         d.minimaps.size == 117 + 14 + 9 + 1,
@@ -41,7 +44,7 @@ object GameDataSpec extends ZIOSpecDefault:
     },
     test("引用都能查到：刷怪、守卫的怪物，商品，传送和通道的地图，怪物动作表") {
       val d            = catalog.data
-      val badSpawns    = d.spawns.filter(s => catalog.monster(s.monster).isEmpty || catalog.map(s.map).isEmpty)
+      val badSpawns    = spawns.filter(s => catalog.monster(s.monster).isEmpty || catalog.map(s.map).isEmpty)
       val badGuards    = d.guards.filter(g => catalog.monster(g.monster).isEmpty)
       val badGoods     = d.merchants.flatMap(_.goods).filter(g => catalog.item(g.name).isEmpty)
       val badTeleports = d.teleports.filter(t => catalog.map(t.map).isEmpty)
@@ -95,7 +98,7 @@ object GameDataSpec extends ZIOSpecDefault:
     },
     test("传送菜单不到 boss 层和迷宫，祖玛、牛魔到五层，赤月到抉择之地；祖玛阁的门照原版（#1315）") {
       val d         = catalog.data
-      val bossMaps  = d.spawns.filter(s => mir.rules.Rates.bosses(s.monster)).map(_.map).toSet
+      val bossMaps  = spawns.filter(s => mir.rules.Rates.bosses(s.monster)).map(_.map).toSet
       val wild      = d.teleports.filter(_.group != "城市")
       val listed    = wild.map(_.map.value).toSet
       // 未知暗殿、幻境一层没有路进去，只能传，留着；幻境二到五层的 boss 是本服随机加的，用户定传到五层
@@ -120,9 +123,9 @@ object GameDataSpec extends ZIOSpecDefault:
         val next = seen ++ seen.flatMap(edges.getOrElse(_, Nil))
         if next == seen then seen else reach(next)
       val fromCity = reach(Set(MapId("6"))).map(_.value)
-      val boss     = d.spawns.filter(_.monster == MonsterName("魔龙教主")).map(_.map.value)
+      val boss     = spawns.filter(_.monster == MonsterName("魔龙教主")).map(_.map.value)
       val high     = Set("魔龙巨蛾", "魔龙力士", "魔龙战将").map(MonsterName(_))
-      val highMaps = d.spawns.filter(s => high(s.monster)).map(_.map.value).toSet
+      val highMaps = spawns.filter(s => high(s.monster)).map(_.map.value).toSet
       assertTrue(
         menu.toSet == (Set("6", "61", "62", "611", "621", "612", "613", "622", "63", "632", "631", "64").map(("魔龙", _)) + (("城市", "6"))),
         fromCity == molong,
@@ -175,7 +178,7 @@ object GameDataSpec extends ZIOSpecDefault:
         if next == seen then seen else reach(next)
       val fromFirst = reach(Set(MapId("H001"))).map(_.value)
       val menu      = d.teleports.filter(_.map.value.startsWith("H0")).map(t => (t.group, t.map.value))
-      val bossLayer = layers.filter(h => d.spawns.exists(s => s.map.value == h && mir.rules.Rates.bosses(s.monster)))
+      val bossLayer = layers.filter(h => spawns.exists(s => s.map.value == h && mir.rules.Rates.bosses(s.monster)))
       assertTrue(
         layers.forall(h => catalog.map(MapId(h)).exists(m => m.asset != h)),
         layers.toSet.subsetOf(fromFirst),

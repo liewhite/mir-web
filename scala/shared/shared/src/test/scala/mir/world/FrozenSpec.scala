@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{PetBody, Rates, Respawn, Rng, Summoning, Ward}
+import mir.rules.{PetBody, Rates, Rng, Summoning, Ward}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.world.FrozenCodecs.given
@@ -17,16 +17,20 @@ object FrozenSpec extends ZIOSpecDefault:
 
   /** 有 boss 刷怪点的一张图 */
   private lazy val bossMap: MapDef =
-    catalog.data.spawns.find(s => Rates.rankOf(s.monster) == MonsterRank.Boss && catalog.monster(s.monster).isDefined)
+    mir.tuning.Tables.builtin.spawns.rows.find(s => Rates.rankOf(s.monster) == MonsterRank.Boss && catalog.monster(s.monster).isDefined)
       .flatMap(s => catalog.map(s.map)).getOrElse(throw new AssertionError("数据表里没有 boss 刷怪点"))
 
   private def world(start: Millis, seed: Long): World =
     World(catalog, bossMap, Terrain.open(bossMap.width, bossMap.height), Rng.seeded(seed), UidSource.counter(1_000_000), start)
 
+  /** bossMap 上第一个刷得出怪的刷怪点 */
+  private def firstSpot: (SpawnKey, mir.tuning.SpawnDef) =
+    Spawner.keyed(mir.tuning.Tables.builtin.spawns.on(bossMap.id)).find((_, s) => catalog.monster(s.monster).isDefined).get
+
   private def run(w: World, ms: Int): Unit = (0 until ms by 50).foreach { _ => w.tick(w.now + 50); w.flush(): Unit }
 
   /** 各刷怪点活着的野怪数 */
-  private def census(w: World): Map[Int, Int] =
+  private def census(w: World): Map[SpawnKey, Int] =
     w.monsters.filter(m => !m.dead && m.master.isEmpty).flatMap(_.spawn).groupBy(identity).view.mapValues(_.size).toMap
 
   def spec = suite("停服快照")(
@@ -67,7 +71,7 @@ object FrozenSpec extends ZIOSpecDefault:
         census(w2) == before
       )
     },
-    test("别的图加了刷怪点、本图下标整体挪动（#1339）：活着的怪、死了的 boss 的刷新时刻照样接上") {
+    test("#1528 之前的快照（存的是 game.json 全表下标，字段名 index）：按先后换成第几个，活着的怪、死了的 boss 的刷新时刻照样接上") {
       val w1 = world(Millis(0), 1)
       val d  = CharacterData.newbie(catalog, "甲", Job.Warrior, Sex.Male, UidSource.counter(5_000))
       val pid = w1.join(d.copy(place = Place(w1.mapId, Cell(bossMap.width / 2, bossMap.height / 2))))
@@ -78,13 +82,15 @@ object FrozenSpec extends ZIOSpecDefault:
       w1.leave(pid): Unit
       val before = census(w1)
       val refill = boss.spawn.flatMap(w1.spawner.nextRefill)
-      // 停服时表里本图前面还少 7 个别的图的刷怪点：快照里的下标都比现在小 7
-      def shift(k: SpawnKey) = k.copy(index = k.index - 7)
-      val f  = w1.freeze()
-      val old = f.copy(monsters = f.monsters.map(m => m.copy(spawn = shift(m.spawn))), refills = f.refills.map(r => r.copy(spawn = shift(r.spawn))))
+      // 旧快照：同种同位置的刷怪点存的是全表下标（先后不变、数不连续），JSON 字段名是 index
+      def global(k: SpawnKey) = k.copy(nth = k.nth * 3 + 500)
+      val f   = w1.freeze()
+      val old = f.copy(monsters = f.monsters.map(m => m.copy(spawn = global(m.spawn))), refills = f.refills.map(r => r.copy(spawn = global(r.spawn))))
+      val oldJson = old.toJson.replace("\"nth\":", "\"index\":")
       val w2 = world(w1.now + 5_000, 2)
-      w2.thaw(old): Unit
+      oldJson.fromJson[FrozenMap].map(w2.thaw): Unit
       assertTrue(
+        !oldJson.contains("\"nth\""),
         refill.exists(_ > w2.now),
         boss.spawn.flatMap(w2.spawner.nextRefill) == refill,
         census(w2) == before
@@ -97,7 +103,7 @@ object FrozenSpec extends ZIOSpecDefault:
       val n  = MonsterName("乙怪")
       val frozen  = List(SpawnKey(10, m, a), SpawnKey(11, m, a), SpawnKey(12, n, b), SpawnKey(13, n, a))
       val present = List(SpawnKey(20, m, a), SpawnKey(21, m, a), SpawnKey(22, n, b))
-      assertTrue(Spawner.matchSlots(frozen, present) == Map(10 -> 20, 11 -> 21, 12 -> 22))
+      assertTrue(Spawner.matchSlots(frozen, present) == Map(frozen(0) -> present(0), frozen(1) -> present(1), frozen(2) -> present(2)))
     },
     test("认不出的刷怪点（数据表改过）的怪丢掉、计时不改；数据表里没有的物品丢掉") {
       val w  = world(Millis(0), 1)
@@ -107,23 +113,22 @@ object FrozenSpec extends ZIOSpecDefault:
         List(FrozenGround(Cell(3, 3), Loot.Item(ItemInstance(ItemUid(9), ItemName("没有这件"), 1, 1)), Millis(0), None)),
         List(FrozenRefill(bogus, Millis(999_999)))
       )
-      assertTrue(w.thaw(f) == (0, 0), w.spawner.nextRefill(0).forall(_ != Millis(999_999)))
+      assertTrue(w.thaw(f) == (0, 0), w.spawner.nextRefill(bogus).isEmpty)
     },
     test("数据表把刷怪点只数改少了：只放回新的只数") {
       val w = world(Millis(0), 1)
-      val (s, i) = catalog.data.spawns.zipWithIndex.find((s, _) => s.map == bossMap.id && catalog.monster(s.monster).isDefined).get
-      val key = SpawnKey(i, s.monster, s.at)
+      val (key, s) = firstSpot
       val extra = (0 until s.count + 3).toList.map(n => FrozenMonster(key, Cell(2 + n % 50, 2 + n / 50), Dir.Down, 1))
       assertTrue(w.thaw(FrozenMap(extra, Nil, Nil)) == (s.count, 0))
     },
     test("数据表把刷新间隔改短了（#1437）：快照里更晚的补怪时刻提前到「现在 + 新间隔」，更早的照旧") {
-      val (s, i) = catalog.data.spawns.zipWithIndex.find((s, _) => s.map == bossMap.id && catalog.monster(s.monster).isDefined).get
-      val interval = Respawn.minutes(s.monster, s.minutes) * 60_000L
+      val (key, s) = firstSpot
+      val interval = s.minutes * 60_000L
       /** 快照里这个刷怪点的补怪时刻是 at，接上后的补怪时刻 */
       def thawed(at: Millis): Option[Millis] =
         val w = world(Millis(1_000), 1)
-        w.thaw(FrozenMap(Nil, Nil, List(FrozenRefill(SpawnKey(i, s.monster, s.at), at)))): Unit
-        w.spawner.nextRefill(i)
+        w.thaw(FrozenMap(Nil, Nil, List(FrozenRefill(key, at)))): Unit
+        w.spawner.nextRefill(key)
       assertTrue(
         thawed(Millis(1_000) + interval + 3 * 3_600_000L).contains(Millis(1_000) + interval),
         thawed(Millis(6_000)).contains(Millis(6_000))

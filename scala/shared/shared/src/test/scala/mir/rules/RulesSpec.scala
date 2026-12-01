@@ -271,17 +271,15 @@ object RulesSpec extends ZIOSpecDefault:
           math.abs(hits.toDouble / n - 0.015) < 0.004
         )
       },
-      test("boss 和精英怪刷新最长 30 分钟，表里更快的点和别的怪照表（#1471）") {
-        def m(n: String) = MonsterName(n)
-        val capped = catalog.data.spawns.filter(s => Rates.rankOf(s.monster) != MonsterRank.Common).map(s => Respawn.minutes(s.monster, s.minutes))
+      test("boss 和精英怪刷新最长 30 分钟（#1471，#1528 起直接写在刷怪表），原来更快的点照旧") {
+        val rows = mir.tuning.Tables.builtin.spawns.rows
+        def minutes(map: String, n: String) = rows.filter(s => s.map.value == map && s.monster == MonsterName(n)).map(_.minutes).distinct
         assertTrue(
-          Respawn.minutes(m("赤月恶魔"), 360) == 30,
-          Respawn.minutes(m("祖玛教主"), 180) == 30,
-          Respawn.minutes(m("白野猪"), 60) == 30,
-          Respawn.minutes(m("沃玛战将"), 3) == 3,   // 本来更快的点不动
-          Respawn.minutes(m("楔蛾"), 8) == 8,
-          Respawn.minutes(m("祖玛卫士3"), 360) == 360, // 不在表里
-          capped.max == 30
+          rows.filter(s => Rates.rankOf(s.monster) != MonsterRank.Common).map(_.minutes).max == 30,
+          minutes("D10062", "赤月恶魔") == Vector(30), // 原表 360
+          minutes("D515", "祖玛教主") == Vector(30),    // 原表 180
+          rows.exists(s => s.monster == MonsterName("沃玛战将") && s.minutes == 3), // 本来更快的点不动
+          rows.exists(s => s.monster == MonsterName("虎卫") && s.minutes == 15) // 普通怪照表（虎卫原表 60，#1451 改 15）
         )
       },
       test("一只怪最多掉 10 件：多了留表里掉率最低的；可叠的一叠算一件（#1241）") {

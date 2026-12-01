@@ -5,24 +5,17 @@ import mir.data.Catalog
 import mir.model.MonsterRank
 
 /**
- * 一档怪的本服规则（怪物档位表 monster-tiers.tsv 的一行），None＝照原版 / 刷怪表：
- * - respawnCapMinutes：刷新封顶，刷怪表里比它慢的刷怪点改成它，本来更快的点不动；
+ * 一档怪的本服规则（怪物档位表 monster-tiers.tsv 的一行），None＝照原版：
  * - walkMsMax：平时走路每格最多多少毫秒（数据表更快的照数据表；本来不走的照旧不走）。
- * 爆率不按档位换算（#1520 起每只怪每张图的实际掉率写在 drops.tsv）。
+ * 刷新间隔不按档位封顶（#1528 起每个刷怪点的实际间隔写在 spawns.tsv），爆率不按档位换算（#1520 起写在 drops.tsv）。
  */
-final case class TierRule(
-    respawnCapMinutes: Option[Int],
-    walkMsMax: Option[Int]
-):
-  /** 刷怪点实际的补怪间隔（分钟） */
-  def respawnMinutes(tableMinutes: Int): Int = respawnCapMinutes.fold(tableMinutes)(math.min(tableMinutes, _))
-
+final case class TierRule(walkMsMax: Option[Int]):
   /** 平时的走路间隔（毫秒） */
   def walkMs(tableMs: Int): Int = walkMsMax.fold(tableMs)(math.min(tableMs, _))
 
 object TierRule:
   /** 照原版 */
-  val Plain: TierRule = TierRule(None, None)
+  val Plain: TierRule = TierRule(None)
 
 /** 怪物档位表 monster-tiers.tsv：纵轴档位（每档正好一行），横轴规则；空格子照原版。 */
 final case class TierTable(rules: Map[MonsterRank, TierRule]):
@@ -31,9 +24,8 @@ final case class TierTable(rules: Map[MonsterRank, TierRule]):
 object TierTable:
   val File = "monster-tiers.tsv"
   private val RankCol    = "档位"
-  private val RespawnCol = "刷新上限分钟"
   private val WalkCol    = "走路每格最多毫秒"
-  private val Columns    = Vector(RankCol, RespawnCol, WalkCol)
+  private val Columns    = Vector(RankCol, WalkCol)
 
   def decode(s: Sheet): Either[List[String], TierTable] =
     val r = Reader()
@@ -48,7 +40,7 @@ object TierTable:
           r.fail(s"$File 第 ${row.line} 行：${MonsterRanks.unknownRank(row(RankCol))}")
           None
         case Some(rank) =>
-          Some(rank -> TierRule(int(row, RespawnCol, 1, 1440), int(row, WalkCol, 50, 5000)))
+          Some(rank -> TierRule(int(row, WalkCol, 50, 5000)))
     }.toMap
     // 每档都要写（少一行就整份不要，免得删错一行 boss 变回原版）
     MonsterRank.values.filterNot(rules.contains).foreach(k => r.fail(s"$File：缺档位 ${k.label}（照原版也要写一行、格子留空）"))
