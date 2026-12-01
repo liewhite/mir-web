@@ -20,7 +20,7 @@ import mir.world.skills.Amulets
  *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
  *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
  * 打法：战士贴身或刺杀位出刀、开烈火、身边两个以上敌人开半月、隔两三格直线时野蛮冲撞，挨了贴身一刀有时换到目标身边另一格再砍；
- * 法师开魔法盾、和目标保持 KeepMin 格以上（贴身先放抗拒火环，推不开的不放）、扎堆放冰咆哮/爆裂火焰、目标脚下放火墙、平时雷电术；
+ * 法师开魔法盾、和目标保持 KeepMin 格以上（贴身先放抗拒火环；同级、背靠墙或身后有人推不开的不放，放了一个都没推动下一下也不放，#1527）、扎堆放冰咆哮/爆裂火焰、目标脚下放火墙、平时雷电术；
  * 道士召神兽、给组里缺血的治愈、给组里的人加神圣战甲术和幽灵盾、给目标补红绿毒、平时灵魂火符，同样保持距离。
  * 走位（用户 12-01 #1519）：法师道士近于 KeepMin（含贴身）时退一步、一定回手一招再退，不连着退；往后退挑离目标远、身后还有路的格子（不钻墙角）；
  * 站在敌人的火墙上就先挪开，追人、退的路都绕开敌人的火墙。
@@ -189,7 +189,9 @@ object BotAi:
         p.wideHitOn = foesAround(w, p) >= 2
         if !p.fireReady && d == 1 then cast(w, p, Skill.FireSword, None): Unit
         swing(w, p, t)
-      else if (d == 2 || d == 3) && inLine(p.cell, t.cell) && cast(w, p, Skill.Rush, Some(t)) then ()
+      // 冲撞：面前那格要空着、或站着比自己等级低的敌人（墙、同伙挡着就一步都冲不出去，白放还自己撞墙挨一下，#1527）
+      else if (d == 2 || d == 3) && inLine(p.cell, t.cell) && rushOpen(w, p, p.cell.step(p.cell.dirTo(t.cell))) &&
+        cast(w, p, Skill.Rush, Some(t)) then ()
       else
         val path = MeleeReach.path(reach, safe(w, p, sight), w.terrain.walkable, p.cell, t.cell, PathNodes)
           .orElse(MeleeReach.path(reach, walkable(w, p), w.terrain.walkable, p.cell, t.cell, PathNodes))
@@ -201,9 +203,11 @@ object BotAi:
       case None => idle(w, p, squad, mates)
       case Some(t) =>
         val d = p.cell.chebyshev(t.cell)
-        // 抗拒火环只推得开比自己等级低的（MagPushArround）：同级的玩家推不动，就不白放
-        val pushable = Dir.values.exists(dir => w.occupants(p.cell.step(dir)).exists(a => valid(w, p, a) && levelOf(a) < p.level))
-        if d <= 1 && pushable && cast(w, p, Skill.Repel, None) then ()
+        // 上一下放的抗拒火环一个都没推动，这一下不放（退开或放别的招），防推不动还一直放（#1527）
+        val mayRepel = !mind.repelMissed
+        mind.repelMissed = false
+        val pushable = if d <= 1 && mayRepel then shovable(w, p) else Vector.empty
+        if pushable.nonEmpty && repel(w, p, mind, pushable) then ()
         else if kite(w, p, mind, t.cell, d, sight) then ()
         else if d > SpellRules.CastRange then approach(w, p, t.cell, sight)
         else
@@ -254,6 +258,24 @@ object BotAi:
    */
   private def cast(w: World, p: Player, s: Skill, target: Option[Actor]): Boolean =
     p.knows(s) && Combat.cast(w, p, s.id, SpellTarget(target.fold(p.cell)(_.cell), target)) == Outcome.Done
+
+  /**
+   * 身边推得开的敌人：比自己等级低（MagPushArround）、而且被推的那一侧下一格能进（Placement.canShove）。
+   * 同级的、背靠墙或身后有人/怪挡着的推不动，不算（用户 12-01 #1527：别推不开还一直放抗拒火环）。
+   */
+  private def shovable(w: World, p: Player): Vector[Actor] =
+    Dir.values.toVector.flatMap(dir => w.occupants(p.cell.step(dir)).filter(a => valid(w, p, a) && levelOf(a) < p.level && w.grid.canShove(a, dir)))
+
+  /** 冲撞面前这格冲得过去：空地，或站着推得动的（比自己等级低的敌人） */
+  private def rushOpen(w: World, p: Player, front: Cell): Boolean =
+    w.grid.canEnter(front) || w.occupants(front).exists(a => valid(w, p, a) && levelOf(a) < p.level)
+
+  /** 放抗拒火环；放出去了却一个都没推动就记下来（下一下不再放） */
+  private def repel(w: World, p: Player, mind: BotMind, around: Vector[Actor]): Boolean =
+    val before = around.map(_.cell)
+    val done   = cast(w, p, Skill.Repel, None)
+    if done then mind.repelMissed = around.map(_.cell) == before
+    done
 
   /** 身边一圈能打到的敌人（玩家和玩家的宝宝） */
   private def foesAround(w: World, p: Player): Int =
