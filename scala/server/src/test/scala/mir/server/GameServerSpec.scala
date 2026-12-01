@@ -9,7 +9,7 @@ import mir.server.game.{BossReport, ChronicleLog, Farewell, GameServer, Link, Li
 import mir.server.store.{Db, Freezer, Frozen, Snapshots}
 import mir.social.Social
 import mir.rules.PetBody
-import mir.world.{BossAlive, BossSpot, Carried, CharacterData, Chronicle, DeathVerdict, Loot, PetData, Slayer}
+import mir.world.{BossAlive, BossSpot, Carried, CharacterData, Place, Chronicle, DeathVerdict, Loot, PetData, Slayer}
 import zio.test.*
 
 import java.nio.file.{Files, Path, Paths}
@@ -322,6 +322,26 @@ object GameServerSpec extends ZIOSpecDefault:
       val again = f2.store.chars.get(f2.char.id).get.data.pets
       f.store.db.close()
       assertTrue(afterLogout == List(pet, pet), migrated == List(pet), again == List(pet))
+    },
+    test("死着下线的人再上线照原版回城复活、血回三分之一，不原地复活；活着下线的回原处（#1510）") {
+      val f     = Fixture()
+      val field = Place(MapId("D601"), Cell(41, 24))
+      def enterAt(link: Long): Option[ServerMsg.EnterMap] =
+        val l = f.connect(link)
+        f.say(l, SessionCmd.EnterGame(f.char.id))
+        val got = l.got.collectFirst { case m: ServerMsg.EnterMap => m }
+        f.game.post(LinkEvent.Closed(l)); f.game.step()
+        got
+      f.store.chars.save(f.char.id, f.char.data.copy(place = field, hp = Hp(0)))
+      val dead  = enterAt(1)
+      val saved = f.store.chars.get(f.char.id).get.data
+      f.store.chars.save(f.char.id, f.char.data.copy(place = field))
+      val alive = enterAt(2)
+      f.store.db.close()
+      assertTrue(
+        dead.map(_.map) == Some(f.char.data.home.map), saved.place.map == f.char.data.home.map, saved.hp.value > 0,
+        alive.map(_.map) == Some(field.map)
+      )
     },
     test("管理命令 tables（#1452）：选人时发数值表；目录里的表整份校验过才换上并发给全部连接，坏表回原因、线上照旧") {
       import mir.tuning.{Builtin, Tuning}

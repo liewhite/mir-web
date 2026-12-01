@@ -332,13 +332,13 @@ final class GameServer(
     enter(o, data, carried)
     if online.contains(sc.id) then post(social.online(o.name, data.social))
 
-  /** 把角色放进存档里那张图；那张图开不了（数据表或素材缺了）就送回城，再不行送新手村。 */
+  /** 把角色放进存档里那张图（死着下线的回城，见 CharacterData.landing）；那张图开不了（数据表或素材缺了）就送回城，再不行送新手村。 */
   private def enter(o: Online, data: CharacterData, carried: Carried = Carried()): Unit =
-    val tries = List(data.place, data.home, CharacterData.start).distinct
+    val tries = List(data.landing, data.home, CharacterData.start).distinct
     val placed = tries.iterator.map(p => p -> maps.get(p.map)).collectFirst { case (p, Right(w)) => (p, w) }
     placed match
       case Some((p, w)) =>
-        if p != data.place then System.err.println(s"角色 ${o.id} 去不了 ${data.place}，改到 $p")
+        if p != data.landing then System.err.println(s"角色 ${o.id} 去不了 ${data.landing}，改到 $p")
         o.map = w.mapId
         o.actor = w.join(data.copy(place = p), carried)
         byActor((w.mapId, o.actor)) = o.id

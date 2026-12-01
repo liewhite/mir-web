@@ -32,6 +32,8 @@ trait Sight:
   def passable: Cell => Boolean
   /** 地形能走 */
   def walkable: Cell => Boolean
+  /** 本图通往别的图的门所在的格子（踩上去就换图） */
+  def doors: Set[Cell]
   def inSafeZone(c: Cell): Boolean
 
 /** 玩家亲手在做的事（客户端操作层的意图）：挂机让着它，不走动、不找怪。 */
