@@ -137,6 +137,31 @@ object TuningSpec extends ZIOSpecDefault:
       ).toMap
       assertTrue(old.size == 102, Tables.builtin.gearTiers.tiers == old, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
     },
+    test("物品价钱（#1518）：泰坦戒指表价 15000、卖店 7500，修理按它折算；没写的照物品表；换表立刻读新价；重复、负数、非整数、物品名写错都不要") {
+      import mir.rules.{Pricing, Repair}
+      import mir.model.{ItemInstance, RepairKind}
+      import mir.core.ItemUid
+      val titan  = catalog.item(ItemName("泰坦戒指")).get
+      val dragon = catalog.item(ItemName("龙之戒指")).get
+      val worn   = ItemInstance.fresh(ItemUid(1L), titan).copy(dura = titan.dura / 2)
+      def edit(e: String => String) = good.updated(ItemPriceTable.File, e(good(ItemPriceTable.File)))
+      val cheaper = Tables.decode(edit(_.replace("泰坦戒指\t15000", "泰坦戒指\t8000"))).toOption.get
+      val during  = Tuning.withTables(cheaper)((Pricing.buy(titan), Pricing.sell(titan)))
+      val typo    = Tables.load(edit(_ + "泰坦之戒\t100\t\n"), catalog).left.getOrElse(Nil)
+      assertTrue(
+        titan.price == 15, // 1.76 物品表原值，表盖掉它
+        Tables.builtin.prices.prices == Map(ItemName("泰坦戒指") -> 15000),
+        Pricing.buy(titan) == 15000, Pricing.sell(titan) == 7500,
+        Pricing.sell(dragon) == dragon.price / 2,
+        Repair.worth(titan, worn) == Repair.worth(dragon, worn.copy(name = dragon.name)),
+        Repair.cost(RepairKind.Normal, titan, worn) > 100,
+        during == (8000, 4000),
+        errs(edit(_ + "泰坦戒指\t1\t\n")).exists(_.contains("物品 泰坦戒指 写了 2 行")),
+        errs(edit(_ + "龙之戒指\t-1\t\n")).exists(_.contains("超出允许范围")),
+        errs(edit(_ + "龙之戒指\t1.5\t\n")).exists(_.contains("不是整数")),
+        typo == List("item-prices.tsv：游戏数据里没有物品「泰坦之戒」")
+      )
+    },
     test("武器升级表、祝福油表、装备档位表：跳号、重复、超范围、空表、是否写错、两位小数、档位或物品名写错都不要，错误一次列全") {
       def edit(f: String)(e: String => String) = good.updated(f, e(good(f)))
       def drop(prefix: String)(t: String)       = t.split("\n").filterNot(_.startsWith(prefix)).mkString("\n")

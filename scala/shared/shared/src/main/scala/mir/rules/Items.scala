@@ -273,12 +273,15 @@ object Charges:
 
 /**
  * 商店买卖：买按表价（一份），卖给商店得表价的一半（向下取整）。
+ * 表价 = 本服物品价钱表（tables/item-prices.tsv，#1518）写了的用它，没写的照 1.76 物品表；修理费也按它（Repair.worth）。
  * 按次叠的护身符、药粉（Charges）卖 n 次得 一份的卖价 × n ÷ 每份次数（向下取整），整份卖和原来一样。
  */
 object Pricing:
-  def buy(d: ItemDef): Int  = d.price
+  /** 表价（一份）：所有用到物品价钱的地方都从这里取，别直接读 d.price */
+  def price(d: ItemDef): Int = mir.tuning.Tuning.current.prices(d.name).getOrElse(d.price)
+  def buy(d: ItemDef): Int  = price(d)
   /** 一份的卖价 */
-  def sell(d: ItemDef): Int = d.price / 2
+  def sell(d: ItemDef): Int = price(d) / 2
   /** 卖 n 个（按次叠的是 n 次）得多少 */
   def sell(d: ItemDef, n: Int): Int = (sell(d).toLong * n / Charges.perPiece(d)).toInt
   /** 界面上写单价：「每个 250」，按次叠的写「每 300 次 250」 */
