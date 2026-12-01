@@ -284,10 +284,10 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
   /** 地盘：没目标时回这里（大厅开图时挑，离门口远，#1440；守岗的就是岗位） */
   private[world] var home: Option[Cell] = None
 
-/** 一个人机此刻的心思：下次想事的时刻、归属、上次喝药、上次想事时的血（看有没有挨打）、上一下是不是往后退了。 */
+/** 一个人机此刻的心思：下次想事的时刻、归属、上次喝药、上次想事时的血（看有没有挨打）、上一下是不是躲了（往后退、踩火挪开、换位；躲过一下下一下就出手）。 */
 final class BotMind(born: Millis):
   private[world] var nextThink: Millis = born
   private[world] var claim: Option[Claim] = None
   private[world] var lastPotion: Millis = Millis.zero
   private[world] var lastHp: Int = 0
-  private[world] var backedOff: Boolean = false
+  private[world] var dodged: Boolean = false
