@@ -19,12 +19,10 @@ final case class GlobalRates(
     petCatchUpMs: Int,
     /** 诱惑之光收服的宝宝最多几只（召唤的不算） */
     tamedMax: Int,
-    /** 召唤骷髅、召唤神兽召出的宝宝各最多几只（白虎占骷髅的名额） */
+    /** 召唤宝宝每个名额最多几只（谁占谁的名额见 pets.tsv） */
     summonsEach: Int,
     /** 诱惑之光能收的怪最大血量上限（含） */
     tameMaxHp: Int,
-    /** 道士这个等级起「召唤骷髅」召出白虎 */
-    whiteTigerLevel: Int,
     /** 武器店升级武器：首饰点数每点加几个百分点（基础成功率在 refine.tsv） */
     refineJewelPct: Int,
     /** 武器店升级武器：成功率最高多少 % */
@@ -80,7 +78,6 @@ object GlobalRates:
     "tamedMax"        -> (0L, 100L),
     "summonsEach"     -> (1L, 20L),
     "tameMaxHp"       -> (1L, 10_000_000L),
-    "whiteTigerLevel" -> (1L, 10_000L),
     "refineJewelPct"  -> (0L, 100L),
     "refineMaxChance" -> (0L, 100L),
     "blessCurseOdds"  -> (1L, 1_000_000L),
@@ -124,7 +121,6 @@ object GlobalRates:
       tamedMax = int("tamedMax").toInt,
       summonsEach = int("summonsEach").toInt,
       tameMaxHp = int("tameMaxHp").toInt,
-      whiteTigerLevel = int("whiteTigerLevel").toInt,
       refineJewelPct = int("refineJewelPct").toInt,
       refineMaxChance = int("refineMaxChance").toInt,
       blessCurseOdds = int("blessCurseOdds").toInt,

@@ -2,7 +2,7 @@ package mir.client.ui
 
 import mir.core.{MonsterName, SkillId}
 import mir.data.{Catalog, SkillDef}
-import mir.model.{LearnedSkill, PoisonKind}
+import mir.model.{LearnedSkill, PetBreed, PoisonKind}
 import mir.protocol.SelfStats
 import mir.rules.{Odds, Rates, Rng, Skill, SkillUse, SpellRules, SwordRules}
 import mir.tuning.{StatGrowth, SummonGrowth, Tuning, Versus}
@@ -194,7 +194,7 @@ object SkillInfo:
       case Skill.Poisoning  => Some(l => s"绿毒 ${poisonSecs(l, PoisonKind.Green)} 秒，红毒 ${poisonSecs(l, PoisonKind.Red)} 秒")
       case Skill.SoulShield | Skill.HolyArmor => Some(l => s"${span(r => SpellRules.defenceUpSecs(d, l, sc, rangeLuck)(using r))} 秒")
       case Skill.HolyCurtain => Some(l => s"定住 ${span(r => SpellRules.holyCurtainSecs(d, l, sc)(using r))} 秒")
-      case Skill.SummonSkeleton => Some(l => s"血、攻击 ×${SpellRules.growthOf(SpellRules.skeletonSkillPet(L)).levelBoost(l)}")
+      case Skill.SummonSkeleton => Some(l => s"血、攻击 ×${SpellRules.growthOf(SpellRules.summonPet(Skill.SummonSkeleton, L)).levelBoost(l)}")
       case Skill.SummonShinsu   => Some(l => s"血、攻击 ×${SpellRules.growthOf(SpellRules.ShinsuPet).levelBoost(l)}")
       case Skill.Invisible | Skill.GroupInvisible => Some(l => s"隐身 ${span(r => SpellRules.invisibleSecs(d, l, sc)(using r))} 秒")
       case Skill.ShowHp => Some(l => s"成功 ${chance(r => SpellRules.showHpWorks(l)(using r))}")
@@ -307,19 +307,20 @@ object SkillInfo:
           say(s"　${L + 1} 级 ${at(3)}，${L + 2} 级 ${at(4)}")
         )
       case Skill.SummonSkeleton =>
-        val pet   = SpellRules.skeletonSkillPet(L)
-        val tiger = SpellRules.WhiteTigerPet.value
+        val pet       = SpellRules.summonPet(Skill.SummonSkeleton, L)
+        val tiger     = SpellRules.WhiteTigerPet.value
+        val tigerFrom = Tuning.current.pets.row(PetBreed.WhiteTiger).fromLevel
         val about =
           if pet == SpellRules.WhiteTigerPet then
             List(
-              say(s"你 ${SpellRules.WhiteTigerLevel} 级以上，召出的是$tiger"),
+              say(s"你 $tigerFrom 级以上，召出的是$tiger"),
               say(s"　贴身咬，物理伤害按防御减，每 ${SpellRules.shinsuHitMs(l) / 1000.0} 秒一口"),
               note(s"　基础数值同大神兽；和以前召的骷髅共用 ${SpellRules.SummonsEach} 只的名额")
             )
-          else List(note(s"${SpellRules.WhiteTigerLevel} 级起召出的是$tiger（数值同大神兽）"))
+          else List(note(s"$tigerFrom 级起召出的是$tiger（数值同大神兽）"))
         summonHead ++ about ++ petBody(pet.value, l) ++ petRule(SpellRules.growthOf(pet))
       case Skill.SummonShinsu =>
-        val big  = SpellRules.ShinsuWarrior.value
+        val big  = SpellRules.otherForm(SpellRules.ShinsuPet).fold("大神兽")(_.value)
         val calm = SpellRules.ShinsuCalmMs / 1000
         summonHead ++ List(
           say("平时是小神兽，跟着你，不打架"),
@@ -327,7 +328,7 @@ object SkillInfo:
           say(s"　原地变成$big，朝前方 2 格喷火"),
           say(s"　魔法伤害按魔防减，每 ${SpellRules.shinsuHitMs(l) / 1000.0} 秒喷一次"),
           say(s"$calm 秒没仗打变回小神兽")
-        ) ++ petBody(SpellRules.ShinsuPet.value, l) ++ petBody(big, l) ++ petRule(SpellRules.growthOf(SpellRules.ShinsuPet))
+        ) ++ (SpellRules.ShinsuPet :: SpellRules.otherForm(SpellRules.ShinsuPet).toList).flatMap(f => petBody(f.value, l)) ++ petRule(SpellRules.growthOf(SpellRules.ShinsuPet))
       case Skill.Invisible =>
         List(
           say(s"用 1 张护身符隐身 ${span(r => SpellRules.invisibleSecs(d, l, sc)(using r))} 秒，怪物看不见你"),

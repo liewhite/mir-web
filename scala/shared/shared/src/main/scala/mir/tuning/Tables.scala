@@ -65,7 +65,7 @@ object Tables:
 
   /** 和游戏数据对一遍（表里写的技能名、怪名、装备名、地图在 game.json 里有），爆率表和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
-    SpellVsTable.check(t.spellVs, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
+    SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
       ItemPriceTable.check(t.prices, catalog) ++ SpawnTable.check(t.spawns, catalog) ++ DropTable.check(t.drops, t.spawns, catalog) ++
       TeleportTable.check(t.teleports, catalog)
 

@@ -2,7 +2,7 @@ package mir.tuning
 
 import mir.core.MonsterName
 import mir.data.{Catalog, MonsterDef, Span}
-import mir.model.MonsterRank
+import mir.model.{MonsterKind, MonsterRank}
 
 /**
  * 怪物表 monsters.tsv 能改的一项属性（#1533）：列名、允许范围、怎么从游戏数据的怪上读、怎么写回去。
@@ -27,13 +27,13 @@ final case class MonsterStats(values: Map[MonsterStat, Int]):
 
 /** 怪物表里一个名单列（「是」或空着，#1535），和 boss 列互不相干 */
 enum MonsterFlag(val column: String):
-  /** 诱惑之光不收（连带带数字后缀的变体，见 SpellRules.isTameBarred） */
+  /** 诱惑之光不收（按名字精确认，变体单写，见 SpellRules.isTameBarred） */
   case NoTame  extends MonsterFlag("不能诱惑")
   /** boss 现状报告和刷出、死亡日志也盯（见 Watch；boss 本来就盯），只管看得到 */
   case Watched extends MonsterFlag("boss报告")
 
-/** 怪物表一行：档位（boss 或普通）、名单标记、本服属性 */
-final case class MonsterRow(rank: MonsterRank, flags: Set[MonsterFlag], stats: MonsterStats)
+/** 怪物表一行：档位（boss 或普通）、名单标记、类别、本服属性 */
+final case class MonsterRow(rank: MonsterRank, flags: Set[MonsterFlag], kind: MonsterKind, stats: MonsterStats)
 
 /**
  * 怪物表 monsters.tsv（#1533 属性，#1536 并入原 monster-ranks.tsv 的 boss 名单和两个名单列、monster-tiers.tsv 的 boss 走路）：
@@ -46,6 +46,8 @@ final case class MonsterTable(rows: Map[MonsterName, MonsterRow]):
   def apply(d: MonsterDef): MonsterDef = rows.get(d.name).fold(d)(_.stats.applyTo(d))
   /** 档位：没写的是普通 */
   def rankOf(m: MonsterName): MonsterRank = rows.get(m).fold(MonsterRank.Common)(_.rank)
+  /** 类别（技能伤害比例、圣言术、不死系标记，#1539）：没写的是普通 */
+  def kindOf(m: MonsterName): MonsterKind = rows.get(m).fold(MonsterKind.Common)(_.kind)
   /** 算 boss 的怪 */
   lazy val bosses: Set[MonsterName] = named(_.rank == MonsterRank.Boss)
   /** 某个名单列写了「是」的怪 */
@@ -57,8 +59,9 @@ object MonsterTable:
   val File = "monsters.tsv"
   private val NameCol = "怪名"
   private val BossCol = "boss"
+  private val KindCol = "类别"
   private val Yes     = "是"
-  val Columns: Vector[String] = Vector(NameCol, BossCol) ++ MonsterFlag.values.map(_.column) ++ MonsterStat.values.map(_.column)
+  val Columns: Vector[String] = Vector(NameCol, BossCol) ++ MonsterFlag.values.map(_.column) ++ Vector(KindCol) ++ MonsterStat.values.map(_.column)
 
   def decode(s: Sheet): Either[List[String], MonsterTable] =
     val r = Reader()
@@ -70,16 +73,25 @@ object MonsterTable:
       case ""  => false
       case Yes => true
       case v   => r.fail(s"$File 第 ${row.line} 行「$col」：要么空着、要么写「$Yes」，现在是「$v」"); false
+    /** 类别格子：空着是普通 */
+    def kind(row: Sheet.Row): MonsterKind = row(KindCol) match
+      case "" => MonsterKind.Common
+      case v =>
+        MonsterKind.values.find(_.label == v).getOrElse {
+          r.fail(s"$File 第 ${row.line} 行「$KindCol」：只能写${MonsterKind.values.map(k => s"「${k.label}」").mkString("")}或空着，现在是「$v」")
+          MonsterKind.Common
+        }
     val rows = s.rows.map { row =>
       if row(NameCol).isEmpty then r.fail(s"$File 第 ${row.line} 行：怪名是空的")
       val rank  = if yes(row, BossCol) then MonsterRank.Boss else MonsterRank.Common
       val flags = MonsterFlag.values.filter(f => yes(row, f.column)).toSet
+      val kd    = kind(row)
       val stats = MonsterStat.values.toList.flatMap { st =>
         Option.when(row(st.column).nonEmpty)(st -> r.take(Sheet.int(row, File, st.column, st.lo, st.hi), st.lo.toLong).toInt)
       }.toMap
-      if rank == MonsterRank.Common && flags.isEmpty && stats.isEmpty then
+      if rank == MonsterRank.Common && flags.isEmpty && kd == MonsterKind.Common && stats.isEmpty then
         r.fail(s"$File 第 ${row.line} 行：${row(NameCol)} 一项都没写（照游戏数据就删掉这行）")
-      MonsterName(row(NameCol)) -> MonsterRow(rank, flags, MonsterStats(stats))
+      MonsterName(row(NameCol)) -> MonsterRow(rank, flags, kd, MonsterStats(stats))
     }.toMap
     r.result(MonsterTable(rows))
 

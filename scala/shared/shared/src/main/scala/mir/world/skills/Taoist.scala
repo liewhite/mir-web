@@ -2,7 +2,7 @@ package mir.world.skills
 
 import mir.core.*
 import mir.protocol.{Anchor, Tone}
-import mir.rules.{SpellRules, Summoning}
+import mir.rules.{Skill, SpellRules, Summoning}
 import mir.rules.Rng
 import mir.world.*
 import mir.world.Sounds.SpellPhase
@@ -110,13 +110,15 @@ object Taoist:
       })
 
   /**
-   * 召唤宝宝：占 slot 名额的最多 SpellRules.SummonsEach 只，召出哪种由 pick 按道士等级定（召唤骷髅 48 级起是白虎），
-   * 按技能等级和主人道术上限加成（SpellRules.summonedBody）。
+   * 召唤宝宝：召出哪种、占谁的名额按宝宝表 pets.tsv 查（召唤骷髅 48 级起是白虎、占骷髅的名额，#1539），
+   * 一个名额最多 SpellRules.SummonsEach 只；按技能等级和主人道术上限加成（SpellRules.summonedBody）。
    */
-  final class Summon(slot: MonsterName, pick: Int => MonsterName, override val castFx: Option[CastFx]) extends SkillHandler:
+  final class Summon(summon: Skill, override val castFx: Option[CastFx]) extends SkillHandler:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
-      val pet = pick(p.level)
+      val breed = SpellRules.summonBreed(summon, p.level)
+      val pet   = SpellRules.petOf(breed)
+      val slot  = SpellRules.slotOf(breed)
       val have = w.roster.summoned(p).count(_ == slot) // 变了身的大神兽也算神兽，白虎算骷髅
       charm match
         case Left(fail) => fail
@@ -139,8 +141,8 @@ object Taoist:
               }
               Effect.Cast
 
-  val SummonSkeleton = Summon(SpellRules.SkeletonPet, SpellRules.skeletonSkillPet, fx(1500))
-  val SummonShinsu   = Summon(SpellRules.ShinsuPet, _ => SpellRules.ShinsuPet, None)
+  val SummonSkeleton = Summon(Skill.SummonSkeleton, fx(1500))
+  val SummonShinsu   = Summon(Skill.SummonShinsu, None)
 
   /** 隐身：盯着他的怪（看不穿隐身的）丢掉目标。 */
   private def makeInvisible(w: World, a: Actor, secs: Int): Unit =

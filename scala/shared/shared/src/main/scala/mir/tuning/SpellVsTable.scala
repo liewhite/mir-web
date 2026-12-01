@@ -2,16 +2,23 @@ package mir.tuning
 
 import mir.data.Catalog
 
-/** 技能打到的对象是哪一类（技能伤害比例表的横轴）。怎么归类见 SpellRules.versusOf。 */
+/** 技能打到的对象是哪一类（技能伤害比例表的横轴）：怪按怪物表的「类别」（Versus.of），玩家是 Human。 */
 enum Versus(val label: String):
   /** 不属于下面几类的怪 */
   case Common extends Versus("普通")
-  /** 不死系（数据表 Undead） */
+  /** 怪物表类别「不死」 */
   case Undead extends Versus("不死")
-  /** 鸡、鹿、羊、狼（数据表 Race 51～53） */
+  /** 怪物表类别「动物」 */
   case Animal extends Versus("动物")
   /** 玩家角色（PK） */
   case Human extends Versus("人物")
+
+object Versus:
+  /** 怪按类别归到哪一栏 */
+  def of(k: mir.model.MonsterKind): Versus = k match
+    case mir.model.MonsterKind.Common => Common
+    case mir.model.MonsterKind.Undead => Undead
+    case mir.model.MonsterKind.Animal => Animal
 
 /**
  * 技能伤害比例表 spell-vs.tsv：纵轴技能名（game.json 里的名字），横轴打到的对象类别（Versus），格子是百分比，空格子 = 100%（照原版）。

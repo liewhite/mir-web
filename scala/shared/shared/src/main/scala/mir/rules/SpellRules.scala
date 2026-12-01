@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.core.MonsterName
 import mir.data.{MonsterDef, SkillDef, Span}
-import mir.model.{PetBreed, PoisonKind}
+import mir.model.{MonsterKind, PetBreed, PoisonKind}
 import mir.tuning.{ShieldLevel, SummonGrowth, Tuning, Versus}
 
 /** 一次下的毒：持续秒数和强度（绿毒是每跳掉的血，红毒是挨打加深的百分比）。 */
@@ -62,41 +62,35 @@ object SpellRules:
   def tameCapBlocker(tamed: Int): Option[String] =
     Option.when(tamed >= TamedMax)(s"诱惑来的宝宝最多 $TamedMax 只")
   /**
-   * 召唤骷髅、召唤神兽召出的宝宝，同种各最多几只（数值表 rates.tsv 的 summonsEach）。
+   * 召唤宝宝每个名额最多几只（数值表 rates.tsv 的 summonsEach；谁占谁的名额见 pets.tsv）。
    * 已经召出更多的不收走，只是不满上限前不能再召。
    */
   def SummonsEach: Int = Tuning.current.rates.summonsEach
-  val SkeletonPet     = MonsterName("变异骷髅")
-  val ShinsuPet       = MonsterName("神兽")
-  /** 神兽有仗打时变成的大神兽（原版 g_Config.sDragon1），没仗打 60 秒变回 ShinsuPet */
-  val ShinsuWarrior   = MonsterName("神兽1")
+
+  // 召唤品种（12-01 #1539 起按宝宝表 pets.tsv 查）：召出哪种怪、另一种形态、召唤技能、名额、几级起召出。
+  // 白虎（用户 11-26 #1336）：原版没有召唤白虎，外观是 1.80 客户端 Mon23 的白虎（Appr 222），贴身物理攻击；
+  // 数据表行由素材管线照大神兽抄（tools/data/baihu.json 的 StatsFrom），走路出手间隔同神兽。
+
+  /** 这个品种召出来的怪（会变身的是平时那种形态） */
+  def petOf(b: PetBreed): MonsterName = Tuning.current.pets.row(b).monster
+  def SkeletonPet: MonsterName   = petOf(PetBreed.Skeleton)
+  def ShinsuPet: MonsterName     = petOf(PetBreed.Shinsu)
+  def WhiteTigerPet: MonsterName = petOf(PetBreed.WhiteTiger)
   /** 大神兽连续多久没仗打变回小神兽（TElfWarriorMonster.Run 6 * 10 * 1000） */
   val ShinsuCalmMs    = 60_000
-  /**
-   * 白虎：道士 WhiteTigerLevel 级（数值表 rates.tsv 的 whiteTigerLevel）起「召唤骷髅」召出的是它，占骷髅的名额（用户 11-26 在 #1336 定）。
-   * 原版没有召唤白虎，外观是 1.80 客户端 Mon23 的白虎（Appr 222），贴身物理攻击；数据表行由素材管线照 ShinsuWarrior 抄
-   * （tools/data/baihu.json 的 StatsFrom），走路出手间隔同神兽；成长在宝宝成长表 pets.tsv 单写一行（现在同神兽）。
-   */
-  val WhiteTigerPet   = MonsterName("白虎")
-  def WhiteTigerLevel: Int = Tuning.current.rates.whiteTigerLevel
-  /** 「召唤骷髅」这次召出哪种宝宝：按道士等级 */
-  def skeletonSkillPet(casterLevel: Int): MonsterName =
-    if casterLevel >= WhiteTigerLevel then WhiteTigerPet else SkeletonPet
-  /** 召唤出来的宝宝是哪个品种，不是召唤的为 None */
-  def breedOf(pet: MonsterName): Option[PetBreed] =
-    if pet == SkeletonPet then Some(PetBreed.Skeleton)
-    else if pet == ShinsuPet || pet == ShinsuWarrior then Some(PetBreed.Shinsu)
-    else if pet == WhiteTigerPet then Some(PetBreed.WhiteTiger)
-    else None
-  /** 这个品种占哪个召唤技能的名额（白虎占骷髅的） */
-  def slotOf(b: PetBreed): MonsterName = b match
-    case PetBreed.Skeleton | PetBreed.WhiteTiger => SkeletonPet
-    case PetBreed.Shinsu                         => ShinsuPet
+  /** 召唤怪变身成的另一种形态（小神兽 ↔ 大神兽，原版 g_Config.sDragon1）；不变身的为 None */
+  def otherForm(pet: MonsterName): Option[MonsterName] = Tuning.current.pets.otherForm(pet)
+  /** 这个召唤技能这次召出哪个品种：按道士等级（如 48 级起召唤骷髅召出白虎） */
+  def summonBreed(skill: Skill, casterLevel: Int): PetBreed = Tuning.current.pets.summonFor(skill, casterLevel)
+  /** 这个召唤技能这次召出哪种怪 */
+  def summonPet(skill: Skill, casterLevel: Int): MonsterName = petOf(summonBreed(skill, casterLevel))
+  /** 召唤出来的宝宝是哪个品种（两种形态都认），不是召唤的为 None */
+  def breedOf(pet: MonsterName): Option[PetBreed] = Tuning.current.pets.breedOf(pet)
+  /** 这个品种占哪个品种的名额（白虎占骷髅的），记成那个品种召出来的怪名 */
+  def slotOf(b: PetBreed): MonsterName = petOf(Tuning.current.pets.row(b).slot)
   /** 召出这个品种的技能（宝宝加成按主人这个技能现在的等级算，#1406） */
-  def skillOf(b: PetBreed): Skill = b match
-    case PetBreed.Skeleton | PetBreed.WhiteTiger => Skill.SummonSkeleton
-    case PetBreed.Shinsu                         => Skill.SummonShinsu
-  /** 召唤出来的宝宝占哪个召唤技能的名额（同种计数用；大神兽算神兽，白虎算骷髅），不是召唤的为 None */
+  def skillOf(b: PetBreed): Skill = Tuning.current.pets.row(b).skill
+  /** 召唤出来的宝宝占哪个名额（同种计数用；大神兽算神兽，白虎算骷髅），不是召唤的为 None */
   def summonedAs(pet: MonsterName): Option[MonsterName] = breedOf(pet).map(slotOf)
   /** 是不是召唤出来的宝宝（不占诱惑之光的名额） */
   def isSummoned(pet: MonsterName): Boolean = summonedAs(pet).isDefined
@@ -136,11 +130,11 @@ object SpellRules:
   /** 待回治疗量再加一份：加完不到上限就累加，到了就是上限。 */
   def addHealing(pool: Int, amount: Int): Int = if pool + amount < HealingPoolCap then pool + amount else HealingPoolCap
 
-  /** 怪在技能伤害比例表里算哪一类：不死系优先，再看是不是动物（玩家是 Versus.Human，见 SpellCtx.versusOf）。 */
-  def versusOf(d: MonsterDef): Versus =
-    if d.undead > 0 then Versus.Undead
-    else if Behavior.isAnimal(d) then Versus.Animal
-    else Versus.Common
+  /** 怪的类别（数值表 monsters.tsv 「类别」列，#1539）：技能伤害比例、圣言术、不死系标记都看它。 */
+  def kindOf(d: MonsterDef): MonsterKind = Tuning.current.monsters.kindOf(d.name)
+
+  /** 怪在技能伤害比例表里算哪一类（玩家是 Versus.Human，见 SpellCtx.versusOf）。 */
+  def versusOf(d: MonsterDef): Versus = Versus.of(kindOf(d))
 
   /**
    * 魔法打到某类对象的威力：乘技能伤害比例表 tables/spell-vs.tsv 的百分比（#1452）。
@@ -253,25 +247,19 @@ object SpellRules:
    */
   def TameMaxHp: Int = Tuning.current.rates.tameMaxHp
 
-  /** 去掉末尾数字后缀的本名（沃玛教主1 → 沃玛教主），诱惑之光的名单连带变体 */
-  private def withBase(name: MonsterName): List[MonsterName] =
-    List(name, MonsterName(name.value.reverse.dropWhile(_.isDigit).reverse))
-
   /**
-   * 诱惑之光不收的怪：数值表 monsters.tsv 「不能诱惑」写了「是」的（连带数字后缀的变体，#1535）。
+   * 诱惑之光不收的怪：数值表 monsters.tsv 「不能诱惑」写了「是」的（#1535；按名字精确认，变体单写，#1539）。
    * 练功师、宝箱、稻草人类（摆设性质的怪）和猪洞 boss 触龙神是用户 11-28 在 #1414 定的；暗之牛魔王、沃玛教主1 是 12-01 #1536 去掉「boss 不收」时
-   * 为了行为不变补上的（boss 里只有它俩血量在 tameMaxHp 以内）。
+   * 为了行为不变补上的（boss 里只有它俩血量在 tameMaxHp 以内）；鸡、鹿、羊、狼、护卫（原版 Animal，原来代码按 Race 认）和
+   * 稻草人1（原来按本名连带）是 12-01 #1539 写进名单的。
    */
   def isTameBarred(name: MonsterName): Boolean =
-    val listed = mir.tuning.Tuning.current.monsters.flagged(mir.tuning.MonsterFlag.NoTame)
-    withBase(name).exists(listed)
+    Tuning.current.monsters.flagged(mir.tuning.MonsterFlag.NoTame)(name)
 
   /** 诱惑之光眼里这只怪属于哪一类。 */
   enum TameKind:
     /** 能不能收只看血量 */
     case Ordinary
-    /** 鸡、鹿、羊、狼（原版 Animal = true，诱惑无效） */
-    case Animal
     /** 数值表里写了不能诱惑的（isTameBarred） */
     case Barred(name: MonsterName)
 
@@ -280,11 +268,7 @@ object SpellRules:
 
   object TameTarget:
     def of(d: MonsterDef, maxHp: Int): TameTarget =
-      val kind =
-        if Behavior.isAnimal(d) then TameKind.Animal
-        else if isTameBarred(d.name) then TameKind.Barred(d.name)
-        else TameKind.Ordinary
-      TameTarget(maxHp, kind)
+      TameTarget(maxHp, if isTameBarred(d.name) then TameKind.Barred(d.name) else TameKind.Ordinary)
 
   /** 诱惑一次的结果。 */
   enum TameOutcome:
@@ -304,7 +288,6 @@ object SpellRules:
    * 原版这些情况也会走一遍流程、可能定住或惹怒怪物，这里改成直接提示，免得白放。
    */
   def tameBlocker(t: TameTarget): Option[String] = t.kind match
-    case TameKind.Animal  => Some("鸡、鹿、羊、狼这类动物不能诱惑")
     case TameKind.Barred(n) => Some(s"${n.value}不能诱惑")
     case TameKind.Ordinary =>
       Option.when(t.maxHp > TameMaxHp)(s"$TameMaxHp 血以上的怪不能诱惑")

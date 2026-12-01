@@ -136,9 +136,10 @@ object Behavior:
     case 115           => Behavior(Strike.Area(16, poison = false, mark = Some(BigHeartSpike)), rooted = true)
     case 116           => Behavior(Strike.Spawn(MonsterName("爆裂蜘蛛"), below = true), rooted = true)
     case 117           => Behavior(Strike.Explode)
-    case 113           => Behavior(Strike.Hold, extras = List(Extra.Shapeshift(SpellRules.ShinsuWarrior, ShiftWhen.Engaged)))
-    case 114           => Behavior(Strike.Spit(poison = false), extras = List(Extra.Shapeshift(SpellRules.ShinsuPet, ShiftWhen.Calm(SpellRules.ShinsuCalmMs))))
+    // 神兽两种形态：变成哪种看宝宝表 pets.tsv「变身成」（#1539），什么时候变按 Race
+    case 113           => Behavior(Strike.Hold, extras = shapeshift(d, ShiftWhen.Engaged))
+    case 114           => Behavior(Strike.Spit(poison = false), extras = shapeshift(d, ShiftWhen.Calm(SpellRules.ShinsuCalmMs)))
     case _             => Behavior(Strike.Melee)
 
-  /** 动物：鸡（51）、鹿羊（52）、狼（53），原版 Animal = true，诱惑之光对它们无效（WorldServer.MonGen.cs）。 */
-  def isAnimal(d: MonsterDef): Boolean = Set(51, 52, 53).contains(d.race)
+  private def shapeshift(d: MonsterDef, when: ShiftWhen): List[Extra] =
+    SpellRules.otherForm(d.name).map(Extra.Shapeshift(_, when)).toList
