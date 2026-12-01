@@ -127,15 +127,15 @@ object TrialSpec extends ZIOSpecDefault:
       val woma  = TrialRules.ticket(GearTier.Woma, p.bag.flatten, p.gold, catalog.item)
       assertTrue(
         ok.map(_.uids) == Right(set.map(_.uid).toSet),
-        ok.map(_.fee) == Right(Gold(1_500_000)),
-        short == Left("门票不够，还缺：祖玛档装备 1 件、金币 1400000"),
+        ok.map(_.fee) == Right(Gold(750_000)),
+        short == Left("门票不够，还缺：祖玛档装备 1 件、金币 650000"),
         woma == Left("门票不够，还缺：沃玛档装备 5 件"),
         List("雷霆腰带", "雷霆战靴", "黑铁头盔").forall(n => TrialRules.counts(catalog.item(ItemName(n)).get)),
         !TrialRules.counts(catalog.item(ItemName("护身符")).get),
-        GearTier.values.toList.map(t => TrialRules.tierOf(t).fee.value) == List(1_000_000, 1_500_000, 2_000_000, 2_500_000, 3_000_000)
+        GearTier.values.toList.map(t => TrialRules.tierOf(t).fee.value) == List(500_000, 750_000, 1_500_000, 2_000_000, 3_000_000)
       )
     },
-    test("交门票进房：收走 5 件装备和 150 万金币，送进空着的试炼房，放一个同档、所选职业、和挑战者同级的对手（不带药）") {
+    test("交门票进房：收走 5 件装备和 75 万金币，送进空着的试炼房，放一个同档、所选职业、和挑战者同级的对手（不带药）") {
       val s = Sim()
       val (p, n, set) = ready(s)
       p.level = 37
@@ -147,7 +147,7 @@ object TrialSpec extends ZIOSpecDefault:
         refusal(r).isEmpty,
         room.mapDef.has(MapFlag.Trial),
         me.cell.chebyshev(TrialRules.Entry) <= 2,
-        me.gold == Gold(100_000),
+        me.gold == Gold(850_000),
         (me.bag.flatten ++ me.belt.flatten).map(_.name.value).toSet == Set("力量戒指", "金创药(小量)"), // 极品力量戒指留着，药进图时挪到快捷栏
         me.trial.exists(_.foe == Job.Wizard),
         foe.size == 1,

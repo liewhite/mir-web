@@ -45,7 +45,7 @@ object TrialRules:
     if missing.nonEmpty then Left(s"门票不够，还缺：${missing.mkString("、")}")
     else Right(Ticket(tier, got, fee))
 
-  /** 门票说明：「祖玛档的任意装备 5 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 1500000 金币」 */
+  /** 门票说明：「祖玛档的任意装备 5 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 750000 金币」 */
   def ticketText(tier: GearTier): String =
     s"${tier.label}档的任意装备 $TicketPieces 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 ${tierOf(tier).fee.value} 金币"
 
