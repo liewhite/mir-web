@@ -74,6 +74,13 @@ object TrialRules:
       }
     }
 
+  /**
+   * 打赢后的全服公告（用户 12-01 定）：「甲 在试炼房（祖玛档）成功通过试炼，获得了 祝福油、圣战戒指！」。
+   * 服务端收到「胜」的试炼日志（Chronicle.TrialEnded）时发给全部连接。
+   */
+  def fanfare(name: String, tier: GearTier, prizes: List[ItemName]): String =
+    s"$name 在试炼房（${tier.label}档）成功通过试炼，获得了 ${prizes.map(_.value).mkString("、")}！"
+
   /** 全部试炼房：游戏数据里标了 TRIAL 的图，按编号排 */
   def rooms(d: GameData): Vector[MapId] = d.maps.filter(_.has(MapFlag.Trial)).map(_.id).sortBy(_.value).toVector
 

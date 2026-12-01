@@ -210,6 +210,12 @@ object TrialSpec extends ZIOSpecDefault:
         s.rooms.busy(room.now) == 0
       )
     },
+    test("打赢的全服公告：名字、档位、得到的东西") {
+      assertTrue(
+        TrialRules.fanfare("甲", GearTier.Zuma, List(ItemName("祝福油"), ItemName("圣战戒指"))) ==
+          "甲 在试炼房（祖玛档）成功通过试炼，获得了 祝福油、圣战戒指！"
+      )
+    },
     test("死在房里：记败，回城复活回自己的回城点、房间空出来") {
       val s = Sim()
       val (me, room) = entered(s)
