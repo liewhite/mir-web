@@ -281,6 +281,18 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val alive = p.pets.flatMap(r.w.actor).count(!_.dead)
         assertTrue(fighting, summoned == SpellRules.SummonsEach, struck, alive == SpellRules.SummonsEach, p.cell.x < 30)
       },
+      test("道士没护身符：自动加防、召唤、隐身不发，按住跑照样一直跑（#1511，以前反复发被拒的技能卡住走路）") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(14, 15, 17, 18, 30), at = Cell(55, 30))
+        r.settings(_.copy(autoSummonSkeleton = true, autoSummonShinsu = true, autoHolyArmor = true, autoSoulShield = true, autoInvisible = true, autoHunt = false))
+        r.run(1000)
+        val x0 = p.cell.x
+        r.ctl.stick(Dir.Left, run = true)
+        r.run(6000)
+        val casts = r.sent.count { case GameCmd.Cast(_, _, _, _) => true; case _ => false }
+        // 不开挂机时 6 秒跑 20 格（每步 600 毫秒跑 2 格）；修之前一格都跑不动
+        assertTrue(casts == 0, x0 - p.cell.x >= 18)
+      },
       test("自动技能被服务端忙丢掉（没回音）马上重试，不白等 3 秒（#1489）") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(31))

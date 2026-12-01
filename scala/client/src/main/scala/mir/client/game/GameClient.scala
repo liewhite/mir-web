@@ -441,7 +441,8 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       known <- view.skills.find(_.id == id)
       d     <- catalog.skill(id)
       mp    <- view.stats.map(_.mp.value)
-    yield view.cooldowns.get(id).forall(_ <= now) && mp >= Skill.manaCost(d, known.level)).getOrElse(false)
+    yield view.cooldowns.get(id).forall(_ <= now) && mp >= Skill.manaCost(d, known.level) && mir.auto.Pilot.hasReagent(view, catalog, s))
+      .getOrElse(false)
 
   private def hitInterval: Int = view.stats.fold(Rules.HitIntervalBaseMs)(_.stats.hitInterval)
 
