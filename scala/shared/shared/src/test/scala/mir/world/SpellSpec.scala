@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Durability, PetBody, PoisonDose, Rng, SpellRules, Strike, Summoning, SwordRules}
+import mir.rules.{Durability, PetBody, PoisonDose, Rng, Skill, SkillUse, SpellRules, Strike, Summoning, SwordRules}
 import mir.terrain.Terrain
 import mir.rules.SpellRules.{TameKind, TameOutcome, TameTarget}
 import mir.testkit.TestFiles
@@ -693,6 +693,17 @@ object SpellSpec extends ZIOSpecDefault:
         s.run(2000)
         s.cast(p, 6, Some(m), m.cell)
         assertTrue(p.mp == mp, s.notices.exists(_.contains("没有护身符")), s.notices.exists(_.contains("没有灰色或黄色药粉")))
+      },
+      test("Skill.reagent 和服务端一致（#1511）：标了要护符的不带就被拒、提示缺什么，没标的魔法不会因缺护符被拒") {
+        def lacks(sk: Skill): Boolean =
+          val s = sim()
+          val p = caster(s, Job.Taoist, List(sk.code))
+          val m = put(s, "蛤蟆", Cell(32, 30))
+          s.cast(p, sk.code, Some(m), m.cell)
+          s.run(1000)
+          s.notices.exists(n => n.contains("没有护身符") || n.contains("没有灰色或黄色药粉"))
+        val wrong = Skill.values.toList.filter(_.use == SkillUse.Spell).filter(sk => lacks(sk) != sk.reagent.isDefined)
+        assertTrue(wrong.isEmpty)
       }
     ),
     test("火墙：5 格火，怪站在上面掉血，火灭了格子也消失，视野副本跟着出现消失") {

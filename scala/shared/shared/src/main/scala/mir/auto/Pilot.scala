@@ -1,10 +1,11 @@
 package mir.auto
 
 import mir.core.*
-import mir.data.ItemDef
+import mir.data.{Catalog, ItemDef}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{AutoRules, GearTiers, ItemKind, PotionTier, Room, ScrollEffect, Skill, SpellRules, Upgrade}
+import mir.rules.{AutoRules, GearTiers, ItemKind, PotionTier, Reagent, Room, ScrollEffect, Skill, SpellRules, Upgrade}
+import mir.view.ViewState
 import mir.terrain.{MeleeReach, Path, Reach}
 
 /** 挂机这一刻要发的指令：客户端照着发和手动操作同一条 GameCmd，服务端照常校验执行。 */
@@ -480,6 +481,8 @@ object Pilot:
       case (Some(known), Some(d)) =>
         val mp = s.view.stats.fold(0)(_.mp.value)
         if mp < Skill.manaCost(d, known.level) then Left("魔法值不够")
+        // 没护符就不发：服务端反正拒，发了只会白占出手、卡住亲手走路（#1511）
+        else if !hasReagent(s.view, s.catalog, skill) then Left(lacking(skill))
         else Right(!s.view.cooldowns.get(skill.id).exists(_ > s.now))
       case _ => Right(false)
 
@@ -500,11 +503,25 @@ object Pilot:
 
   /** 身上带的药粉（左手镯位和包裹，还有次数的）是哪几种毒 */
   private def powders(s: Sight): Set[PoisonKind] =
-    (s.view.worn.get(EquipSlot.BraceletL).iterator ++ s.view.bag.iterator.flatten)
+    amulets(s.view, s.catalog).collect { case Some(k) => k }.toSet
+
+  /** 身上带的护符（左手镯位和包裹，还有次数的，和服务端 Amulets.find 同样的找法）：None 护身符，Some(毒) 药粉 */
+  private def amulets(view: ViewState, catalog: Catalog): Iterator[Option[PoisonKind]] =
+    (view.worn.get(EquipSlot.BraceletL).iterator ++ view.bag.iterator.flatten)
       .filter(_.count > 0)
-      .flatMap(it => s.catalog.item(it.name).map(ItemKind.of))
-      .collect { case ItemKind.Amulet(Some(k)) => k }
-      .toSet
+      .flatMap(it => catalog.item(it.name).map(ItemKind.of))
+      .collect { case ItemKind.Amulet(k) => k }
+
+  /** 这个技能要的护符（Skill.reagent）身上有没有；不要护符的总是有（#1511，挂机和客户端发指令前共用） */
+  def hasReagent(view: ViewState, catalog: Catalog, skill: Skill): Boolean = skill.reagent match
+    case None                 => true
+    case Some(Reagent.Amulet) => amulets(view, catalog).contains(None)
+    case Some(Reagent.Powder) => amulets(view, catalog).exists(_.isDefined)
+
+  /** 缺护符时告诉玩家的话（和服务端拒绝的说法一致） */
+  private def lacking(skill: Skill): String = skill.reagent match
+    case Some(Reagent.Powder) => "身上没有灰色或黄色药粉"
+    case _                    => "身上没有护身符"
 
   private def poisonMark(k: PoisonKind): Affliction = k match
     case PoisonKind.Green => Affliction.GreenPoison

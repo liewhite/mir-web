@@ -28,6 +28,11 @@ enum SkillAim:
    */
   case Ground
 
+/** 放技能要耗的护符（道士）：护身符，或灰/黄药粉（施毒术）。 */
+enum Reagent:
+  case Amulet
+  case Powder
+
 /**
  * 做好了的技能（名字代替数据表里的编号）。每个技能的数值（威力、耗蓝、熟练度）仍在数据表 SkillDef，
  * 施放效果在 mir.world.skills 里按技能注册（加一个技能：这里加一项，再写它的处理器并在 SkillHandlers 注册）。
@@ -71,6 +76,16 @@ enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy)
   def id: SkillId = SkillId(code)
 
   def passive: Boolean = use == SkillUse.Passive
+
+  /**
+   * 要耗哪种护符（身上没有服务端就拒，见 mir.world.skills 的 charm / poisonPowder）：客户端发之前据此先看身上有没有，
+   * 免得挂机反复发注定被拒的自动技能、白占出手卡住走路（#1511）。SkillSpec 核对和服务端一致。
+   */
+  def reagent: Option[Reagent] = this match
+    case SoulFireBall | SoulShield | HolyArmor | HolyCurtain | SummonSkeleton | SummonShinsu | Invisible | GroupInvisible =>
+      Some(Reagent.Amulet)
+    case Poisoning => Some(Reagent.Powder)
+    case _         => None
 
   /** 放一下扣不扣魔法（被动、开关不扣） */
   def costsMana: Boolean = use match
