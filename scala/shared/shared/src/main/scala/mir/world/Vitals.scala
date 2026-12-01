@@ -1,10 +1,9 @@
 package mir.world
 
 import mir.core.*
-import mir.data.DropDef
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, ItemKind, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Respawn, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, ItemKind, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
 
 /**
  * 血、蓝与生死：一下攻击的结算、扣血、死亡（经验、掉落）、复活、回血回蓝、属性重算。
@@ -256,20 +255,14 @@ final class Vitals(w: World):
         }
 
   /**
-   * 按爆率表掉落（概率按 Rates 换算，boss 的高级装备另有保底，再乘刷怪点的爆率系数 Respawn.dropScale（#1471）；金币数量 amount/2 + Random(amount)；装备照原版可能是极品，见 RandomUpgrade）。
+   * 按爆率表 drops.tsv 掉落（#1520：怪名 + 死在哪张图 + 物品查表，表里的掉率就是实际概率；金币数量 amount/2 + Random(amount)；装备照原版可能是极品，见 RandomUpgrade）。
    * 先把每行都掷完，物品超过 Rates.maxDropsPerKill 件时只留最稀有的（DropRules.cap，#1241）；金币不占名额。
    * 金币、药和祝福油直接进归属者身上（DropRules.toOwner，#1328、#1389），包裹放不下的和其余物品掉地上。
    */
   private def dropLoot(m: Monster, owner: Player): Unit =
     given rng: Rng = w.rngOf
     val ward = Some(Ward(owner.charName, w.now + Rates.lootWardMs))
-    val rank = Rates.rankOf(m.defn.name)
-    // 刷怪点刷的按那个点的间隔打折；boss 召出的小怪等不属于刷怪点的不打折
-    val scale = m.spawn.flatMap(w.catalog.spawn).fold(1.0)(s => Respawn.dropScale(s.monster, s.minutes))
-    val hits = w.catalog.drops(m.defn.name).filter { (d: DropDef) =>
-      val itemDef = if d.isGold then None else w.catalog.item(d.item)
-      rng.random(1_000_000) / 1_000_000.0 < Rates.dropChance(rank, d, itemDef) * scale
-    }
+    val hits = DropRules.rolls(mir.tuning.Tuning.current.drops.on(m.defn.name, w.mapId)).filter(l => DropRules.hits(l.odds))
     val (gold, items) = hits.partition(_.isGold)
     val coins = gold.flatMap { d =>
       val g = d.amount / 2 + rng.random(d.amount)

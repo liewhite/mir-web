@@ -7,8 +7,6 @@ package mir.tuning
 final case class GlobalRates(
     /** 打怪经验倍数 */
     exp: Int,
-    /** 掉落概率倍数（所有怪、所有物品），最高 100% */
-    drop: Int,
     /** 技能每级要的熟练度除以这个数（向上取整、至少 1） */
     skillTrain: Int,
     /** 诱惑之光收服概率倍数，最高 100% */
@@ -19,8 +17,6 @@ final case class GlobalRates(
     lootWardMs: Long,
     /** 召唤骷髅没仗打、往主人身边赶时每格最多多少毫秒 */
     petCatchUpMs: Int,
-    /** 高级装备：要求这个等级及以上（或要求攻击/魔法/道术）的装备，boss 等档位的保底按它认 */
-    highEquipLevel: Int,
     /** 诱惑之光收服的宝宝最多几只（召唤的不算） */
     tamedMax: Int,
     /** 召唤骷髅、召唤神兽召出的宝宝各最多几只（白虎占骷髅的名额） */
@@ -78,13 +74,11 @@ object GlobalRates:
   /** 键 → 允许范围 */
   private val Ranges: Vector[(String, (Long, Long))] = Vector(
     "exp"             -> (1L, 100_000L),
-    "drop"            -> (1L, 1_000L),
     "skillTrain"      -> (1L, 10_000L),
     "tame"            -> (1L, 1_000L),
     "maxDropsPerKill" -> (1L, 100L),
     "lootWardMs"      -> (0L, 3_600_000L),
     "petCatchUpMs"    -> (100L, 5_000L),
-    "highEquipLevel"  -> (1L, 1_000L),
     "tamedMax"        -> (0L, 100L),
     "summonsEach"     -> (1L, 20L),
     "tameMaxHp"       -> (1L, 10_000_000L),
@@ -125,13 +119,11 @@ object GlobalRates:
         case Some(row) => r.take(Sheet.int(row, File, ValueCol, lo, hi), lo)
     val rates = GlobalRates(
       exp = int("exp").toInt,
-      drop = int("drop").toInt,
       skillTrain = int("skillTrain").toInt,
       tame = int("tame").toInt,
       maxDropsPerKill = int("maxDropsPerKill").toInt,
       lootWardMs = int("lootWardMs"),
       petCatchUpMs = int("petCatchUpMs").toInt,
-      highEquipLevel = int("highEquipLevel").toInt,
       tamedMax = int("tamedMax").toInt,
       summonsEach = int("summonsEach").toInt,
       tameMaxHp = int("tameMaxHp").toInt,

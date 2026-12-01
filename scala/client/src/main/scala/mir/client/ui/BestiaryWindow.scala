@@ -14,7 +14,7 @@ final class BestiaryWindow(ui: ClassicUi) extends ToggleWindow:
   import BestiaryWindow.*
   import ui.g
 
-  /** 算一次要扫全部怪和爆率，留着用；换了数值表（#1452，经验、爆率倍数）就重算 */
+  /** 算一次要扫全部怪和爆率，留着用；换了数值表（#1452，经验、爆率表 drops.tsv）就重算 */
   private var built = Option.empty[(mir.tuning.Tables, List[Section])]
   private def sections: List[Section] = built match
     case Some((t, s)) if t eq mir.tuning.Tuning.current => s

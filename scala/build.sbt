@@ -65,7 +65,18 @@ lazy val builtinTables = Def.settings(
       case '\t' => "\\t"
       case c    => c.toString
     }
-    val entries = files.map(t => s"""    "${lit(t.getName)}" -> "${lit(IO.read(t))}"""").mkString(",\n")
+    // JVM 一个字符串常量最多 64KB（UTF-8，汉字 3 字节）：长表（爆率表 drops.tsv 几百 KB）切成几段运行时拼回，每段 8000 个字符以内，不切开代理对
+    def chunks(s: String): List[String] =
+      if (s.length <= 8000) List(s)
+      else {
+        val cut = if (Character.isHighSurrogate(s.charAt(7999))) 7999 else 8000
+        s.take(cut) :: chunks(s.drop(cut))
+      }
+    def body(s: String): String = chunks(s) match {
+      case List(one) => s""""${lit(one)}""""
+      case many      => many.map(c => s""""${lit(c)}"""").mkString("List(", ",\n      ", ").mkString")
+    }
+    val entries = files.map(t => s"""    "${lit(t.getName)}" -> ${body(IO.read(t))}""").mkString(",\n")
     val text    = s"""package mir.tuning
                      |
                      |/** sbt 生成：仓库 tables/ 下各数值表的原文（文件名 → 内容） */
@@ -76,7 +87,7 @@ lazy val builtinTables = Def.settings(
                      |""".stripMargin
     if (!f.exists || IO.read(f) != text) IO.write(f, text)
     Seq(f)
-  }.taskValue // 每次编译都跑（和 buildInfo 一样），改了表就重新生成；一张表的原文要在 64KB 以内（JVM 字符串常量上限）
+  }.taskValue // 每次编译都跑（和 buildInfo 一样），改了表就重新生成
 )
 
 // 通讯格式指纹（mir.protocol.Release.wire）由 WireShape 宏在编译期展开协议类型算出，但增量编译只在 Release.scala 自己变了

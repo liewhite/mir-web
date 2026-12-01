@@ -258,14 +258,6 @@ object GuardKind:
     case 20 | 112 => Some(Archer)
     case _        => None
 
-/** 爆率一行：numerator/denominator 的概率掉 amount 个（金币是数额）。 */
-final case class DropDef(item: ItemName, numerator: Int, denominator: Int, amount: Int):
-  def isGold: Boolean = item == DropDef.GoldName
-
-object DropDef:
-  val GoldName: ItemName = ItemName("金币")
-  given JsonCodec[DropDef] = DeriveJsonCodec.gen
-
 /** 技能三个等级各自的数值（升级要的人物等级、要的熟练度）。 */
 final case class SkillTiers(lv1: Int, lv2: Int, lv3: Int):
   /** level 0..2：学到 level+1 级要的数值。 */
@@ -338,6 +330,9 @@ final case class RegionDef(name: String, maps: List[MapId])
 object RegionDef:
   given JsonCodec[RegionDef] = DeriveJsonCodec.gen
 
+/**
+ * game.json 里还有原版爆率 drops（TS 版对照用），这里不读：本服实际掉率在数值表 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
+ */
 final case class GameData(
     maps: List[MapDef],
     routes: List[RouteDef],
@@ -348,7 +343,6 @@ final case class GameData(
     minimaps: Map[MapId, Int],
     items: List[ItemDef],
     monsters: List[MonsterDef],
-    drops: Map[MonsterName, List[DropDef]],
     /** 怪物内部名 → 显示名（僵尸10 显示成僵尸1） */
     displayNames: Map[MonsterName, MonsterName],
     skills: List[SkillDef],

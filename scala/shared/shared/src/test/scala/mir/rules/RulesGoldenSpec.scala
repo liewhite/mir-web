@@ -11,7 +11,7 @@ import zio.test.*
 /**
  * 规则对照值（testdata/rules-golden.json）：移植到 Scala 时，用早期 TypeScript 单机版的规则算出的一批结果，
  * 12-01 起单机版代码已删（#1521），这份数据冻结不再重算，当回归基线用。
- * 只比公式（等级属性、物品用途/加成/要求/是否高级装备、人物最终属性）；爆率行是用户常调的数据，不在这里比（公式见 RulesSpec 爆率用例）。
+ * 只比公式（等级属性、物品用途/加成/要求、人物最终属性）；爆率行是用户常调的数据，不在这里比（公式见 RulesSpec 爆率用例）。
  * 冻结后新加的物品不在对照里；有意改了某件老物品的规则，就把 rules-golden.json 里那一条改成新值并在提交里写明。
  */
 object RulesGoldenSpec extends ZIOSpecDefault:
@@ -27,11 +27,11 @@ object RulesGoldenSpec extends ZIOSpecDefault:
   private final case class StatsCase(job: Int, level: Int, items: List[ItemName], passive: GoldenPassive, stats: Stats)
   private given JsonDecoder[StatsCase] = DeriveJsonDecoder.gen
 
-  private final case class ItemCase(name: ItemName, kind: Json, effects: ItemEffects, requirement: Json, highEquip: Boolean)
+  private final case class ItemCase(name: ItemName, kind: Json, effects: ItemEffects, requirement: Json)
   private given JsonDecoder[ItemCase] = DeriveJsonDecoder.gen
 
   /** 算对照值时用的倍率（只取公式用得上的几项） */
-  private final case class GoldenRates(highEquipLevel: Int, warriorBody: Double, warriorHitSpeed: Int, skillTrain: Int)
+  private final case class GoldenRates(warriorBody: Double, warriorHitSpeed: Int, skillTrain: Int)
   private given JsonDecoder[GoldenRates] = DeriveJsonDecoder.gen
 
   private final case class Golden(
@@ -89,7 +89,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
 
   /** 算对照值时的全局倍率（公式对照用；本服现在的在数值表里，可以不同） */
   private lazy val goldenRates = mir.tuning.Tables.builtin.rates.copy(
-    skillTrain = golden.rates.skillTrain, highEquipLevel = golden.rates.highEquipLevel)
+    skillTrain = golden.rates.skillTrain)
 
   /** 算对照值时的职业倍率（只有战士的攻防魔防和攻速；本服现在的在 jobs.tsv） */
   private def goldenJob(j: Job): mir.tuning.JobBonus = j match
@@ -97,8 +97,8 @@ object RulesGoldenSpec extends ZIOSpecDefault:
     case _           => mir.tuning.JobBonus.Plain
 
   def spec = suite("规则与冻结的对照值一致")(
-    // 熟练度、战士加成、高级装备等级 #1452 起在数值表 tables/，可以和对照值算的时候不一样；
-    // 公式对照（熟练度、人物属性、是否高级装备）喂当时的倍率算
+    // 熟练度、战士加成 #1452 起在数值表 tables/，可以和对照值算的时候不一样；公式对照（熟练度、人物属性）喂当时的倍率算。
+    // 「是否高级装备」只用于已删掉的 boss 保底（#1520 爆率改成查表 drops.tsv），对照值里那一项不再比
     test("技能各级熟练度是原表的 1/skillTrain（向上取整、至少 1）") {
       val fire = catalog.data.skills.find(_.name == "火球术").get
       val bad  = for
@@ -117,7 +117,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
       yield (j, i + 1, got, want)
       assertTrue(golden.levelAbility.flatten.size == 180, diffs.isEmpty)
     },
-    test("每件物品的用途、加成、穿戴要求、是否高级装备") {
+    test("每件物品的用途、加成、穿戴要求") {
       val diffs = golden.items.flatMap { c =>
         catalog.item(c.name) match
         case None                     => List(s"${c.name} 数据里没有了")
@@ -125,8 +125,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
         case Some(d)                  => List(
           Option.when(goldenKind(ItemKind.of(d)) != c.kind)(s"${c.name} 用途"),
           Option.when(ItemEffects.of(d) != c.effects)(s"${c.name} 加成"),
-          Option.when(goldenRequirement(Requirement.of(d)) != c.requirement)(s"${c.name} 要求"),
-          Option.when(Rates.isHighEquip(d, goldenRates) != c.highEquip)(s"${c.name} 高级装备")
+          Option.when(goldenRequirement(Requirement.of(d)) != c.requirement)(s"${c.name} 要求")
         ).flatten
       }
       assertTrue(golden.items.size == 327, diffs.isEmpty)

@@ -1,4 +1,7 @@
-"""生成 1.80 的爆率补充表 tools/data/v180-drops.json（#1314，结果进仓库，改爆率改这里重跑：python3 import_v180_drops.py）。
+"""生成 1.80 的爆率补充表 tools/data/v180-drops.json（#1314，结果进仓库）。
+
+**#1520 起游戏里的实际爆率只看数值表 tables/drops.tsv**（用户 12-01 定全部用表）：这里和 game.json 的 drops 只是首版换算的来源、TS 版对照用，
+改这里不会改游戏里的掉率；要调爆率直接改 drops.tsv。下面写的「乘 20 倍、boss 保底」是换算前的规则，留作来历。
 
 爆率按原版写法「1/N」记，游戏里再乘 Rates.drop（20 倍，封顶 100%）；boss 的高级装备另有保底（数值表 tables/monster-tiers.tsv）。
 用户 11-25 定（#1314）：

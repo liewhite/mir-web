@@ -22,8 +22,6 @@ object GameDataSpec extends ZIOSpecDefault:
         d.minimaps.size == 117 + 14 + 9 + 1,
         d.items.size == 264 + 42 + 20 + 1, // + 1.80 新装备补充表（#1312）+ 荣誉勋章 20 种（#1332）+ 超级祝福油（#1515）
         d.monsters.size == 188 + 7 + 2 + 33 + 1, // + 暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域怪（#1332）、白虎（#1336，召唤的，没有爆率表）
-        d.drops.size == 188 + 7 + 2 + 33, // + 魔龙怪爆率（#1314）、暗之魔龙教主、暗之赤月恶魔、圣域怪
-        d.drops.values.map(_.size).sum == 6833 + 309 + 22 * 3 + 12 * 3 + 69 * 2 + 195 + 210, // + 魔龙 7 种（低级三种各加沃玛档 22 行 #1413、赤月头盔首饰 12 行 #1440） + 暗之魔龙教主、暗之赤月恶魔（各同教主 69 行）+ 普通腰带靴子接在老怪后面的 + 圣域
         d.displayNames.size == 66,
         d.skills.size == 33,
         d.exp.size == 47,
@@ -50,7 +48,6 @@ object GameDataSpec extends ZIOSpecDefault:
       val badRegions   = d.regions.flatMap(_.maps).filter(catalog.map(_).isEmpty)
       val badRoutes    = d.routes.filter(r => catalog.map(r.from).isEmpty || catalog.map(r.to).isEmpty)
       val badActs      = d.monsters.filter(m => catalog.actions(m).isEmpty)
-      val badDrops     = d.drops.values.flatten.filter(r => !r.isGold && catalog.item(r.item).isEmpty)
       assertTrue(
         badSpawns.isEmpty,
         badGuards.isEmpty,
@@ -59,8 +56,7 @@ object GameDataSpec extends ZIOSpecDefault:
         badRegions.isEmpty,
         d.regions.flatMap(_.maps).distinct.size == d.regions.flatMap(_.maps).size,
         badRoutes.isEmpty,
-        badActs.isEmpty,
-        badDrops.isEmpty
+        badActs.isEmpty
       )
     },
     test("具体条目的字段对上原表") {
@@ -136,19 +132,22 @@ object GameDataSpec extends ZIOSpecDefault:
         d.monsters.filter(_.name.value.startsWith("魔龙")).forall(m => catalog.actions(m).isDefined)
       )
     },
-    test("1.80 爆率（#1314）：低级魔龙怪掉祖玛档、高级掉赤月和雷霆档、教主掉雷霆和终极全套；普通腰带靴子有老怪掉") {
+    test("1.80 爆率（#1314，#1520 起在爆率表 drops.tsv）：低级魔龙怪掉祖玛档、高级掉赤月和雷霆档、教主掉雷霆和终极全套；普通腰带靴子有老怪掉") {
       import mir.model.{EquipSlot, GearTier}
       import mir.rules.GearTiers
-      def tiers(m: String): Set[GearTier] =
-        catalog.data.drops(MonsterName(m)).flatMap(r => GearTiers.of(r.item)).toSet
-      def dropped(m: String): Set[String] = catalog.data.drops(MonsterName(m)).map(_.item.value).toSet
-      val lord = catalog.data.drops(MonsterName("魔龙教主")).flatMap(r => GearTiers.of(r.item).map(_ -> r.item)).groupMap(_._1)(_._2)
+      val drops = mir.tuning.Tables.builtin.drops.monsters
+      /** 这只怪在任何图上会掉的物品（按表里的先后） */
+      def items(m: String): List[ItemName] =
+        drops.get(MonsterName(m)).toList.flatMap(d => d.elsewhere.keys ++ d.maps.values.flatMap(_.keys)).distinct
+      def tiers(m: String): Set[GearTier] = items(m).flatMap(GearTiers.of).toSet
+      def dropped(m: String): Set[String] = items(m).map(_.value).toSet
+      val lord = items("魔龙教主").flatMap(i => GearTiers.of(i).map(_ -> i)).groupMap(_._1)(_._2)
       def tierSize(t: GearTier) = GearTiers.all.count(_._2 == t)
       val belts = Set("布鞋", "兽皮腰带", "鹿皮靴", "铁腰带", "紫绸靴", "青铜腰带", "钢铁腰带")
       assertTrue(
         // 低级魔龙怪掉整档祖玛、沃玛（#1314、#1413），赤月档只掉头盔和首饰、不掉武器衣服（#1440，11-30 用户改）
         List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall { m =>
-          val gear = catalog.data.drops(MonsterName(m)).flatMap(r => GearTiers.of(r.item).map(_ -> r.item)).groupMap(_._1)(_._2)
+          val gear = items(m).flatMap(i => GearTiers.of(i).map(_ -> i)).groupMap(_._1)(_._2)
           val redmoonJewels = GearTiers.all.collect {
             case (n, GearTier.Redmoon) if catalog.item(n).exists(d => !mir.rules.ItemKind.slots(mir.rules.ItemKind.of(d)).exists(Set(EquipSlot.Weapon, EquipSlot.Dress))) => n
           }.toSet
@@ -160,11 +159,11 @@ object GameDataSpec extends ZIOSpecDefault:
         lord.keySet == Set(GearTier.Thunder, GearTier.Ultimate),
         lord(GearTier.Thunder).toSet.size == tierSize(GearTier.Thunder),
         lord(GearTier.Ultimate).toSet.size == tierSize(GearTier.Ultimate),
-        catalog.data.drops(MonsterName("暗之魔龙教主")) == catalog.data.drops(MonsterName("魔龙教主")), // #1329
-        catalog.data.drops(MonsterName("暗之赤月恶魔")) == catalog.data.drops(MonsterName("魔龙教主")), // #1331
+        items("暗之魔龙教主").toSet == items("魔龙教主").toSet, // #1329
+        items("暗之赤月恶魔").toSet == items("魔龙教主").toSet, // #1331
         mir.rules.Rates.bosses(MonsterName("暗之赤月恶魔")),
         dropped("骷髅")("布鞋"), dropped("僵尸1")("铁腰带"), dropped("沃玛战士")("紫绸靴"), dropped("祖玛卫士")("钢铁腰带"),
-        catalog.data.drops.values.flatten.map(_.item.value).toSet.intersect(belts) == belts
+        drops.keys.flatMap(m => dropped(m.value)).toSet.intersect(belts) == belts
       )
     },
     test("幻境（#1317）：十层用现成地图的素材，传送菜单只有一层，一层走得到十层、出口回盟重，每层有 boss") {
