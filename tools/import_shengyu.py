@@ -6,15 +6,14 @@
   出口：圣域西边画着的门（旧图桃源之门去困惑殿堂的门）→ 十层楼梯旁。原版要声望、限时 1 小时，都不做；
   和幻境一样不能回城、不进传送菜单。
 - 怪：原版圣域掉落表（17173 2005-04-09「勋章暴率的一些看法」）里的「圣域××」，外观和打法照搬 1.76 同名
-  或相近的怪（BASE），按原版表分 4 档，数值按档统一（TIERS）；四档算 boss（数值表 tables/monsters.tsv 的 boss 列）。原版的冥狼、神鹰
-  1.76 没有像样的外观，不做。全部刷整张图随机位置（#1528 起刷怪点写在 tables/spawns.tsv，这里不再生成）。
+  或相近的怪，按原版表分 4 档，数值按档统一；四档算 boss。原版的冥狼、神鹰 1.76 没有像样的外观，不做。
+  #1540 起这 33 种怪只在数值表 tables/monsters.tsv（借谁的外观、哪一档写在备注列），这里不再生成怪；
+  刷怪点（全部刷整张图随机位置）#1528 起在 tables/spawns.tsv。
 - 勋章：荣誉勋章 11~45 号（GeeM2 StdItems：StdMode 30、图标 393、要 28 级），十位是档次、个位是属性
   （1 防御、2 魔防、3 攻击、4 魔法、5 道术）；数值是原版的两倍（MEDAL_SPAN）。戴在原版状态窗的照明物格
   （本服叫「勋章」格，EquipSlot.Medal）。
-- 爆率：每种怪掉原版表里那个号的勋章，原版写法 1/N（游戏里 ×20，四档算 boss 有 10% 高级装备保底），
-  另掉金币和药（同魔龙怪的消耗品，不掉祝福油、战神油：本服没有幸运）。
-
-圣域怪的属性 #1533 起以数值表 tables/monsters.tsv 为准，下面 TIERS 里的等级、血、攻、防、经验只是导入的初值（勋章爆率那一列在 tables/drops.tsv）。
+- 爆率：每种怪掉原版表里那个号的勋章（原版 1/100～1/500 ×20），另掉金币和药（同魔龙怪的消耗品，不掉祝福油、战神油：本服没有幸运）；
+  #1520 起实际掉率只在 tables/drops.tsv，这里不再生成。
 
 用法：uv run --no-project --with numpy python import_shengyu.py
 """
@@ -34,51 +33,11 @@ ROUTES = [
     (MAP_ID, 55, 94, "H010", 370, 376),
 ]
 
-# 档次 -> (等级, 血, 攻击下限, 上限, 防御=魔防, 经验, 原版勋章爆率 1/N)；每档刷几只、几分钟刷 #1528 起写在 tables/spawns.tsv
-TIERS = {
-    4: (62, 12000, 200, 300, 30, 12000, 500),
-    3: (58, 4000, 100, 160, 25, 4000, 300),
-    2: (55, 2000, 70, 120, 20, 2000, 200),
-    1: (52, 1000, 50, 90, 15, 1200, 100),
-}
-# 圣域怪 -> (借谁的外观和打法, 档次, 掉几号勋章)；顺序同原版表
-BASE = {
-    "圣域血魔": ("双头血魔", 4, 41), "圣域金刚": ("双头金刚", 4, 42), "圣域修罗": ("虹魔教主", 4, 42),
-    "圣域教主": ("祖玛教主", 4, 43), "圣域魔魂": ("黄泉教主", 4, 44), "圣域牛魔王": ("牛魔王", 4, 45),
-    "圣域护法": ("沃玛卫士", 3, 31), "圣域猪卫": ("虹魔猪卫", 3, 31), "圣域蝎卫": ("虹魔蝎卫", 3, 32),
-    "圣域月魔": ("月魔蜘蛛", 3, 32), "圣域炎兽": ("火焰沃玛", 3, 33), "圣域蛇王": ("邪恶毒蛇", 3, 34),
-    "圣域神龙": ("触龙神", 3, 35),
-    "圣域钳虫": ("邪恶钳虫", 2, 21), "圣域花吻": ("花吻蜘蛛", 2, 21), "圣域天狼": ("天狼蜘蛛", 2, 22),
-    "圣域楔蛾": ("楔蛾", 2, 22), "圣域杀手": ("暗黑战士", 2, 23), "圣域卫士": ("祖玛卫士", 2, 24),
-    "圣域祭司": ("牛魔祭司", 2, 24), "圣域雕像": ("祖玛雕像", 2, 25), "圣域将军": ("牛魔将军", 2, 25),
-    "圣域稻草人": ("稻草人", 1, 11), "圣域牛魔": ("牛头魔", 1, 11), "圣域魔蝎": ("蝎子", 1, 12),
-    "圣域多钩猫": ("多钩猫", 1, 12), "圣域蝙蝠": ("蝙蝠", 1, 12), "圣域刀斧手": ("骷髅刀斧手", 1, 13),
-    "圣域精灵": ("骷髅精灵", 1, 13), "圣域巨虫": ("巨型蠕虫", 1, 14), "圣域侍卫": ("牛魔侍卫", 1, 14),
-    "圣域弓箭手": ("骷髅弓箭手", 1, 15), "圣域骷髅": ("骷髅", 1, 15),
-}
-BOSS_TIER = 4
-MIN_HIT = 18  # 准确至少同魔龙怪（蝙蝠、稻草人原来的准确太低，几乎打不中人）
-
 # 勋章：十位档次 -> 属性上下限（原版 0-1、0-2、1-2、1-3 的两倍，用户 11-26 认可）；个位 -> 加在物品表哪一栏
 MEDAL_SPAN = {1: (0, 2), 2: (0, 4), 3: (2, 4), 4: (2, 6)}
 MEDAL_STAT = {1: ("Ac", "AcMax"), 2: ("Mac", "MacMax"), 3: ("Dc", "DcMax"), 4: ("Mc", "McMax"), 5: ("Sc", "ScMax")}
 MEDAL_ID0 = 2100  # 物品编号（1.80 新装备用到 2041）
 MEDAL_LOOK = 393  # 1.76 Items 图库的金色奖牌
-
-# 金币和药（同 import_v180_drops 的魔龙怪消耗品，去掉祝福油、战神油）：原版写法 1/N
-CONSUMABLES = {
-    1: [(3, "金币", 1000), (4, "强效金创药", 1), (4, "强效魔法药", 1), (8, "太阳水", 1), (16, "强效太阳水", 1)],
-    2: [(3, "金币", 1000), (4, "强效金创药", 1), (4, "强效魔法药", 1), (8, "太阳水", 1), (16, "强效太阳水", 1)],
-    3: [(1, "金币", 1000), (2, "强效太阳水", 1), (2, "太阳水", 1), (2, "强效金创药", 1), (2, "强效魔法药", 1)],
-    4: [(1, "金币", 10000), *((1, "强效金创药", 1) for _ in range(2)), *((1, "强效魔法药", 1) for _ in range(2)),
-        *((1, "强效太阳水", 1) for _ in range(2))],
-}
-
-
-def row(n: int, item: str, amount: int = 1) -> dict:
-    """原版「1/n 物品」：数据表写成 10/(10n)，和 1.76 表一样。"""
-    return {"item": item, "numerator": 10, "denominator": 10 * n, "amount": amount}
-
 
 def medal_name(no: int) -> str:
     return f"荣誉勋章{no}号"
@@ -96,22 +55,8 @@ def medals() -> list[dict]:
     return out
 
 
-def monsters(cat: dict) -> list[dict]:
-    by_name = {m["Name"]: m for m in cat["monsters"]}
-    out = []
-    for name, (base, tier, _) in BASE.items():
-        lvl, hp, dc, dcmax, ac, exp, *_ = TIERS[tier]
-        b = by_name[base]
-        out.append({k: v for k, v in b.items() if k != "Idx"} | {
-            "Name": name, "Lvl": lvl, "HP": hp, "AC": ac, "MAC": ac, "DC": dc, "DCMAX": dcmax, "Exp": exp,
-            "HIT": max(b["HIT"], MIN_HIT)})
-    return out
-
-
 def main() -> None:
     cat = json.loads(CATALOG.read_text())
-    if missing := sorted({b for b, _, _ in BASE.values()} - {m["Name"] for m in cat["monsters"]}):
-        raise SystemExit(f"数据表里没有：{missing}")
     src = next(m for m in cat["maps"] if m["id"] == ASSET)
     w, h = src["width"], src["height"]
     files = {MAP_ID: MapFile.load(map_file(ASSET)), "H010": MapFile.load(map_file("D2073"))}
@@ -126,20 +71,16 @@ def main() -> None:
             raise SystemExit(f"门不对：{a} {x},{y} -> {b} {tx},{ty}")
         routes.append({"from": a, "x": x, "y": y, "to": b, "tx": tx, "ty": ty})
 
-    drops = {}
-    for name, (_, tier, medal) in BASE.items():
-        drops[name] = [row(n, item, amount) for n, item, amount in CONSUMABLES[tier]] + [row(TIERS[tier][-1], medal_name(medal))]
-
     minimap = [{"map": MAP_ID, "image": m["image"]} for m in cat["minimaps"] if m["map"] == ASSET]
     out = {
         "_说明": "圣域（#1332），由 tools/import_shengyu.py 生成，格式同 ref/Mir176 catalog.json，见 tools/catalog.py",
         "maps": [{"id": MAP_ID, "asset": ASSET, "title": TITLE, "flags": FLAGS, "width": w, "height": h}],
         "routes": routes, "minimaps": minimap,
-        "monsters": monsters(cat), "items": medals(), "drops": drops,
+        "items": medals(),
     }
     EXTRA_DIR.mkdir(exist_ok=True)
     (EXTRA_DIR / "shengyu.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
-    print(f"怪 {len(BASE)} 种、勋章 {len(out['items'])} 种、门 {len(routes)}")
+    print(f"勋章 {len(out['items'])} 种、门 {len(routes)}")
 
 
 if __name__ == "__main__":

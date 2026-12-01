@@ -127,11 +127,11 @@ object DropTable:
     r.result(DropTable(monsters, parsed.flatMap(_._2).toSet))
 
   /**
-   * 和游戏数据、刷怪表（spawns.tsv）对一遍：怪名、物品、地图在游戏数据里有；单写了某张图的怪真刷在那张图上（图编号写错时那张图会悄悄退回 * 行）；
+   * 和怪物表、游戏数据、刷怪表（spawns.tsv）对一遍：怪名在怪物表里有，物品、地图在游戏数据里有；单写了某张图的怪真刷在那张图上（图编号写错时那张图会悄悄退回 * 行）；
    * 表里有的怪，每个刷它的图都查得到行（没有 * 行的怪刷到新图上会悄悄什么都不掉）。
    */
-  def check(t: DropTable, spawns: SpawnTable, catalog: Catalog): List[String] =
-    val monsters = t.monsters.keys.filterNot(catalog.monster(_).isDefined).map(m => s"$File：游戏数据里没有怪「${m.value}」")
+  def check(t: DropTable, spawns: SpawnTable, monsterTable: MonsterTable, catalog: Catalog): List[String] =
+    val monsters = t.monsters.keys.filterNot(monsterTable.rows.contains).map(m => s"$File：怪物表 ${MonsterTable.File} 里没有怪「${m.value}」")
     val all      = t.monsters.values.toList
     val items = all.flatMap(d => d.elsewhere.keys ++ d.maps.values.flatMap(_.keys)).distinct
       .filterNot(i => i == DropLine.Gold || catalog.item(i).isDefined).map(i => s"$File：游戏数据里没有物品「${i.value}」")

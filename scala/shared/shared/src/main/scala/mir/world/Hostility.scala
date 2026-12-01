@@ -87,7 +87,7 @@ final class Hostility(w: World):
   /** range 格以内最近的敌人（怪看不见隐身的，除非能看穿隐身）；远近按曼哈顿距离比（原版 SearchTarget）。 */
   private[world] def nearestEnemy(m: Actor, range: Int): Option[Actor] =
     val seesInvisible = m match
-      case mon: Monster => mon.defn.coolEye > 0
+      case mon: Monster => mon.defn.seesInvisible
       case _            => true
     val candidates = if side(m).contains(Side.Wild) then prey.iterator.filter(w.present) else w.eachActor
     candidates
@@ -103,7 +103,7 @@ final class Hostility(w: World):
    */
   private def guardVsPet(a: Actor, b: Actor): Boolean = (a, b) match
     case (g: Monster, pet: Monster) if pet.master.isDefined =>
-      g.defn.guard.exists(_.huntsPet(pet.defn.race, targetsMe = pet.target.contains(g.id)))
+      g.defn.guard.exists(_.huntsPet(pet.defn.guardPrey, targetsMe = pet.target.contains(g.id)))
     case (pet: Monster, g: Monster) if g.isGuard =>
       pet.master.exists(owner => g.target.flatMap(w.actor).exists(t => t.id == owner || ownedBy(t, owner)))
     case _ => false
@@ -113,10 +113,10 @@ final class Hostility(w: World):
     case _          => false
 
   /**
-   * 守卫不去找的野怪（GuardKind.huntsWild：卫士、带刀护卫只找 Race ≥ 80 的，鸡鹿羊狼练功师不找；
+   * 守卫不去找的野怪（GuardKind.huntsWild 按那种怪的「守卫主动打」：卫士、带刀护卫只找原版 Race ≥ 80 的，鸡鹿羊狼练功师不找；
    * 弓箭守卫不找鸡鹿羊）；它们先动手打了守卫（记仇）照样还手。宝宝归 guardVsPet 管。
    */
   private def ignoredByGuard(g: Actor, a: Actor): Boolean = (g, a) match
     case (gm: Monster, am: Monster) if am.master.isEmpty =>
-      gm.defn.guard.exists(k => !k.huntsWild(am.defn.race)) && !grudge(g, a)
+      gm.defn.guard.exists(k => !k.huntsWild(am.defn.guardPrey)) && !grudge(g, a)
     case _ => false

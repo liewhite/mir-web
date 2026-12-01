@@ -1,7 +1,7 @@
 package mir.client.ui
 
 import mir.model.MonsterRank
-import mir.rules.{Behavior, Extra, Hiding, Strike}
+import mir.data.{Behavior, Extra, Hiding, Strike}
 import mir.rules.Bestiary.{Entry, Haunt, Loot, Section, Spread}
 
 /**
@@ -98,7 +98,7 @@ object BestiaryText:
       case Extra.Revive           => Some("死后可能原地复活（血和经验减半）")
       case Extra.SummonZuma       => Some("血每掉 20% 召一批祖玛怪")
       case Extra.CowKing          => Some("被围住时瞬移到目标身后，血越少越狂暴")
-      case Extra.Shapeshift(_, _) => None
+      case Extra.Shapeshift(_)    => None
     }
     hiding.toList ++ passive ++ extras
 

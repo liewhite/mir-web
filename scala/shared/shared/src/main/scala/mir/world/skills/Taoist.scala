@@ -147,7 +147,7 @@ object Taoist:
   /** 隐身：盯着他的怪（看不穿隐身的）丢掉目标。 */
   private def makeInvisible(w: World, a: Actor, secs: Int): Unit =
     w.conditions.addStatus(a, Status.Invisible, secs * 1000L)
-    w.monsters.filter(m => m.target.contains(a.id) && m.defn.coolEye == 0).foreach(_.target = None)
+    w.monsters.filter(m => m.target.contains(a.id) && !m.defn.seesInvisible).foreach(_.target = None)
     a match
       case q: Player => w.out.notice(q, s"隐身 $secs 秒（打怪或被打会现身）", Tone.System)
       case _         => ()

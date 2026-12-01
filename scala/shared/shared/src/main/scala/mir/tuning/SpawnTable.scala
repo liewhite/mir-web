@@ -47,8 +47,8 @@ object SpawnTable:
     val titles = s.rows.collect { case row if row(TitleCol).nonEmpty => MapId(row(MapCol)) -> row(TitleCol) }.toSet
     r.result(SpawnTable(rows, titles))
 
-  /** 和游戏数据对一遍：图、怪在游戏数据里有，填了的图名和那张图的名字一样。 */
-  def check(t: SpawnTable, catalog: Catalog): List[String] =
+  /** 和游戏数据、怪物表对一遍：图在游戏数据里有、怪在怪物表里有，填了的图名和那张图的名字一样。 */
+  def check(t: SpawnTable, monsterTable: MonsterTable, catalog: Catalog): List[String] =
     val maps     = t.rows.map(_.map).distinct.filterNot(catalog.map(_).isDefined).map(m => s"$File：游戏数据里没有地图「${m.value}」")
-    val monsters = t.rows.map(_.monster).distinct.filterNot(catalog.monster(_).isDefined).map(m => s"$File：游戏数据里没有怪「${m.value}」")
+    val monsters = t.rows.map(_.monster).distinct.filterNot(monsterTable.rows.contains).map(m => s"$File：怪物表 ${MonsterTable.File} 里没有怪「${m.value}」")
     (maps ++ monsters ++ MapTitles.check(File, t.titles, catalog)).toList.sorted

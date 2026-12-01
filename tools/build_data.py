@@ -1,4 +1,5 @@
 """把 Mir176 的 1.76 数据表编译成游戏用的 game.json（只留用得到的字段）。
+怪物不进 game.json（#1540 起只在数值表 tables/monsters.tsv），这里只写怪物动作表和「画法、外观 → 动作表」的对照（tools/monact.json）。
 
 用法：python3 build_data.py   输出 public/assets/data/game.json
 """
@@ -8,8 +9,8 @@ import json
 from pathlib import Path
 
 from build_assets import OUT, bump_version, game_maps
-from catalog import MONSTER_STATS, load_catalog, read_table
-from monsters import ACT, action_table, monster_lib, monster_offset
+from catalog import load_catalog
+from monsters import ACT
 
 ROOT = Path(__file__).resolve().parent.parent
 EXP = ROOT / "ref/Mir176/content/level-experience.json"
@@ -40,13 +41,6 @@ REGION_NAMES = {
 }
 
 
-def boss_monsters() -> set[str]:
-    """数值表 monsters.tsv 里 boss 列写「是」的怪名（#1536 起 boss 名单并进怪物表）。"""
-    return {r["怪名"] for r in read_table(MONSTER_STATS) if r.get("boss", "") == "是"}
-
-
-# boss 名单（import_v180_drops.py 用：boss 不按小怪的爆率套）
-BOSSES = boss_monsters()
 # 迷宫门照原版改的地方（Mir176 数据表与 1.76 服务端 MapInfo 不同处；核对见 #1315）：(图, x, y) -> (去的图, x, y)
 ROUTE_FIXES = {
     # 祖玛阁第一格的这扇门数据表直通祖玛六层大厅（等于跳过迷宫），原版通往迷宫另一格
@@ -156,22 +150,6 @@ def main() -> None:
             "need": it["Need"], "needLevel": it["NeedLevel"], "price": it["Price"],
         })
 
-    monsters = []
-    for m in cat["monsters"]:
-        table = action_table(m["RaceImg"], m["Appr"])
-        monsters.append({
-            "name": m["Name"], "race": m["Race"], "raceImg": m["RaceImg"], "appr": m["Appr"],
-            "lib": monster_lib(m["Appr"]), "offset": monster_offset(m["Appr"]), "act": table,
-            "level": m["Lvl"], "undead": m["Undead"], "exp": m["Exp"], "hp": m["HP"], "mp": m["MP"],
-            "ac": [m["AC"], m["AC"]], "mac": [m["MAC"], m["MAC"]], "dc": [m["DC"], m["DCMAX"]], "mc": m["MC"], "sc": m["SC"],
-            "speed": m["SPEED"], "hit": m["HIT"], "walkSpeed": m["WALK_SPD"], "walkStep": m["WalkStep"],
-            "walkWait": m["WaLkWait"], "attackSpeed": m["ATTACK_SPD"], "coolEye": m["CoolEye"],
-            "viewRange": m["ViewRange"],
-        })
-
-    drops = cat["drops"]
-    display = cat["monster_display_names"]
-
     skills = [{
         "id": s["MagID"], "name": s["MagName"], "job": s["Job"], "effectType": s["EffectType"], "effect": s["Effect"],
         "spell": s["Spell"], "power": [s["Power"], s["MaxPower"]], "defSpell": s["DefSpell"],
@@ -187,9 +165,10 @@ def main() -> None:
         "guards": [g for g in cat["guards"] if in_maps(g)],
         "merchants": [m for m in cat["merchants"] if in_maps(m)],
         "minimaps": {m["map"]: m["image"] for m in cat["minimaps"] if m["map"] in maps},
-        "items": items, "monsters": monsters, "drops": drops, "displayNames": display, "skills": skills,
+        "items": items, "skills": skills,
         "exp": json.loads(EXP.read_text())["experience_to_next_level"],
         "monsterActions": ACT["tables"],
+        "monsterActs": {"byRaceImg": ACT["race"], "race50": ACT["race50"], "race50Default": ACT["race50_default"]},
         "regions": regions(cat, walk),
     }
     out = OUT / "data"

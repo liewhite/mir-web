@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Pace, Rates, Rng, Strike}
+import mir.rules.{Pace, Rates, Rng}
+import mir.data.Strike
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState
@@ -239,7 +240,6 @@ object WorldSpec extends ZIOSpecDefault:
         val plain = gaps("沃玛战士")
         val table = catalog.monster(MonsterName("沃玛战士")).get.walkSpeed
         assertTrue(
-          catalog.monstersByName(MonsterName("沃玛教主")).walkSpeed == 800, // 游戏数据 800，怪物表写 333（#1536）
           catalog.monster(MonsterName("沃玛教主")).get.walkSpeed == 333,
           boss.size >= 4,
           boss.forall(g => g >= 333 && g <= 350),

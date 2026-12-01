@@ -1,7 +1,7 @@
 package mir.data
 
 import mir.core.*
-import mir.model.Job
+import mir.model.{Job, MonsterKind}
 import zio.json.*
 import zio.json.ast.Json
 
@@ -176,80 +176,84 @@ final case class ItemDef(
 object ItemDef:
   given JsonCodec[ItemDef] = DeriveJsonCodec.gen
 
+/**
+ * 一种怪（#1540 起整行来自怪物表 tables/monsters.tsv，见 mir.tuning.MonsterTable；查怪用 Catalog.monster）。
+ * 原版数据表里本服用不到的列（MP、MC、SC、WalkStep、WaLkWait、ViewRange）没搬；Race 拆成了行为（behavior）和守卫两列，CoolEye 只看有没有（seesInvisible）。
+ */
 final case class MonsterDef(
     name: MonsterName,
-    race: Int,
+    /** 显示的名字（带数字后缀的变体显示本名，如 僵尸10 显示成 僵尸1；原版 monster_display_names） */
+    display: MonsterName,
+    /** 画法（原版 RaceImg）：客户端按它选画法和动作表（MonsterLook、Catalog.actions） */
     raceImg: Int,
+    /** 外观（原版 Appr）：图库、起始帧、叫声 */
     appr: Int,
-    lib: String,
-    offset: Int,
-    /** 动作表名（MA9..MA47），见 GameData.monsterActions */
-    act: Option[String],
     level: Int,
-    undead: Int,
     exp: Int,
     hp: Int,
-    mp: Int,
     ac: Span,
     mac: Span,
     dc: Span,
-    mc: Int,
-    sc: Int,
+    /** 敏捷 */
     speed: Int,
+    /** 准确 */
     hit: Int,
     walkSpeed: Int,
-    walkStep: Int,
-    walkWait: Int,
     attackSpeed: Int,
-    coolEye: Int,
-    viewRange: Int
+    /** 看得见隐身的人（原版 CoolEye > 0） */
+    seesInvisible: Boolean,
+    /** 类别（技能伤害比例、圣言术、不死系标记，#1539） */
+    kind: MonsterKind,
+    behavior: Behavior,
+    /** 是守卫的话是哪一种（决定主动打谁） */
+    guard: Option[GuardKind],
+    /** 守卫会不会主动去打这种怪（它是野怪或宝宝时） */
+    guardPrey: GuardPrey
 ):
   /**
-   * 守卫（见到怪就打，平时不打玩家；玩家亲手选中能打它，打了它会还手，见 Look.attackable）：按 Race 认（OpenMir2 Race.cs：11 Supreguard、12 Petsupreguard、
-   * 20 ArcherPolice、112 ArcherGuard）。早期单机版按名字带「卫士」认，把沃玛卫士、祖玛卫士也当成了守卫。
+   * 守卫（见到怪就打，平时不打玩家；玩家亲手选中能打它，打了它会还手，见 Look.attackable）。原版按 Race 认（OpenMir2 Race.cs：11 Supreguard、
+   * 12 Petsupreguard、20 ArcherPolice、112 ArcherGuard），#1540 起写在怪物表「守卫」列。早期单机版按名字带「卫士」认，把沃玛卫士、祖玛卫士也当成了守卫。
    */
   def isGuard: Boolean = guard.isDefined
-
-  /** 是守卫的话是哪一种（决定主动打谁）。 */
-  def guard: Option[GuardKind] = GuardKind.ofRace(race)
-
-object MonsterDef:
-  given JsonCodec[MonsterDef] = DeriveJsonCodec.gen
+  /** 图库（原版 aGetMonImg） */
+  def lib: String = MonsterLook.lib(appr)
+  /** 图库里的起始帧（原版 GetOffset） */
+  def offset: Int = MonsterLook.offset(appr)
 
 /**
- * 守卫种类，原版按 Race 分，决定主动去打谁（被打了记仇还手各种一样，见 Hostility）。
- * 宝宝按它原本那种怪的 Race 算（诱惑来的鸡鹿 Race ≤ 52）。
+ * 守卫种类，原版按 Race 分（#1540 起写在怪物表「守卫」列），决定主动去打谁（被打了记仇还手各种一样，见 Hostility）。
+ * 打不打某只野怪、宝宝看那种怪的 GuardPrey（宝宝按它原本那种怪算，诱惑来的鸡鹿不打）。
  */
-enum GuardKind:
-  /** 卫士、带刀护卫（Race 11，ObjGuard.pas TSuperGuard：AttackPet=True）：Race ≥ 80 的怪都打，宝宝也打。 */
-  case Blade
-  /** Race 12（TPetSuperGuard：AttackPet=False）：Race ≥ 80 的野怪打，宝宝只打正把它当目标的。现有数据里没有。 */
-  case PetSparing
+enum GuardKind(val label: String):
+  /** 卫士、带刀护卫（Race 11，ObjGuard.pas TSuperGuard：AttackPet=True）：GuardPrey.All 的怪都打，宝宝也打。 */
+  case Blade extends GuardKind("刀卫")
+  /** Race 12（TPetSuperGuard：AttackPet=False）：GuardPrey.All 的野怪打，宝宝只打正把它当目标的。现有数据里没有。 */
+  case PetSparing extends GuardKind("刀卫不砍宝宝")
   /** 弓箭守卫、弓箭手（Race 112 ArcherGuard、20 ArcherPolice）：不打宝宝；野怪沿用旧规则（鸡鹿羊以外都打）。 */
-  case Archer
+  case Archer extends GuardKind("弓箭卫")
 
-  /** 主动去打这只野怪（race 是它的 Race）。原版 SuperGuard.Run 只认 Race ≥ 80（RC_MONSTER），狼、练功师也不打。 */
-  def huntsWild(race: Int): Boolean = this match
-    case Blade | PetSparing => race >= GuardKind.MonsterRace
-    case Archer             => race > GuardKind.AnimalMaxRace
+  /** 主动去打这只野怪 */
+  def huntsWild(prey: GuardPrey): Boolean = this match
+    case Blade | PetSparing => prey == GuardPrey.All
+    case Archer             => prey != GuardPrey.Nobody
 
-  /** 主动去打这只宝宝：race 是它的 Race，targetsMe 是它正把这个守卫当目标。 */
-  def huntsPet(race: Int, targetsMe: Boolean): Boolean = this match
-    case Blade      => race >= GuardKind.MonsterRace
-    case PetSparing => race >= GuardKind.MonsterRace && targetsMe
+  /** 主动去打这只宝宝：targetsMe 是它正把这个守卫当目标。 */
+  def huntsPet(prey: GuardPrey, targetsMe: Boolean): Boolean = this match
+    case Blade      => prey == GuardPrey.All
+    case PetSparing => prey == GuardPrey.All && targetsMe
     case Archer     => false
 
-object GuardKind:
-  /** 原版 RC_MONSTER：Race 从这里起才算「怪物」 */
-  val MonsterRace = 80
-  /** 鸡、鹿、羊这类不主动打人的动物最大的 Race（原版 GuardUnit.CanPassiveAttack） */
-  val AnimalMaxRace = 52
-
-  def ofRace(race: Int): Option[GuardKind] = race match
-    case 11       => Some(Blade)
-    case 12       => Some(PetSparing)
-    case 20 | 112 => Some(Archer)
-    case _        => None
+/**
+ * 守卫会不会主动去打这种怪（怪物表「守卫主动打」列，#1540）。原版按 Race 分档：SuperGuard.Run 只认 Race ≥ 80（RC_MONSTER），
+ * 弓箭守卫认 Race > 52（GuardUnit.CanPassiveAttack 以外）。
+ */
+enum GuardPrey(val label: String):
+  /** 原版 Race ≥ 80 的怪：守卫都打（刀卫连这种宝宝也打） */
+  case All extends GuardPrey("")
+  /** 狼、练功师（Race 53、55）：只有弓箭卫打 */
+  case ArcherOnly extends GuardPrey("只弓箭卫")
+  /** 鸡、鹿、羊、护卫和守卫自己（Race ≤ 52）：守卫都不打 */
+  case Nobody extends GuardPrey("不打")
 
 /** 技能三个等级各自的数值（升级要的人物等级、要的熟练度）。 */
 final case class SkillTiers(lv1: Int, lv2: Int, lv3: Int):
@@ -308,6 +312,17 @@ object MonsterActionTable:
   given JsonCodec[MonsterActionTable] = DeriveJsonCodec.gen
 
 /**
+ * 画法（RaceImg）→ 动作表名（原版 Actor.pas GetRaceByPM，tools/monact.json 原样）：画法 50 的按外观（Appr）分，没列的用 race50Default；
+ * 其余按画法，没列的没有动作表（画不出来）。
+ */
+final case class MonsterActs(byRaceImg: Map[Int, String], race50: Map[Int, String], race50Default: String):
+  def of(raceImg: Int, appr: Int): Option[String] =
+    if raceImg == 50 then Some(race50.getOrElse(appr, race50Default)) else byRaceImg.get(raceImg)
+
+object MonsterActs:
+  given JsonCodec[MonsterActs] = DeriveJsonCodec.gen
+
+/**
  * 地区：从比奇沿传送点走过去，出城后第一张图起算的一片（组名和传送菜单 tables/teleports.tsv 的分组一样起）；城本身各算一个地区（城外的野地）。
  * maps 只列刷怪的图，按走过去的先后排。tools/build_data.py regions 算，怪物图鉴按它分组（#1384）。
  */
@@ -317,7 +332,7 @@ object RegionDef:
   given JsonCodec[RegionDef] = DeriveJsonCodec.gen
 
 /**
- * game.json 里还有原版爆率 drops（TS 版对照用），这里不读：本服实际掉率在数值表 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
+ * 怪物不在游戏数据里，在数值表 tables/monsters.tsv（#1540，见 mir.tuning.MonsterTable）；掉率在 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
  * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）；传送菜单也是，在 tables/teleports.tsv（#1532，见 mir.tuning.TeleportTable）。
  */
 final case class GameData(
@@ -328,13 +343,12 @@ final case class GameData(
     /** 地图 → 小地图图号 */
     minimaps: Map[MapId, Int],
     items: List[ItemDef],
-    monsters: List[MonsterDef],
-    /** 怪物内部名 → 显示名（僵尸10 显示成僵尸1） */
-    displayNames: Map[MonsterName, MonsterName],
     skills: List[SkillDef],
     /** 等级 → 升到下一级要的经验 */
     exp: Map[Int, Long],
     monsterActions: Map[String, MonsterActionTable],
+    /** 画法、外观 → 用哪张动作表（原版 GetRaceByPM，tools/monact.json） */
+    monsterActs: MonsterActs,
     regions: List[RegionDef]
 )
 

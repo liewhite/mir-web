@@ -3,7 +3,8 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.Anchor
-import mir.rules.{Behavior, Hiding, PetBody, Retarget, Rng, ShiftWhen, SpellRules, Strike}
+import mir.rules.{PetBody, Rng, SpellRules}
+import mir.data.{Behavior, Hiding, Retarget, ShiftWhen, Strike}
 import mir.terrain.{Path, Sight}
 
 /**
@@ -23,7 +24,7 @@ object MonsterAi:
         m.cover = Cover.Stone
         m.style.statueDir.foreach(w.grid.face(m, _))
       case Hiding.Never => m.cover = Cover.Open
-    m.extras = m.behavior.extras.map(ExtraState.initial(_, w.now)).toVector
+    m.extras = m.behavior.extras.flatMap(ExtraState.initial(_, m.defn.name, w.now)).toVector
     m.bornAt = w.now
     // 神兽出现时从地下钻出来（TElfMonster / TElfWarriorMonster 第一次 Run 发 RM_DIGUP）
     if m.extras.exists(_.isInstanceOf[ExtraState.Shapeshift]) then
@@ -456,13 +457,13 @@ object MonsterAi:
       case ShiftWhen.Engaged =>
         if engaged then morph(w, m, s.into, emerge = true)
         s
-      case ShiftWhen.Calm(_) if engaged => s.copy(engagedAt = w.now)
-      case ShiftWhen.Calm(ms) if w.now - s.engagedAt > ms =>
+      case ShiftWhen.Calm if engaged => s.copy(engagedAt = w.now)
+      case ShiftWhen.Calm if w.now - s.engagedAt > SpellRules.ShinsuCalmMs =>
         m.target = None
         val dur = digAnim(w, m, ActKind.DigDown)
         w.afterOn(m, dur)(morph(w, _, s.into, emerge = false))
         s.copy(engagedAt = w.now)
-      case ShiftWhen.Calm(_) => s
+      case ShiftWhen.Calm => s
 
   /**
    * 认了主的宝宝按宝宝等级定走路、出手间隔：召唤时、诱惑收服时、跟主人换图重新放出来时都调。
@@ -500,10 +501,10 @@ object MonsterAi:
     w.catalog.monster(into).foreach { d =>
       given Rng = w.rngOf
       val ratio = m.hp.toDouble / math.max(1, m.maxHp)
-      m.morph(d, Behavior.of(d))
+      m.morph(d)
       val body = m.summoning.fold(PetBody.of(d))(_.body(d))
       w.vitals.shape(m, body, Some(math.max(1, math.round(body.hp * ratio).toInt)))
-      m.extras = m.behavior.extras.map(ExtraState.initial(_, w.now)).toVector
+      m.extras = m.behavior.extras.flatMap(ExtraState.initial(_, m.defn.name, w.now)).toVector
       shinsuPace(m)
       if emerge then
         digAnim(w, m, ActKind.DigUp): Unit

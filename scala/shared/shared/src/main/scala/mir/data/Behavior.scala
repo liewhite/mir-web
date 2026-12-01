@@ -1,10 +1,10 @@
-package mir.rules
+package mir.data
 
 import mir.core.MonsterName
-import mir.data.{GroundFx, MissileFx, MonsterDef, MonsterLook}
 
 /**
- * 怪物行为的描述：按数据表的 Race（服务端怪物类型）决定怎么出招、会不会藏起来、能不能动、附加本领。
+ * 怪物行为的描述：怎么出招、会不会藏起来、能不能动、附加本领、多久换目标。每种怪写在怪物表 tables/monsters.tsv 的「出招」「藏身」「原地不动」
+ * 「不主动打人」「本领」「换目标」几列（#1540，写法见表头和 mir.tuning.MonsterTable；之前按数据表 Race 在代码里分）。
  * 出处：ref/Mir176 GameSrv WorldServer.MonGen.cs CreateMonster（Race → 类）与 M2Server/Monster/Monsters 目录下的各类；
  * 按外观（RaceImg）的画法和特效在 mir.data.MonsterLook。执行在 MonsterAi。
  */
@@ -69,17 +69,17 @@ enum Extra:
   /** 沃玛教主：被围住时瞬移到目标身后；血越少越狂暴（攻速、移速变快） */
   case CowKing
   /**
-   * 神兽变身（ObjMon.pas TElfMonster / TElfWarriorMonster）：到时候就原地变成 into 那种怪，主人、宝宝等级、召唤加成、
-   * 血量比例带过去。两种形态都按宝宝等级定走路、出手间隔（SpellRules.shinsuWalkMs / shinsuHitMs），出现时从地下钻出来。
+   * 神兽变身（ObjMon.pas TElfMonster / TElfWarriorMonster）：到时候就原地变成另一种形态（变成哪种看宝宝表 pets.tsv「变身成」，#1539），
+   * 主人、宝宝等级、召唤加成、血量比例带过去。两种形态都按宝宝等级定走路、出手间隔（SpellRules.shinsuWalkMs / shinsuHitMs），出现时从地下钻出来。
    */
-  case Shapeshift(into: MonsterName, when: ShiftWhen)
+  case Shapeshift(when: ShiftWhen)
 
 /** 神兽什么时候变身。「有仗打」= 自己有目标，或主人正打着谁、刚挨过别的玩家打（原版 Master.TargetCret / LastHiter）。 */
 enum ShiftWhen:
   /** 一有仗打就变（小神兽 → 大神兽） */
   case Engaged
-  /** 连续 ms 毫秒没仗打就钻下去变（大神兽 → 小神兽，原版 60 秒） */
-  case Calm(ms: Int)
+  /** 连续一段时间没仗打就钻下去变（大神兽 → 小神兽，时长见 SpellRules.ShinsuCalmMs，原版 60 秒） */
+  case Calm
 
 /** 已经有目标时，多久重找一次最近的敌人、换成更近的（没目标时每回合都找）。 */
 enum Retarget:
@@ -114,32 +114,3 @@ object Behavior:
    */
   val BigHeartSpike: GroundFx = GroundFx("mon14", 410, 6, 120)
 
-  /** 数据表 Race → 行为（WorldServer.MonGen.cs CreateMonster）。没列出的按普通近战。 */
-  def of(d: MonsterDef): Behavior = d.race match
-    case 11 | 12      => Behavior(Strike.Warp, retarget = Retarget.Never)
-    case 50 | 51 | 52 => Behavior(Strike.Melee, passive = true)
-    case 82 | 119     => Behavior(Strike.Spit(poison = true))
-    case 85           => Behavior(Strike.Melee, hiding = Hiding.Burrow(4, 4), rooted = true, retarget = Retarget.EachAttack)
-    case 87 | 104 | 112 => Behavior(Strike.Missile(7, MonsterLook.of(d).missile))
-    // 本服加的编号（原版没有）：1.80 魔龙巨蛾，远程带毒（用户 11-25 认可的 #1245 强度，数据在 tools/data/v180-molong.json）
-    case 121           => Behavior(Strike.Missile(7, MonsterLook.of(d).missile, poison = true))
-    case 90 | 105 | 106 => Behavior(Strike.Gas)
-    case 91            => Behavior(Strike.Magic)
-    case 92            => Behavior(Strike.Split(0.5), extras = List(Extra.CowKing))
-    case 94            => Behavior(Strike.Lightning, retarget = Retarget.Never)
-    case 95            => Behavior(Strike.Melee, hiding = Hiding.DigOut)
-    case 96            => Behavior(Strike.Melee, extras = List(Extra.Revive))
-    case 101           => Behavior(Strike.Melee, hiding = Hiding.Statue(wakeAll = true))
-    case 102           => Behavior(Strike.Split(0), hiding = Hiding.Statue(wakeAll = false), extras = List(Extra.SummonZuma))
-    case 103           => Behavior(Strike.Spawn(MonsterName("蝙蝠"), below = false), rooted = true)
-    case 107           => Behavior(Strike.Area(6, poison = true), hiding = Hiding.Centipede, rooted = true, retarget = Retarget.EachAttack)
-    case 115           => Behavior(Strike.Area(16, poison = false, mark = Some(BigHeartSpike)), rooted = true)
-    case 116           => Behavior(Strike.Spawn(MonsterName("爆裂蜘蛛"), below = true), rooted = true)
-    case 117           => Behavior(Strike.Explode)
-    // 神兽两种形态：变成哪种看宝宝表 pets.tsv「变身成」（#1539），什么时候变按 Race
-    case 113           => Behavior(Strike.Hold, extras = shapeshift(d, ShiftWhen.Engaged))
-    case 114           => Behavior(Strike.Spit(poison = false), extras = shapeshift(d, ShiftWhen.Calm(SpellRules.ShinsuCalmMs)))
-    case _             => Behavior(Strike.Melee)
-
-  private def shapeshift(d: MonsterDef, when: ShiftWhen): List[Extra] =
-    SpellRules.otherForm(d.name).map(Extra.Shapeshift(_, when)).toList
