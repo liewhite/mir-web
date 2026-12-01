@@ -87,11 +87,11 @@ object TuningSpec extends ZIOSpecDefault:
       import mir.rules.SiegeRules
       val t = Tables.builtin.bots
       assertTrue(
-        t(GearTier.Woma) == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3),
-        t(GearTier.Zuma) == BotTier(3, 40, Exp(300_000), 400, 8, 8, 4),
-        t(GearTier.Redmoon) == BotTier(2, 44, Exp(500_000), 300, 10, 10, 5),
-        t(GearTier.Thunder) == BotTier(1, 48, Exp(800_000), 250, 12, 12, 6),
-        t(GearTier.Ultimate) == BotTier(1, 52, Exp(1_200_000), 200, 15, 15, 8),
+        t(GearTier.Woma) == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3, 600, 500, 500),
+        t(GearTier.Zuma) == BotTier(3, 40, Exp(300_000), 400, 8, 8, 4, 600, 500, 500),
+        t(GearTier.Redmoon) == BotTier(2, 44, Exp(500_000), 300, 10, 10, 5, 600, 500, 500),
+        t(GearTier.Thunder) == BotTier(1, 48, Exp(800_000), 250, 12, 12, 6, 600, 500, 500),
+        t(GearTier.Ultimate) == BotTier(1, 52, Exp(1_200_000), 200, 15, 15, 8, 600, 500, 500),
         SiegeRules.baseWeights.map(_._2) == Vector(4, 3, 2, 1, 1),
         SiegeRules.DurationMs == 1_800_000L, SiegeRules.HoldMs == 60_000L, SiegeRules.BotsPerPerson == 2
       )
@@ -423,13 +423,51 @@ object TuningSpec extends ZIOSpecDefault:
         typo == List("spell-vs.tsv：游戏数据里没有技能「雷电数」")
       )
     },
+    test("人机装备表（#1536）：和搬进表前 BotSquads.outfit 一样；衣服按性别，手镯戒指左右一对；道士的符和药粉在人机表") {
+      import mir.model.{EquipSlot, Job, Sex}
+      import mir.rules.BotSquads
+      val o = Tables.builtin.botOutfits
+      def worn(t: GearTier, j: Job, s: Sex) = BotSquads.outfit(t, j, s).view.mapValues(_.value).toMap
+      assertTrue(
+        o.rows.size == 15,
+        worn(GearTier.Woma, Job.Warrior, Sex.Male) == Map(
+          EquipSlot.Weapon -> "炼狱", EquipSlot.Dress -> "重盔甲(男)", EquipSlot.Helmet -> "骷髅头盔", EquipSlot.Necklace -> "幽灵项链",
+          EquipSlot.BraceletL -> "幽灵手套", EquipSlot.BraceletR -> "幽灵手套", EquipSlot.RingL -> "龙之戒指", EquipSlot.RingR -> "龙之戒指"
+        ),
+        worn(GearTier.Redmoon, Job.Taoist, Sex.Female)(EquipSlot.Dress) == "天师长袍",
+        worn(GearTier.Thunder, Job.Wizard, Sex.Male)(EquipSlot.Weapon) == "嗜魂法杖", // 雷霆档借赤月档的武器
+        worn(GearTier.Ultimate, Job.Taoist, Sex.Male).get(EquipSlot.Boots).contains("光芒道靴"),
+        !worn(GearTier.Zuma, Job.Warrior, Sex.Male).contains(EquipSlot.Belt),
+        BotSquads.supplies(Tables.builtin.bots(GearTier.Woma), Job.Taoist).map((n, k) => (n.value, k)).takeRight(3) ==
+          List("护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500),
+        BotSquads.supplies(Tables.builtin.bots(GearTier.Woma), Job.Taoist, drugs = false).size == 3,
+        BotSquads.supplies(Tables.builtin.bots(GearTier.Woma), Job.Warrior, drugs = false).isEmpty
+      )
+    },
+    test("人机装备表（#1536）：缺行、重复、不认识的档位职业、物品写错、穿不到那个位置、男女装放反、档位高过这一档都整份不要") {
+      def outfits(edit: String => String) = good.updated(BotOutfitTable.File, edit(good(BotOutfitTable.File)))
+      val missing = errs(outfits(_.split("\n", -1).filterNot(_.startsWith("终极\t道士\t")).mkString("\n")))
+      val dup     = errs(outfits(_ + "沃玛\t战士\t\t\t\t\t\t\t\t\t\t\n"))
+      val badJob  = errs(outfits(_ + "沃玛\t刺客\t\t\t\t\t\t\t\t\t\t\n"))
+      val wrong   = Tables.load(outfits(_.replace("沃玛\t战士\t炼狱\t重盔甲(男)\t重盔甲(女)\t骷髅头盔\t", "沃玛\t战士\t屠龙刀\t重盔甲(女)\t重盔甲(男)\t龙之戒指\t")), catalog).left.getOrElse(Nil)
+      val high    = Tables.load(outfits(_.replace("沃玛\t战士\t炼狱\t", "沃玛\t战士\t屠龙\t")), catalog).left.getOrElse(Nil)
+      assertTrue(
+        missing == List("bot-outfits.tsv：缺 终极道士"),
+        dup.exists(_.contains("沃玛战士 写了 2 行")),
+        badJob.exists(_.contains("不认识的职业「刺客」")),
+        wrong.exists(_.contains("游戏数据里没有物品「屠龙刀」")),
+        wrong.exists(_.contains("沃玛战士的「衣服(男)」「重盔甲(女)」 穿不到这个位置")),
+        wrong.exists(_.contains("沃玛战士的「头盔」「龙之戒指」 穿不到这个位置")),
+        high == List("bot-outfits.tsv：沃玛战士的「武器」「屠龙」 是赤月档，高过这一档")
+      )
+    },
     test("人机表：缺档、不认识的档、重复、掉率多于一位小数、超范围、攻沙巴克比例全 0 都整份不要（#1479）") {
       val src    = good(BotTable.File)
       def bots(edit: String => String) = good.updated(BotTable.File, edit(src))
       def lines(f: String => Boolean) = bots(_.split("\n", -1).filterNot(f).mkString("\n"))
       val noUltimate = errs(lines(_.startsWith("终极\t")))
       val typo       = errs(bots(_.replace("赤月\t", "赤血\t")))
-      val dup        = errs(bots(s => s + "沃玛\t4\t35\t200000\t5\t6\t6\t3\n"))
+      val dup        = errs(bots(s => s + "沃玛\t4\t35\t200000\t5\t6\t6\t3\t600\t500\t500\n"))
       val fine       = errs(bots(_.replace("\t2.5\t", "\t2.55\t")))
       val far        = errs(bots(_.replace("\t2.5\t", "\t101\t")))
       val zero       = errs(bots(_.split("\n", -1).map { l =>
@@ -461,10 +499,10 @@ object TuningSpec extends ZIOSpecDefault:
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       val r = GearTier.Redmoon; val z = GearTier.Zuma; val th = GearTier.Thunder; val u = GearTier.Ultimate; val wo = GearTier.Woma
       assertTrue(
-        before._1 == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3),
+        before._1 == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3, 600, 500, 500),
         before._2 == 1_800_000L, before._3 == 60_000L, before._4 == 4,
         // 底子 0:3:2:1:1，7 个：7×3/7=3、7×2/7=2、1、1
-        during._1 == BotTier(0, 30, Exp(100_000), 750, 6, 6, 3),
+        during._1 == BotTier(0, 30, Exp(100_000), 750, 6, 6, 3, 600, 500, 500),
         during._2 == 600_000L, during._3 == 30_000L, during._4 == 6,
         during._5 == Vector(wo -> 0, z -> 3, r -> 2, th -> 1, u -> 1),
         snapshot == before

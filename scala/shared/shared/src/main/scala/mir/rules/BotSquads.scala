@@ -10,8 +10,8 @@ import mir.tuning.{BotTier, Tuning}
  * 人机是服务端里没人操作的玩家角色：走、打、放技能、喝药和真人走同一套规则（Combat、技能处理器、PlayerOps.useItem），不作弊；
  * 阵营算野怪（Look.side），杀它不涨 PK 值，被它杀按普通死亡（不掉东西，#1474 只有被玩家杀才掉）；不存档、不算在线人数。打法在 mir.world.BotAi。
  * 用户定的数和自己定的难度旋钮在数值表（#1479 迁入，数和谁哪天定的写在表里）：各档的攻沙巴克比例、等级、经验、
- * 每件装备掉率、带药量在 bots.tsv（mir.tuning.BotTier）。
- * 代码里自己定的（难度旋钮，没进表）：每档穿哪几件（outfit）、技能都 3 级、反应延迟等打法（BotTactics）。
+ * 每件装备掉率、带药量、道士带的符和药粉在 bots.tsv（mir.tuning.BotTier），每档每职业穿什么在 bot-outfits.tsv（#1536）。
+ * 代码里自己定的（难度旋钮，没进表）：技能都 3 级、反应延迟等打法（BotTactics）。
  * 道士照玩家的上限召满骷髅（48 级起是白虎）和神兽各 SpellRules.SummonsEach 只，死了有符有蓝就补召（用户 11-29 17:35 #1441）。
  */
 object BotSquads:
@@ -31,83 +31,8 @@ object BotSquads:
     /** 这档现在的数 */
     def rules: BotTier = tierOf(tier)
 
-  private def n(s: String): ItemName = ItemName(s)
-
-  /**
-   * 一身装备（装备位 → 物品名）：照 GearTiers 的档位名单挑本职业的；衣服按性别。
-   * 雷霆、终极档没有武器、头盔，拿赤月档的；终极档没有腰带靴子，拿雷霆档的。
-   */
-  def outfit(tier: GearTier, job: Job, sex: Sex): Map[EquipSlot, ItemName] =
-    def dress(male: String, female: String) = n(if sex == Sex.Male then male else female)
-    def jewels(neck: String, bracelet: String, ring: String) = Map(
-      EquipSlot.Necklace  -> n(neck),
-      EquipSlot.BraceletL -> n(bracelet),
-      EquipSlot.BraceletR -> n(bracelet),
-      EquipSlot.RingL     -> n(ring),
-      EquipSlot.RingR     -> n(ring)
-    )
-    def feet(belt: String, boots: String) = Map(EquipSlot.Belt -> n(belt), EquipSlot.Boots -> n(boots))
-    // 赤月档的武器、头盔（雷霆、终极档借用）
-    val redWeapon = job match
-      case Job.Warrior => "屠龙"
-      case Job.Wizard  => "嗜魂法杖"
-      case Job.Taoist  => "逍遥扇"
-    val redHelmet = job match
-      case Job.Warrior => "圣战头盔"
-      case Job.Wizard  => "法神头盔"
-      case Job.Taoist  => "天尊头盔"
-    val thunderFeet = job match
-      case Job.Warrior => feet("雷霆腰带", "雷霆战靴")
-      case Job.Wizard  => feet("烈焰腰带", "烈焰魔靴")
-      case Job.Taoist  => feet("光芒腰带", "光芒道靴")
-    (tier, job) match
-      case (GearTier.Woma, Job.Warrior) =>
-        Map(EquipSlot.Weapon -> n("炼狱"), EquipSlot.Dress -> dress("重盔甲(男)", "重盔甲(女)"), EquipSlot.Helmet -> n("骷髅头盔")) ++
-          jewels("幽灵项链", "幽灵手套", "龙之戒指")
-      case (GearTier.Woma, Job.Wizard) =>
-        Map(EquipSlot.Weapon -> n("魔杖"), EquipSlot.Dress -> dress("魔法长袍(男)", "魔法长袍(女)"), EquipSlot.Helmet -> n("道士头盔")) ++
-          jewels("生命项链", "思贝儿手镯", "红宝石戒指")
-      case (GearTier.Woma, Job.Taoist) =>
-        Map(EquipSlot.Weapon -> n("银蛇"), EquipSlot.Dress -> dress("灵魂战衣(男)", "灵魂战衣(女)"), EquipSlot.Helmet -> n("道士头盔")) ++
-          jewels("天珠项链", "心灵手镯", "铂金戒指")
-      case (GearTier.Zuma, Job.Warrior) =>
-        Map(EquipSlot.Weapon -> n("裁决之杖"), EquipSlot.Dress -> dress("战神盔甲(男)", "战神盔甲(女)"), EquipSlot.Helmet -> n("黑铁头盔")) ++
-          jewels("绿色项链", "骑士手镯", "力量戒指")
-      case (GearTier.Zuma, Job.Wizard) =>
-        Map(EquipSlot.Weapon -> n("骨玉权杖"), EquipSlot.Dress -> dress("恶魔长袍(男)", "恶魔长袍(女)"), EquipSlot.Helmet -> n("黑铁头盔")) ++
-          jewels("恶魔铃铛", "龙之手镯", "紫碧螺")
-      case (GearTier.Zuma, Job.Taoist) =>
-        Map(EquipSlot.Weapon -> n("龙纹剑"), EquipSlot.Dress -> dress("幽灵战衣(男)", "幽灵战衣(女)"), EquipSlot.Helmet -> n("黑铁头盔")) ++
-          jewels("灵魂项链", "三眼手镯", "泰坦戒指")
-      case (GearTier.Redmoon, Job.Warrior) =>
-        Map(EquipSlot.Weapon -> n(redWeapon), EquipSlot.Dress -> dress("天魔神甲", "圣战宝甲"), EquipSlot.Helmet -> n(redHelmet)) ++
-          jewels("圣战项链", "圣战手镯", "圣战戒指")
-      case (GearTier.Redmoon, Job.Wizard) =>
-        Map(EquipSlot.Weapon -> n(redWeapon), EquipSlot.Dress -> dress("法神披风", "霓裳羽衣"), EquipSlot.Helmet -> n(redHelmet)) ++
-          jewels("法神项链", "法神手镯", "法神戒指")
-      case (GearTier.Redmoon, Job.Taoist) =>
-        Map(EquipSlot.Weapon -> n(redWeapon), EquipSlot.Dress -> dress("天尊道袍", "天师长袍"), EquipSlot.Helmet -> n(redHelmet)) ++
-          jewels("天尊项链", "天尊手镯", "天尊戒指")
-      case (GearTier.Thunder, Job.Warrior) =>
-        Map(EquipSlot.Weapon -> n(redWeapon), EquipSlot.Dress -> dress("雷霆战甲(男)", "雷霆战甲(女)"), EquipSlot.Helmet -> n(redHelmet)) ++
-          jewels("雷霆项链", "雷霆护腕", "雷霆战戒") ++ thunderFeet
-      case (GearTier.Thunder, Job.Wizard) =>
-        Map(EquipSlot.Weapon -> n(redWeapon), EquipSlot.Dress -> dress("烈焰魔衣(男)", "烈焰魔衣(女)"), EquipSlot.Helmet -> n(redHelmet)) ++
-          jewels("烈焰项链", "烈焰护腕", "烈焰魔戒") ++ thunderFeet
-      case (GearTier.Thunder, Job.Taoist) =>
-        Map(EquipSlot.Weapon -> n(redWeapon), EquipSlot.Dress -> dress("光芒道袍(男)", "光芒道袍(女)"), EquipSlot.Helmet -> n(redHelmet)) ++
-          jewels("光芒项链", "光芒护腕", "光芒道戒") ++ thunderFeet
-      case (GearTier.Ultimate, _) =>
-        val weapon = job match
-          case Job.Warrior => "开天"
-          case Job.Wizard  => "镇天"
-          case Job.Taoist  => "玄天"
-        val set = job match
-          case Job.Warrior => jewels("战神项链", "战神手镯", "战神戒指")
-          case Job.Wizard  => jewels("圣魔项链", "圣魔手镯", "圣魔戒指")
-          case Job.Taoist  => jewels("真魂项链", "真魂手镯", "真魂戒指")
-        Map(EquipSlot.Weapon -> n(weapon), EquipSlot.Dress -> dress("凤天魔甲", "凰天魔衣"), EquipSlot.Helmet -> n(redHelmet)) ++
-          set ++ thunderFeet
+  /** 一身装备（装备位 → 物品名）：人机装备表 bot-outfits.tsv 里这档这职业的，衣服按性别（#1536 从代码搬进表） */
+  def outfit(tier: GearTier, job: Job, sex: Sex): Map[EquipSlot, ItemName] = Tuning.current.botOutfits(tier, job).on(sex)
 
   /** 学会的技能（都是 3 级）：本职业打人用得上的 */
   def skills(job: Job): List[Skill] = job match
@@ -120,11 +45,12 @@ object BotSquads:
 
   val SkillLevel = 3
 
-  /** 包裹里带的（不会掉）：药（drugs 为假时不带：不能用药的试炼房，#1515），道士再带护身符和红绿药粉（数量就是次数） */
+  /** 包裹里带的（不会掉，数量都在 bots.tsv）：药（drugs 为假时不带：不能用药的试炼房，#1515），道士再带护身符和红绿药粉（数量就是次数） */
   def supplies(t: BotTier, job: Job, drugs: Boolean = true): List[(ItemName, Int)] =
+    def n(s: String) = ItemName(s)
     val potions = if !drugs then Nil else List(n("强效金创药") -> t.hpPotions, n("强效魔法药") -> t.mpPotions, n("万年雪霜") -> t.snow)
-    val charms  = if job == Job.Taoist then List(n("护身符(大)") -> 600, n("灰色药粉(大量)") -> 500, n("黄色药粉(大量)") -> 500) else Nil
-    potions ++ charms
+    val charms  = if job == Job.Taoist then List(n("护身符(大)") -> t.talisman, n("灰色药粉(大量)") -> t.greyPowder, n("黄色药粉(大量)") -> t.yellowPowder) else Nil
+    potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
 
   /** 这件身上的装备死的时候掉不掉（每件独立判） */
   def drops(t: BotTier)(using rng: Rng): Boolean = rng.random(10_000) < t.dropPerTenThousand
