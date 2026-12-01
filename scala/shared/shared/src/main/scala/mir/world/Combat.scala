@@ -67,13 +67,23 @@ object Combat:
     w.out.sound(p.cell, Sounds.weaponSwing(w.vitals.weaponShape(p)))
     w.quarry.dig(p, dir)
 
+  /**
+   * 这一刀用哪种剑术。贴身（正前方有能打的）照原版 AttackTarget：烈火 > 攻杀 > 半月 > 刺杀。
+   * 正前方没能打的（锁定隔一格的怪按刺杀距离出刀，#1444）照原版对空挥刀：烈火、攻杀不出（留给下一刀），
+   * 半月只在身边一圈有能打的才出，否则按刺杀出（#1514）。
+   */
+  private def styleOf(w: World, p: Player, target: Option[Actor]): HitStyle =
+    val engaged  = target.exists(w.canAttack(p, _))
+    val wideCan  = p.knows(Skill.WideHit) && p.mp >= SwordRules.WideHitMp
+    def flanked  = Dir.values.iterator.flatMap(d => w.occupants(p.cell.step(d))).exists(w.canAttack(p, _))
+    if engaged && p.fireReady then HitStyle.Fire
+    else if engaged && p.powerHitReady && p.knows(Skill.PowerHit) then HitStyle.Power
+    else if wideCan && (if engaged then p.wideHitOn || smartWide(w, p) else p.wideHitOn && flanked) then HitStyle.Wide
+    else if p.longHitOn && p.knows(Skill.LongHit) then HitStyle.Long
+    else HitStyle.Normal
+
   private def swing(w: World, p: Player, dir: Dir, target: Option[Actor]): Unit =
-    val style =
-      if p.fireReady && target.exists(w.canAttack(p, _)) then HitStyle.Fire
-      else if p.powerHitReady && p.knows(Skill.PowerHit) then HitStyle.Power
-      else if p.knows(Skill.WideHit) && p.mp >= SwordRules.WideHitMp && (p.wideHitOn || smartWide(w, p, target)) then HitStyle.Wide
-      else if p.longHitOn && p.knows(Skill.LongHit) then HitStyle.Long
-      else HitStyle.Normal
+    val style = styleOf(w, p, target)
     w.grid.setAction(p, if style == HitStyle.Normal then ActKind.Attack else ActKind.Heavy, Pace.HitAnimMs, hit = Some(style))
     p.busyFor(w.now, Pace.hitBusyMs(p.stats.hitInterval))
     w.out.sound(p.cell, Sounds.weaponSwing(w.vitals.weaponShape(p)))
@@ -89,10 +99,10 @@ object Combat:
   /**
    * 智能半月（#1273，设置开关）：半月关着时，身边一圈 8 格里的野怪够 SwordRules.SmartWideHitMin 只就这一刀用半月。
    * 只数野怪（不数玩家、宝宝），免得 PK 规则下为了旁边的人自动出半月误伤；埋在地下、石像状态的不数。
-   * 正前方没有能打的目标时不出（#1444：锁定隔一格的怪按刺杀距离出刀，被半月抢了就挥空，该出刺杀）。
+   * 只在正前方有能打的目标时才看（由 styleOf 管，#1444：锁定隔一格的怪按刺杀距离出刀，被半月抢了就挥空，该出刺杀）。
    */
-  private def smartWide(w: World, p: Player, front: Option[Actor]): Boolean =
-    p.settings.smartWideHit && front.exists(w.canAttack(p, _)) && Dir.values.iterator
+  private def smartWide(w: World, p: Player): Boolean =
+    p.settings.smartWideHit && Dir.values.iterator
       .flatMap(d => w.occupants(p.cell.step(d)))
       .count {
         case m: Monster => m.master.isEmpty && m.cover == Cover.Open && w.isEnemy(p, m)
