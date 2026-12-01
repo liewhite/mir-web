@@ -45,10 +45,11 @@ object Repair:
    * 再按缺的持久打折（缺光了值一半），最少 2。表价为 0 的不值钱。
    */
   def worth(d: ItemDef, it: ItemInstance): Int =
-    if d.price <= 0 then 0
-    else if d.dura <= 0 || it.duraMax <= 0 then d.price
+    val price = Pricing.price(d)
+    if price <= 0 then 0
+    else if d.dura <= 0 || it.duraMax <= 0 then price
     else
-      val v = math.round(d.price.toDouble / d.dura * it.duraMax).toDouble
+      val v = math.round(price.toDouble / d.dura * it.duraMax).toDouble
       math.max(2, math.round(v - v / 2 / it.duraMax * missing(it))).toInt
 
   /** 修一次要多少金币（持久满的为 0）。 */
