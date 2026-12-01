@@ -307,15 +307,8 @@ final case class MonsterActionTable(
 object MonsterActionTable:
   given JsonCodec[MonsterActionTable] = DeriveJsonCodec.gen
 
-/** 传送菜单的一个目的地：group 是分组（城市、各地区）。 */
-final case class TeleportDef(group: String, name: String, map: MapId, x: Int, y: Int):
-  def at: Cell = Cell(x, y)
-
-object TeleportDef:
-  given JsonCodec[TeleportDef] = DeriveJsonCodec.gen
-
 /**
- * 地区：从比奇沿传送点走过去，出城后第一张图起算的一片（组名同传送菜单）；城本身各算一个地区（城外的野地）。
+ * 地区：从比奇沿传送点走过去，出城后第一张图起算的一片（组名和传送菜单 tables/teleports.tsv 的分组一样起）；城本身各算一个地区（城外的野地）。
  * maps 只列刷怪的图，按走过去的先后排。tools/build_data.py regions 算，怪物图鉴按它分组（#1384）。
  */
 final case class RegionDef(name: String, maps: List[MapId])
@@ -325,7 +318,7 @@ object RegionDef:
 
 /**
  * game.json 里还有原版爆率 drops（TS 版对照用），这里不读：本服实际掉率在数值表 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
- * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）。
+ * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）；传送菜单也是，在 tables/teleports.tsv（#1532，见 mir.tuning.TeleportTable）。
  */
 final case class GameData(
     maps: List[MapDef],
@@ -342,7 +335,6 @@ final case class GameData(
     /** 等级 → 升到下一级要的经验 */
     exp: Map[Int, Long],
     monsterActions: Map[String, MonsterActionTable],
-    teleports: List[TeleportDef],
     regions: List[RegionDef]
 )
 

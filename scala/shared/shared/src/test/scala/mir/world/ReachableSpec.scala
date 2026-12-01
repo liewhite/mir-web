@@ -46,7 +46,7 @@ object ReachableSpec extends ZIOSpecDefault:
     test("刷怪、随机传送都不落进小块；停服时卡在小块里的 boss 放回时挪出来") {
       val routesHere = catalog.data.routes.filter(r => r.from == bossMap.id).map(_.at) ++
         catalog.data.routes.filter(_.to == bossMap.id).map(_.target) ++
-        catalog.data.teleports.filter(_.map == bossMap.id).map(_.at)
+        mir.tuning.Tables.builtin.teleports.rows.filter(_.map == bossMap.id).map(_.at)
       val terrain = walled(bossMap.width, bossMap.height, 2)
       val w1 = World(catalog, bossMap.copy(flags = Set.empty), terrain, // 去掉「不能随机传送」等标记，好测随机传送
                      Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))

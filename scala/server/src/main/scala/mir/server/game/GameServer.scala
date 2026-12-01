@@ -274,7 +274,9 @@ final class GameServer(
     case AdminCmd.Bosses() =>
       AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), clock()))
     case AdminCmd.ReloadTables(dir, files) =>
-      mir.tuning.Tables.load(files, catalog) match
+      mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t.teleports) match
+        case Nil  => Right(t)
+        case errs => Left(errs)) match
         case Left(errs) => AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")
         case Right(t) =>
           val patch   = mir.tuning.TablePatch.onReload(Tuning.current, t)
@@ -289,6 +291,20 @@ final class GameServer(
           val sent = if changed.isEmpty then "" else s"；已发给 ${told.size} 个连接"
           System.err.println(s"数值表：换上 $dir（$what）")
           AdminReply.Done(s"已换上数值表：$what$sent")
+
+  /**
+   * 换表时传送菜单的落点要能走（#1532；表本身只对得上游戏数据，地形在这里查）。
+   * 只查和现在生效的不同的行（新加、挪了的），免得在游戏线程上一次读一百多张图；内置表的落点由 TeleportTableSpec 对着地图文件查。
+   */
+  private def landingErrors(t: mir.tuning.TeleportTable): List[String] =
+    val same = Tuning.current.teleports.rows.toSet
+    t.rows.filterNot(same).toList.flatMap { d =>
+      val where = s"${mir.tuning.TeleportTable.File}：「${d.group} · ${d.name}」"
+      maps.terrain(d.map) match
+        case Left(e)                         => List(s"${where}查不到地形：$e")
+        case Right(tr) if !tr.walkable(d.at) => List(s"${where}的落点 (${d.x},${d.y}) 在图 ${d.map.value} 上不能走")
+        case Right(_)                        => Nil
+    }
 
   /** 选人、进游戏前给这个连接发一次数值表：只发和内置不同的那几张（#1529；都一样就是空的，页面用内置的） */
   private def sendTables(c: Conn): Unit =

@@ -160,9 +160,10 @@ object MerchantRef:
   extension (r: MerchantRef) def index: Int   = r
   given JsonCodec[MerchantRef]                = JsonCodec.int
 
-/** game.json teleports 里的下标：传送菜单的一个目的地。 */
-opaque type TeleportRef = Int
+/**
+ * 传送菜单（数值表 teleports.tsv，#1532）的一个目的地：按「分组 + 名字」认，不按下标——
+ * 换表后行的先后会变，页面没收到新表前点的旧按钮也不会被传到别处（新表里没有就拒绝）。
+ */
+final case class TeleportRef(group: String, name: String)
 object TeleportRef:
-  def apply(n: Int): TeleportRef              = n
-  extension (r: TeleportRef) def index: Int   = r
-  given JsonCodec[TeleportRef]                = JsonCodec.int
+  given JsonCodec[TeleportRef] = zio.json.DeriveJsonCodec.gen

@@ -112,7 +112,7 @@ object TrialSpec extends ZIOSpecDefault:
         rooms.size == 20,
         md.forall(m => m.has(MapFlag.NoDrug) && m.has(MapFlag.Trial) && m.asset == "0137"),
         catalog.data.routes.forall(r => !rooms.contains(r.from) && !rooms.contains(r.to)),
-        catalog.data.teleports.forall(t => !rooms.contains(t.map)),
+        mir.tuning.Tables.builtin.teleports.rows.forall(t => !rooms.contains(t.map)),
         catalog.data.merchants.count(m => m.service == MerchantService.Trial && m.map == TrialRules.ExitMap) == 1,
         catalog.item(ItemName("超级祝福油")).exists(d => mir.rules.ItemKind.of(d) == mir.rules.ItemKind.Scroll(mir.rules.ScrollEffect.SuperBless))
       )

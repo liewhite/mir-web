@@ -27,11 +27,20 @@ final class Maps(catalog: Catalog, assetsDir: Path, uids: UidSource, clock: () =
     worlds.get(id).toRight(()).left.flatMap { _ =>
       for
         defn    <- catalog.map(id).toRight(s"数据表里没有地图 ${id.value}")
-        file     = assetsDir.resolve("map").resolve(s"${defn.asset}.bin")
-        bytes   <- Either.cond(Files.isRegularFile(file), Files.readAllBytes(file), s"缺少地图文件 $file")
-        terrain <- Terrain.parseBin(bytes).left.map(e => s"地图文件 $file 解析失败：$e")
+        terrain <- readTerrain(defn)
       yield
         val w = World(catalog, defn, terrain, Rng.fromScala(new scala.util.Random()), uids, clock(), company, muster, desk)
         worlds(id) = w
         w
     }
+
+  /** 一张图的地形：开过的图用它的，没开过的只读格子文件、不开图（换表时查传送落点能不能走用，#1532） */
+  def terrain(id: MapId): Either[String, Terrain] =
+    worlds.get(id).map(_.terrain).toRight(()).left.flatMap(_ => catalog.map(id).toRight(s"数据表里没有地图 ${id.value}").flatMap(readTerrain))
+
+  private def readTerrain(defn: mir.data.MapDef): Either[String, Terrain] =
+    val file = assetsDir.resolve("map").resolve(s"${defn.asset}.bin")
+    for
+      bytes   <- Either.cond(Files.isRegularFile(file), Files.readAllBytes(file), s"缺少地图文件 $file")
+      terrain <- Terrain.parseBin(bytes).left.map(e => s"地图文件 $file 解析失败：$e")
+    yield terrain

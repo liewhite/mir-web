@@ -472,7 +472,7 @@ object WorldSpec extends ZIOSpecDefault:
         s.w.roster.transfer(p, Place(s.w.mapId, Cell(50, 50)))
         s.flush()
         val stayed = pet.cell == Cell(11, 30)
-        s.cmd(p, GameCmd.Teleport(TeleportRef(1)))
+        s.cmd(p, GameCmd.Teleport(TeleportRef("城市", "盟重省")))
         val d = s.departures.find(_.player == p.id).get
         val s2 = sim()
         val p2 = s2.w.player(s2.w.join(d.data.copy(place = Place(s2.w.mapId, Cell(20, 20))), d.carried)).get
@@ -497,16 +497,19 @@ object WorldSpec extends ZIOSpecDefault:
         s.flush()
         assertTrue(p.cell.chebyshev(Cell(50, 50)) <= 1, pet.cell.chebyshev(p.cell) <= 2)
       },
-      test("传送菜单：每个目的地都是游戏里有的地图，传到别的图交给服务端") {
+      test("传送菜单：每个目的地都是游戏里有的地图，传到别的图交给服务端；菜单表里没有的目的地拒绝（#1532）") {
         val s    = sim()
         val p    = join(s.w, "甲", Cell(30, 30))
-        val list = catalog.data.teleports
+        val list = mir.tuning.Tables.builtin.teleports.rows
         val dest = list(1)
         s.flush()
-        s.cmd(p, GameCmd.Teleport(TeleportRef(1)))
+        s.cmd(p, GameCmd.Teleport(TeleportRef("沃玛", "盟重省")))
+        val refused = s.w.player(p.id).isDefined && s.departures.isEmpty
+        s.cmd(p, GameCmd.Teleport(TeleportRef("城市", "盟重省")))
         assertTrue(
           list.size > 10,
           list.forall(t => catalog.map(t.map).isDefined),
+          refused,
           s.departures.map(_.to) == Vector(Place(dest.map, dest.at)),
           s.w.player(p.id).isEmpty
         )
@@ -777,7 +780,7 @@ object WorldSpec extends ZIOSpecDefault:
         val b = join(s.w, "乙", Cell(32, 30))
         s.flush()
         val before = s.views(b.id).actors.contains(a.id)
-        s.w.handle(a.id, GameCmd.Teleport(TeleportRef(0)))
+        s.w.handle(a.id, GameCmd.Teleport(TeleportRef("城市", "比奇省")))
         val got = s.flush()
         assertTrue(
           before,
@@ -796,7 +799,7 @@ object WorldSpec extends ZIOSpecDefault:
         p.hp = 1
         s.w.conditions.addStatus(p, Status.Shielded(2), 60_000)
         s.cmd(p, GameCmd.UseItem(pot.uid))
-        s.w.handle(p.id, GameCmd.Teleport(TeleportRef(0)))
+        s.w.handle(p.id, GameCmd.Teleport(TeleportRef("城市", "比奇省")))
         s.flush()
         val d   = s.departures.find(_.player == p.id).get
         val s2  = sim(testMap.copy(id = MapId("U")))
@@ -828,7 +831,7 @@ object WorldSpec extends ZIOSpecDefault:
         pet.adopt(p)
         p.pets += pet.id
         s.w.vitals.shape(pet, body, Some(321))
-        s.w.handle(p.id, GameCmd.Teleport(TeleportRef(0)))
+        s.w.handle(p.id, GameCmd.Teleport(TeleportRef("城市", "比奇省")))
         s.flush()
         val d   = s.departures.find(_.player == p.id).get
         val s2  = sim(testMap.copy(id = MapId("U")))

@@ -151,12 +151,12 @@ final class World(
   private[world] def rngOf: Rng = rng
   /**
    * 本图从主区域走得到的格子（#1369）：刷怪、随机传送、找空格放人放怪只挑这些，不落进地图边上走不进去的小块。
-   * 门、别的图传进来的落点、传送员的落点所在的块都算。
+   * 门、别的图传进来的落点、传送菜单的落点所在的块都算（传送菜单按开图时生效的表，换表后新落点不回算；落点一般就是门的落点）。
    */
   private[world] lazy val reachable: Reachable =
     val doors    = catalog.routesByMap.getOrElse(mapId, Nil).map(_.at)
     val arrivals = catalog.data.routes.filter(_.to == mapId).map(_.target)
-    val teleports = catalog.data.teleports.filter(_.map == mapId).map(_.at)
+    val teleports = mir.tuning.Tuning.current.teleports.on(mapId).map(_.at)
     Reachable.of(terrain, doors ++ arrivals ++ teleports)
   /** 此刻全部对象的快照（遍历时可以增删） */
   private[world] def actorsNow: Vector[Actor] = actors.values.toVector

@@ -39,8 +39,8 @@ object PlayerOps:
     case GameCmd.Revive =>
       if p.dead then w.vitals.revivePlayer(p) else w.out.refuse(p, "你还活着")
     case GameCmd.Teleport(dest) =>
-      // 传送菜单：任意地方直接传到目的地（用户 #1139 定，不要钱、不看地图禁传标记）
-      w.catalog.teleport(dest) match
+      // 传送菜单：任意地方直接传到目的地（用户 #1139 定，不要钱、不看地图禁传标记）；目的地查现在生效的传送菜单表（#1532）
+      mir.tuning.Tuning.current.teleports(dest) match
         case None              => w.out.refuse(p, "没有这个目的地")
         case Some(_) if p.dead => w.out.refuse(p, "你已经死了")
         case Some(t)           => w.roster.transfer(p, Place(t.map, t.at))

@@ -29,7 +29,6 @@ object GameDataSpec extends ZIOSpecDefault:
         d.skills.size == 33,
         d.exp.size == 47,
         d.monsterActions.size == 38,
-        d.teleports.size == 120, // 魔龙一组到魔龙谷、幻境到五层（用户 11-26）；牛魔寺庙大厅门口（#1440）
         d.regions.size == 29 // 有怪的地区（含 6 座城外的野地），怪物图鉴按它分（#1384）
       )
     },
@@ -47,7 +46,7 @@ object GameDataSpec extends ZIOSpecDefault:
       val badSpawns    = spawns.filter(s => catalog.monster(s.monster).isEmpty || catalog.map(s.map).isEmpty)
       val badGuards    = d.guards.filter(g => catalog.monster(g.monster).isEmpty)
       val badGoods     = d.merchants.flatMap(_.goods).filter(g => catalog.item(g.name).isEmpty)
-      val badTeleports = d.teleports.filter(t => catalog.map(t.map).isEmpty)
+      val badTeleports = mir.tuning.Tables.builtin.teleports.rows.filter(t => catalog.map(t.map).isEmpty)
       val badRegions   = d.regions.flatMap(_.maps).filter(catalog.map(_).isEmpty)
       val badRoutes    = d.routes.filter(r => catalog.map(r.from).isEmpty || catalog.map(r.to).isEmpty)
       val badActs      = d.monsters.filter(m => catalog.actions(m).isEmpty)
@@ -90,8 +89,6 @@ object GameDataSpec extends ZIOSpecDefault:
         catalog.expToNext(1).contains(Exp(100)),
         (1 to Leveling.LinearFrom).forall(lv => catalog.expToNext(lv).isDefined),
         catalog.displayName(MonsterName("僵尸10")) == MonsterName("僵尸1"),
-        catalog.teleport(TeleportRef(0)).map(_.name).contains("比奇省"),
-        catalog.teleport(TeleportRef(120)).isEmpty,
         catalog.merchant(MerchantRef(0)).map(_.name).contains("卫家店"),
         catalog.merchant(MerchantRef(-1)).isEmpty
       )
@@ -99,7 +96,7 @@ object GameDataSpec extends ZIOSpecDefault:
     test("传送菜单不到 boss 层和迷宫，祖玛、牛魔到五层，赤月到抉择之地；祖玛阁的门照原版（#1315）") {
       val d         = catalog.data
       val bossMaps  = spawns.filter(s => mir.rules.Rates.bosses(s.monster)).map(_.map).toSet
-      val wild      = d.teleports.filter(_.group != "城市")
+      val wild      = mir.tuning.Tables.builtin.teleports.rows.filter(_.group != "城市")
       val listed    = wild.map(_.map.value).toSet
       // 未知暗殿、幻境一层没有路进去，只能传，留着；幻境二到五层的 boss 是本服随机加的，用户定传到五层
       val toBoss    = wild.filter(t => bossMaps(t.map)).map(_.map.value)
@@ -117,7 +114,7 @@ object GameDataSpec extends ZIOSpecDefault:
     test("1.80 魔龙（#1313）：传送菜单「魔龙」一组到魔龙谷为止；从魔龙城走得到魔龙血域；教主是 boss；高级怪只在血域、龙源血路（#1245）和幻境十层（#1330）") {
       val d      = catalog.data
       val molong = Set("6", "B357", "GA1", "61", "62", "611", "621", "612", "613", "622", "63", "632", "631", "64", "65", "66")
-      val menu   = d.teleports.filter(t => molong(t.map.value)).map(t => (t.group, t.map.value))
+      val menu   = mir.tuning.Tables.builtin.teleports.rows.filter(t => molong(t.map.value)).map(t => (t.group, t.map.value))
       val edges  = d.routes.groupMap(_.from)(_.to)
       def reach(seen: Set[MapId]): Set[MapId] =
         val next = seen ++ seen.flatMap(edges.getOrElse(_, Nil))
@@ -177,7 +174,7 @@ object GameDataSpec extends ZIOSpecDefault:
         val next = seen ++ seen.flatMap(edges.getOrElse(_, Nil))
         if next == seen then seen else reach(next)
       val fromFirst = reach(Set(MapId("H001"))).map(_.value)
-      val menu      = d.teleports.filter(_.map.value.startsWith("H0")).map(t => (t.group, t.map.value))
+      val menu      = mir.tuning.Tables.builtin.teleports.rows.filter(_.map.value.startsWith("H0")).map(t => (t.group, t.map.value))
       val bossLayer = layers.filter(h => spawns.exists(s => s.map.value == h && mir.rules.Rates.bosses(s.monster)))
       assertTrue(
         layers.forall(h => catalog.map(MapId(h)).exists(m => m.asset != h)),
