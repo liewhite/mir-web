@@ -193,6 +193,7 @@ final class Vitals(w: World):
         p.engaged = None
         p.potions = Nil
         w.bots.slain(p)
+        petsFollow(p)
       case p: Player =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
@@ -200,9 +201,19 @@ final class Vitals(w: World):
         w.out.tell(p, ServerMsg.Died)
         w.out.notice(p, "你死了。点「回城复活」回到城里。", Tone.Bad)
         w.justice.died(p, killer)
+        petsFollow(p)
       case _: Npc => ()
 
-  /** 不给经验、不掉东西的死（自爆）。 */
+  /**
+   * 主人（玩家、人机）死了，带着的宝宝（召唤的、诱惑来的）跟着死（用户 12-01 #1547 定）。原版 ObjBase.pas 宝宝每步检查主人：
+   * 主人死了 1 秒后宝宝血置 0（另有「主人死了宝宝叛变成野怪」的开关，默认关）；本服当场一起死。
+   * 没人杀它：不给经验、不掉东西、不算 PK，照宝宝正常死亡收尾（主人收到「你的宝宝 X 死了」，存档不再带）。
+   * 寄存着的诱惑宝宝（攻沙巴克参战、试炼房里，不在图上）不受影响。
+   */
+  private def petsFollow(p: Player): Unit =
+    p.pets.flatMap(w.actor).toList.collect { case m: Monster if !m.dead => m }.foreach(killWithoutReward)
+
+  /** 不给经验、不掉东西的死（自爆、跟着主人死）。 */
   private[world] def killWithoutReward(m: Monster): Unit =
     m.hp = 0
     m.claim = None
