@@ -226,11 +226,12 @@ object RulesSpec extends ZIOSpecDefault:
           odds("祖玛教主", "D501", "力量戒指").isEmpty                         // 教主各图都单写了，没有 * 行
         )
         val text =
-          s"""怪名\t地图\t物品\t掉率\t数量\t次数
-            |鸡\t*\t肉\t1/2\t1\t1
-            |鸡\t*\t金币\t1\t50\t1
-            |鸡\t0\t肉\t0\t1\t1
-            |鸡\t0\t鸡蛋\t3/200\t2\t4
+          s"""怪名\t地图\t图名\t物品\t掉率\t数量\t次数
+            |鸡\t*\t\t肉\t1/2\t1\t1
+            |鸡\t*\t\t金币\t1\t50\t1
+            |鸡\t0\t\t肉\t0\t1\t1
+            |鸡\t0\t\t鸡蛋\t3/200\t2\t4
+            |鹿\t2  3\t\t肉\t1/5\t1\t1
             |""".stripMargin
         val t = Sheet.parse(DropTable.File, text).flatMap(DropTable.decode).toOption.get
         def items(map: String) = t.on(MonsterName("鸡"), MapId(map)).map(l => (l.item.value, l.odds.text, l.amount, l.rolls))
@@ -242,6 +243,8 @@ object RulesSpec extends ZIOSpecDefault:
           items("1") == List(("肉", "1/2", 1, 1), ("金币", "1", 50, 1)),
           items("0") == List(("肉", "0", 1, 1), ("金币", "1", 50, 1), ("鸡蛋", "3/200", 2, 4)), // 单写的那样盖掉 * 的那样，其余照 *
           t.on(MonsterName("鹿"), MapId("0")).isEmpty,
+          // 一行写几张图（#1536，空格分开）：每张图各一行一样
+          List("2", "3").forall(m => t.on(MonsterName("鹿"), MapId(m)).map(l => (l.item.value, l.odds.text)) == List(("肉", "1/5"))),
           DropRules.rolls(t.on(MonsterName("鸡"), MapId("0"))).count(_.item == ItemName("鸡蛋")) == 4,
           DropLine(DropLine.Gold, DropOdds.Always, 1, 1).isGold
         )
@@ -249,16 +252,22 @@ object RulesSpec extends ZIOSpecDefault:
       test("爆率表写错整份不要：分数、重复、范围") {
         import mir.tuning.{DropTable, Sheet}
         def errs(rows: String) =
-          Sheet.parse(DropTable.File, "怪名\t地图\t物品\t掉率\t数量\t次数\n" + rows).flatMap(DropTable.decode).left.getOrElse(Nil)
+          Sheet.parse(DropTable.File, "怪名\t地图\t图名\t物品\t掉率\t数量\t次数\n" + rows).flatMap(DropTable.decode).left.getOrElse(Nil)
         assertTrue(
-          errs("鸡\t*\t肉\t2/1\t1\t1\n").nonEmpty,       // 大于 1
-          errs("鸡\t*\t肉\t0.5\t1\t1\n").nonEmpty,       // 不是分数
-          errs("鸡\t*\t肉\t1/0\t1\t1\n").nonEmpty,
-          errs("鸡\t*\t肉\t1/2\t0\t1\n").nonEmpty,       // 数量至少 1
-          errs("鸡\t*\t肉\t1/2\t1\t0\n").nonEmpty,       // 次数至少 1
-          errs("鸡\t*\t肉\t1/2\t1\t1\n鸡\t*\t肉\t1/3\t1\t1\n").exists(_.contains("写了 2 行")),
-          errs("鸡\t\t肉\t1/2\t1\t1\n").nonEmpty,         // 地图空
-          errs("鸡\t*\t肉\t1/2\t1\t1\n鸡\t0\t肉\t1/3\t1\t1\n").isEmpty
+          errs("鸡\t*\t\t肉\t2/1\t1\t1\n").nonEmpty,       // 大于 1
+          errs("鸡\t*\t\t肉\t0.5\t1\t1\n").nonEmpty,       // 不是分数
+          errs("鸡\t*\t\t肉\t1/0\t1\t1\n").nonEmpty,
+          errs("鸡\t*\t\t肉\t1/2\t0\t1\n").nonEmpty,       // 数量至少 1
+          errs("鸡\t*\t\t肉\t1/2\t1\t0\n").nonEmpty,       // 次数至少 1
+          errs("鸡\t*\t\t肉\t1/2\t1\t1\n鸡\t*\t\t肉\t1/3\t1\t1\n").exists(_.contains("写了 2 行")),
+          errs("鸡\t\t\t肉\t1/2\t1\t1\n").nonEmpty,         // 地图空
+          errs("鸡\t*\t\t肉\t1/2\t1\t1\n鸡\t0\t\t肉\t1/3\t1\t1\n").isEmpty,
+          // 几张图合写（#1536）：* 不能夹在里面、同一张图不能写两次、和别的行按每张图查重、图名要一一对应、* 行不填图名
+          errs("鸡\t0 *\t\t肉\t1/2\t1\t1\n").exists(_.contains("* 要单独写一行")),
+          errs("鸡\t0 0\t\t肉\t1/2\t1\t1\n").exists(_.contains("同一张图写了两次")),
+          errs("鸡\t0 1\t\t肉\t1/2\t1\t1\n鸡\t1\t\t肉\t1/3\t1\t1\n").exists(_.contains("鸡 在 1 的 肉 写了 2 行")),
+          errs("鸡\t0 1\t比奇省\t肉\t1/2\t1\t1\n").exists(_.contains("写了 1 个图名，地图有 2 张")),
+          errs("鸡\t*\t比奇省\t肉\t1/2\t1\t1\n").exists(_.contains("地图写 * 的行不填图名"))
         )
       },
       test("掷一次：num/den 的机会，0 永不、1 必中") {

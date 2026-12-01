@@ -302,10 +302,10 @@ object TuningSpec extends ZIOSpecDefault:
         t.rows.count((_, r) => r.stats.values.keySet == Set(MonsterStat.WalkMs)) == 14
       )
     },
-    test("爆率表（#1520）：211 种怪有掉落（原版数据 230 种里守卫、城墙、宝宝等 19 种没东西掉），怪名、物品、地图写错整份不要") {
+    test("爆率表（#1520）：211 种怪有掉落（原版数据 230 种里守卫、城墙、宝宝等 19 种没东西掉），怪名、物品、地图、图名写错整份不要") {
       val d = Tables.builtin.drops
       def drops(edit: String => String) = good.updated(DropTable.File, edit(good(DropTable.File)))
-      val typo = Tables.load(drops(_ + "鸡\t*\t鸡腿\t1/2\t1\t1\n沃玛教猪\t*\t肉\t1/2\t1\t1\n鸡\tXX9\t肉\t1/2\t1\t1\n"), catalog).left.getOrElse(Nil)
+      val typo = Tables.load(drops(_ + "鸡\t*\t\t鸡腿\t1/2\t1\t1\n沃玛教猪\t*\t\t肉\t1/2\t1\t1\n鸡\tXX9\t\t肉\t1/2\t1\t1\n鸡\t0 1\t比奇省 银杏山谷\t肉\t1/2\t1\t1\n"), catalog).left.getOrElse(Nil)
       // 祖玛教主只单写了刷它的几张图、没有 * 行：把 D515 的行写成 D514（图存在但不刷教主），D515 就什么都不掉
       val moved = Tables.load(drops(_.replace("祖玛教主\tD515\t", "祖玛教主\tD514\t")), catalog).left.getOrElse(Nil)
       assertTrue(
@@ -313,7 +313,8 @@ object TuningSpec extends ZIOSpecDefault:
         moved.exists(_.contains("祖玛教主 刷在 D515，表里既没有这张图的行也没有 * 行")),
         d.monsters.size == 211,
         d.monsters.keys.forall(catalog.monster(_).isDefined),
-        typo.exists(_.contains("没有物品「鸡腿」")), typo.exists(_.contains("没有怪「沃玛教猪」")), typo.exists(_.contains("没有地图「XX9」"))
+        typo.exists(_.contains("没有物品「鸡腿」")), typo.exists(_.contains("没有怪「沃玛教猪」")), typo.exists(_.contains("没有地图「XX9」")),
+        typo.exists(_.contains("地图 1 叫「"))  // 图名对不上（#1536 起图名是校验的列）
       )
     },
     test("刷怪表（#1528）：原样导出 game.json 的 2738 个刷怪点；列名、空格子、超范围、图和怪写错、图名对不上都不要，和爆率表对不上也不要") {

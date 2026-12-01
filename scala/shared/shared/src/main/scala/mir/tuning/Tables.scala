@@ -115,6 +115,13 @@ object Percent:
   def of(v: Int, pct: Int): Int =
     if pct == 100 then v else Math.floorDiv(v.toLong * pct * 2 + 100, 200L).toInt
 
+/** 表里给人看、防图编号写错的「图名」格子（刷怪表、爆率表、传送菜单）：填了的要和游戏数据里那张图的名字一样。 */
+private[tuning] object MapTitles:
+  def check(file: String, titles: Set[(mir.core.MapId, String)], catalog: Catalog): List[String] =
+    titles.toList.flatMap { (id, title) =>
+      catalog.map(id).filter(_.title != title).map(m => s"$file：地图 ${id.value} 叫「${m.title}」，表里写的是「$title」（图编号写错了？）")
+    }
+
 /** 键值表的读法：边读边记错，最后一起报。 */
 private final class Reader:
   private val errs = ListBuffer.empty[String]
