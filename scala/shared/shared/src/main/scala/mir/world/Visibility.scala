@@ -85,7 +85,8 @@ final class Visibility(w: World):
       paralyzedUntil = s.until(StatusKind.Paralyzed),
       acUpUntil = s.until(StatusKind.ArmorUp),
       macUpUntil = s.until(StatusKind.MagicArmorUp),
-      brawlAt = p.brawlAt
+      brawlAt = p.brawlAt,
+      summoned = w.roster.summoned(p)
     )
 
   /** 把攒下的消息和身边的变化分给每个玩家。 */

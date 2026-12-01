@@ -120,10 +120,7 @@ object Taoist:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       val pet = pick(p.level)
-      val have = p.pets.flatMap(w.actor).count {
-        case m: Monster => SpellRules.summonedAs(m.defn.name).contains(slot) // 变了身的大神兽也算神兽，白虎算骷髅
-        case _          => false
-      }
+      val have = w.roster.summoned(p).count(_ == slot) // 变了身的大神兽也算神兽，白虎算骷髅
       charm match
         case Left(fail) => fail
         case Right(_) if have >= SpellRules.SummonsEach =>
