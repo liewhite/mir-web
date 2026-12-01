@@ -1,5 +1,7 @@
 package mir.rules
 
+import mir.data.ItemKind
+
 /**
  * 自动功能（设置里的开关，#1483 起由客户端 mir.auto.Pilot 执行）的门槛和间隔。设置窗的说明文字也从这里取，改了说明跟着变。
  */

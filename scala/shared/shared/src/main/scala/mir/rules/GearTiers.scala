@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.ItemName
-import mir.data.{ItemDef, Span}
+import mir.data.{ItemDef, Requirement, Span}
 import mir.model.{GearTier, Job, PickupFloor, PickupTiers}
 
 /**
@@ -38,7 +38,7 @@ object GearTiers:
    */
   def jobOf(d: ItemDef): Option[Job] =
     def adds(s: Span): Boolean = s.lo > 0 || s.hi > 0
-    Requirement.of(d) match
+    d.requirement match
       case Requirement.Dc(_) => Some(Job.Warrior)
       case Requirement.Mc(_) => Some(Job.Wizard)
       case Requirement.Sc(_) => Some(Job.Taoist)

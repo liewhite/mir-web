@@ -1,7 +1,6 @@
 package mir.tuning
 
 import mir.core.{Gold, ItemName}
-import mir.data.Catalog
 import mir.model.GearTier
 
 /**
@@ -57,8 +56,8 @@ object TrialTable:
     GearTier.values.filterNot(rows.contains).foreach(t => r.fail(s"$File：缺档位 ${t.label}"))
     r.result(TrialTable(rows))
 
-  /** 必掉的东西在游戏数据里有 */
-  def check(t: TrialTable, catalog: Catalog): List[String] =
+  /** 必掉的东西在物品表里有 */
+  def check(t: TrialTable, items: ItemTable): List[String] =
     t.rows.toList.sortBy(_._1.ordinal).flatMap { (tier, row) =>
-      Option.when(catalog.item(row.prize).isEmpty)(s"$File：${tier.label}档的必掉「${row.prize.value}」在游戏数据里没有")
+      Option.when(items.item(row.prize).isEmpty)(s"$File：${tier.label}档的必掉「${row.prize.value}」在物品表 ${ItemTable.File} 里没有")
     }

@@ -65,7 +65,7 @@ object BestiarySpec extends ZIOSpecDefault:
     },
     test("掉落：只有装备和书，概率照爆率表 drops.tsv 这只怪在各图的行") {
       val all   = sections.flatMap(_.entries).flatMap(_.loot)
-      val kinds = all.map(l => ItemKind.of(l.item)).filter {
+      val kinds = all.map(l => l.item.kind).filter {
         case ItemKind.Equip(_) | ItemKind.Book(_, _) => false
         case _                                       => true
       }

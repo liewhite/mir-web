@@ -3,7 +3,8 @@ package mir.client.ui
 import mir.client.input.Pt
 import mir.model.{ItemInstance, ItemPlace}
 import mir.protocol.{GameCmd, Tone}
-import mir.rules.{ItemKind, Pricing}
+import mir.rules.Pricing
+import mir.data.ItemKind
 
 /** 手机上点了物品弹出的说明 + 操作按钮。keepOpen：做完操作菜单留着（连续买药）。 */
 final case class MenuAction(label: String, run: () => Unit)
@@ -39,7 +40,7 @@ final class ItemMenuWindow(ui: ClassicUi) extends Window:
       it <- there
       d  <- catalog.item(it.name)
     do
-      val kind = ItemKind.of(d)
+      val kind = d.kind
       // 随时出售（#1178）：包裹和快捷栏里的都能卖，穿着的不行；开着商店出售页时用商店的「卖出」
       val sell = Option.unless(ui.merchant.selling)(ui.sellable(it)).flatten.map { _ =>
         MenuAction(if it.count > 1 then s"出售（${Pricing.sellUnit(d)}）" else s"出售 ${Pricing.sell(d, 1)} 金币", () => ui.quickSell(it))

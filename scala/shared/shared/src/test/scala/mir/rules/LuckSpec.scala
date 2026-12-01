@@ -85,7 +85,7 @@ object LuckSpec extends ZIOSpecDefault:
     test("祝福油归为可用的卷轴；旧存档里的武器附加没有幸运字段也能读") {
       val old = """{"Weapon":{"dc":2,"mc":0,"sc":0,"hit":0,"attackSpeed":0,"strength":1}}"""
       assertTrue(
-        ItemKind.of(item("祝福油")) == ItemKind.Scroll(ScrollEffect.Bless),
+        item("祝福油").kind == ItemKind.Scroll(ScrollEffect.Bless),
         zio.json.DecoderOps(old).fromJson[ItemBonus] == Right(ItemBonus.Weapon(dc = 2, strength = 1))
       )
     }

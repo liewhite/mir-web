@@ -175,7 +175,7 @@ object SocialPrefs:
   given JsonCodec[SocialPrefs] = DeriveJsonCodec.gen
 
 /**
- * 自动捡物的分类（#1178，设置里逐类勾选）。物品归哪类由 mir.rules.ItemKind.pickupKind 按 StdMode 定。
+ * 自动捡物的分类（#1178，设置里逐类勾选）。物品归哪类由 mir.data.ItemKind.pickupKind 按 StdMode 定。
  * 名字进存档（CharSettings.pickupKinds），改名要兼顾旧存档。
  */
 enum PickupKind(val label: String):

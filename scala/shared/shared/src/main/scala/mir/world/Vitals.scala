@@ -3,7 +3,8 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, ItemKind, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
+import mir.data.ItemKind
 
 /**
  * 血、蓝与生死：一下攻击的结算、扣血、死亡（经验、掉落）、复活、回血回蓝、属性重算。
@@ -382,7 +383,7 @@ final class Vitals(w: World):
   /** 重算属性：等级 + 身上装备（持久用完的不算；护身符和毒药不加属性）+ 被动技能。血蓝按新上限截。 */
   private[world] def recalc(p: Player): Unit =
     val effects = p.worn.values.flatMap { it =>
-      w.catalog.item(it.name).filter(d => it.dura > 0 && !ItemKind.of(d).isInstanceOf[ItemKind.Amulet]).map(ItemEffects.of(_, it))
+      w.catalog.item(it.name).filter(d => it.dura > 0 && !d.kind.isInstanceOf[ItemKind.Amulet]).map(ItemEffects.of(_, it))
     }
     def lv(s: Skill): Option[Int] = p.skill(s.id).map(_.level)
     val base = Rules.computeStats(p.job, p.level, effects, PassiveSkills(lv(Skill.OneSword), lv(Skill.SpiritSword), lv(Skill.PowerHit)))

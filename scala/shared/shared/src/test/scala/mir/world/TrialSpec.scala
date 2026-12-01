@@ -114,7 +114,7 @@ object TrialSpec extends ZIOSpecDefault:
         catalog.data.routes.forall(r => !rooms.contains(r.from) && !rooms.contains(r.to)),
         mir.tuning.Tables.builtin.teleports.rows.forall(t => !rooms.contains(t.map)),
         catalog.data.merchants.count(m => m.service == MerchantService.Trial && m.map == TrialRules.ExitMap) == 1,
-        catalog.item(ItemName("超级祝福油")).exists(d => mir.rules.ItemKind.of(d) == mir.rules.ItemKind.Scroll(mir.rules.ScrollEffect.SuperBless))
+        catalog.item(ItemName("超级祝福油")).exists(d => d.kind == mir.data.ItemKind.Scroll(mir.data.ScrollEffect.SuperBless))
       )
     },
     test("门票：同档任意装备 5 件（头盔也算），先收不是极品的；缺什么列出来") {

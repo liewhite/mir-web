@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.*
-import mir.data.{GameData, ItemDef, MapFlag}
+import mir.data.{GameData, ItemDef, ItemKind, MapFlag}
 import mir.model.{GearTier, ItemInstance, Job, Sex}
 import mir.tuning.{TrialTier, Tuning}
 
@@ -21,7 +21,7 @@ object TrialRules:
   def tierOf(t: GearTier): TrialTier = Tuning.current.trials(t)
 
   /** 这件能不能当门票（只看种类，不看档位）：装备都算（档位表里本来就只有装备；护身符、药粉不是装备，不算） */
-  def counts(d: ItemDef): Boolean = ItemKind.of(d) match
+  def counts(d: ItemDef): Boolean = d.kind match
     case ItemKind.Equip(_) => true
     case _                 => false
 

@@ -2,10 +2,10 @@ package mir.client.ui
 
 import mir.client.input.Pt
 import mir.core.*
-import mir.data.{ItemDef, MerchantDef, MerchantService}
+import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, ItemKind, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
+import mir.rules.{Charges, Durability, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
 enum MerchantMode:
@@ -168,7 +168,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case _ =>
       s.defn.goods.toVector.flatMap { gd =>
         catalog.item(gd.name).map { d =>
-          val dura = ItemKind.of(d) match
+          val dura = d.kind match
             case ItemKind.Amulet(_) => s"${Charges.perPiece(d)} 次"
             case _                  => if d.dura > 100 then Durability.shown(d.dura).toString else "-"
           val price = s"${Pricing.buy(d)} 金币"

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{ItemEffects, ItemKind, Rates, Rng}
+import mir.rules.{ItemEffects, Rates, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState
@@ -57,11 +57,11 @@ object ShengyuSpec extends ZIOSpecDefault:
       val jgMedal = drops("圣域金刚").find(_.item.value == "荣誉勋章42号").get
       val cowMedal = drops("圣域牛魔").find(_.item.value == "荣誉勋章11号").get
       assertTrue(
-        ItemKind.of(m43) == ItemKind.Equip(List(EquipSlot.Medal)),
+        m43.kind == ItemKind.Equip(List(EquipSlot.Medal)),
         ItemEffects.of(m43) == ItemEffects(dc = Span(2, 6)),
         ItemEffects.of(m11) == ItemEffects(ac = Span(0, 2)),
         ItemEffects.of(m35) == ItemEffects(sc = Span(2, 4)),
-        catalog.data.items.count(_.name.value.startsWith("荣誉勋章")) == 20,
+        catalog.items.count(_.name.value.startsWith("荣誉勋章")) == 20,
         medalsOf("圣域金刚") == List("荣誉勋章42号"), medalsOf("圣域魔魂") == List("荣誉勋章44号"),
         medalsOf("圣域牛魔王") == List("荣誉勋章45号"), medalsOf("圣域神龙") == List("荣誉勋章35号"),
         medalsOf("圣域骷髅") == List("荣誉勋章15号"),

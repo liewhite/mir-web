@@ -130,25 +130,11 @@ def regions(cat: dict, walk: Walk) -> list[dict]:
     return [{"name": name, "maps": ms} for name, ms in out.items()]
 
 
-def pair(lo, hi) -> list[int]:
-    return [int(lo or 0), int(hi or 0)]
-
-
 def main() -> None:
     cat = load_catalog()
     maps = game_maps(cat)
     map_meta = {m["id"]: m for m in cat["maps"]}
     walk = Walk(cat, maps)
-
-    items = []
-    for it in cat["items"]:
-        items.append({
-            "id": it["Id"], "name": it["Name"], "mode": it["StdMode"], "shape": it["Shape"],
-            "weight": it["Weight"], "ani": it["AniCount"], "source": it["Source"], "look": it["ImgIndex"],
-            "dura": it["DuraMax"], "ac": pair(it["Ac"], it["AcMax"]), "mac": pair(it["Mac"], it["MacMax"]),
-            "dc": pair(it["Dc"], it["DcMax"]), "mc": pair(it["Mc"], it["McMax"]), "sc": pair(it["Sc"], it["ScMax"]),
-            "need": it["Need"], "needLevel": it["NeedLevel"], "price": it["Price"],
-        })
 
     skills = [{
         "id": s["MagID"], "name": s["MagName"], "job": s["Job"], "effectType": s["EffectType"], "effect": s["Effect"],
@@ -165,7 +151,7 @@ def main() -> None:
         "guards": [g for g in cat["guards"] if in_maps(g)],
         "merchants": [m for m in cat["merchants"] if in_maps(m)],
         "minimaps": {m["map"]: m["image"] for m in cat["minimaps"] if m["map"] in maps},
-        "items": items, "skills": skills,
+        "skills": skills,
         "exp": json.loads(EXP.read_text())["experience_to_next_level"],
         "monsterActions": ACT["tables"],
         "monsterActs": {"byRaceImg": ACT["race"], "race50": ACT["race50"], "race50Default": ACT["race50_default"]},

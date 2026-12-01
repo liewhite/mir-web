@@ -1,9 +1,8 @@
 package mir.tuning
 
 import mir.core.ItemName
-import mir.data.Catalog
+import mir.data.ItemKind
 import mir.model.{EquipSlot, GearTier, Job, Sex}
-import mir.rules.ItemKind
 
 /**
  * 人机装备表 bot-outfits.tsv 的一列（#1536）：列名、穿在哪几个装备位（手镯、戒指左右各一件同名的）、只给哪种性别（衣服分男女）。
@@ -59,18 +58,18 @@ object BotOutfitTable:
     r.result(BotOutfitTable(table))
 
   /**
-   * 和游戏数据、装备档位表对一遍：物品在游戏数据里有、能穿在这一列的装备位上（衣服分男女），
+   * 和物品表、装备档位表对一遍：物品在物品表里有、能穿在这一列的装备位上（衣服分男女），
    * 装备档位（gear-tiers.tsv）不高于这一档（没入档的不管；高档借低档的武器头盔可以，反过来不行）。
    */
-  def check(t: BotOutfitTable, gear: GearTierTable, catalog: Catalog): List[String] =
+  def check(t: BotOutfitTable, gear: GearTierTable, items: ItemTable): List[String] =
     val errs = for
       ((tier, job), outfit) <- t.rows.toList
       (piece, name)         <- outfit.pieces.toList
       where = s"$File：${tier.label}${job.label}的「${piece.column}」「${name.value}」"
-      err <- catalog.item(name) match
-        case None => List(s"$File：游戏数据里没有物品「${name.value}」")
+      err <- items.item(name) match
+        case None => List(s"$File：物品表 ${ItemTable.File} 里没有物品「${name.value}」")
         case Some(d) =>
-          val fits = piece.slots.forall(ItemKind.slots(ItemKind.of(d)).contains) && piece.sex.forall(sex => mir.rules.dressSex(d).forall(_ == sex))
+          val fits = piece.slots.forall(ItemKind.slots(d.kind).contains) && piece.sex.forall(sex => mir.rules.dressSex(d).forall(_ == sex))
           val tooHigh = gear(name).filter(_.ordinal > tier.ordinal)
           Option.unless(fits)(s"$where 穿不到这个位置").toList ++ tooHigh.map(g => s"$where 是${g.label}档，高过这一档")
     yield err

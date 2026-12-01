@@ -1,6 +1,6 @@
 package mir.rules
 
-import mir.data.ItemDef
+import mir.data.{ItemDef, ItemKind, ScrollEffect}
 import mir.tuning.{DropLine, DropOdds}
 
 /**
@@ -38,7 +38,7 @@ object DropRules:
    * 祝福油也是（用户 11-27 #1389 定）。金币不经过这里，也一律直接进。其余照旧掉地上。进不去（包裹满了）的照旧落地。
    */
   def toOwner(item: ItemDef): Boolean =
-    ItemKind.pickupKind(item) == mir.model.PickupKind.Potion || ItemKind.of(item) == ItemKind.Scroll(ScrollEffect.Bless)
+    ItemKind.pickupKind(item) == mir.model.PickupKind.Potion || item.kind == ItemKind.Scroll(ScrollEffect.Bless)
 
   /** 表里的掉率，越小越稀有；比值相同的算同一档（如 1/10 和 2/20）。 */
   private def rarity(p: Piece): Double = rarity(p.line)

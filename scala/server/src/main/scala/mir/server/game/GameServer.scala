@@ -274,7 +274,7 @@ final class GameServer(
     case AdminCmd.Bosses() =>
       AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), clock()))
     case AdminCmd.ReloadTables(dir, files) =>
-      mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t.teleports) match
+      mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t.teleports) ++ mir.tuning.ItemTable.dropped(Tuning.current.items, t.items) match
         case Nil  => Right(t)
         case errs => Left(errs)) match
         case Left(errs) => AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")

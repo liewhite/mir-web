@@ -10,8 +10,8 @@
   #1540 起这 33 种怪只在数值表 tables/monsters.tsv（借谁的外观、哪一档写在备注列），这里不再生成怪；
   刷怪点（全部刷整张图随机位置）#1528 起在 tables/spawns.tsv。
 - 勋章：荣誉勋章 11~45 号（GeeM2 StdItems：StdMode 30、图标 393、要 28 级），十位是档次、个位是属性
-  （1 防御、2 魔防、3 攻击、4 魔法、5 道术）；数值是原版的两倍（MEDAL_SPAN）。戴在原版状态窗的照明物格
-  （本服叫「勋章」格，EquipSlot.Medal）。
+  （1 防御、2 魔防、3 攻击、4 魔法、5 道术）；数值是原版的两倍。戴在原版状态窗的照明物格（本服叫「勋章」格，EquipSlot.Medal）。
+  #1541 起这 20 种勋章只在数值表 tables/items.tsv，这里不再生成。
 - 爆率：每种怪掉原版表里那个号的勋章（原版 1/100～1/500 ×20），另掉金币和药（同魔龙怪的消耗品，不掉祝福油、战神油：本服没有幸运）；
   #1520 起实际掉率只在 tables/drops.tsv，这里不再生成。
 
@@ -32,28 +32,6 @@ ROUTES = [
     ("H010", 371, 377, MAP_ID, *CENTER), ("H010", 371, 376, MAP_ID, *CENTER),
     (MAP_ID, 55, 94, "H010", 370, 376),
 ]
-
-# 勋章：十位档次 -> 属性上下限（原版 0-1、0-2、1-2、1-3 的两倍，用户 11-26 认可）；个位 -> 加在物品表哪一栏
-MEDAL_SPAN = {1: (0, 2), 2: (0, 4), 3: (2, 4), 4: (2, 6)}
-MEDAL_STAT = {1: ("Ac", "AcMax"), 2: ("Mac", "MacMax"), 3: ("Dc", "DcMax"), 4: ("Mc", "McMax"), 5: ("Sc", "ScMax")}
-MEDAL_ID0 = 2100  # 物品编号（1.80 新装备用到 2041）
-MEDAL_LOOK = 393  # 1.76 Items 图库的金色奖牌
-
-def medal_name(no: int) -> str:
-    return f"荣誉勋章{no}号"
-
-
-def medals() -> list[dict]:
-    out = []
-    for k, (tier, kind) in enumerate((t, s) for t in MEDAL_SPAN for s in MEDAL_STAT):
-        lo, hi = MEDAL_SPAN[tier]
-        stats = {c: 0 for pair in MEDAL_STAT.values() for c in pair}
-        stats |= dict(zip(MEDAL_STAT[kind], (lo, hi)))
-        out.append({"Id": MEDAL_ID0 + k, "Name": medal_name(tier * 10 + kind), "StdMode": 30, "Shape": 0,
-                    "Weight": 1, "AniCount": 0, "Source": 0, "Reserved": 0, "ImgIndex": MEDAL_LOOK,
-                    "DuraMax": 50000, **stats, "Need": 0, "NeedLevel": 28, "Price": 1000, "Stock": 5})
-    return out
-
 
 def main() -> None:
     cat = json.loads(CATALOG.read_text())
@@ -76,11 +54,10 @@ def main() -> None:
         "_说明": "圣域（#1332），由 tools/import_shengyu.py 生成，格式同 ref/Mir176 catalog.json，见 tools/catalog.py",
         "maps": [{"id": MAP_ID, "asset": ASSET, "title": TITLE, "flags": FLAGS, "width": w, "height": h}],
         "routes": routes, "minimaps": minimap,
-        "items": medals(),
     }
     EXTRA_DIR.mkdir(exist_ok=True)
     (EXTRA_DIR / "shengyu.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
-    print(f"勋章 {len(out['items'])} 种、门 {len(routes)}")
+    print(f"门 {len(routes)}")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{ItemEffects, ItemKind, PassiveSkills, Requirement, Rng, Rules}
+import mir.rules.{ItemEffects, PassiveSkills, Rng, Rules, Wear}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
@@ -29,8 +29,8 @@ object NewbieSpec extends ZIOSpecDefault:
           catalog.item(it.name) match
             case None => List(s"$job/$sex ${it.name.value} 不在数据表")
             case Some(defn) =>
-              Option.unless(ItemKind.slots(ItemKind.of(defn)).contains(slot))(s"$job/$sex ${it.name.value} 不能放 ${slot.label}").toList ++
-                Requirement.refusal(defn, d.level, stats, sex).map(r => s"$job/$sex ${it.name.value}：$r")
+              Option.unless(ItemKind.slots(defn.kind).contains(slot))(s"$job/$sex ${it.name.value} 不能放 ${slot.label}").toList ++
+                Wear.refusal(defn, d.level, stats, sex).map(r => s"$job/$sex ${it.name.value}：$r")
         }
         val vitals = Option.unless(d.hp.value == stats.maxHp && d.mp.value == stats.maxMp)(s"$job/$sex 不是满血满蓝").toList
         slots ++ items ++ vitals

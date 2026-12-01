@@ -1,10 +1,10 @@
 package mir.auto
 
 import mir.core.*
-import mir.data.{Catalog, ItemDef}
+import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{AutoRules, GearTiers, ItemKind, PotionTier, Reagent, Room, ScrollEffect, Skill, SpellRules, Upgrade}
+import mir.rules.{AutoRules, GearTiers, PotionTier, Reagent, Room, Skill, SpellRules, Upgrade}
 import mir.view.ViewState
 import mir.terrain.{MeleeReach, Path, Reach}
 
@@ -503,14 +503,14 @@ object Pilot:
 
   /** 快捷栏、包裹里的物品和它的种类 */
   private def carried(s: Sight): Vector[(ItemUid, ItemDef, ItemKind)] =
-    (s.view.belt.iterator ++ s.view.bag.iterator).flatten.flatMap(it => s.catalog.item(it.name).map(d => (it.uid, d, ItemKind.of(d)))).toVector
+    (s.view.belt.iterator ++ s.view.bag.iterator).flatten.flatMap(it => s.catalog.item(it.name).map(d => (it.uid, d, d.kind))).toVector
 
   /** 身上的随机传送卷；没有就取一包随机传送卷包（用它就是拆开） */
   private def randomScroll(s: Sight): Option[ItemUid] =
     val flies = ItemKind.Scroll(ScrollEffect.Random)
     val have  = carried(s)
     have.collectFirst { case (uid, _, k) if k == flies => uid }
-      .orElse(have.collectFirst { case (uid, d, _) if s.catalog.bundleContent(d).exists(ItemKind.of(_) == flies) => uid })
+      .orElse(have.collectFirst { case (uid, d, _) if s.catalog.bundleContent(d).exists(_.kind == flies) => uid })
 
   /** 身上带的药粉（左手镯位和包裹，还有次数的）是哪几种毒 */
   private def powders(s: Sight): Set[PoisonKind] =
@@ -520,7 +520,7 @@ object Pilot:
   private def amulets(view: ViewState, catalog: Catalog): Iterator[Option[PoisonKind]] =
     (view.worn.get(EquipSlot.BraceletL).iterator ++ view.bag.iterator.flatten)
       .filter(_.count > 0)
-      .flatMap(it => catalog.item(it.name).map(ItemKind.of))
+      .flatMap(it => catalog.item(it.name).map(_.kind))
       .collect { case ItemKind.Amulet(k) => k }
 
   /** 这个技能要的护符（Skill.reagent）身上有没有；不要护符的总是有（#1511，挂机和客户端发指令前共用） */

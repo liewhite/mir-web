@@ -46,7 +46,7 @@ object PurchaseSpec extends ZIOSpecDefault:
     test("数量非法、金币不足都拒绝并说明；贵东西乘大数量不溢出") {
       val potion = item("金创药(小量)")
       val price  = Pricing.buy(potion)
-      val dear   = catalog.data.items.maxBy(_.price)
+      val dear   = catalog.items.maxBy(_.price)
       assertTrue(
         Purchase.refusal(potion, 0, Gold(1_000_000), emptyBelt, emptyBag).contains("一次只能买 1–999 个"),
         Purchase.refusal(potion, -5, Gold(1_000_000), emptyBelt, emptyBag).isDefined,

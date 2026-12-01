@@ -23,18 +23,18 @@ final case class Tables(
     bots: BotTable,
     botOutfits: BotOutfitTable,
     trials: TrialTable,
-    prices: ItemPriceTable,
     drops: DropTable,
     spawns: SpawnTable,
     teleports: TeleportTable,
-    monsters: MonsterTable
+    monsters: MonsterTable,
+    items: ItemTable
 )
 
 object Tables:
   /** 一份表必须正好是这些文件 */
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, PetTable.File, ShieldTable.File,
-    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, BotOutfitTable.File, TrialTable.File, ItemPriceTable.File, DropTable.File, SpawnTable.File, TeleportTable.File,
-    MonsterTable.File)
+    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, BotOutfitTable.File, TrialTable.File, DropTable.File, SpawnTable.File, TeleportTable.File,
+    MonsterTable.File, ItemTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -52,21 +52,22 @@ object Tables:
     val bots    = table(BotTable.File, BotTable.decode)
     val outfits = table(BotOutfitTable.File, BotOutfitTable.decode)
     val trials  = table(TrialTable.File, TrialTable.decode)
-    val prices  = table(ItemPriceTable.File, ItemPriceTable.decode)
     val drops   = table(DropTable.File, DropTable.decode)
     val spawns  = table(SpawnTable.File, SpawnTable.decode)
     val tele    = table(TeleportTable.File, TeleportTable.decode)
     val mons    = table(MonsterTable.File, MonsterTable.decode)
-    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, prices, drops, spawns, tele, mons).flatMap(_.left.getOrElse(Nil))
+    val items   = table(ItemTable.File, ItemTable.decode)
+    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
-      for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; c <- prices; d <- drops; sp <- spawns; tp <- tele; ms <- mons
-      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, c, d, sp, tp, ms)
+      for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; d <- drops; sp <- spawns; tp <- tele; ms <- mons; it <- items
+      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it)
 
-  /** 和游戏数据对一遍（表里写的技能名、装备名、地图在 game.json 里有），怪名在怪物表里有，爆率表和刷怪表互相对得上；空表示没问题。 */
+  /** 和游戏数据对一遍（表里写的技能名、地图在 game.json 里有，商人卖的东西在物品表里有），怪名在怪物表里有、物品名在物品表里有，爆率表和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
-    SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, t.monsters, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
-      ItemPriceTable.check(t.prices, catalog) ++ SpawnTable.check(t.spawns, t.monsters, catalog) ++ DropTable.check(t.drops, t.spawns, t.monsters, catalog) ++
+    SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, t.monsters, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ ItemTable.check(t.items, catalog) ++
+      GearTierTable.check(t.gearTiers, t.items) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, t.items) ++ TrialTable.check(t.trials, t.items) ++
+      SpawnTable.check(t.spawns, t.monsters, catalog) ++ DropTable.check(t.drops, t.spawns, t.monsters, t.items, catalog) ++
       TeleportTable.check(t.teleports, catalog)
 
   /** 解码再对游戏数据：服务端开服、重载时用 */

@@ -1,10 +1,10 @@
 package mir.client.ui
 
 import mir.client.input.Pt
-import mir.data.Catalog
+import mir.data.{Catalog, ItemKind}
 import mir.model.{ItemInstance, ItemPlace}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Durability, ItemKind, PocketStorage}
+import mir.rules.{Durability, PocketStorage}
 
 /**
  * 随身仓库（#1487，原版没有）：包裹底部「仓库」键（电脑 J 键）在包裹左边打开，和仓库 NPC 那里是同一个仓库，
@@ -68,7 +68,7 @@ object StorageWindow:
   def rows(catalog: Catalog, m: Me, withdraw: ItemInstance => Unit): Vector[MenuRow] =
     m.view.storage.toVector.flatMap { it =>
       catalog.item(it.name).map { d =>
-        val dura = ItemKind.of(d) match
+        val dura = d.kind match
           case ItemKind.Equip(_) => s"${Durability.shown(it.dura)}/${Durability.shown(it.duraMax)}"
           case _                 => "-"
         val label = if it.count > 1 then s"${it.name.value} ×${it.count}" else it.name.value

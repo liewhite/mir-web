@@ -25,7 +25,6 @@ object GameDataSpec extends ZIOSpecDefault:
         d.guards.size == 49,
         d.merchants.size == 69 + 8 + 1, // + 试炼使者（#1515）
         d.minimaps.size == 117 + 14 + 9 + 1,
-        d.items.size == 264 + 42 + 20 + 1, // + 1.80 新装备补充表（#1312）+ 荣誉勋章 20 种（#1332）+ 超级祝福油（#1515）
         monsters.size == 188 + 7 + 2 + 33 + 1, // 怪物表（#1540）：1.76 + 魔龙 + 暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域怪（#1332）、白虎（#1336，召唤的，没有爆率表）
         monsters.count(m => m.display != m.name) == 66, // 带数字的变体显示本名
         d.skills.size == 33,
@@ -36,8 +35,6 @@ object GameDataSpec extends ZIOSpecDefault:
     },
     test("名字、编号不重复，索引不丢条目") {
       assertTrue(
-        catalog.itemsByName.size == catalog.data.items.size,
-        catalog.itemsById.size == catalog.data.items.size,
         catalog.skillsById.size == catalog.data.skills.size,
         catalog.mapsById.size == catalog.data.maps.size
       )
@@ -72,7 +69,7 @@ object GameDataSpec extends ZIOSpecDefault:
         chicken.hp == 5,
         catalog.data.monsterActs.of(chicken.raceImg, chicken.appr).contains("MA11"),
         catalog.actions(chicken).isDefined,
-        potion.ac == Span(20, 0),
+        potion.kind == ItemKind.Potion(20, 0, instant = false), // 原表 AC 20 是回血量，#1541 起写在物品表的类别里
         potion.price == 80,
         bichi.title == "比奇省",
         bichi.width == 700,
@@ -152,7 +149,7 @@ object GameDataSpec extends ZIOSpecDefault:
         List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall { m =>
           val gear = items(m).flatMap(i => GearTiers.of(i).map(_ -> i)).groupMap(_._1)(_._2)
           val redmoonJewels = GearTiers.all.collect {
-            case (n, GearTier.Redmoon) if catalog.item(n).exists(d => !mir.rules.ItemKind.slots(mir.rules.ItemKind.of(d)).exists(Set(EquipSlot.Weapon, EquipSlot.Dress))) => n
+            case (n, GearTier.Redmoon) if catalog.item(n).exists(d => !mir.data.ItemKind.slots(d.kind).exists(Set(EquipSlot.Weapon, EquipSlot.Dress))) => n
           }.toSet
           gear.keySet == Set(GearTier.Zuma, GearTier.Woma, GearTier.Redmoon) &&
           gear(GearTier.Zuma).toSet.size == tierSize(GearTier.Zuma) && gear(GearTier.Woma).toSet.size == tierSize(GearTier.Woma) &&
