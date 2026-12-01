@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 
 from build_data import BOSSES
-from catalog import CATALOG, EXTRA_DIR
+from catalog import CATALOG, EXTRA_DIR, load_spawns
 from import_huanjing import DARK_BOSSES
 from import_v180 import MONSTERS as MOLONG_MONSTERS
 
@@ -95,7 +95,7 @@ NOT_MONSTERS = {"宝箱", "鹰卫", "虎卫"}  # 石墓的宝箱、守卫不掉
 def main() -> None:
     cat = json.loads(CATALOG.read_text())
     assert set(MOLONG) == {m["Name"] for m in MOLONG_MONSTERS}, "魔龙怪名单和 import_v180 对不上"
-    spawned = {s["monster"] for s in cat["spawns"]}
+    spawned = {s["monster"] for s in load_spawns()}  # 刷怪点只在 tables/spawns.tsv（#1528）
     level = {m["Name"]: m["Lvl"] for m in cat["monsters"]}
     append: dict[str, list[dict]] = {}
     for name in sorted(cat["drops"]):
