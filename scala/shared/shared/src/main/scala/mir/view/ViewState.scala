@@ -79,7 +79,7 @@ final case class ViewState(
     // 一次性的事、会话消息：不改状态
     case ServerMsg.LoggedIn(_, _, _, _) | ServerMsg.CharList(_) | ServerMsg.Kicked(_) | ServerMsg.Effect(_) | ServerMsg.Sound(_, _) |
         ServerMsg.Damage(_, _, _) | ServerMsg.Miss(_) | ServerMsg.Heal(_, _) | ServerMsg.MoveOk | ServerMsg.MoveDenied(_, _) |
-        ServerMsg.Refused(_, _) | ServerMsg.Notice(_, _) | ServerMsg.LevelUp(_) | ServerMsg.Died | ServerMsg.NpcOpened(_, _) |
+        ServerMsg.Refused(_, _) | ServerMsg.Notice(_, _) | ServerMsg.LevelUp(_) | ServerMsg.Died | ServerMsg.Assailed(_) | ServerMsg.NpcOpened(_, _) |
         ServerMsg.Chat(_, _, _) | ServerMsg.Whisper(_, _, _) | ServerMsg.Announce(_) | ServerMsg.Inspected(_) | ServerMsg.Tables(_) =>
       this
 

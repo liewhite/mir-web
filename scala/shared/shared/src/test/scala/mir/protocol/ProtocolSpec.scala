@@ -146,6 +146,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.Notice("获得经验 50", Tone.Good),
     ServerMsg.LevelUp(2),
     ServerMsg.Died,
+    ServerMsg.Assailed(ActorId(7)),
     ServerMsg.NpcOpened(ActorId(5), MerchantRef(12)),
     ServerMsg.Deal(Some(DealView("小红", DealOffer(List(pot.copy(count = 3)), Gold(100), confirmed = true), DealOffer()))),
     ServerMsg.Deal(None),

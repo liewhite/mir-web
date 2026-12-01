@@ -371,6 +371,8 @@ enum ServerMsg:
   case Notice(text: String, tone: Tone)
   case LevelUp(level: Int)
   case Died
+  /** 被 by 动了手但没当场掉血（下毒，#1513）：页面的自动还手据此记下是谁，和带来源的 Damage 一样 */
+  case Assailed(by: ActorId)
   /** 打开 NPC 对话（商店、仓库）：npc 是对象编号，merchant 是 game.json merchants 下标 */
   case NpcOpened(npc: ActorId, merchant: MerchantRef)
   /** 查看别人装备的结果（#1263，原版 SM_SENDUSERSTATE）：客户端据此打开「他的装备」窗口 */
