@@ -8,7 +8,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Claim, Durability, Rng, Skill, SpellRules, SwordRules}
+import mir.rules.{Claim, Durability, Pace, Rng, Skill, SpellRules, SwordRules}
 import zio.json.*
 import zio.test.*
 
@@ -758,6 +758,26 @@ object AutoPilotSpec extends ZIOSpecDefault:
         pin(m)
         (0 until 100).foreach(_ => r.w.tick(r.w.now + 50))
         assertTrue(p.cell == Cell(30, 30), m.hp == m.maxHp)
+      }
+    ),
+    suite("施法和走位（#1525）")(
+      test("一直走、在一步的任何时刻按技能：都等这一步走完就放出来（以前前半步按的被服务端丢掉、人还白站 0.8 秒），放完接着走") {
+        val results = (0 until Pace.WalkMs by 50).map { off =>
+          val r = Rig()
+          val p = r.join(Job.Wizard, List(1))
+          val m = r.sturdy(Cell(34, 28))
+          r.run(500)
+          r.ctl.stick(Dir.Up, run = false)
+          r.until(3000)(p.action.kind == ActKind.Walk)
+          r.run(Pace.WalkMs + off)
+          val mp0  = p.mp
+          val from = p.cell
+          r.castAt(1, m)
+          val cast  = r.until(2000)(p.mp < mp0)
+          val moved = cast + r.until(2000)(p.cell != from)
+          (cast, moved)
+        }
+        assertTrue(results.forall((cast, moved) => cast <= Pace.WalkMs && moved - cast <= Pace.SpellIntervalMs + 50))
       }
     )
   )

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.auto.{Hand, Order, Pilot}
 import mir.protocol.{ActorView, GameCmd, GroundView, Look, Tone}
 import mir.model.LearnedSkill
-import mir.rules.{Pace, Skill, SkillAim}
+import mir.rules.{Pace, Skill, SkillAim, SkillUse}
 import mir.terrain.{MeleeReach, Path, Reach}
 
 /** 玩家想做的事：输入只改意图，每帧在自己空闲时推进一步。 */
@@ -111,6 +111,21 @@ final class Controller(client: GameClient):
    * 原版操作：见 mouseAim。
    */
   def castSkill(id: SkillId, aim: Aim = Aim.Auto): Unit =
+    val now = client.serverNow
+    if takesTurn(id) && !client.self.exists(client.canAct(_, now)) then queued = Some(Queued(id, aim, now))
+    else fire(id, aim)
+
+  /**
+   * 走路、出刀、施法当中按的施法技能先记下（只记最后按的一个），动作做完的那一帧先放它、再接着走（#1525）。
+   * 以前当场就发：服务端还在忙、把它丢掉，客户端却当它放出去了、按施法间隔停住走路，
+   * 结果「技能没放出来、人还站着不动 0.8 秒」。原版按键也是等自己空下来才放（ClMain.pas ProcessKeyMessages 在每帧先于走路处理）。
+   */
+  private var queued: Option[Queued] = None
+
+  /** 这个技能要占一个动作（进施法动作，服务端忙着时会丢掉）；开烈火、半月这类开关不占，随时发 */
+  private def takesTurn(id: SkillId): Boolean = Skill.of(id).exists(_.use == SkillUse.Spell)
+
+  private def fire(id: SkillId, aim: Aim): Unit =
     val kind = Skill.of(id).fold(SkillAim.Enemy)(_.aim)
     val (target, cell) = aim match
       case Aim.Auto      => autoAim(kind)
@@ -253,7 +268,16 @@ final class Controller(client: GameClient):
     val now = client.serverNow
     autopilot(me, now)
     // 挂机这一帧放了技能，动作节奏就占上了，下面亲手的出手、迈步要等它做完；self 可能变了，取最新的
+    client.self.filter(!_.dead).foreach(castQueued(_, now))
     client.self.filter(!_.dead).foreach(byHand(_, now))
+  }
+
+  /** 记下的技能：空下来就放（排在这一帧的走路、出刀前），记了太久没空下来就作罢。 */
+  private def castQueued(me: ActorView, now: Millis): Unit = queued.foreach { q =>
+    if now - q.at > QueuedCastMs then queued = None
+    else if client.canAct(me, now) then
+      queued = None
+      fire(q.skill, q.aim)
   }
 
   /** 亲手的意图推进一步：出手、迈步前都看动作节奏（client.walk 自己看）。 */
@@ -280,7 +304,7 @@ final class Controller(client: GameClient):
           case None => intent = Intent.Idle
           // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走到最近能出刀的格子（#1264）
           case Some(a) if MeleeReach.canStrike(reach, me.cell, a.cell, ground) =>
-            if client.motion.ready(now) && client.actionDone(me, now) then
+            if client.canAct(me, now) then
               Pilot.fireFirst(ClientSight(client, me, now)).foreach(perform)
               client.attack(me.cell.dirTo(a.cell), Some(t))
               // 服务端「按住攻击」关着时只打一下
@@ -289,9 +313,9 @@ final class Controller(client: GameClient):
       // 被挤开、自动捡物走开了、换了武器：这个方向不再是矿壁就停
       case Intent.Dig(dir) if !client.rocksAround.contains(dir) => intent = Intent.Idle
       case Intent.Dig(dir) =>
-        if client.motion.ready(now) && client.actionDone(me, now) then client.attack(dir, None)
+        if client.canAct(me, now) then client.attack(dir, None)
       case Intent.Swing(dir) =>
-        if client.motion.ready(now) && client.actionDone(me, now) then client.attack(dir, None)
+        if client.canAct(me, now) then client.attack(dir, None)
       case Intent.GoTo(route) =>
         Travel.follow(route, me.cell) match
           case Travel.Step.Arrived => intent = Intent.Idle
@@ -342,6 +366,14 @@ final class Controller(client: GameClient):
       case _                                                          => intent = Intent.Idle
 
 object Controller:
+  /** 动作当中按的施法技能（见 queued） */
+  private final case class Queued(skill: SkillId, aim: Aim, at: Millis)
+
+  /**
+   * 记下的技能最多等多久：走一步、施法间隔都在 1 秒内做完，再久多半是卡住了（被拉回、断线），那时放出去已不是玩家想要的。
+   */
+  val QueuedCastMs = 1000L
+
   /**
    * 从 from 朝 to 走哪个方向（照原版 ClFunc.pas GetNextDirection）：竖着差 3 格以上、横着只差 1 格算正上下，
    * 横着差 3 格以上、竖着差 1 格以内算正左右（原版这条只认目标在同一行或上面 1 行，这里上下对称）；同一格为下。
