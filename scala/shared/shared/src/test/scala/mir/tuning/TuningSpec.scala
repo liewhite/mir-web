@@ -5,7 +5,7 @@ import mir.core.MonsterName
 import mir.model.{MonsterRank, PetBreed}
 import mir.core.ItemName
 import mir.model.GearTier
-import mir.rules.{BlessOil, GearTiers, Mining, Purchase, Rates, SpellRules, WeaponRefine}
+import mir.rules.{BlessOil, DeathDrop, GearTiers, Mining, Purchase, Rates, SpellRules, WeaponRefine}
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -330,8 +330,8 @@ object TuningSpec extends ZIOSpecDefault:
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
-        before == (Pk.DeathDrop(5, 2), Recovery.Tick(6000, 11, 0), Recovery.Tick(6000, 2, 0), Recovery.Tick(6000, 11, 0), 10),
-        during == (Pk.DeathDrop(7, 3), Recovery.Tick(6000, 5, 0), Recovery.Tick(6000, 5, 0), Recovery.Tick(1000, 187, 0), 5),
+        before == (DeathDrop.percent(5, 2), Recovery.Tick(6000, 11, 0), Recovery.Tick(6000, 2, 0), Recovery.Tick(6000, 11, 0), 10),
+        during == (DeathDrop.percent(7, 3), Recovery.Tick(6000, 5, 0), Recovery.Tick(6000, 5, 0), Recovery.Tick(1000, 187, 0), 5),
         snapshot == before,
         errs(setRate("slainBagPct", "101")).exists(_.contains("101 超出允许范围 0～100")),
         errs(setRate("startLevel", "0")).exists(_.contains("0 超出允许范围 1～60")),

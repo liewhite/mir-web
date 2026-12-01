@@ -155,7 +155,7 @@ final class Bots(w: World):
 
   /**
    * 人机死了（Vitals.kill 调）：归属者拿经验（BotSquads 定的数，已含倍率；照打怪经验分给附近队友）、身上每件装备按档位概率掉地上
-   * （带归属者的掉落保护）；尸体照怪的时长留着，不重刷。
+   * （BotSquads.deathDrop 交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护）；尸体照怪的时长留着，不重刷。
    */
   private[world] def slain(p: Bot): Unit =
     byBot.get(p.id).foreach { seat =>
@@ -166,10 +166,7 @@ final class Bots(w: World):
         case Spoils.Worn =>
           owner.foreach { o =>
             w.vitals.killExp(o, tier.exp)
-            val ward = Some(Ward(o.charName, w.now + Rates.lootWardMs))
-            p.worn.toList.sortBy(_._1.ordinal).foreach { (_, it) =>
-              if BotSquads.drops(tier) then w.dropAt(p.cell, Loot.Item(it), ward)
-            }
+            w.vitals.shed(p, BotSquads.deathDrop(tier), Some(Ward(o.charName, w.now + Rates.lootWardMs))): Unit
           }
         case Spoils.Trial => w.trials.foeDown()
       p.claim = None

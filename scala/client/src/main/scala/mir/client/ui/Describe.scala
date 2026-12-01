@@ -3,7 +3,7 @@ package mir.client.ui
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear, dressSex}
+import mir.rules.{DeathDrop, Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear, dressSex}
 
 /**
  * 把物品、属性、技能讲成可量化的说明（用户 #1165：所有效果给精确数值）。纯函数，只出文字。
@@ -316,7 +316,7 @@ object Describe:
       Line(s"先动手打清白的人名字变灰 ${Pk.FlagMs / 1000} 秒：别人还手、杀你都不算犯罪", Tint.Dim),
       Line(s"PK 值 ${Pk.pointsFor(1)}+ 黄名，${Pk.pointsFor(2)}+ 红名：守卫见了就砍", Tint.Dim),
       Line(
-        s"被别的玩家（或他的宝宝）杀死：包裹每件 ${drop.bagPercent}%、身上每件 ${drop.wornPercent}% 掉在地上，红名白名一样；被怪、守卫杀死不掉",
+        s"被别的玩家（或他的宝宝）杀死：包裹每件 ${DeathDrop.percentText(drop.bagPerTenThousand)}%、身上每件 ${DeathDrop.percentText(drop.wornPerTenThousand)}% 掉在地上，红名白名一样；被怪、守卫杀死不掉",
         Tint.Dim
       )
     )
