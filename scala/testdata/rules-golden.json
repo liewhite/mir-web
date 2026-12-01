@@ -5158,7 +5158,7 @@
       "name": "金创药(小)包",
       "kind": {
         "kind": "bundle",
-        "of": 102
+        "of": "金创药(小量)"
       },
       "effects": {
         "ac": [
@@ -5202,7 +5202,7 @@
       "name": "魔法药(小)包",
       "kind": {
         "kind": "bundle",
-        "of": 103
+        "of": "魔法药(小量)"
       },
       "effects": {
         "ac": [
@@ -5246,7 +5246,7 @@
       "name": "金创药(中)包",
       "kind": {
         "kind": "bundle",
-        "of": 104
+        "of": "金创药(中量)"
       },
       "effects": {
         "ac": [
@@ -5290,7 +5290,7 @@
       "name": "魔法药(中)包",
       "kind": {
         "kind": "bundle",
-        "of": 105
+        "of": "魔法药(中量)"
       },
       "effects": {
         "ac": [
@@ -5334,7 +5334,7 @@
       "name": "超级金创药",
       "kind": {
         "kind": "bundle",
-        "of": 100
+        "of": "强效金创药"
       },
       "effects": {
         "ac": [
@@ -5378,7 +5378,7 @@
       "name": "超级魔法药",
       "kind": {
         "kind": "bundle",
-        "of": 101
+        "of": "强效魔法药"
       },
       "effects": {
         "ac": [
@@ -5606,7 +5606,7 @@
       "name": "强效太阳水包",
       "kind": {
         "kind": "bundle",
-        "of": 117
+        "of": "强效太阳水"
       },
       "effects": {
         "ac": [
@@ -5650,7 +5650,7 @@
       "name": "万年雪霜包",
       "kind": {
         "kind": "bundle",
-        "of": 118
+        "of": "万年雪霜"
       },
       "effects": {
         "ac": [
@@ -5694,7 +5694,7 @@
       "name": "疗伤药包",
       "kind": {
         "kind": "bundle",
-        "of": 119
+        "of": "疗伤药"
       },
       "effects": {
         "ac": [
@@ -6178,7 +6178,7 @@
       "name": "地牢逃脱卷包",
       "kind": {
         "kind": "bundle",
-        "of": 106
+        "of": "地牢逃脱卷"
       },
       "effects": {
         "ac": [
@@ -6222,7 +6222,7 @@
       "name": "随机传送卷包",
       "kind": {
         "kind": "bundle",
-        "of": 107
+        "of": "随机传送卷"
       },
       "effects": {
         "ac": [
@@ -6266,7 +6266,7 @@
       "name": "回城卷包",
       "kind": {
         "kind": "bundle",
-        "of": 108
+        "of": "回城卷"
       },
       "effects": {
         "ac": [
@@ -6310,7 +6310,7 @@
       "name": "行会回城卷包",
       "kind": {
         "kind": "bundle",
-        "of": 109
+        "of": "行会回城卷"
       },
       "effects": {
         "ac": [
@@ -6442,7 +6442,7 @@
       "name": "打捆护身符",
       "kind": {
         "kind": "bundle",
-        "of": 158
+        "of": "护身符"
       },
       "effects": {
         "ac": [

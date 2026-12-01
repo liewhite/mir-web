@@ -1,0 +1,85 @@
+package mir.data
+
+import mir.core.ItemName
+import mir.model.*
+
+/** 卷轴的作用（物品表「类别」列的「卷轴 …」）。 */
+enum ScrollEffect:
+  /** 地牢逃脱卷 */
+  case Escape
+  /** 随机传送卷 */
+  case Random
+  /** 回城卷 */
+  case Town
+  /** 祝福油：给手上的武器加幸运（BlessOil） */
+  case Bless
+  /** 超级祝福油（本服加，试炼房终极档的奖励，#1515）：必加 1 点幸运、不会被诅咒（BlessOil.surely） */
+  case SuperBless
+  /** 修复油（Normal）、战神油（Special）：修手上武器的持久（Repair.oiled，#1412） */
+  case WeaponRepair(kind: RepairKind)
+  case Other
+
+/**
+ * 物品的用途：物品表（tables/items.tsv）「类别」列直接写的（#1541，之前按原版 StdMode/Shape 的数字解码），解析见 mir.tuning.ItemTable。
+ */
+enum ItemKind:
+  /** 药：instant 为真的一次回满（太阳水），否则分几次慢慢回 */
+  case Potion(hp: Int, mp: Int, instant: Boolean)
+  case Scroll(effect: ScrollEffect)
+  /** 技能书：职业（不限职业为空）、学习等级 */
+  case Book(job: Option[Job], level: Int)
+  /** 捆装：拆成 BundleSize 个 content */
+  case Bundle(content: ItemName)
+  case Equip(slots: List[EquipSlot])
+  /** 护身符（poison 为空）、灰色药粉（绿毒）、黄色药粉（红毒）：可戴左手镯位，放包裹里也能用（#1202） */
+  case Amulet(poison: Option[PoisonKind])
+  case Material
+  case Other
+
+object ItemKind:
+  /** 一个捆装药拆出几个 */
+  val BundleSize = 6
+
+  /** 能放哪些装备位（不能穿戴的为空）。 */
+  def slots(k: ItemKind): List[EquipSlot] = k match
+    case Equip(s)  => s
+    case Amulet(_) => List(EquipSlot.BraceletL)
+    case _         => Nil
+
+  /**
+   * 同名叠成一格、不设上限（用户 #1159 定，原版不叠）：药、卷轴、技能书、捆装药；护身符和药粉按「次」叠（#1213，见 Charges）。
+   * 装备（每件持久不同）、矿石等材料（纯度不同）和其他都不叠。
+   */
+  def stacks(k: ItemKind): Boolean = k match
+    case Potion(_, _, _) | Scroll(_) | Book(_, _) | Bundle(_) | Amulet(_) => true
+    case Equip(_) | Material | Other                                    => false
+
+  def stacks(d: ItemDef): Boolean = stacks(d.kind)
+
+  /** 能放快捷栏：药和卷轴。 */
+  def beltable(k: ItemKind): Boolean = k match
+    case Potion(_, _, _) | Scroll(_) => true
+    case _                           => false
+
+  /** 肉（原版 StdMode 40）：类别归「其他」，自动捡物时和矿石、材料算一类。 */
+  private val MeatMode = 40
+
+  /** 自动捡物的分类（#1178）。 */
+  def pickupKind(d: ItemDef): PickupKind = d.kind match
+    case Potion(_, _, _) | Bundle(_)  => PickupKind.Potion
+    case Equip(_)                     => PickupKind.Equip
+    case Book(_, _)                   => PickupKind.Book
+    case Amulet(_)                    => PickupKind.Amulet
+    case Scroll(_)                    => PickupKind.Scroll
+    case Material                     => PickupKind.Material
+    case Other if d.mode == MeatMode  => PickupKind.Material
+    case Other                        => PickupKind.Other
+
+/** 穿戴要求（物品表「要求」列）：要多少等级、攻击上限、魔法上限或道术上限。 */
+enum Requirement(val label: String):
+  case Level(value: Int) extends Requirement("等级")
+  case Dc(value: Int)    extends Requirement("攻击上限")
+  case Mc(value: Int)    extends Requirement("魔法上限")
+  case Sc(value: Int)    extends Requirement("道术上限")
+
+  def value: Int

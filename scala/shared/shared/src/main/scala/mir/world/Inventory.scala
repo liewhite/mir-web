@@ -1,9 +1,9 @@
 package mir.world
 
 import mir.core.*
-import mir.data.{Catalog, ItemDef}
+import mir.data.{Catalog, ItemDef, ItemKind}
 import mir.model.*
-import mir.rules.{Charges, ItemKind, Room}
+import mir.rules.{Charges, Room}
 
 import scala.collection.mutable
 

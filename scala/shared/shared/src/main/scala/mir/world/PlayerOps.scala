@@ -1,10 +1,10 @@
 package mir.world
 
 import mir.core.*
-import mir.data.{ItemDef, MapFlag, MerchantService}
+import mir.data.{ItemDef, ItemKind, MapFlag, MerchantService, ScrollEffect}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, SpellRules, TrialRules, WeaponRefine, BlessOil}
+import mir.rules.{Charges, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, Skill, SkillAim, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -215,7 +215,7 @@ object PlayerOps:
       _          <- Either.cond(!p.dead, (), "你已经死了")
       (place, it) <- carriedOrWhy(p, uid)
       d          <- defOf(w, it)
-      r          <- ItemKind.of(d) match
+      r          <- d.kind match
         case ItemKind.Potion(_, _, _) if w.mapDef.has(MapFlag.NoDrug) => Left("这里不能用药")
         case ItemKind.Potion(hp, mp, instant) =>
           consumeOne(w, p, uid)
@@ -322,7 +322,7 @@ object PlayerOps:
     if n > 0 then s"+$n" else s"$n"
 
   private def canWear(p: Player, d: ItemDef): Result =
-    Requirement.refusal(d, p.level, p.stats, p.sex).toLeft(())
+    Wear.refusal(d, p.level, p.stats, p.sex).toLeft(())
 
   /** 穿戴；prefer 指定左右手镯/戒指位。换下来的放回原处。 */
   def equip(w: World, p: Player, uid: ItemUid, prefer: Option[EquipSlot]): Result =
@@ -330,7 +330,7 @@ object PlayerOps:
       _          <- Either.cond(!p.dead, (), "你已经死了")
       (place, it) <- carriedOrWhy(p, uid)
       d          <- defOf(w, it)
-      slots       = ItemKind.slots(ItemKind.of(d))
+      slots       = ItemKind.slots(d.kind)
       _          <- Either.cond(slots.nonEmpty, (), "这个不能穿戴")
       _          <- canWear(p, d)
       _          <- Either.cond(prefer.forall(slots.contains), (), "不能放在这个位置")
@@ -394,9 +394,9 @@ object PlayerOps:
 
   /** 快捷栏只放药品和卷轴：放上去的和换下来放回快捷栏的都要是。 */
   private def swappable(w: World, from: ItemPlace, to: ItemPlace, d: ItemDef, target: Option[ItemInstance]): Result =
-    def beltOk(it: Option[ItemInstance]) = it.forall(t => w.catalog.item(t.name).map(ItemKind.of).exists(onBelt))
+    def beltOk(it: Option[ItemInstance]) = it.forall(t => w.catalog.item(t.name).map(_.kind).exists(onBelt))
     (from, to) match
-      case (_, ItemPlace.Belt(_)) if !onBelt(ItemKind.of(d)) => Left("快捷栏只能放药品和卷轴")
+      case (_, ItemPlace.Belt(_)) if !onBelt(d.kind) => Left("快捷栏只能放药品和卷轴")
       case (ItemPlace.Belt(_), _) if !beltOk(target)        => Left("请放到空格子里")
       case _                                               => ok
 

@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.ItemName
-import mir.data.{ItemDef, Span}
+import mir.data.{ItemDef, ItemKind, Span}
 import mir.model.*
 
 /**
@@ -31,13 +31,13 @@ object Upgrade:
   def gain(w: Wearer, d: ItemDef, bonus: Option[ItemBonus], lookup: ItemName => Option[ItemDef]): Option[Gain] =
     val (label, pick) = mainStat(w.job)
     def total(e: ItemEffects): Int = { val s = pick(e); s.lo + s.hi }
-    ItemKind.of(d) match
+    d.kind match
       case ItemKind.Equip(slots) if !dressSex(d).exists(_ != w.sex) =>
         val mine = total(ItemEffects.of(d, bonus))
         // 每个能放的位置上现在那件：(名字, 主属性)；空位 (None, 0)
         val occupied = slots.map(s => w.worn.get(s).flatMap(it => lookup(it.name).map(it -> _)) match
           case None => Some(None -> 0)
-          case Some((it, cd)) => ItemKind.of(cd) match
+          case Some((it, cd)) => cd.kind match
             case ItemKind.Equip(_) => Some(Some(it.name) -> (if it.dura > 0 then total(ItemEffects.of(cd, it.bonus)) else 0))
             case _                 => None // 护身符、毒粉占着的手镯位
         ).flatten

@@ -1,9 +1,8 @@
 package mir.tuning
 
 import mir.core.ItemName
-import mir.data.Catalog
+import mir.data.ItemKind
 import mir.model.GearTier
-import mir.rules.ItemKind
 
 /** 装备档位表 gear-tiers.tsv：装备名（game.json 里的物品名）→ 档位；没写的装备不入档。 */
 final case class GearTierTable(tiers: Map[ItemName, GearTier]):
@@ -29,12 +28,12 @@ object GearTierTable:
     }.toMap
     r.result(GearTierTable(tiers))
 
-  def check(t: GearTierTable, catalog: Catalog): List[String] =
+  def check(t: GearTierTable, items: ItemTable): List[String] =
     t.tiers.keys.toList.sortBy(_.value).flatMap { n =>
-      catalog.item(n) match
-        case None => Some(s"$File：游戏数据里没有物品「${n.value}」")
+      items.item(n) match
+        case None => Some(s"$File：物品表 ${ItemTable.File} 里没有物品「${n.value}」")
         case Some(d) =>
-          ItemKind.of(d) match
+          d.kind match
             case ItemKind.Equip(_) => None
             case _                 => Some(s"$File：「${n.value}」不是装备，不能入档")
     }

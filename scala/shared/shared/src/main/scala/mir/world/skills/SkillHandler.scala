@@ -1,10 +1,10 @@
 package mir.world.skills
 
 import mir.core.*
-import mir.data.SkillDef
+import mir.data.{ItemKind, SkillDef}
 import mir.model.*
 import mir.protocol.{Anchor, RefuseKind, Tone}
-import mir.rules.{ItemKind, Rng, Skill, SpellRules}
+import mir.rules.{Rng, Skill, SpellRules}
 import mir.world.*
 
 /** 技能本身做了什么。 */
@@ -215,7 +215,7 @@ object Amulets:
       Inventory.at(p, place)
         .filter(_.count > 0)
         .flatMap(it => w.catalog.item(it.name))
-        .map(ItemKind.of)
+        .map(_.kind)
         .collect { case ItemKind.Amulet(k) if fits.isDefinedAt(k) => AmuletAt(place) -> fits(k) }
     }.nextOption()
 

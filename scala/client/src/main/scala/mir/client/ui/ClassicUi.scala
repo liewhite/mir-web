@@ -4,10 +4,10 @@ import mir.client.game.{Controller, GameClient, UiEvents}
 import mir.client.input.{ControlMode, Joystick, Overlay, Press, Pt}
 import mir.client.render.ViewOptions
 import mir.core.*
-import mir.data.{Catalog, ItemDef}
+import mir.data.{Catalog, ItemDef, ItemKind}
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{ItemKind, ItemSounds, Pricing}
+import mir.rules.{ItemSounds, Pricing}
 import mir.view.ViewState
 import org.scalajs.dom
 
@@ -412,7 +412,7 @@ final class ClassicUi(
 
   /** 一件身上物品的说明（装备和身上同部位的比较）。 */
   def describe(m: Me, it: ItemInstance): List[Line] = catalog.item(it.name).fold(Nil) { d =>
-    val cur = ItemKind.slots(ItemKind.of(d)).headOption.flatMap(m.view.worn.get).filter(_.uid != it.uid)
+    val cur = ItemKind.slots(d.kind).headOption.flatMap(m.view.worn.get).filter(_.uid != it.uid)
       .flatMap(c => catalog.item(c.name).map(_ -> c.bonus))
     // 身上穿着的那件不提醒（和自己比没意义）
     val gain = Option.unless(m.view.worn.values.exists(_.uid == it.uid))(client.upgradeOf(it.name, it.bonus)).flatten

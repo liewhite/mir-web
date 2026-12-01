@@ -2,9 +2,10 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{BotSquads, BotTactics, ItemKind, Rng, SafeZone, Skill, SpellRules}
+import mir.rules.{BotSquads, BotTactics, Rng, SafeZone, Skill, SpellRules}
 import mir.terrain.{MeleeReach, Path, Reach}
 import mir.world.skills.Amulets
+import mir.data.ItemKind
 
 /**
  * 中心思想（用户 12-01 16:42 #1519）：打伤害、躲伤害，不因为自己的血量改变打法（残血不逃、不缩）。自己的血只用来决定喝不喝药
@@ -148,7 +149,7 @@ object BotAi:
   /** 包裹里第一瓶合要求的药 */
   private def potion(w: World, p: Player)(want: ItemKind.Potion => Boolean): Option[ItemUid] =
     p.bag.iterator.flatten.find { it =>
-      w.catalog.item(it.name).map(ItemKind.of).exists {
+      w.catalog.item(it.name).map(_.kind).exists {
         case k: ItemKind.Potion => want(k)
         case _                  => false
       }

@@ -1,9 +1,9 @@
 package mir.client.ui
 
-import mir.data.{Catalog, ItemDef, SkillDef, Span}
+import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, ItemKind, PotionRules, Pricing, Recovery, Repair, Requirement, Rules, ScrollEffect, BlessOil, dressSex}
+import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear, dressSex}
 
 /**
  * 把物品、属性、技能讲成可量化的说明（用户 #1165：所有效果给精确数值）。纯函数，只出文字。
@@ -134,9 +134,9 @@ object Describe:
   /** 穿上它要的东西：等级/属性要求、性别（不限重量）。 */
   private def wearLines(d: ItemDef, slots: List[EquipSlot], me: SelfStats): List[Line] =
     val s   = me.stats
-    val req = Requirement.of(d)
+    val req = d.requirement
     val need = Option.when(req.value > 0) {
-      val have = Requirement.current(req, me.level, s)
+      val have = Wear.current(req, me.level, s)
       Line(s"需要${req.label} ${req.value}（你现在 $have）", if have >= req.value then Tint.Dim else Tint.Bad)
     }
     val sex = dressSex(d).map(x => Line(s"${x.label}穿", Tint.Dim))
@@ -183,7 +183,7 @@ object Describe:
       compareWith: Option[(ItemDef, Option[ItemBonus])],
       upgrade: Option[Upgrade.Gain] = None
   ): List[Line] =
-    val k = ItemKind.of(d)
+    val k = d.kind
     val body: List[Line] = k match
       case ItemKind.Potion(hp, mp, instant) => potionLines(hp, mp, instant)
       case ItemKind.Book(bookJob, level) =>

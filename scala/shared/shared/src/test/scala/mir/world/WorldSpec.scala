@@ -795,7 +795,7 @@ object WorldSpec extends ZIOSpecDefault:
         val s   = sim()
         val p   = join(s.w, "甲", Cell(30, 30), tough = false)
         val pot = p.belt.flatten.head
-        val hp  = catalog.item(pot.name).map(mir.rules.ItemKind.of).collect { case mir.rules.ItemKind.Potion(h, _, false) => h }.get
+        val hp  = catalog.item(pot.name).map(_.kind).collect { case mir.data.ItemKind.Potion(h, _, false) => h }.get
         p.settings = p.settings.copy(autoHpPercent = 0, rescueHpPercent = 0) // 只看这一瓶，不让自动喝药再补
         p.hp = 1
         s.w.conditions.addStatus(p, Status.Shielded(2), 60_000)
@@ -814,7 +814,7 @@ object WorldSpec extends ZIOSpecDefault:
         )
       },
       test("挑药（#1482）：只在本档里挑回得最多的，本档没有就不挑") {
-        import mir.rules.{AutoRules, ItemKind, PotionTier}
+        import mir.rules.{AutoRules, PotionTier}
         val pots = List[(String, ItemKind.Potion)]("红" -> ItemKind.Potion(90, 0, false), "蓝" -> ItemKind.Potion(0, 150, false),
           "太阳水" -> ItemKind.Potion(30, 40, true), "疗伤药" -> ItemKind.Potion(200, 350, true))
         assertTrue(
@@ -1129,8 +1129,8 @@ object WorldSpec extends ZIOSpecDefault:
         val huge   = s.cmd(p, GameCmd.Buy(drug.id, ItemName("金创药(小量)"), Int.MaxValue))
         val afterBad = p.gold == Gold(Int.MaxValue) && potions.map(_.count).sum == have0 + 25
         // 装备：包裹只剩 2 格时买 3 把整单拒绝，买 2 把正好放满
-        val weapon = catalog.data.merchants.find(m => m.map == bichi.id && m.goods.exists(g => catalog.item(g.name).exists(d => !mir.rules.ItemKind.stacks(d))))
-          .flatMap(_.goods.map(_.name).find(n => catalog.item(n).exists(d => !mir.rules.ItemKind.stacks(d)))).get
+        val weapon = catalog.data.merchants.find(m => m.map == bichi.id && m.goods.exists(g => catalog.item(g.name).exists(d => !mir.data.ItemKind.stacks(d))))
+          .flatMap(_.goods.map(_.name).find(n => catalog.item(n).exists(d => !mir.data.ItemKind.stacks(d)))).get
         val smith  = shopSelling(weapon.value)
         s.w.grid.teleportActor(p, smith.cell.step(Dir.Down, 2))
         val filler = ItemInstance.fresh(ItemUid(888_000_000L), catalog.item(weapon).get)
@@ -1261,7 +1261,7 @@ object WorldSpec extends ZIOSpecDefault:
         )
       },
       test("物品按 StdMode 分到自动捡物的各类：肉和矿石一类、捆装药算药品") {
-        def kind(n: String) = mir.rules.ItemKind.pickupKind(catalog.item(ItemName(n)).get)
+        def kind(n: String) = mir.data.ItemKind.pickupKind(catalog.item(ItemName(n)).get)
         assertTrue(
           kind("肉") == PickupKind.Material, kind("铁矿") == PickupKind.Material, kind("蝎子尾巴") == PickupKind.Material,
           kind("金创药(小)包") == PickupKind.Potion, kind("太阳水") == PickupKind.Potion,
@@ -1299,7 +1299,7 @@ object WorldSpec extends ZIOSpecDefault:
         val start  = reds.map(_.count)
         s.w.newItem(red).foreach(it => PlayerOps.addToBag(s.w, p, it.copy(count = 5)))
         val merged = reds.map(_.count)
-        val bundle = catalog.data.items.find(d => d.mode == 31 && catalog.data.items.exists(o => o.mode != 31 && o.ani == d.shape && o.name == red)).get
+        val bundle = catalog.items.find(d => d.kind == ItemKind.Bundle(red)).get
         s.w.newItem(bundle.name).foreach(it => PlayerOps.addToBag(s.w, p, it.copy(count = 2)))
         val bUid   = (p.belt.iterator ++ p.bag.iterator).flatten.find(_.name == bundle.name).get.uid
         s.cmd(p, GameCmd.UseItem(bUid))

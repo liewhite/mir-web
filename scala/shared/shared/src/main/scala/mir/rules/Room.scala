@@ -1,6 +1,6 @@
 package mir.rules
 
-import mir.data.ItemDef
+import mir.data.{ItemDef, ItemKind}
 import mir.model.{ItemInstance, ItemPlace}
 
 /**
@@ -20,7 +20,7 @@ object Room:
 
   /** 空位：药品、卷轴先快捷栏，再包裹。 */
   def freeSlot(bag: Slots, belt: Slots, d: ItemDef): Option[ItemPlace] =
-    Option.when(ItemKind.beltable(ItemKind.of(d)))(belt.indexOf(None)).filter(_ >= 0).map(ItemPlace.Belt(_))
+    Option.when(ItemKind.beltable(d.kind))(belt.indexOf(None)).filter(_ >= 0).map(ItemPlace.Belt(_))
       .orElse(Some(bag.indexOf(None)).filter(_ >= 0).map(ItemPlace.Bag(_)))
 
   /** 放不放得下（并进已有的一叠也算） */

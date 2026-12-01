@@ -151,15 +151,19 @@ object MerchantDef:
 
   given JsonCodec[MerchantDef] = DeriveJsonCodec.gen
 
-/** 物品。字段沿用 1.76 StdItems 的含义：mode=StdMode, shape=Shape, look=图标号。具体用途见 mir.rules.ItemKind。 */
+/**
+ * 一种物品（#1541 起整行来自物品表 tables/items.tsv，见 mir.tuning.ItemTable；查物品用 Catalog.item）。
+ * 用途（kind）和穿戴要求是表里直接写的；其余字段沿用 1.76 StdItems 的含义：mode=StdMode（防御、魔防两栏怎么读、男女装、商店收不收、声音），
+ * shape=Shape（衣服、武器的外观），look=图标号，dura=持久（原版单位）。原版的 AniCount（捆装里装什么）写进了 kind，Source 不用。
+ */
 final case class ItemDef(
+    /** 原版数据表的物品号（本服加的从 2000 起），只用来排序和对照 */
     id: Int,
     name: ItemName,
+    kind: ItemKind,
     mode: Int,
     shape: Int,
     weight: Int,
-    ani: Int,
-    source: Int,
     look: Int,
     dura: Int,
     ac: Span,
@@ -167,14 +171,9 @@ final case class ItemDef(
     dc: Span,
     mc: Span,
     sc: Span,
-    /** 穿戴要求看什么：0 等级、1 攻击上限、2 魔法上限、3 道术上限 */
-    need: Int,
-    needLevel: Int,
+    requirement: Requirement,
     price: Int
 )
-
-object ItemDef:
-  given JsonCodec[ItemDef] = DeriveJsonCodec.gen
 
 /**
  * 一种怪（#1540 起整行来自怪物表 tables/monsters.tsv，见 mir.tuning.MonsterTable；查怪用 Catalog.monster）。
@@ -332,6 +331,7 @@ object RegionDef:
   given JsonCodec[RegionDef] = DeriveJsonCodec.gen
 
 /**
+ * 物品不在游戏数据里，在数值表 tables/items.tsv（#1541，见 mir.tuning.ItemTable）。
  * 怪物不在游戏数据里，在数值表 tables/monsters.tsv（#1540，见 mir.tuning.MonsterTable）；掉率在 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
  * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）；传送菜单也是，在 tables/teleports.tsv（#1532，见 mir.tuning.TeleportTable）。
  */
@@ -342,7 +342,6 @@ final case class GameData(
     merchants: List[MerchantDef],
     /** 地图 → 小地图图号 */
     minimaps: Map[MapId, Int],
-    items: List[ItemDef],
     skills: List[SkillDef],
     /** 等级 → 升到下一级要的经验 */
     exp: Map[Int, Long],

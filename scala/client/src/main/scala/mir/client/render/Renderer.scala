@@ -3,10 +3,10 @@ package mir.client.render
 import mir.client.assets.{Assets, LoadCache, Loaded, MapData, Sprite, SpriteStore}
 import mir.client.assets.MapData.{GroundBlock, UnitX, UnitY}
 import mir.core.*
-import mir.data.{Catalog, GateLook}
+import mir.data.{Catalog, GateLook, ItemKind}
 import mir.model.{ActKind, Affliction, Aura, BodyTint, Cover, FieldKind, Mood, Pilot}
 import mir.protocol.*
-import mir.rules.{GearTiers, ItemKind, PkStanding}
+import mir.rules.{GearTiers, PkStanding}
 import org.scalajs.dom
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
 
@@ -376,7 +376,7 @@ final class Renderer(
             case GroundThing.Item(n, _) if GearTiers.of(n).isDefined => (n.value, TierItemColor)
             case GroundThing.Item(n, Some(_)) => (n.value, SpecialItemColor)
             case GroundThing.Item(n, None) =>
-              val equip = catalog.item(n).map(ItemKind.of).exists(_.isInstanceOf[ItemKind.Equip])
+              val equip = catalog.item(n).map(_.kind).exists(_.isInstanceOf[ItemKind.Equip])
               (n.value, if equip then "#ffd76b" else "#dddddd")
           text(name, x, y, color)
       }

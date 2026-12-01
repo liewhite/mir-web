@@ -58,16 +58,16 @@ object RulesSpec extends ZIOSpecDefault:
                            "烈焰魔衣(女)", "烈焰魔靴", "光芒道袍(男)", "光芒腰带")
         val ultimate = List("开天", "镇天", "玄天", "凤天魔甲", "凰天魔衣", "战神项链", "圣魔手镯", "真魂戒指")
         assertTrue(
-          ItemKind.of(d("雷霆腰带")) == ItemKind.Equip(List(EquipSlot.Belt)),
-          ItemKind.of(d("光芒道靴")) == ItemKind.Equip(List(EquipSlot.Boots)),
-          ItemKind.of(d("布鞋")) == ItemKind.Equip(List(EquipSlot.Boots)),
+          d("雷霆腰带").kind == ItemKind.Equip(List(EquipSlot.Belt)),
+          d("光芒道靴").kind == ItemKind.Equip(List(EquipSlot.Boots)),
+          d("布鞋").kind == ItemKind.Equip(List(EquipSlot.Boots)),
           fx("雷霆腰带") == ItemEffects(ac = Span(2, 3), mac = Span(0, 1), dc = Span(1, 0)),
           fx("雷霆护腕") == ItemEffects(ac = Span(0, 2), mac = Span(0, 2), dc = Span(1, 4)),
           fx("真魂项链").magicAvoid == 2, fx("战神项链").luck == 1, fx("战神项链").dc == Span(3, 8),
           fx("圣魔项链").agility == 3, fx("烈焰项链").hit == 3, fx("真魂手镯").agility == 2,
           fx("玄天").hit == 2, fx("玄天").sc == Span(5, 12), fx("开天").dc == Span(6, 40),
           fx("凤天魔甲") == fx("凰天魔衣"), dressSex(d("凤天魔甲")) != dressSex(d("凰天魔衣")),
-          Requirement.of(d("战神戒指")) == Requirement.Dc(54), Requirement.of(d("开天")) == Requirement.Level(43),
+          d("战神戒指").requirement == Requirement.Dc(54), d("开天").requirement == Requirement.Level(43),
           thunder.forall(n => GearTiers.of(ItemName(n)).contains(GearTier.Thunder)),
           ultimate.forall(n => GearTiers.of(ItemName(n)).contains(GearTier.Ultimate)),
           GearTiers.of(ItemName("钢铁腰带")).isEmpty,
@@ -143,7 +143,7 @@ object RulesSpec extends ZIOSpecDefault:
     ),
     suite("物品")(
       test("代表物品的用途与装备位") {
-        def kind(n: String) = ItemKind.of(catalog.item(ItemName(n)).get)
+        def kind(n: String) = catalog.item(ItemName(n)).get.kind
         assertTrue(
           kind("金创药(小量)") == ItemKind.Potion(20, 0, false),
           kind("木剑") == ItemKind.Equip(List(EquipSlot.Weapon)),
@@ -184,7 +184,7 @@ object RulesSpec extends ZIOSpecDefault:
       test("穿戴要求按人物当前值判断") {
         val stats = Rules.computeStats(Job.Warrior, 10, Nil, PassiveSkills())
         val dc    = Requirement.Dc(5)
-        assertTrue(Requirement.current(dc, 10, stats) == stats.dc.hi, Requirement.current(Requirement.Level(3), 10, stats) == 10)
+        assertTrue(Wear.current(dc, 10, stats) == stats.dc.hi, Wear.current(Requirement.Level(3), 10, stats) == 10)
       }
     ),
     suite("经验与倍率")(

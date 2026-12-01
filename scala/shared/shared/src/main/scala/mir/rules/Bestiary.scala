@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.{Cell, Exp, MapId, MonsterName}
-import mir.data.{Behavior, Catalog, ItemDef, MapDef, MonsterDef, Span}
+import mir.data.{Behavior, Catalog, ItemDef, ItemKind, MapDef, MonsterDef, Span}
 import mir.tuning.SpawnDef
 import mir.model.{GearTier, MonsterRank}
 
@@ -113,7 +113,7 @@ object Bestiary:
     def oneIn: Int = Loot.oneIn(chance)
     /** 按最低的概率大约几只出一件 */
     def oneInAtMost: Int = Loot.oneIn(lowest)
-    def isBook: Boolean = ItemKind.of(item) match
+    def isBook: Boolean = item.kind match
       case ItemKind.Book(_, _) => true
       case _                   => false
 
@@ -197,7 +197,7 @@ object Bestiary:
       .map((i, ps) => i -> (1 - ps.map(1 - _).product))
 
   /** 图鉴列的物品：装备（不含没有属性的照明物）和技能书 */
-  private def listed(i: ItemDef): Boolean = ItemKind.of(i) match
+  private def listed(i: ItemDef): Boolean = i.kind match
     case ItemKind.Book(_, _) => true
-    case ItemKind.Equip(_)   => List(i.ac, i.mac, i.dc, i.mc, i.sc).exists(s => s.lo != 0 || s.hi != 0) || i.needLevel > 0
+    case ItemKind.Equip(_)   => List(i.ac, i.mac, i.dc, i.mc, i.sc).exists(s => s.lo != 0 || s.hi != 0) || i.requirement.value > 0
     case _                   => false

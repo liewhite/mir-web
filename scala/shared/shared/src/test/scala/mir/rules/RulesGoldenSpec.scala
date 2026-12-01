@@ -51,7 +51,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
 
   /** 单机版没有 1.80 才有的腰带、靴子位（#1311、#1312），也没有勋章格（#1332），这几类不比。 */
   private val scalaOnly = Set(EquipSlot.Belt, EquipSlot.Boots, EquipSlot.Medal)
-  private def compared(d: ItemDef): Boolean = ItemKind.of(d) match
+  private def compared(d: ItemDef): Boolean = d.kind match
     case ItemKind.Equip(slots) => !slots.exists(scalaOnly)
     case _                     => true
 
@@ -72,7 +72,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
           case ScrollEffect.WeaponRepair(_) => "other" // 单机版没做修复油、战神油（#1412）
         obj("scroll", "effect" -> Json.Str(name))
       case ItemKind.Book(j, level) => obj("book", "job" -> Json.Num(j.fold(-1)(_.code)), "level" -> Json.Num(level))
-      case ItemKind.Bundle(of)     => obj("bundle", "of" -> Json.Num(of))
+      case ItemKind.Bundle(of)     => obj("bundle", "of" -> Json.Str(of.value))
       case ItemKind.Equip(slots)   => obj("equip", "slots" -> Json.Arr(slots.map(s => Json.Str(s.key))*))
       case ItemKind.Amulet(p) =>
         obj("amulet", "poison" -> Json.Num(p.fold(0) { case PoisonKind.Green => 1; case PoisonKind.Red => 2 }))
@@ -123,9 +123,9 @@ object RulesGoldenSpec extends ZIOSpecDefault:
         case None                     => List(s"${c.name} 数据里没有了")
         case Some(d) if !compared(d)  => Nil
         case Some(d)                  => List(
-          Option.when(goldenKind(ItemKind.of(d)) != c.kind)(s"${c.name} 用途"),
+          Option.when(goldenKind(d.kind) != c.kind)(s"${c.name} 用途"),
           Option.when(ItemEffects.of(d) != c.effects)(s"${c.name} 加成"),
-          Option.when(goldenRequirement(Requirement.of(d)) != c.requirement)(s"${c.name} 要求")
+          Option.when(goldenRequirement(d.requirement) != c.requirement)(s"${c.name} 要求")
         ).flatten
       }
       assertTrue(golden.items.size == 327, diffs.isEmpty)

@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.Gold
-import mir.data.ItemDef
+import mir.data.{ItemDef, ItemKind}
 import mir.model.ItemInstance
 
 /**
@@ -26,7 +26,7 @@ object Purchase:
    * 不可叠的一个占一格（药、卷轴还能放快捷栏空位）。
    */
   def room(d: ItemDef, belt: Seq[Option[ItemInstance]], bag: Seq[Option[ItemInstance]]): Int =
-    val free = bag.count(_.isEmpty) + (if ItemKind.beltable(ItemKind.of(d)) then belt.count(_.isEmpty) else 0)
+    val free = bag.count(_.isEmpty) + (if ItemKind.beltable(d.kind) then belt.count(_.isEmpty) else 0)
     if !ItemKind.stacks(d) then free
     else if free > 0 || (belt ++ bag).exists(_.exists(_.name == d.name)) then Int.MaxValue
     else 0

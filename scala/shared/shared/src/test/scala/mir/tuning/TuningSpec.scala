@@ -229,29 +229,54 @@ object TuningSpec extends ZIOSpecDefault:
       ).toMap
       assertTrue(old.size == 102, Tables.builtin.gearTiers.tiers == old, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
     },
-    test("物品价钱（#1518）：泰坦戒指表价 15000、卖店 7500，修理按它折算；没写的照物品表；换表立刻读新价；重复、负数、非整数、物品名写错都不要") {
+    test("物品表（#1541）：泰坦戒指表价 15000（#1518）、卖店 7500，修理按它折算；换表立刻读新数；类别、要求、属性格子写错，名字或编号重复，捆的东西不在表里，商人货单、爆率、档位里的物品不在表里都不要") {
       import mir.rules.{Pricing, Repair}
       import mir.model.{ItemInstance, RepairKind}
       import mir.core.ItemUid
+      import mir.data.{ItemKind, Requirement, ScrollEffect}
       val titan  = catalog.item(ItemName("泰坦戒指")).get
       val dragon = catalog.item(ItemName("龙之戒指")).get
       val worn   = ItemInstance.fresh(ItemUid(1L), titan).copy(dura = titan.dura / 2)
-      def edit(e: String => String) = good.updated(ItemPriceTable.File, e(good(ItemPriceTable.File)))
-      val cheaper = Tables.decode(edit(_.replace("泰坦戒指\t15000", "泰坦戒指\t8000"))).toOption.get
-      val during  = Tuning.withTables(cheaper)((Pricing.buy(titan), Pricing.sell(titan)))
-      val typo    = Tables.load(edit(_ + "泰坦之戒\t100\t\n"), catalog).left.getOrElse(Nil)
+      def items(e: String => String) = good.updated(ItemTable.File, e(good(ItemTable.File)))
+      def row(n: String)              = good(ItemTable.File).split("\n").find(_.split("\t", -1).lift(1).contains(n)).get
+      def swap(n: String)(f: String => String)(t: String) = t.replace(row(n), f(row(n)))
+      val cheaper = Tables.decode(items(swap("泰坦戒指")(_.replace("\t15000\t", "\t8000\t")))).toOption.get
+      val during  = Tuning.withTables(cheaper)(catalog.item(titan.name).map(d => (Pricing.buy(d), Pricing.sell(d))))
+      def kindErr(cell: String) = errs(items(swap("金创药(小量)")(_.replace("药 回血 20 回魔 0", cell))))
+      val loaded  = Tables.load(items(swap("龙之戒指")(_.replace("龙之戒指", "龙之戒指X"))), catalog).left.getOrElse(Nil)
       assertTrue(
-        titan.price == 15, // 1.76 物品表原值，表盖掉它
-        Tables.builtin.prices.prices == Map(ItemName("泰坦戒指") -> 15000),
-        Pricing.buy(titan) == 15000, Pricing.sell(titan) == 7500,
+        catalog.items.size == 264 + 42 + 20 + 1, // 1.76 + 1.80 新装备（#1312）+ 荣誉勋章 20 种（#1332）+ 超级祝福油（#1515）
+        catalog.items.map(_.id).distinct.size == catalog.items.size,
+        titan.price == 15000, Pricing.buy(titan) == 15000, Pricing.sell(titan) == 7500,
         Pricing.sell(dragon) == dragon.price / 2,
         Repair.worth(titan, worn) == Repair.worth(dragon, worn.copy(name = dragon.name)),
         Repair.cost(RepairKind.Normal, titan, worn) > 100,
-        during == (8000, 4000),
-        errs(edit(_ + "泰坦戒指\t1\t\n")).exists(_.contains("物品 泰坦戒指 写了 2 行")),
-        errs(edit(_ + "龙之戒指\t-1\t\n")).exists(_.contains("超出允许范围")),
-        errs(edit(_ + "龙之戒指\t1.5\t\n")).exists(_.contains("不是整数")),
-        typo == List("item-prices.tsv：游戏数据里没有物品「泰坦之戒」")
+        during.contains((8000, 4000)),
+        // 类别直接写（#1541）：药、书、捆装、超级祝福油、1.80 腰带、勋章
+        catalog.item(ItemName("太阳水")).map(_.kind).contains(ItemKind.Potion(30, 40, instant = true)),
+        catalog.item(ItemName("召唤神兽")).map(_.kind).contains(ItemKind.Book(Some(mir.model.Job.Taoist), 35)),
+        catalog.item(ItemName("打捆护身符")).map(_.kind).contains(ItemKind.Bundle(ItemName("护身符"))),
+        catalog.bundleContent(catalog.item(ItemName("超级金创药")).get).map(_.name).contains(ItemName("强效金创药")),
+        catalog.item(ItemName("超级祝福油")).map(_.kind).contains(ItemKind.Scroll(ScrollEffect.SuperBless)),
+        catalog.item(ItemName("钢铁腰带")).map(_.kind).contains(ItemKind.Equip(List(mir.model.EquipSlot.Belt))),
+        catalog.item(ItemName("荣誉勋章45号")).map(_.requirement).contains(Requirement.Level(28)),
+        catalog.item(ItemName("战神戒指")).map(_.requirement).contains(Requirement.Dc(54)),
+        kindErr("药 回血 20").exists(_.contains("「类别」：只能写")),
+        kindErr("宝石").exists(_.contains("「类别」：只能写")),
+        kindErr("技能书 弓手 7级").exists(_.contains("「类别」：只能写")),
+        errs(items(swap("打捆护身符")(_.replace("捆装 护身符", "捆装 护身符X")))).exists(_.contains("打捆护身符 是「捆装 护身符X」，表里没有「护身符X」")),
+        errs(items(swap("打捆护身符")(_.replace("捆装 护身符", "捆装 回城卷包")))).exists(_.contains("又是捆装")),
+        errs(items(swap("龙之戒指")(_.replace("\t0-5\t", "\t5\t")))).exists(_.contains("「下限-上限」或空着")),
+        errs(items(swap("龙之戒指")(_.replace("攻击 37", "智力 37")))).exists(_.contains("「要求」")),
+        errs(items(_ + row("泰坦戒指") + "\n")).exists(_.contains("物品 泰坦戒指 写了 2 行")),
+        errs(items(_ + row("泰坦戒指").replace("泰坦戒指", "泰坦戒指2") + "\n")).exists(_.contains("编号 335 写了 2 行")),
+        errs(items(swap("龙之戒指")(_.replace("\t15000\t", "\t-1\t")))).exists(_.contains("超出允许范围")),
+        errs(items(swap("龙之戒指")(_.replace("\t15000\t", "\t1.5\t")))).exists(_.contains("不是整数")),
+        // 改名 = 原名没了：商人卖的、爆率表、档位表、人机装备里写的都对不上
+        loaded.exists(_.contains("物品表 items.tsv 里没有物品「龙之戒指」")),
+        ItemTable.dropped(Tables.builtin.items, Tables.decode(items(swap("龙之戒指")(_.replace("龙之戒指", "龙之戒指X")))).toOption.get.items) ==
+          List("items.tsv：换表不能删掉或改名已有的物品「龙之戒指」（玩家身上可能有；要删先发版处理存档）"),
+        ItemTable.dropped(Tables.builtin.items, Tables.builtin.items).isEmpty
       )
     },
     test("武器升级表、祝福油表、装备档位表：跳号、重复、超范围、空表、是否写错、两位小数、档位或物品名写错都不要，错误一次列全") {
@@ -273,7 +298,7 @@ object TuningSpec extends ZIOSpecDefault:
         oil(_.replace("\t乘武器档k\t", "\t乘k\t")).exists(_.contains("列名要是")),
         gear(_ + "钢铁腰带\t金\t\n").exists(_.contains("不认识的档位「金」")),
         gear(_ + "屠龙\t祖玛\t\n").exists(_.contains("装备 屠龙 写了 2 行")),
-        typo == List("gear-tiers.tsv：游戏数据里没有物品「屠龙刀」")
+        typo == List("gear-tiers.tsv：物品表 items.tsv 里没有物品「屠龙刀」")
       )
     },
     test("换武器升级、祝福油、装备档位表后规则立刻读新值，换回来复原（#1477）") {
@@ -518,7 +543,7 @@ object TuningSpec extends ZIOSpecDefault:
         missing == List("bot-outfits.tsv：缺 终极道士"),
         dup.exists(_.contains("沃玛战士 写了 2 行")),
         badJob.exists(_.contains("不认识的职业「刺客」")),
-        wrong.exists(_.contains("游戏数据里没有物品「屠龙刀」")),
+        wrong.exists(_.contains("物品表 items.tsv 里没有物品「屠龙刀」")),
         wrong.exists(_.contains("沃玛战士的「衣服(男)」「重盔甲(女)」 穿不到这个位置")),
         wrong.exists(_.contains("沃玛战士的「头盔」「龙之戒指」 穿不到这个位置")),
         high == List("bot-outfits.tsv：沃玛战士的「武器」「屠龙」 是赤月档，高过这一档")

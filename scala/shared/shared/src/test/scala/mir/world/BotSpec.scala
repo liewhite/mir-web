@@ -109,7 +109,7 @@ object BotSpec extends ZIOSpecDefault:
         (slot, name) <- BotSquads.outfit(t, job, sex).toList
         bad = catalog.item(name) match
           case None    => Some(s"$name 不在数据表")
-          case Some(d) => Option.when(!mir.rules.ItemKind.slots(mir.rules.ItemKind.of(d)).contains(slot))(s"$name 不能穿在 $slot")
+          case Some(d) => Option.when(!mir.data.ItemKind.slots(d.kind).contains(slot))(s"$name 不能穿在 $slot")
         if bad.isDefined
       yield bad.get
       val supplies = GearTier.values.toList.flatMap(t => Job.values.toList.flatMap(BotSquads.supplies(BotSquads.tierOf(t), _))).map(_._1).distinct.filter(catalog.item(_).isEmpty)

@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.ItemName
-import mir.data.ItemDef
+import mir.data.{ItemDef, ItemKind}
 
 /**
  * 挖矿（#1286，照原版 ObjPlay.pas TPlayObject.PileStones / MakeMine、Event.pas TStoneMineEvent，参数是 M2Share.pas 的默认配置）：
@@ -21,7 +21,7 @@ object Mining:
   /** 有矿的矿壁每挖一下 1/chipOdds 的机会出一块矿石（表 rates.tsv） */
   def chipOdds: Int = mir.tuning.Tuning.current.rates.mineOdds
 
-  def isPickaxe(d: ItemDef): Boolean = ItemKind.slots(ItemKind.of(d)).contains(mir.model.EquipSlot.Weapon) && d.shape == PickaxeShape
+  def isPickaxe(d: ItemDef): Boolean = ItemKind.slots(d.kind).contains(mir.model.EquipSlot.Weapon) && d.shape == PickaxeShape
 
   /** 敲下碎石时武器磨多少（原始持久单位，1000 = 显示的 1 点） */
   def wear()(using rng: Rng): Int = rng.random(15) + 5
