@@ -6,7 +6,7 @@ import mir.core.*
 import mir.data.{Catalog, GateLook}
 import mir.model.{ActKind, Affliction, Aura, BodyTint, Cover, FieldKind, Mood, Pilot}
 import mir.protocol.*
-import mir.rules.{BotSquads, GearTiers, ItemKind, PkStanding}
+import mir.rules.{GearTiers, ItemKind, PkStanding}
 import org.scalajs.dom
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
 
@@ -149,7 +149,6 @@ final class Renderer(
     val right    = math.ceil((camX + width) / UnitX).toInt
     val bottom   = math.ceil((camY + height) / UnitY).toInt
     val aniCount = (s.local / 100).toLong
-    drawShelterLine(s.map.id, left - 1, top - 1, right + 1, bottom + 1)
 
     val actorsByRow = s.actors.groupBy(a => math.round(actorPixel(a, now).y / UnitY).toInt)
     val itemsByRow  = s.ground.groupBy(_.cell.y)
@@ -221,23 +220,6 @@ final class Renderer(
       val img     = ground(map.asset, bx, by)
       val visible = bx >= bx0 && bx <= bx1 && by >= by0 && by <= by1
       if visible then img.foreach(i => ctx.drawImage(i, bx * bw - camX, by * bh - camY, bw + 1.0, bh + 1.0))
-
-  /** 各图的进图落点（只有刷人机的图有，BotSquads.doors）；按图缓存 */
-  private val doorsByMap = mutable.HashMap.empty[MapId, Vector[Cell]]
-
-  /**
-   * 人机图门口保护区的分界线（用户 11-29 #1440）：离落点正好 BotSquads.DoorSafe 格的那一圈格子铺一层半透明绿色，
-   * 绿圈以内（含绿圈）人机不打你。画在地面上、物件和人物下面。
-   */
-  private def drawShelterLine(map: MapId, left: Int, top: Int, right: Int, bottom: Int): Unit =
-    val doors = doorsByMap.getOrElseUpdate(map, BotSquads.doors(catalog.data, map))
-    if doors.nonEmpty then
-      ctx.fillStyle = "rgba(60,255,120,0.28)"
-      for
-        y <- top to bottom
-        x <- left to right
-        if BotSquads.fromDoor(doors, Cell(x, y)) == BotSquads.DoorSafe
-      do ctx.fillRect(x * UnitX - camX, y * UnitY - camY, UnitX.toDouble, UnitY.toDouble)
 
   /** 这张图上要补画样子的门（地图图块里没画的，如尸王的坑，#1322）；按图缓存，进图后不变。 */
   private val gateLooksByMap = mutable.HashMap.empty[MapId, List[(Cell, GateLook)]]
