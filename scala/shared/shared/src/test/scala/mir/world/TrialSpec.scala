@@ -263,6 +263,48 @@ object TrialSpec extends ZIOSpecDefault:
       s.settle()
       assertTrue(gone, carried.trial.isDefined, s.where("甲").contains(room), foes(room).size == 1)
     },
+    test("掉线（#1516）：凭证进存档、房间留着、记掉线；限时内重连对手满血重刷接着打，限时照旧；过了限时重连送回盟重") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      val until = me.trial.get.until
+      room.vitals.damage(foes(room).head, 100, Some(me.id))
+      s.run(1000)
+      val data = room.leave(me.id).get // 下线不带 Carried：只靠存档
+      s.settle()
+      val dropped = s.log.exists { case Chronicle.TrialEnded("甲", _, _, TrialResult.Dropped, _) => true; case _ => false }
+      val kept = (foes(room).isEmpty, s.rooms.busy(room.now) == 1, data.trial.map(_.until).contains(until))
+      // 别人这时来排不到这一间
+      val (_, other) = entered(s, "乙")
+      room.join(data)
+      s.settle()
+      val back = s.me("甲")
+      val foe  = foes(room)
+      // 再掉一次，过了限时才回来：送回盟重，凭证没了
+      val again = room.leave(back.id).get
+      s.settle()
+      s.run((until - room.now) + 100)
+      room.join(again)
+      s.settle()
+      assertTrue(
+        dropped,
+        kept == (true, true, true),
+        other.mapId != room.mapId,
+        foe.size == 1,
+        foe.head.hp == foe.head.stats.maxHp,
+        back.trial.map(_.until).contains(until),
+        s.where("甲").contains(s.town),
+        s.me("甲").trial.isEmpty
+      )
+    },
+    test("打赢后送走前掉线：凭证不留、房间空出（重连不能再打一场领奖励）") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      room.vitals.damage(foes(room).head, 1_000_000, Some(me.id))
+      s.settle()
+      val data = room.leave(me.id).get
+      s.settle()
+      assertTrue(data.trial.isEmpty, s.rooms.busy(room.now) == 0)
+    },
     test("奖励：高一档装备只挑对手职业或谁都能穿的、合挑战者性别的衣服；终极档没有；约 20% 打赢另得一件") {
       val zumaWiz = TrialRules.upgradeChoices(GearTier.Zuma, Job.Wizard, Sex.Female, catalog.item)
       val ult     = TrialRules.upgradeChoices(GearTier.Ultimate, Job.Warrior, Sex.Male, catalog.item)
