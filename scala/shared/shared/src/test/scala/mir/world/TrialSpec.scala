@@ -183,6 +183,34 @@ object TrialSpec extends ZIOSpecDefault:
         p.gold == Gold(600_000)
       )
     },
+    test("诱惑来的宝宝不进试炼房（进房寄存，出房放回），召唤的照带（用户 12-01 定）") {
+      val s = Sim()
+      val (p0, n, _) = ready(s)
+      val body   = mir.rules.PetBody(100, Span(1, 2), Span(0, 0), Span(0, 0))
+      val tamed  = PetData(MonsterName("骷髅"), 100, body, 1)
+      val shinsu = PetData(MonsterName("神兽"), 100, body, 1, Some(mir.rules.Summoning(1, 10)))
+      val d = s.town.leave(p0.id).get
+      val p = s.town.player(s.town.join(d.copy(pets = List(tamed, shinsu)))).get
+      s.settle()
+      val before = p.pets.size
+      s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, ticketOf(s, p)))
+      val room = s.where("甲").get
+      val me   = s.me("甲")
+      def names(w: World, q: Player) = q.pets.flatMap(w.actor).collect { case m: Monster => m.defn.name.value }.toSet
+      val inRoom = names(room, me)
+      val parked = me.parkedPets.map(_.kind.value)
+      me.bag(10) = Some(s.item("回城卷"))
+      s.cmd(me, GameCmd.UseItem(me.bag(10).get.uid))
+      val back = s.me("甲")
+      assertTrue(
+        room.mapDef.has(MapFlag.Trial),
+        before == 2,
+        inRoom == Set("神兽"),
+        parked == List("骷髅"),
+        names(s.where("甲").get, back) == Set("骷髅", "神兽"),
+        back.parkedPets.isEmpty
+      )
+    },
     test("房里不能用药：喝药被拒、药不少") {
       val s = Sim()
       val (me, room) = entered(s)
