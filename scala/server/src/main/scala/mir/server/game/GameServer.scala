@@ -8,7 +8,8 @@ import mir.server.store.{Backups, Characters, Freezer, Frozen, StoredChar}
 import mir.social.{Directory, Letter, Seen, Social}
 import mir.server.admin.{AdminCmd, AdminReply}
 import mir.tuning.Tuning
-import mir.world.{Carried, CharacterData, Place, UidSource}
+import mir.rules.TrialRules
+import mir.world.{Carried, CharacterData, Chronicle, Place, TrialResult, UidSource}
 
 import java.util.concurrent.{CompletableFuture, ConcurrentLinkedQueue, TimeUnit, TimeoutException}
 import scala.collection.mutable
@@ -148,7 +149,13 @@ final class GameServer(
     val departures = active.flatMap { w =>
       val out = attempt(s"取地图 ${w.mapId} 的消息")(w.flush())
       out.toVector.flatMap { o =>
-        o.chronicle.foreach(e => System.err.println(ChronicleLog.line(catalog, w.mapId, e, accountOf)))
+        o.chronicle.foreach { e =>
+          System.err.println(ChronicleLog.line(catalog, w.mapId, e, accountOf))
+          e match
+            // 试炼胜利全服公告（用户 12-01 定）
+            case Chronicle.TrialEnded(name, tier, _, TrialResult.Won, prizes) => broadcast(TrialRules.fanfare(name, tier, prizes))
+            case _                                                         => ()
+        }
         o.messages.foreach((actor, msgs) => byActor.get((w.mapId, actor)).flatMap(online.get).foreach(on => msgs.foreach(on.conn.link.send)))
         // 升级、交易成交的人立刻存档（交易双方在这里一起存；同一步换了图的已不在图上，由下面换图存档）
         o.checkpoints.foreach(actor => byActor.get((w.mapId, actor)).flatMap(online.get).foreach(on => w.snapshot(on.actor).foreach(save(on.id, _))))
