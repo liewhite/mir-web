@@ -428,7 +428,7 @@ object GameServerSpec extends ZIOSpecDefault:
       val town  = f.maps.terrain(MapId("0")).fold(e => throw AssertionError(e), identity)
       val wall  = (for y <- 0 until town.height; x <- 0 until town.width yield Cell(x, y)).find(!town.walkable(_)).get
       val dir   = Files.createTempDirectory("mir-tables")
-      Builtin.files.updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t0\t\t${wall.x}\t${wall.y}\t\t\n").foreach((n, t) => Files.writeString(dir.resolve(n), t))
+      Builtin.files.updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t0\t\t${wall.x}\t${wall.y}\t\n").foreach((n, t) => Files.writeString(dir.resolve(n), t))
       var got: Option[AdminReply] = None
       mir.server.game.TableFiles.read(dir).foreach(files => f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r)))
       f.game.step()

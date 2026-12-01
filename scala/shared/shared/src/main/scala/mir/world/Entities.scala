@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{MerchantDef, MonsterDef, MonsterLook, Span}
 import mir.model.*
 import mir.protocol.{ActionView, FieldView, GroundThing, GroundView, Look, PetView}
-import mir.rules.{Behavior, Claim, PetBody, Pk, PkStanding, Rates, Skill, Stats, Summoning, Ward}
+import mir.rules.{Behavior, Claim, PetBody, Pk, PkStanding, Skill, Stats, Summoning, Ward}
 
 import scala.collection.mutable
 
@@ -222,8 +222,8 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initBehavior: Behavior, i
   private[world] var cover: Cover   = Cover.Open
   private[world] var coverAt: Millis = Millis.zero
   private[world] var bornAt: Millis  = now
-  /** 平时的走路间隔（毫秒）：数据表，boss 按 Rates.walkMs 加快（#1333） */
-  private[world] def baseWalkMs: Int = Rates.walkMs(defn.name, defn.walkSpeed)
+  /** 平时的走路间隔（毫秒）：查怪时套上的怪物表（boss 走得快 #1333 写在 monsters.tsv 里） */
+  private[world] def baseWalkMs: Int = defn.walkSpeed
   /** 攻击、走路间隔（毫秒）：平时取数据表（boss 走路见 baseWalkMs）；宝宝按等级变快、本领（如沃玛教主狂暴）也会改 */
   private[world] var attackInterval: Int = defn.attackSpeed
   private[world] var walkInterval: Int   = baseWalkMs

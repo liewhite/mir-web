@@ -23,9 +23,9 @@ final class Catalog(val data: GameData):
    */
   def monster(name: MonsterName): Option[MonsterDef] = tunedMonsters.get(name)
 
-  @volatile private var tuned: (mir.tuning.MonsterStatTable, Map[MonsterName, MonsterDef]) = null
+  @volatile private var tuned: (mir.tuning.MonsterTable, Map[MonsterName, MonsterDef]) = null
   private def tunedMonsters: Map[MonsterName, MonsterDef] =
-    val t = mir.tuning.Tuning.current.monsterStats
+    val t = mir.tuning.Tuning.current.monsters
     val c = tuned
     if (c ne null) && (c._1 eq t) then c._2
     else

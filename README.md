@@ -142,7 +142,7 @@ client/dev-serve.sh          # 只听 127.0.0.1:18190
 
 ### 改倍率
 
-本服在原版数据上改过的数值（经验、爆率、刷怪、传送菜单、熟练度、职业加成、技能伤害比例、boss/精英名单与刷新、宝宝成长、魔法盾、武器升级、祝福油、装备档位、人机等）都在 [`tables/`](tables) 下的数值表里（一张表一个 .tsv），格式和每个数的来历写在各表表头和备注列；照原版的数和机制在 `scala/shared/shared/src/main/scala/mir/rules/` 的代码里。改完表跑测试，再重新打包；服务在跑时也可以不重启换：把表放进 jar 旁边的 `tables/` 以外的临时目录，`java -jar mir176.jar tables <目录>`，换上后把它挪成 jar 旁边的 `tables/`（重启也用它；或者用环境变量 `TABLES_DIR` 指定目录）。用 deploy.sh 部署的用 [`deploy/jvm/tables.sh`](deploy/jvm/tables.sh) 一步做完。只改了表里的内容能这样换；表的列、新表要改代码、发版。
+本服在原版数据上改过的数值（经验、爆率、刷怪、传送菜单、熟练度、职业加成、技能伤害比例、boss 名单与刷新、怪物属性、宝宝成长、魔法盾、武器升级、祝福油、装备档位、人机等）都在 [`tables/`](tables) 下的数值表里（一张表一个 .tsv），格式和每个数的来历写在各表表头和备注列；照原版的数和机制在 `scala/shared/shared/src/main/scala/mir/rules/` 的代码里。改完表跑测试，再重新打包；服务在跑时也可以不重启换：把表放进 jar 旁边的 `tables/` 以外的临时目录，`java -jar mir176.jar tables <目录>`，换上后把它挪成 jar 旁边的 `tables/`（重启也用它；或者用环境变量 `TABLES_DIR` 指定目录）。用 deploy.sh 部署的用 [`deploy/jvm/tables.sh`](deploy/jvm/tables.sh) 一步做完。只改了表里的内容能这样换；表的列、新表要改代码、发版。
 
 ### 跑测试
 

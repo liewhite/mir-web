@@ -26,13 +26,16 @@ object TuningSpec extends ZIOSpecDefault:
     }.mkString("\n"))
   private def setRate(k: String, v: String) = setRates(k -> v)
   private def spellVs(edit: String => String) = good.updated(SpellVsTable.File, edit(good(SpellVsTable.File)))
-  private def ranks(edit: String => String)   = good.updated(MonsterRanks.File, edit(good(MonsterRanks.File)))
-  private def tiers(edit: String => String)   = good.updated(TierTable.File, edit(good(TierTable.File)))
+  private def mons(edit: String => String)    = good.updated(MonsterTable.File, edit(good(MonsterTable.File)))
   private def spawns(edit: String => String)  = good.updated(SpawnTable.File, edit(good(SpawnTable.File)))
   private def menu(edit: String => String)    = good.updated(TeleportTable.File, edit(good(TeleportTable.File)))
-  /** 把档位规则表里某档那一行换成这些格子（不管表里现在是多少） */
-  private def setTier(label: String, cells: String*) =
-    tiers(_.split("\n", -1).map(l => if l.startsWith(s"$label\t") then (label +: cells).mkString("\t") else l).mkString("\n"))
+
+  /** 合并怪物表（#1536）前 monster-ranks.tsv 里的 25 个 boss */
+  private val oldBosses = Set(
+    "沃玛教主 祖玛教主 千年树妖 石墓尸王 牛魔王 赤月恶魔 双头金刚 双头血魔 黄泉教主 虹魔教主",
+    "暗之沃玛教主 暗之牛魔王 暗之双头金刚 暗之双头血魔 暗之黄泉教主 暗之虹魔教主 魔龙教主 暗之魔龙教主 暗之赤月恶魔",
+    "圣域血魔 圣域金刚 圣域修罗 圣域教主 圣域魔魂 圣域牛魔王"
+  ).flatMap(_.split(" ")).map(MonsterName(_))
 
   def spec = suite("数值表（#1452）")(
     test("内置表解得开、和游戏数据对得上") {
@@ -271,35 +274,32 @@ object TuningSpec extends ZIOSpecDefault:
         t(Job.Taoist) == JobBonus.Plain
       )
     },
-    test("怪物档位名单：和迁移前的 Rates.bosses（25 个）、Respawn.elites（15 个）一样，没写的是普通") {
-      val t = Tables.builtin.ranks
+    test("怪物表的 boss 和名单：合并前的 25 个 boss 加原 15 种精英、不能诱惑、boss报告，没写的是普通（#1536）") {
+      val t = Tables.builtin.monsters
       def names(s: String) = s.split(" ").map(MonsterName(_)).toSet
-      val bosses = names(
-        "沃玛教主 祖玛教主 千年树妖 石墓尸王 牛魔王 赤月恶魔 双头金刚 双头血魔 黄泉教主 虹魔教主 " +
-          "暗之沃玛教主 暗之牛魔王 暗之双头金刚 暗之双头血魔 暗之黄泉教主 暗之虹魔教主 魔龙教主 暗之魔龙教主 暗之赤月恶魔 " +
-          "圣域血魔 圣域金刚 圣域修罗 圣域教主 圣域魔魂 圣域牛魔王"
-      )
-      val elites = names(
-        "白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 沃玛战将 虹魔猪卫 虹魔猪卫0 尸王 楔蛾 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将"
-      )
+      val elites = names("白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 沃玛战将 虹魔猪卫 虹魔猪卫0 尸王 楔蛾 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将")
       assertTrue(
-        bosses.size == 25, elites.size == 15,
-        t.named(MonsterRank.Boss) == bosses, t.named(MonsterRank.Elite) == elites, t.ranks.size == 46,
-        t(MonsterName("沃玛教主1")) == MonsterRank.Common, // 带数字后缀的变体不跟着本名（和迁移前一样）
-        t(MonsterName("虎卫")) == MonsterRank.Common,
-        // 只为两个名单写的怪档位是普通：和迁移前 SpellRules.isTameFixture/isTameBoss 里的触龙神、Watch.extra 一样（#1535）
-        t.named(MonsterRank.Common) == names("练功师 宝箱 稻草人 圣域稻草人 虎卫 鹰卫"),
-        t.noTame == names("练功师 宝箱 稻草人 圣域稻草人 触龙神"),
-        t.watched == names("虎卫 鹰卫")
+        oldBosses.size == 25, elites.size == 15, t.bosses == oldBosses ++ elites, Rates.bosses == t.bosses, // 原精英 #1536 改成 boss
+        t.rankOf(MonsterName("沃玛教主1")) == MonsterRank.Common, // 带数字后缀的变体不跟着本名（和合并前一样）
+        t.rankOf(MonsterName("虎卫")) == MonsterRank.Common,
+        // 诱惑只看这个名单和血量（#1536）：原 boss 里血量够低的暗之牛魔王、沃玛教主1 补进名单，保持不能收
+        t.flagged(MonsterFlag.NoTame) == names("练功师 宝箱 稻草人 圣域稻草人 触龙神 暗之牛魔王 沃玛教主1"),
+        t.flagged(MonsterFlag.Watched) == names("虎卫 鹰卫")
       )
     },
-    test("怪物档位规则：boss 走路 333 毫秒；精英、普通照原版（爆率 #1520、刷新 #1528 起不按档位换算）") {
-      val t = Tables.builtin.tiers
+    test("boss 走路写在怪物表（#1536）：合并前的 25 个 boss 走路间隔是游戏数据和 333 里小的那个（和合并前按档位封顶一样），别的怪照游戏数据") {
+      val t = Tables.builtin.monsters
+      def walk(n: MonsterName) = catalog.monster(n).get.walkSpeed
+      def raw(n: MonsterName)  = catalog.monstersByName(n).walkSpeed
+      val others = catalog.monstersByName.keySet.filterNot(t.rows.contains)
       assertTrue(
-        t(MonsterRank.Boss) == TierRule(Some(333)),
-        t(MonsterRank.Elite) == TierRule.Plain,
-        t(MonsterRank.Common) == TierRule.Plain,
-        TierRule.Plain.walkMs(800) == 800
+        oldBosses.forall(b => walk(b) == math.min(raw(b), 333)),
+        t.bosses.diff(oldBosses).forall(b => walk(b) == raw(b)), // 原精英不受那条规则管
+        walk(MonsterName("沃玛教主")) == 333, walk(MonsterName("祖玛教主")) == 300, walk(MonsterName("赤月恶魔")) == 0,
+        others.forall(n => walk(n) == raw(n)),
+        // 只为 boss 走路加的 14 行（沃玛教主、暗之沃玛教主等）只写了走路
+        t.rows.filter((_, r) => r.stats.values.keySet == Set(MonsterStat.WalkMs)).forall(_._2.rank == MonsterRank.Boss),
+        t.rows.count((_, r) => r.stats.values.keySet == Set(MonsterStat.WalkMs)) == 14
       )
     },
     test("爆率表（#1520）：211 种怪有掉落（原版数据 230 种里守卫、城墙、宝宝等 19 种没东西掉），怪名、物品、地图写错整份不要") {
@@ -334,60 +334,42 @@ object TuningSpec extends ZIOSpecDefault:
       )
     },
     test("怪物属性表（#1533）：本服加的 42 种怪；查怪套上表，换表后立刻读新数，空格子照游戏数据，换回来复原") {
-      def mstats(edit: String => String) = good.updated(MonsterStatTable.File, edit(good(MonsterStatTable.File)))
-      val t      = Tables.builtin.monsterStats
+      def mstats(edit: String => String) = good.updated(MonsterTable.File, edit(good(MonsterTable.File)))
+      val t      = Tables.builtin.monsters
       val moth   = MonsterName("魔龙巨蛾")
       val now    = catalog.monster(moth).get
       // 巨蛾血 6000 → 9000、出手留空（照游戏数据）
-      val edited = Tables.decode(mstats(_.replace("魔龙巨蛾\t57\t2500\t6000\t20\t20\t70\t130\t20\t15\t1500\t", "魔龙巨蛾\t57\t2500\t9000\t20\t20\t70\t130\t20\t15\t\t"))).toOption.get
+      val edited = Tables.decode(mstats(_.replace("魔龙巨蛾\t是\t\t\t57\t2500\t6000\t20\t20\t70\t130\t20\t15\t1500\t", "魔龙巨蛾\t是\t\t\t57\t2500\t9000\t20\t20\t70\t130\t20\t15\t\t"))).toOption.get
       val during = Tuning.withTables(edited)(catalog.monster(moth).get)
       val after  = catalog.monster(moth).get
       assertTrue(
-        t.rows.size == 42,
-        t.rows.keySet.forall(n => n.value.startsWith("魔龙") || n.value.startsWith("圣域") || n.value.startsWith("暗之")),
+        // 本服加的 42 种怪（魔龙、暗之魔龙教主/暗之赤月恶魔、圣域）写了全套属性
+        t.rows.count((n, r) => r.stats.values.size > 1 && Set("魔龙", "圣域", "暗之").exists(n.value.startsWith)) == 42,
         now.hp == 6000, now.dc == mir.data.Span(70, 130),
         during == now.copy(hp = 9000, attackSpeed = catalog.monstersByName(moth).attackSpeed),
         after == now,
         catalog.monster(MonsterName("鸡")) == catalog.monstersByName.get(MonsterName("鸡"))
       )
     },
-    test("怪物属性表（#1533）：列名不对、重复、空行、超范围、不是整数、怪名写错、攻下限大于上限都不要，错误一次列全") {
-      def mstats(edit: String => String) = good.updated(MonsterStatTable.File, edit(good(MonsterStatTable.File)))
+    test("怪物表（#1533、#1536）：列名不对、重复、空行、超范围、不是整数、名单格子不是「是」、怪名写错、攻下限大于上限都不要，错误一次列全") {
+      def mstats(edit: String => String) = good.updated(MonsterTable.File, edit(good(MonsterTable.File)))
+      // 列：怪名、boss、不能诱惑、boss报告，再 11 项属性
+      def row(name: String, flags: String*)(stats: (Int, String)*) =
+        (name +: (flags.padTo(3, "") ++ (0 until 11).map(i => stats.toMap.getOrElse(i, ""))) :+ "").mkString("\t") + "\n"
       val badCol = errs(mstats(_.replace("\t出手间隔毫秒\t", "\t出手\t")))
-      val cells  = errs(mstats(_ + "魔龙教主\t\t\t1\t\t\t\t\t\t\t\t\t\n鸡\t\t\t\t\t\t\t\t\t\t\t\t\n半兽人\t\t\t0\t\t\t\t\t\t\t50\t\t\n多钩猫\t\t\t1.5\t\t\t\t\t\t\t\t\t\n"))
-      val typo   = Tables.load(mstats(_ + "魔龙教猪\t\t\t100\t\t\t\t\t\t\t\t\t\n鸡\t\t\t\t\t\t1000\t\t\t\t\t\t\n"), catalog).left.getOrElse(Nil)
+      val cells  = errs(mstats(_ + row("魔龙教主")(2 -> "1") + row("鸡")() + row("半兽人")(2 -> "0", 9 -> "50") + row("多钩猫")(2 -> "1.5") +
+        row("地狼王", "", "对")() + row("钉耙猫", "大王")()))
+      val typo   = Tables.load(mstats(_ + row("魔龙教猪")(2 -> "100") + row("鸡")(5 -> "1000")), catalog).left.getOrElse(Nil)
       assertTrue(
         badCol.exists(_.contains("列名要是")),
         cells.exists(_.contains("怪 魔龙教主 写了 2 行")),
         cells.exists(_.contains("鸡 一项都没写")),
         cells.exists(_.contains("「血」：0 超出允许范围")), cells.exists(_.contains("「出手间隔毫秒」：50 超出允许范围")),
         cells.exists(_.contains("「血」：「1.5」不是整数")),
+        cells.exists(_.contains("「不能诱惑」：要么空着、要么写「是」，现在是「对」")),
+        cells.exists(_.contains("「boss」：要么空着、要么写「是」，现在是「大王」")),
         typo.exists(_.contains("游戏数据里没有怪「魔龙教猪」")),
         typo.exists(_.contains("鸡 攻下限 1000 大于攻上限"))
-      )
-    },
-    test("怪物档位表：不认识的档位、重复、缺档、超范围、怪名写错都不要，错误一次列全") {
-      val badRank  = errs(ranks(_ + "地狼王\t大王\t\n"))
-      val badFlag  = errs(ranks(_ + "地狼王\t普通\t对\t\n"))
-      val bossFlag = errs(ranks(_ + "地狼王\tboss\t\t是\n"))
-      val dupName  = errs(ranks(_ + "沃玛教主\t精英\t\n"))
-      val typo     = Tables.load(ranks(_ + "沃玛教猪\tboss\t\n"), catalog).left.getOrElse(Nil)
-      val noRow    = errs(tiers(_.split("\n").filterNot(_.startsWith("普通\t")).mkString("\n")))
-      val dupTier  = errs(tiers(_ + "boss\t300\t\n"))
-      val range    = errs(setTier("boss", "20", ""))
-      val notNum   = errs(setTier("精英", "半秒", ""))
-      val badCol   = errs(tiers(_.replace("\t走路每格最多毫秒\t", "\t走路\t")))
-      assertTrue(
-        badRank.exists(_.contains("不认识的档位「大王」")),
-        badFlag.exists(_.contains("「不能诱惑」：要么空着、要么写「是」")),
-        bossFlag.exists(_.contains("「boss报告」：boss 本来就是这样")),
-        dupName.exists(_.contains("怪 沃玛教主 写了 2 行")),
-        typo == List("monster-ranks.tsv：游戏数据里没有怪「沃玛教猪」"),
-        noRow.exists(_.contains("缺档位 普通")),
-        dupTier.exists(_.contains("档位 boss 写了 2 行")),
-        range.exists(_.contains("超出允许范围")), // 走路 20
-        notNum.exists(_.contains("不是整数")),
-        badCol.exists(_.contains("列名要是"))
       )
     },
     test("百分比四舍五入和迁移前的 floor(v × 倍数 + 0.5) 一样") {
@@ -508,40 +490,21 @@ object TuningSpec extends ZIOSpecDefault:
         ctrl.exists(_.contains("控制字符"))
       )
     },
-    test("传送菜单不传 boss 层：菜单能到的图刷了 boss 整份不要，除非那行写了「有boss照列」；从菜单里删掉那张图就能换（#1532）") {
+    test("传送菜单不查 boss（#1536 用户定：不传 boss 层是编辑规矩，代码不查）：往菜单能到的图加 boss 照样换得上") {
       val rows = Tables.builtin.teleports.rows
-      val pick = Tables.builtin.spawns.rows.find(s => rows.exists(t => t.map == s.map && !t.bossOk) && !Tables.builtin.ranks.ranks.contains(s.monster)).get
-      val dest = rows.find(_.map == pick.map).get
-      val res  = Tables.load(ranks(_ + s"${pick.monster.value}\tboss\n"), catalog).left.getOrElse(Nil)
-      // 往菜单能到的图加一个已有 boss 的刷怪点也一样（#1528）
-      val bossRow = s"${pick.map.value}\t\t沃玛教主\t${pick.x}\t${pick.y}\t3\t1\t30\t\n"
-      val added   = Tables.load(spawns(_ + bossRow), catalog).left.getOrElse(Nil)
-      // 同时把那张图从菜单里删掉，或写明例外，就不再拦传送菜单（爆率表没有这张图的沃玛教主时另报那一条，不关这里，所以只看传送菜单的检查）
-      def menuErrs(files: Map[String, String]) = Tables.decode(files).map(t => TeleportTable.check(t.teleports, t.spawns, t.ranks, catalog)).getOrElse(List("解不开"))
-      val withBoss = spawns(_ + bossRow)
-      val removed  = menuErrs(withBoss.updated(TeleportTable.File, withBoss(TeleportTable.File).split("\n", -1).filterNot(_.split("\t").lift(2).contains(pick.map.value)).mkString("\n")))
-      val excepted = menuErrs(withBoss.updated(TeleportTable.File, withBoss(TeleportTable.File).split("\n", -1).map { l =>
-        val c = l.split("\t", -1)
-        if c.lift(2).contains(pick.map.value) then c.updated(6, "是").mkString("\t") else l
-      }.mkString("\n")))
-      assertTrue(
-        res.exists(_.contains(s"「${dest.group} · ${dest.name}」去的图 ${pick.map.value} 刷 boss「${pick.monster.value}」")),
-        added.exists(_.contains(s"去的图 ${pick.map.value} 刷 boss「沃玛教主」")),
-        removed.isEmpty,
-        excepted.isEmpty
-      )
+      val pick = Tables.builtin.spawns.rows.find(s => rows.exists(_.map == s.map) && !Tables.builtin.monsters.rows.contains(s.monster)).get
+      assertTrue(Tables.load(mons(_ + s"${pick.monster.value}\t是\n"), catalog).isRight)
     },
-    test("传送菜单表：同组重名、没有的图、落点在图外、图名对不上、「有boss照列」乱写都不要（#1532）") {
+    test("传送菜单表：同组重名、没有的图、落点在图外、图名对不上都不要（#1532）") {
       def errs(row: String) = Tables.load(menu(_ + row), catalog).left.getOrElse(Nil)
       assertTrue(
-        errs("城市\t比奇省\t0\t\t333\t272\t\t\n").exists(_.contains("分组「城市」里「比奇省」写了 2 行")),
-        errs("城市\t乱写\tNOPE\t\t1\t1\t\t\n").exists(_.contains("地图「NOPE」游戏数据里没有")),
-        errs("城市\t图外\t0\t\t700\t1\t\t\n").exists(_.contains("在图 0 外")),
-        errs("城市\t图名\t0\t盟重省\t1\t1\t\t\n").exists(_.contains("地图 0 叫「比奇省」")),
-        errs("城市\t例外\t0\t\t1\t1\t对\t\n").exists(_.contains("要么空着、要么写「是」")),
-        // 内置菜单：12-01 从 game.json 原样导出的 120 条，刻意照列的只有封魔谷（城外的千年树妖）、未知暗殿、幻境一～五层
-        Tables.builtin.teleports.rows.size == 120,
-        Tables.builtin.teleports.rows.filter(_.bossOk).map(_.map.value) == Vector("4", "M001", "H001", "H002", "H003", "H004", "H005")
+        errs("城市\t比奇省\t0\t\t333\t272\t\n").exists(_.contains("分组「城市」里「比奇省」写了 2 行")),
+        errs("城市\t乱写\tNOPE\t\t1\t1\t\n").exists(_.contains("地图「NOPE」游戏数据里没有")),
+        errs("城市\t图外\t0\t\t700\t1\t\n").exists(_.contains("在图 0 外")),
+        errs("城市\t图名\t0\t盟重省\t1\t1\t\n").exists(_.contains("地图 0 叫「比奇省」")),
+        errs("城市\t多列\t0\t\t1\t1\t是\t\n").exists(_.contains("有 8 格")), // 「有boss照列」列 #1536 删了
+        // 内置菜单：12-01 从 game.json 原样导出的 120 条
+        Tables.builtin.teleports.rows.size == 120
       )
     },
     test("技能伤害比例表只收认它的技能，战士的攻击技能格要留空（#1452 审查）") {
@@ -566,15 +529,15 @@ object TuningSpec extends ZIOSpecDefault:
       val during = Tuning.withTables(doubled)(Rates.exp)
       assertTrue(during == before * 2, Rates.exp == before)
     },
-    test("换档位表后走路、名单立刻读新值，换回来复原") {
-      val pig   = MonsterName("白野猪")
-      val edited = setTier("boss", "500", "")
-      val moved  = edited.updated(MonsterRanks.File, edited(MonsterRanks.File).replace("白野猪\t精英", "白野猪\tboss"))
-      def snapshot = (Rates.walkMs(MonsterName("沃玛教主"), 800), Rates.rankOf(pig), Rates.bosses(pig))
+    test("换怪物表后 boss 名单、走路立刻读新值，换回来复原（#1536）") {
+      val pig    = MonsterName("多钩猫")
+      val woma   = MonsterName("沃玛教主")
+      val edited = mons(_.replace("沃玛教主\t是\t\t\t\t\t\t\t\t\t\t\t\t\t333\t", "沃玛教主\t是\t\t\t\t\t\t\t\t\t\t\t\t\t500\t") + "多钩猫\t是\n")
+      def snapshot = (catalog.monster(woma).get.walkSpeed, Rates.rankOf(pig), Rates.bosses(pig))
       val before = snapshot
-      val during = Tuning.withTables(Tables.decode(moved).toOption.get)(snapshot)
+      val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
-        before == (333, MonsterRank.Elite, false),
+        before == (333, MonsterRank.Common, false),
         during == (500, MonsterRank.Boss, true),
         snapshot == before
       )

@@ -2,10 +2,9 @@ package mir.tuning
 
 import mir.core.{Cell, MapId, TeleportRef}
 import mir.data.Catalog
-import mir.model.MonsterRank
 
-/** 传送菜单的一个目的地：group 是第一层按钮（城市、各地区），name 是第二层；bossOk = 这张图刷 boss 也照列（表里明写的例外）。 */
-final case class TeleportDef(group: String, name: String, map: MapId, x: Int, y: Int, bossOk: Boolean = false):
+/** 传送菜单的一个目的地：group 是第一层按钮（城市、各地区），name 是第二层。 */
+final case class TeleportDef(group: String, name: String, map: MapId, x: Int, y: Int):
   def at: Cell         = Cell(x, y)
   def ref: TeleportRef = TeleportRef(group, name)
 
@@ -29,8 +28,7 @@ object TeleportTable:
   private val TitleCol  = "图名"
   private val XCol      = "X"
   private val YCol      = "Y"
-  private val BossOkCol = "有boss照列"
-  private val Columns   = Vector(GroupCol, NameCol, MapCol, TitleCol, XCol, YCol, BossOkCol)
+  private val Columns   = Vector(GroupCol, NameCol, MapCol, TitleCol, XCol, YCol)
 
   def decode(s: Sheet): Either[List[String], TeleportTable] =
     val r = Reader()
@@ -39,15 +37,10 @@ object TeleportTable:
     val rows = s.rows.flatMap { row =>
       val empty = List(GroupCol, NameCol, MapCol).filter(row(_).isEmpty)
       empty.foreach(c => r.fail(s"$File 第 ${row.line} 行：「$c」是空的"))
-      val bossOk = row(BossOkCol) match
-        case ""   => Right(false)
-        case "是" => Right(true)
-        case v    => Left(s"$File 第 ${row.line} 行「$BossOkCol」：要么空着、要么写「是」，现在是「$v」")
       val dest = for
         x <- Sheet.int(row, File, XCol, 0, 10_000)
         y <- Sheet.int(row, File, YCol, 0, 10_000)
-        b <- bossOk
-      yield TeleportDef(row(GroupCol), row(NameCol), MapId(row(MapCol)), x.toInt, y.toInt, b)
+      yield TeleportDef(row(GroupCol), row(NameCol), MapId(row(MapCol)), x.toInt, y.toInt)
       dest.fold(e => { r.fail(e); None }, d => Option.when(empty.isEmpty)(d))
     }
     rows.groupBy(_.ref).collect { case (k, ds) if ds.size > 1 => r.fail(s"$File：分组「${k.group}」里「${k.name}」写了 ${ds.size} 行（同组不能重名）") }
@@ -56,11 +49,11 @@ object TeleportTable:
     r.result(TeleportTable(rows, titles))
 
   /**
-   * 和游戏数据、刷怪表对一遍：图在游戏数据里有、落点在图内、填了的图名对得上；
-   * 传送菜单不传 boss 层（用户 11-25 #1315）：目的地的图在刷怪表里刷 boss（档位按 ranks）而这行没写「有boss照列」的整份不要。
+   * 和游戏数据对一遍：图在游戏数据里有、落点在图内、填了的图名对得上。
+   * 不传 boss 层（用户 11-25 #1315）是编辑规矩，写在表头、由编辑的人守，代码不查（用户 12-01 #1536 定）。
    * 落点能不能走要地形，在服务端换表时另查（mir.server.game.GameServer），内置表由 TeleportTableSpec 对着地图文件查。
    */
-  def check(t: TeleportTable, spawns: SpawnTable, ranks: MonsterRanks, catalog: Catalog): List[String] =
+  def check(t: TeleportTable, catalog: Catalog): List[String] =
     val places = t.rows.flatMap { d =>
       catalog.map(d.map) match
         case None => Some(s"$File：「${d.group} · ${d.name}」的地图「${d.map.value}」游戏数据里没有")
@@ -71,9 +64,4 @@ object TeleportTable:
     val titles = t.titles.toList.flatMap { (id, title) =>
       catalog.map(id).filter(_.title != title).map(m => s"$File：地图 ${id.value} 叫「${m.title}」，表里写的是「$title」（图编号写错了？）")
     }
-    val bosses = t.rows.filterNot(_.bossOk).flatMap { d =>
-      spawns.on(d.map).map(_.monster).distinct.filter(ranks(_) == MonsterRank.Boss).map { b =>
-        s"$File：「${d.group} · ${d.name}」去的图 ${d.map.value} 刷 boss「${b.value}」（${SpawnTable.File}），传送菜单不传 boss 层：删掉这行，或确是例外就在「$BossOkCol」写「是」、备注写来历"
-      }
-    }
-    (places ++ titles ++ bosses).toList.distinct.sorted
+    (places ++ titles).toList.distinct.sorted

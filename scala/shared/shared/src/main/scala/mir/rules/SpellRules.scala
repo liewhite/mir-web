@@ -249,7 +249,7 @@ object SpellRules:
   /**
    * 诱惑之光能收的怪最大血量上限（含；数值表 rates.tsv 的 tameMaxHp）。
    * 原版按等级挡（MagTammingLevel 50 级、不超过施法者 2 级、不死系不行），用户 11-28 在 #1414 改定：只看血量（不死系也行），
-   * 不看怪物和施法者等级；boss 和练功师、宝箱、稻草人类仍不行。
+   * 不看怪物和施法者等级；数值表 monsters.tsv「不能诱惑」的怪仍不行（12-01 #1536 起 boss 不另挡）。
    */
   def TameMaxHp: Int = Tuning.current.rates.tameMaxHp
 
@@ -257,15 +257,13 @@ object SpellRules:
   private def withBase(name: MonsterName): List[MonsterName] =
     List(name, MonsterName(name.value.reverse.dropWhile(_.isDigit).reverse))
 
-  /** 诱惑之光不收的 boss：Rates.bosses（数值表 monster-ranks.tsv 里的 boss），加上它们带数字后缀的变体（如沃玛教主1）。 */
-  def isTameBoss(name: MonsterName): Boolean = withBase(name).exists(Rates.bosses)
-
   /**
-   * boss 之外诱惑之光不收的怪：数值表 monster-ranks.tsv 「不能诱惑」写了「是」的（连带数字后缀的变体，#1535）。
-   * 现在是练功师、宝箱、稻草人类（摆设性质的怪）和猪洞 boss 触龙神（档位是精英），用户 11-28 在 #1414 定。
+   * 诱惑之光不收的怪：数值表 monsters.tsv 「不能诱惑」写了「是」的（连带数字后缀的变体，#1535）。
+   * 练功师、宝箱、稻草人类（摆设性质的怪）和猪洞 boss 触龙神是用户 11-28 在 #1414 定的；暗之牛魔王、沃玛教主1 是 12-01 #1536 去掉「boss 不收」时
+   * 为了行为不变补上的（boss 里只有它俩血量在 tameMaxHp 以内）。
    */
   def isTameBarred(name: MonsterName): Boolean =
-    val listed = mir.tuning.Tuning.current.ranks.noTame
+    val listed = mir.tuning.Tuning.current.monsters.flagged(mir.tuning.MonsterFlag.NoTame)
     withBase(name).exists(listed)
 
   /** 诱惑之光眼里这只怪属于哪一类。 */
@@ -274,8 +272,6 @@ object SpellRules:
     case Ordinary
     /** 鸡、鹿、羊、狼（原版 Animal = true，诱惑无效） */
     case Animal
-    /** boss（isTameBoss） */
-    case Boss
     /** 数值表里写了不能诱惑的（isTameBarred） */
     case Barred(name: MonsterName)
 
@@ -286,7 +282,6 @@ object SpellRules:
     def of(d: MonsterDef, maxHp: Int): TameTarget =
       val kind =
         if Behavior.isAnimal(d) then TameKind.Animal
-        else if isTameBoss(d.name) then TameKind.Boss
         else if isTameBarred(d.name) then TameKind.Barred(d.name)
         else TameKind.Ordinary
       TameTarget(maxHp, kind)
@@ -310,7 +305,6 @@ object SpellRules:
    */
   def tameBlocker(t: TameTarget): Option[String] = t.kind match
     case TameKind.Animal  => Some("鸡、鹿、羊、狼这类动物不能诱惑")
-    case TameKind.Boss    => Some("boss 不能诱惑")
     case TameKind.Barred(n) => Some(s"${n.value}不能诱惑")
     case TameKind.Ordinary =>
       Option.when(t.maxHp > TameMaxHp)(s"$TameMaxHp 血以上的怪不能诱惑")
