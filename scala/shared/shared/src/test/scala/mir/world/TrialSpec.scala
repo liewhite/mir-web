@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{BlessOil, BotSquads, Rng, TrialRules}
+import mir.rules.{BlessOil, Rng, TrialRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.tuning.{Sheet, Tables, TrialTable, Tuning}
@@ -95,6 +95,7 @@ object TrialSpec extends ZIOSpecDefault:
   /** 进一间祖玛档、对手法师的试炼房，返回挑战者（在房里的那个）和房间 */
   private def entered(s: Sim, name: String = "甲"): (Player, World) =
     val (p, n, _) = ready(s, name)
+    p.level = 40 // 对手和挑战者同级（#1519）：新手 1 级的对手一碰就死
     s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, ticketOf(s, p)))
     val room = s.where(name).get
     val me   = s.me(name)
@@ -134,9 +135,10 @@ object TrialSpec extends ZIOSpecDefault:
         GearTier.values.toList.map(t => TrialRules.tierOf(t).fee.value) == List(1_000_000, 1_500_000, 2_000_000, 2_500_000, 3_000_000)
       )
     },
-    test("交门票进房：收走 5 件装备和 150 万金币，送进空着的试炼房，放一个同档、所选职业的对手（不带药）") {
+    test("交门票进房：收走 5 件装备和 150 万金币，送进空着的试炼房，放一个同档、所选职业、和挑战者同级的对手（不带药）") {
       val s = Sim()
       val (p, n, set) = ready(s)
+      p.level = 37
       val r = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, set.map(_.uid).toSet))
       val room = s.where("甲").get
       val me   = s.me("甲")
@@ -150,7 +152,7 @@ object TrialSpec extends ZIOSpecDefault:
         me.trial.exists(_.foe == Job.Wizard),
         foe.size == 1,
         foe.head.job == Job.Wizard,
-        foe.head.level == BotSquads.tierOf(GearTier.Zuma).level,
+        foe.head.level == 37, // 和挑战者同级（#1519），不看 bots.tsv 那一档
         foe.head.worn.get(EquipSlot.Weapon).map(_.name.value).contains("骨玉权杖"),
         foe.head.bag.flatten.isEmpty,
         s.rooms.busy(room.now) == 1
