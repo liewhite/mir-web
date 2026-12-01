@@ -40,7 +40,9 @@ final case class Carried(
     /** 宝宝模式（#1386）：原版开关在人身上、换图不变；不进存档，重新上线回到进攻 */
     petMode: PetMode = PetMode.Attack,
     /** 上次打架的时刻（随身仓库限制，#1487）：换图躲不掉 */
-    brawlAt: Option[Millis] = None
+    brawlAt: Option[Millis] = None,
+    /** 进试炼房的凭证（#1515）：从试炼使者那里带进试炼房；停服快照里的带着它，重启后重连回到房里接着打 */
+    trial: Option[TrialPass] = None
 )
 
 /**
@@ -81,7 +83,7 @@ object World:
  * - 这里只放对象表、时钟、定时器和每次推进的顺序；各管一摊的部分在各自的类里，只对 world 包开放：
  *   Mailbox（要发的消息）、Trades（玩家交易）、Placement（占位与移动：格子、朝向、动作只由它改）、Vitals（血蓝与生死：血量蓝量只由它改）、
  *   Conditions（身上状态、地上法术）、Hostility（敌我）、Justice（PK：灰名、PK 值、被玩家杀死掉东西）、Roster（进出图）、Spawner（开图放 NPC 守卫、刷怪）、
- *   Visibility（按视野算出每个玩家要收的消息）、Quarry（矿区的矿脉、挖矿）。
+ *   Visibility（按视野算出每个玩家要收的消息）、Quarry（矿区的矿脉、挖矿）、Trials（试炼房里的这一场，#1515）。
  */
 final class World(
     val catalog: Catalog,
@@ -91,7 +93,9 @@ final class World(
     uids: UidSource,
     start: Millis,
     private[world] val company: Company = Company.Alone,
-    private[world] val muster: Muster = Muster.Nobody
+    private[world] val muster: Muster = Muster.Nobody,
+    /** 试炼房的门房（#1515，服务端全服一份；测试和没有试炼房的场合不开） */
+    private[world] val desk: TrialDesk = TrialDesk.Closed
 ):
   import World.*
   private[world] given Rng = rng
@@ -119,6 +123,7 @@ final class World(
   private[world] val trades: Trades             = Trades(this)
   private[world] val quarry: Quarry             = Quarry(this)
   private[world] val bots: Bots                 = Bots(this)
+  private[world] val trials: Trials             = Trials(this)
 
   // 对外（服务端、测试）开放的查询和进出图
   export grid.{occupant, occupants, canEnter, walkableFor, freeCellNear, randomSpot}
@@ -208,6 +213,7 @@ final class World(
       players.toVector.foreach(justice.decay)
       spawner.run()
       bots.run()
+      trials.run()
       actorsNow.foreach { a =>
         if actors.contains(a.id) then
           a match

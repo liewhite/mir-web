@@ -1,0 +1,299 @@
+package mir.world
+
+import mir.core.*
+import mir.data.*
+import mir.model.*
+import mir.protocol.*
+import mir.rules.{BlessOil, BotSquads, Rng, TrialRules}
+import mir.terrain.Terrain
+import mir.testkit.TestFiles
+import mir.tuning.{Sheet, Tables, TrialTable, Tuning}
+import zio.test.*
+
+/** 试炼房（#1515）：试炼使者收门票、进房放对手、房里不能用药、打赢发奖励送回、超时送回、没凭证进房送回、超级祝福油。 */
+object TrialSpec extends ZIOSpecDefault:
+  private lazy val catalog: Catalog =
+    Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
+
+  /** 盟重和两间试炼房，共用一份试炼房登记（和服务端一样） */
+  private final class Sim(seed: Long = 1):
+    val rooms = TrialRooms(TrialRules.rooms(catalog.data))
+    private val uids = UidSource.counter(1_000_000)
+    /** 地图都用全空的格子（竞技场真地图上落点、人机刷出点能站另由 GameDataSpec 查） */
+    private def open(id: MapId): World =
+      val md = catalog.map(id).get
+      World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(seed), uids, Millis(0), desk = rooms)
+    val town            = open(TrialRules.ExitMap)
+    val worlds          = scala.collection.mutable.Map(town.mapId -> town)
+    def world(id: MapId): World = worlds.getOrElseUpdate(id, open(id))
+    val log             = scala.collection.mutable.ArrayBuffer.empty[Chronicle]
+
+    /** 推进 ms 毫秒，处理换图；返回每个人（按名字）收到的消息 */
+    def run(ms: Long): Map[String, Vector[ServerMsg]] =
+      val got = scala.collection.mutable.Map.empty[String, Vector[ServerMsg]].withDefaultValue(Vector.empty)
+      (0L until ms by 50L).foreach { _ =>
+        worlds.values.toVector.foreach(w => w.tick(w.now + 50))
+        settle(got)
+      }
+      got.toMap.withDefaultValue(Vector.empty)
+
+    def settle(got: scala.collection.mutable.Map[String, Vector[ServerMsg]] = scala.collection.mutable.Map.empty.withDefaultValue(Vector.empty)): Unit =
+      var again = true
+      while again do
+        again = false
+        worlds.values.toVector.foreach { w =>
+          val names = w.players.map(p => p.id -> p.charName).toMap
+          val out = w.flush()
+          log ++= out.chronicle
+          out.messages.foreach((id, ms) => names.get(id).foreach(n => got(n) = got(n) ++ ms))
+          out.departures.foreach { d =>
+            again = true
+            val to = world(d.to.map)
+            to.tick(w.now)
+            to.join(d.data, d.carried)
+          }
+        }
+
+    def cmd(p: Player, c: GameCmd): Vector[ServerMsg] =
+      val w = where(p.charName).get
+      w.handle(p.id, c)
+      val got = scala.collection.mutable.Map.empty[String, Vector[ServerMsg]].withDefaultValue(Vector.empty)
+      settle(got)
+      got(p.charName)
+
+    def where(name: String): Option[World] = worlds.values.find(_.players.exists(_.charName == name))
+    def me(name: String): Player = where(name).flatMap(_.players.find(_.charName == name)).get
+
+    def join(name: String, at: Cell, sex: Sex = Sex.Male): Player =
+      val d = CharacterData.newbie(catalog, name, Job.Warrior, sex, UidSource.counter(name.hashCode.abs.toLong * 1000))
+      val p = town.player(town.join(d.copy(place = Place(town.mapId, at)))).get
+      p.bag.indices.foreach(p.bag(_) = None)
+      p.belt.indices.foreach(p.belt(_) = None)
+      p
+
+    def item(n: String): ItemInstance = town.newItem(ItemName(n)).get
+
+  private def master(s: Sim): Npc = s.town.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Trial => n }.get
+
+  /** 站在试炼使者旁边、包裹里一套祖玛首饰（另多一个极品力量戒指）和一瓶药，60 万金币 */
+  private def ready(s: Sim, name: String = "甲"): (Player, Npc, Vector[ItemInstance]) =
+    val n = master(s)
+    val p = s.join(name, n.cell.step(Dir.Down))
+    val fancy = s.item("力量戒指").copy(bonus = Some(ItemBonus.Gear(dc = 1)))
+    val set = Vector(s.item("绿色项链"), s.item("骑士手镯"), s.item("骑士手镯"), fancy, s.item("力量戒指"), s.item("力量戒指"))
+    (set :+ s.item("金创药(小量)")).zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
+    p.gold = Gold(600_000)
+    (p, n, set.filterNot(_ eq fancy))
+
+  private def ticketOf(s: Sim, p: Player, tier: GearTier = GearTier.Zuma): Set[ItemUid] =
+    TrialRules.ticket(tier, p.bag.flatten, p.gold, catalog.item).toOption.get.uids
+
+  private def refusal(r: Vector[ServerMsg]): Option[String] = r.collectFirst { case ServerMsg.Refused(why, _) => why }
+
+  private def foes(w: World): Vector[Player] = w.characters.filter(_.isBot)
+
+  /** 进一间祖玛档、对手法师的试炼房，返回挑战者（在房里的那个）和房间 */
+  private def entered(s: Sim, name: String = "甲"): (Player, World) =
+    val (p, n, _) = ready(s, name)
+    s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, ticketOf(s, p)))
+    val room = s.where(name).get
+    val me   = s.me(name)
+    // 新手打不过人机：血加厚，测试只看规则（不让人机先把他打死）
+    me.stats = me.stats.copy(maxHp = 10_000_000)
+    me.hp = 10_000_000
+    (me, room)
+
+  def spec = suite("试炼房（#1515）")(
+    test("游戏数据：20 间试炼房（不能用药、没有门、不进传送菜单），盟重有试炼使者，没有门") {
+      val rooms = TrialRules.rooms(catalog.data)
+      val md    = rooms.flatMap(catalog.map)
+      assertTrue(
+        rooms.size == 20,
+        md.forall(m => m.has(MapFlag.NoDrug) && m.has(MapFlag.Trial) && m.asset == "0137"),
+        catalog.data.routes.forall(r => !rooms.contains(r.from) && !rooms.contains(r.to)),
+        catalog.data.teleports.forall(t => !rooms.contains(t.map)),
+        catalog.data.merchants.count(m => m.service == MerchantService.Trial && m.map == TrialRules.ExitMap) == 1,
+        catalog.item(ItemName("超级祝福油")).exists(d => mir.rules.ItemKind.of(d) == mir.rules.ItemKind.Scroll(mir.rules.ScrollEffect.SuperBless))
+      )
+    },
+    test("门票：每类挑够件数，先收不是极品的；缺什么列出来") {
+      val s = Sim()
+      val (p, _, set) = ready(s)
+      val ok = TrialRules.ticket(GearTier.Zuma, p.bag.flatten, p.gold, catalog.item)
+      p.bag(1) = None // 拿掉一个骑士手镯
+      val short = TrialRules.ticket(GearTier.Zuma, p.bag.flatten, Gold(100_000), catalog.item)
+      val woma  = TrialRules.ticket(GearTier.Woma, p.bag.flatten, p.gold, catalog.item)
+      assertTrue(
+        ok.map(_.uids) == Right(set.map(_.uid).toSet),
+        ok.map(_.fee) == Right(Gold(500_000)),
+        short == Left("门票不够，还缺：祖玛档手镯 1 件、金币 400000"),
+        woma == Left("门票不够，还缺：沃玛档项链 1 件、沃玛档手镯 2 件、沃玛档戒指 2 件")
+      )
+    },
+    test("交门票进房：收走 5 件首饰和 50 万金币，送进空着的试炼房，放一个同档、所选职业的对手（不带药）") {
+      val s = Sim()
+      val (p, n, set) = ready(s)
+      val r = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, set.map(_.uid).toSet))
+      val room = s.where("甲").get
+      val me   = s.me("甲")
+      val foe  = foes(room)
+      assertTrue(
+        refusal(r).isEmpty,
+        room.mapDef.has(MapFlag.Trial),
+        me.cell.chebyshev(TrialRules.Entry) <= 2,
+        me.gold == Gold(100_000),
+        (me.bag.flatten ++ me.belt.flatten).map(_.name.value).toSet == Set("力量戒指", "金创药(小量)"), // 极品力量戒指留着，药进图时挪到快捷栏
+        me.trial.exists(_.foe == Job.Wizard),
+        foe.size == 1,
+        foe.head.job == Job.Wizard,
+        foe.head.level == BotSquads.tierOf(GearTier.Zuma).level,
+        foe.head.worn.get(EquipSlot.Weapon).map(_.name.value).contains("骨玉权杖"),
+        foe.head.bag.flatten.isEmpty,
+        s.rooms.busy(room.now) == 1
+      )
+    },
+    test("门票不够、包裹变了、不在试炼使者旁边：都拒绝，什么都不收") {
+      val s = Sim()
+      val (p, n, set) = ready(s)
+      val seen = set.map(_.uid).toSet
+      val r1 = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, seen.drop(1)))
+      val r2 = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Redmoon, Job.Wizard, seen))
+      s.town.grid.teleportActor(p, n.cell.step(Dir.Down, 10))
+      val r3 = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, seen))
+      assertTrue(
+        refusal(r1).contains("包裹里的东西变了，请重新确认要收走的首饰"),
+        refusal(r2).exists(_.startsWith("门票不够")),
+        refusal(r3).contains("离得太远了"),
+        s.where("甲").contains(s.town),
+        p.gold == Gold(600_000),
+        p.bag.flatten.size == 7
+      )
+    },
+    test("两个人同时进：各进一间；房间满了不收门票") {
+      val s = Sim()
+      val (_, roomA) = entered(s, "甲")
+      val (_, roomB) = entered(s, "乙")
+      // 其余 18 间被别人占着
+      TrialRules.rooms(catalog.data).foreach(r => s.rooms.hold(r, "别人", Millis(10_000_000), Millis(0)))
+      val (p, n, set) = ready(s, "丙")
+      val r = s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, set.map(_.uid).toSet))
+      assertTrue(
+        roomA.mapId != roomB.mapId,
+        refusal(r).contains("试炼房都有人在用，请稍后再来"),
+        p.gold == Gold(600_000)
+      )
+    },
+    test("房里不能用药：喝药被拒、药不少") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      val pot = (me.bag.flatten ++ me.belt.flatten).find(_.name.value == "金创药(小量)").get
+      val r = s.cmd(me, GameCmd.UseItem(pot.uid))
+      assertTrue(refusal(r).contains("这里不能用药"), (me.bag.flatten ++ me.belt.flatten).exists(_.uid == pot.uid))
+    },
+    test("打赢：必得祝福油进包裹，记一条胜的日志；30 秒后送回盟重试炼使者旁边，对手清掉、房间空出来") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      val foe = foes(room).head
+      room.vitals.damage(foe, 1_000_000, Some(me.id))
+      s.settle()
+      val gotOil = (me.bag.flatten ++ me.belt.flatten).exists(_.name.value == "祝福油")
+      val won = s.log.collectFirst { case Chronicle.TrialEnded("甲", GearTier.Zuma, Job.Wizard, TrialResult.Won, prizes) => prizes }
+      s.run(TrialRules.LeaveMs + 200)
+      val back = s.me("甲")
+      assertTrue(
+        gotOil,
+        won.exists(_.headOption.contains(ItemName("祝福油"))),
+        s.where("甲").contains(s.town),
+        back.cell.chebyshev(TrialRules.ExitAt) <= 3,
+        back.trial.isEmpty,
+        foes(room).isEmpty,
+        s.rooms.busy(room.now) == 0
+      )
+    },
+    test("死在房里：记败，回城复活回自己的回城点、房间空出来") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      room.vitals.damage(me, 100_000_000, foes(room).headOption.map(_.id))
+      s.run(200)
+      s.cmd(me, GameCmd.Revive)
+      val lost = s.log.exists { case Chronicle.TrialEnded("甲", _, _, TrialResult.Lost, _) => true; case _ => false }
+      assertTrue(lost, !s.where("甲").contains(room), foes(room).isEmpty, s.rooms.busy(room.now) == 0)
+    },
+    test("超时：没分出胜负就送回盟重，记超时；回城卷中途离开记认输") {
+      val s = Sim()
+      val (_, room) = entered(s)
+      s.run(TrialRules.tierOf(GearTier.Zuma).limitMs + 500)
+      val timedOut = s.log.exists { case Chronicle.TrialEnded("甲", _, _, TrialResult.TimedOut, _) => true; case _ => false }
+      val (me2, room2) = entered(s, "乙")
+      me2.bag(10) = Some(s.item("回城卷"))
+      s.cmd(me2, GameCmd.UseItem(me2.bag(10).get.uid))
+      val quit = s.log.exists { case Chronicle.TrialEnded("乙", _, _, TrialResult.Quit, _) => true; case _ => false }
+      assertTrue(
+        timedOut,
+        s.where("甲").contains(s.town),
+        foes(room).isEmpty,
+        quit,
+        !s.where("乙").contains(room2),
+        foes(room2).isEmpty,
+        s.rooms.busy(room.now) == 0
+      )
+    },
+    test("没带凭证进试炼房（下线后重上）：直接送回盟重，不放对手") {
+      val s = Sim()
+      val room = s.world(TrialRules.rooms(catalog.data).head)
+      val d = CharacterData.newbie(catalog, "丁", Job.Taoist, Sex.Female, UidSource.counter(77_000))
+      room.join(d.copy(place = Place(room.mapId, TrialRules.Entry)))
+      s.settle()
+      assertTrue(s.where("丁").contains(s.town), foes(room).isEmpty)
+    },
+    test("停服快照：带着凭证重连回房里接着打，限时照算") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      val carried = room.carriedOf(me.id).get
+      val data = room.leave(me.id).get
+      s.settle()
+      val gone = foes(room).isEmpty
+      room.join(data, carried)
+      s.settle()
+      assertTrue(gone, carried.trial.isDefined, s.where("甲").contains(room), foes(room).size == 1)
+    },
+    test("奖励：高一档装备只挑对手职业或谁都能穿的、合挑战者性别的衣服；终极档没有；约 20% 打赢另得一件") {
+      val zumaWiz = TrialRules.upgradeChoices(GearTier.Zuma, Job.Wizard, Sex.Female, catalog.item)
+      val ult     = TrialRules.upgradeChoices(GearTier.Ultimate, Job.Warrior, Sex.Male, catalog.item)
+      val n       = 2000
+      val extra   = (1 to n).count(i => TrialRules.prizes(GearTier.Zuma, Job.Wizard, Sex.Female, catalog.item)(using Rng.seeded(i)).size == 2)
+      val ultPrize = TrialRules.prizes(GearTier.Ultimate, Job.Warrior, Sex.Male, catalog.item)(using Rng.seeded(1))
+      assertTrue(
+        zumaWiz.nonEmpty,
+        zumaWiz.forall(n => mir.rules.GearTiers.of(n).contains(GearTier.Redmoon)),
+        zumaWiz.contains(ItemName("法神项链")),
+        zumaWiz.contains(ItemName("霓裳羽衣")),
+        !zumaWiz.contains(ItemName("法神披风")),
+        !zumaWiz.contains(ItemName("圣战项链")),
+        ult.isEmpty,
+        extra > n * 15 / 100 && extra < n * 25 / 100,
+        ultPrize == List(ItemName("超级祝福油"))
+      )
+    },
+    test("超级祝福油：每瓶必加 1 点（有诅咒先去诅咒），到上限用不了") {
+      val sword = ItemInstance(ItemUid(1L), ItemName("炼狱"), 1000, 1000)
+      val once  = BlessOil.surely(sword)
+      val cursed = sword.copy(bonus = Some(ItemBonus.Weapon(curse = 2)))
+      val full  = sword.copy(bonus = Some(ItemBonus.Weapon(luck = BlessOil.maxLuck)))
+      assertTrue(
+        once.map(BlessOil.blessing(_).luck).contains(1),
+        BlessOil.surely(cursed).map(BlessOil.blessing(_).curse).contains(1),
+        BlessOil.surely(full).isEmpty
+      )
+    },
+    test("试炼房表：五档都要写，终极档的高一档掉率只能是 0") {
+      val text = Tables.builtin.files(TrialTable.File)
+      val bad  = text.replace("终极\t500000\t超级祝福油\t0", "终极\t500000\t超级祝福油\t5")
+      val dec  = (t: String) => Sheet.parse(TrialTable.File, t).flatMap(TrialTable.decode)
+      assertTrue(
+        dec(text).isRight,
+        dec(bad).left.exists(_.exists(_.contains("只能写 0"))),
+        Tuning.current.trials(GearTier.Zuma).upgradePerMille == 200
+      )
+    }
+  )

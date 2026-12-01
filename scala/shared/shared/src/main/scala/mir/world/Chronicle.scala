@@ -35,6 +35,8 @@ enum Chronicle:
    * 宝宝没丢，记下来是为了查「宝宝怎么跑到我身上了」和窄处宝宝太多的情况。
    */
   case PetStacked(master: String, pet: MonsterName, at: Cell)
+  /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */
+  case TrialEnded(challenger: String, tier: mir.model.GearTier, foe: mir.model.Job, result: TrialResult, prizes: List[ItemName])
 
 /** 打死玩家的最后一下是谁 */
 enum Slayer:

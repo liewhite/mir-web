@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{ItemDef, MapFlag, MerchantService}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, SpellRules, WeaponRefine, BlessOil}
+import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Requirement, Rng, ScrollEffect, Skill, SkillAim, SpellRules, TrialRules, WeaponRefine, BlessOil}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -57,6 +57,7 @@ object PlayerOps:
     case GameCmd.Withdraw(at, uid, n)   => result(w, p, withdraw(w, p, at, uid, n))
     case GameCmd.RefineWeapon(npc, weapon, materials) => result(w, p, refine(w, p, npc, weapon, materials))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
+    case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
     case GameCmd.DealPut(uid, n)        => w.trades.put(p, uid, n)
     case GameCmd.DealTake(uid)          => w.trades.take(p, uid)
@@ -216,6 +217,7 @@ object PlayerOps:
       (place, it) <- carriedOrWhy(p, uid)
       d          <- defOf(w, it)
       r          <- ItemKind.of(d) match
+        case ItemKind.Potion(_, _, _) if w.mapDef.has(MapFlag.NoDrug) => Left("这里不能用药")
         case ItemKind.Potion(hp, mp, instant) =>
           consumeOne(w, p, uid)
           ItemSounds.use(d).foreach(w.out.selfSound(p, _))
@@ -248,6 +250,7 @@ object PlayerOps:
             w.roster.transfer(p, Place(w.mapId, c))
           }
         case ItemKind.Scroll(ScrollEffect.Bless) => bless(w, p, uid)
+        case ItemKind.Scroll(ScrollEffect.SuperBless) => blessSurely(w, p, uid)
         case ItemKind.Scroll(ScrollEffect.WeaponRepair(kind)) => oilWeapon(w, p, uid, kind)
         case ItemKind.Scroll(ScrollEffect.Other) => Left("这个暂时用不了")
         case ItemKind.Book(_, level) =>
@@ -283,6 +286,18 @@ object PlayerOps:
           w.out.notice(p, s"你的武器被诅咒了！（${wpn.name.value} 幸运 ${luckLabel(worse)}）", Tone.Bad)
         case BlessOil.Outcome.NoEffect =>
           w.out.notice(p, s"无效（${wpn.name.value} 幸运 ${luckLabel(wpn)}）", Tone.System)
+      w.vitals.recalc(p)
+      w.out.checkpoint(p)
+
+  /** 用超级祝福油（#1515，规则见 BlessOil.surely）：手上没武器、幸运已满不消耗。 */
+  private def blessSurely(w: World, p: Player, uid: ItemUid): Result =
+    for
+      wpn    <- p.worn.get(EquipSlot.Weapon).toRight("手上没有武器：要给哪把加幸运就先拿在手上")
+      better <- BlessOil.surely(wpn).toRight(s"${wpn.name.value}的幸运已经 +${BlessOil.maxLuck}，加不上了")
+    yield
+      consumeOne(w, p, uid)
+      p.worn(EquipSlot.Weapon) = better
+      w.out.notice(p, s"武器被加幸运了...（${wpn.name.value} 幸运 ${luckLabel(better)}）", Tone.Good)
       w.vitals.recalc(p)
       w.out.checkpoint(p)
 
@@ -489,6 +504,25 @@ object PlayerOps:
     yield
       addToBag(w, p, got)
       w.out.notice(p, s"取回 ${label(got)}", Tone.Item)
+
+  /**
+   * 盟重试炼使者：交门票进试炼房（#1515，规则见 TrialRules）。玩家确认时看到的要收走的首饰和此刻配出来的不一样就拒绝；
+   * 试炼房都有人时不收钱。收了门票就挂上凭证（TrialPass）送进房，房里的事归那张图的 Trials。
+   */
+  def enterTrial(w: World, p: Player, npc: ActorId, tier: GearTier, foe: Job, seen: Set[ItemUid]): Result =
+    for
+      _      <- npcFor(w, p, npc, _ == MerchantService.Trial)
+      ticket <- TrialRules.ticket(tier, p.bag.flatten, p.gold, w.catalog.item)
+      _      <- Either.cond(ticket.uids == seen, (), "包裹里的东西变了，请重新确认要收走的首饰")
+      until   = w.now + TrialRules.tierOf(tier).limitMs
+      room   <- w.desk.book(p.charName, until + TrialRules.HoldGraceMs, w.now).toRight("试炼房都有人在用，请稍后再来")
+    yield
+      ticket.uids.foreach(uid => Inventory.take(p, uid, None, () => w.newUid()))
+      p.gold = p.gold - ticket.fee
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"交了门票（${ticket.jewels.map(_.name.value).mkString("、")}，${ticket.fee.value} 金币），进入试炼房", Tone.System)
+      p.trial = Some(TrialPass(tier, foe, until))
+      w.roster.transfer(p, Place(room, TrialRules.Entry))
 
   /**
    * 升级手上的武器（#1286，规则见 WeaponRefine）：收钱和包裹里全部黑铁矿石、首饰，当场定结果。

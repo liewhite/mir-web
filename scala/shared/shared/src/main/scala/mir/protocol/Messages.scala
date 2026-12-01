@@ -204,6 +204,11 @@ enum GameCmd:
    * 服务端按此刻的持久重算、照实收）。
    */
   case Repair(npc: ActorId, uid: ItemUid, kind: RepairKind)
+  /**
+   * 盟重试炼使者：交门票进试炼房，单挑一个 tier 档、foe 职业的人机（#1515，规则 TrialRules）。jewels 是玩家确认时看到的要收走的首饰：
+   * 和服务端此刻算出的不一样（包裹变了）就拒绝，免得收走玩家没看到的东西。
+   */
+  case EnterTrial(npc: ActorId, tier: GearTier, foe: Job, jewels: Set[ItemUid])
 
   // ---- 交易（#1222，原版 CM_DEALTRY / DEALADDITEM / DEALDELITEM / DEALCHGGOLD / DEALEND / DEALCANCEL） ----
   /** 请求和相邻的玩家交易；对方 30 秒内也对我点「交易」就打开交易窗口 */

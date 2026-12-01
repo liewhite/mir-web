@@ -22,7 +22,8 @@ final case class Tables(
     refine: RefineTable,
     blessOil: BlessOilTable,
     gearTiers: GearTierTable,
-    bots: BotTable
+    bots: BotTable,
+    trials: TrialTable
 ):
   /** 这只怪所在档位的规则 */
   def tierOf(m: mir.core.MonsterName): TierRule = tiers(ranks(m))
@@ -30,7 +31,7 @@ final case class Tables(
 object Tables:
   /** 一份表必须正好是这些文件 */
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, MonsterRanks.File, TierTable.File, PetTable.File, ShieldTable.File,
-    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File)
+    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, TrialTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -48,15 +49,16 @@ object Tables:
     val oil     = table(BlessOilTable.File, BlessOilTable.decode)
     val gear    = table(GearTierTable.File, GearTierTable.decode)
     val bots    = table(BotTable.File, BotTable.decode)
-    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots).flatMap(_.left.getOrElse(Nil))
+    val trials  = table(TrialTable.File, TrialTable.decode)
+    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots, trials).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
-      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots
-      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b)
+      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; x <- trials
+      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b, x)
 
   /** 和游戏数据对一遍（表里写的技能名、怪名、装备名在 game.json 里有）；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
-    SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++
+    SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
       teleportBosses(t, catalog)
 
   /**

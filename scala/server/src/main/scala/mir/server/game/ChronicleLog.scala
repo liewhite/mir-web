@@ -32,6 +32,10 @@ object ChronicleLog:
       s"玩家死亡：$who $level 级 ${mapName(catalog, map)} ${cell(at)}，被${slayer(by)}杀死，${judged(verdict)}，死时 PK 值 $pk$drop"
     case Chronicle.PetStacked(master, pet, at) =>
       s"宝宝放不下：${master} 的宝宝「${pet.value}」在 ${mapName(catalog, map)} ${cell(at)} 周围 ${mir.world.Roster.PetSearchRadius} 格内没有空格，叠在主人脚下"
+    case Chronicle.TrialEnded(name, tier, foe, result, prizes) =>
+      val who  = account(name).fold(name)(a => s"$name（账号 $a）")
+      val got  = if prizes.isEmpty then "" else s"，得到：${prizes.map(_.value).mkString("、")}"
+      s"试炼：$who 挑战${tier.label}档${foe.label}人机（${map.value}），${result.label}$got"
 
   private def slayer(s: Slayer): String = s match
     case Slayer.Mob(m)       => s"怪物「${m.value}」"

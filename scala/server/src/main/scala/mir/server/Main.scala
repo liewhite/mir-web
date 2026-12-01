@@ -61,7 +61,8 @@ object Boot:
       clock    = () => Millis(java.lang.System.currentTimeMillis())
       social   = mir.social.Social()
       siege    = mir.siege.Siege()
-      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, siege)
+      rooms    = mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data))
+      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, siege, rooms)
       game     = GameServer(catalog, maps, store.chars, store.uids, Some(Backups(store.db, cfg.backupDir)), clock,
                    idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social,
                    freezer = store.frozen,

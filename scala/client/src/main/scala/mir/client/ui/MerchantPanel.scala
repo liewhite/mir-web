@@ -3,7 +3,7 @@ package mir.client.ui
 import mir.client.input.Pt
 import mir.core.*
 import mir.data.{ItemDef, MerchantDef, MerchantService}
-import mir.model.{ItemInstance, ItemPlace, RepairKind}
+import mir.model.{GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
 import mir.rules.{Charges, Durability, ItemKind, Pricing, Purchase, Repair, WeaponRefine}
 
@@ -60,6 +60,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       s"${d.name}：\\欢迎光临，买卖武器或者升级手上的武器（每次 ${WeaponRefine.Price} 金币）？\\升级时包裹里的黑铁矿石和首饰我会全部收走。\\<购买物品/@buy>   <出售物品/@sell>   <升级武器/@upgrade>${repairText(d)}\\<离开/@exit>"
     case MerchantService.Shop =>
       s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${repairText(d)}\\ \\<离开/@exit>"
+    case MerchantService.Trial =>
+      val tiers = GearTier.values.map(t => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
+      s"${d.name}：\\交一套首饰（项链、两个手镯、两个戒指）和金币，就能进试炼房，\\和同档的人机单挑。打赢必得祝福油（终极档是超级祝福油），\\还有机会得一件高一档的装备。房里不能用药。\\挑一档看门票和奖励：\\$tiers\\ \\<离开/@exit>"
 
   /**
    * 会修理的店在对话里加修理入口，并写清两种修理的差别（#1411）；不会修的为空。
@@ -126,6 +129,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     list.reset()
     modeOf(cmd) match
       case None if cmd == "@upgrade" => session.foreach(refine)
+      case None if cmd.startsWith(TrialLink) =>
+        cmd.stripPrefix(TrialLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(trial(_, t)))
       case None => close()
       case Some(md) =>
         mode = md
@@ -141,6 +146,13 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     val (lines, offer) = RefineInfo(catalog, m.view, m.stats.gold.value, m.job)
     val go = offer.map(o => MenuAction("确定升级", () => ui.send(GameCmd.RefineWeapon(s.npc, o.weapon.uid, o.materials))))
     ui.itemMenu.show(ItemMenu(lines, go.toList :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
+  }
+
+  /** 试炼使者（#1515）：选了一档，弹确认框列门票、会收走的首饰、奖励，下面三个键选对手职业；门票不够只有「取消」。 */
+  private def trial(s: Session, tier: GearTier): Unit = ui.me.foreach { m =>
+    val (lines, jewels) = TrialInfo(catalog, m.view, m.stats.gold, m.sex, tier)
+    val go = jewels.toList.flatMap(js => Job.values.toList.map(j => MenuAction(s"挑战${j.label}", () => ui.send(GameCmd.EnterTrial(s.npc, tier, j, js)))))
+    ui.itemMenu.show(ItemMenu(lines, go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }
 
   // ---------------- 物品列表（买、取） ----------------
@@ -286,4 +298,6 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       ui.askCount(it, s"卖出 ${it.name.value}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
 
 object MerchantPanel:
+  /** 试炼使者对话里选档的链接：@trial0（沃玛）…@trial4（终极），数字是 GearTier 的序号 */
+  private val TrialLink = "@trial"
   private val LinkRe = """<([^/>]+)/(@\w+)>""".r

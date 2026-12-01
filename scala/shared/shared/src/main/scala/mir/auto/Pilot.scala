@@ -189,10 +189,12 @@ object Pilot:
   /**
    * 血蓝低于设定的百分比自动喝药（#1482 分档）：血低于救急线先喝一口回的救急药（太阳水类），
    * 还低于红药线再喝普通红药；红药档只喝普通药。蓝不分档：普通蓝药优先，没有才用救急药。
-   * 普通药每 PotionGapMs 最多一次，救急药另计（RescueGapMs）。
+   * 普通药每 PotionGapMs 最多一次，救急药另计（RescueGapMs）。不能用药的图（试炼房，#1515）不喝。
    */
   private def potions(s: Sight, t: Turn): Turn =
-    s.view.stats.fold(t) { st =>
+    val noDrug = s.view.map.flatMap(s.catalog.map).exists(_.has(mir.data.MapFlag.NoDrug))
+    if noDrug then t
+    else s.view.stats.fold(t) { st =>
       val set  = s.view.settings
       val have = carried(s).collect { case (uid, _, k: ItemKind.Potion) => uid -> k }
       def low(cur: Int, max: Int, pct: Int): Boolean = pct > 0 && cur * 100 < max * pct

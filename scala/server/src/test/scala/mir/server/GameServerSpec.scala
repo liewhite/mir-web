@@ -41,7 +41,7 @@ object GameServerSpec extends ZIOSpecDefault:
       store.chars.create(acc.id, CharacterData.newbie(catalog, "阿狸", Job.Warrior, Sex.Male, store.uids)).fold(e => throw AssertionError(e), identity))
     val social = Social()
     val siege = mir.siege.Siege()
-    val maps  = Maps(catalog, assets, store.uids, () => now, social, siege)
+    val maps  = Maps(catalog, assets, store.uids, () => now, social, siege, mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data)))
     val game  = GameServer(catalog, maps, store.chars, store.uids, None, () => now,
       social = social, freezer = freezer, siege = siege)
     def advance(ms: Long): Unit = { now = now + ms; game.step() }
@@ -53,6 +53,33 @@ object GameServerSpec extends ZIOSpecDefault:
     def say(l: Link, cmd: ClientCmd): Unit = { game.post(LinkEvent.Received(l, cmd)); game.step() }
 
   def spec = suite("游戏主循环")(
+    test("试炼房（#1515）：在盟重试炼使者那里交门票，经服务端换图进空着的试炼房（真地图：落点、人机刷出点能站），房里放了对手人机") {
+      val f    = Fixture()
+      val rule = mir.rules.TrialRules
+      val npcAt = catalog.data.merchants.find(_.service == mir.data.MerchantService.Trial).get.at
+      val jewels = List("绿色项链", "骑士手镯", "骑士手镯", "力量戒指", "力量戒指").map(n => ItemInstance.fresh(f.store.uids.next(), catalog.item(ItemName(n)).get))
+      val data = CharacterData.newbie(catalog, "试炼者", Job.Taoist, Sex.Female, f.store.uids)
+      val sc = f.store.chars.create(f.acc.id, data.copy(
+        place = Place(rule.ExitMap, npcAt.step(Dir.Down)), gold = Gold(600_000),
+        bag = jewels.map(Some(_)).toVector ++ Vector.fill(data.bag.size - jewels.size)(None)
+      )).toOption.get
+      val a = f.connect(1)
+      f.say(a, SessionCmd.EnterGame(sc.id))
+      val town = f.maps.opened(rule.ExitMap).get
+      val npc  = town.occupant(npcAt).get.id
+      f.say(a, GameCmd.EnterTrial(npc, GearTier.Woma.next.get, Job.Warrior, jewels.map(_.uid).toSet))
+      f.advance(50)
+      val room  = rule.rooms(catalog.data).head
+      val arena = f.maps.opened(room)
+      f.advance(3_000)
+      val foes = a.got.collect { case ServerMsg.Appear(v) => v.look }.collect { case l: Look.Human if l.pilot == Pilot.Bot => l }
+      assertTrue(
+        a.got.collect { case ServerMsg.EnterMap(_, m, _, _, _) => m }.lastOption.contains(room),
+        arena.exists(w => w.terrain.walkable(rule.Entry) && w.terrain.walkable(rule.FoeAt)),
+        foes.size == 1,
+        !a.got.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
+      )
+    },
     test("页面报来的网络统计和断线经过写成一行日志（#1401；#1418「上线」带来源 IP），断线按关闭码、后台、卡住判断原因；deploy/jvm/netstats.py 按这些例句解析") {
       def rejoin(hidden: Long, stall: Long, atDrop: Boolean, code: Int): NetReport.Rejoined = NetReport.Rejoined(34_200L, hidden, stall, atDrop, 3_100L, code)
       val minute = NetLog.line("bob", Some("阿狸"), Device.Phone, NetReport.Minute(60_000L, Some(RttStats(12, 85L, 240L, 1_200L)), 1, 2, 1_400L, 0L))

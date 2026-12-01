@@ -165,9 +165,9 @@ object BotSquads:
 
   val SkillLevel = 3
 
-  /** 包裹里带的（不会掉）：药，道士再带护身符和红绿药粉（数量就是次数） */
-  def supplies(t: BotTier, job: Job): List[(ItemName, Int)] =
-    val potions = List(n("强效金创药") -> t.hpPotions, n("强效魔法药") -> t.mpPotions, n("万年雪霜") -> t.snow)
+  /** 包裹里带的（不会掉）：药（drugs 为假时不带：不能用药的试炼房，#1515），道士再带护身符和红绿药粉（数量就是次数） */
+  def supplies(t: BotTier, job: Job, drugs: Boolean = true): List[(ItemName, Int)] =
+    val potions = if !drugs then Nil else List(n("强效金创药") -> t.hpPotions, n("强效魔法药") -> t.mpPotions, n("万年雪霜") -> t.snow)
     val charms  = if job == Job.Taoist then List(n("护身符(大)") -> 600, n("灰色药粉(大量)") -> 500, n("黄色药粉(大量)") -> 500) else Nil
     potions ++ charms
 

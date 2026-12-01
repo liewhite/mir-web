@@ -21,6 +21,10 @@ object Span:
 /** 地图属性（数据表 MapInfo 的标记）。 */
 enum MapFlag:
   case Day, Dark, Fight, NoRecall, NoRandomMove, NoPositionMove, NeedHole, Mine
+  /** 不能用药（原版 NODRUG；本服用在试炼房，#1515） */
+  case NoDrug
+  /** 试炼房（本服加，#1515）：一间一张图，同时只给一个挑战者用，见 mir.rules.TrialRules */
+  case Trial
   /** 断线重连回到别处：括号里是回到的地图（数字是原版的城编号） */
   case NoReconnect(back: String)
 
@@ -36,6 +40,8 @@ object MapFlag:
     case "NOPOSITIONMOVE" => Right(NoPositionMove)
     case "NEEDHOLE"       => Right(NeedHole)
     case "MINE"           => Right(Mine)
+    case "NODRUG"         => Right(NoDrug)
+    case "TRIAL"          => Right(Trial)
     case Reconnect(back)  => Right(NoReconnect(back))
     case other            => Left(s"未知地图标记：$other")
 
@@ -103,9 +109,9 @@ final case class GuardDef(monster: MonsterName, map: MapId, x: Int, y: Int, dire
 object GuardDef:
   given JsonCodec[GuardDef] = DeriveJsonCodec.gen
 
-/** 商人做什么：卖东西、仓库、武器升级。 */
+/** 商人做什么：卖东西、仓库、武器升级、试炼房（#1515，本服加）。 */
 enum MerchantService:
-  case Shop, Storage, WeaponUpgrade
+  case Shop, Storage, WeaponUpgrade, Trial
 
 object MerchantService:
   given JsonCodec[MerchantService] = EnumCodec.byName(
@@ -114,6 +120,7 @@ object MerchantService:
       case Shop          => "shop"
       case Storage       => "storage"
       case WeaponUpgrade => "weapon-upgrade"
+      case Trial         => "trial"
     }
   )
 
@@ -144,7 +151,7 @@ final case class MerchantDef(
   def refinesWeapons: Boolean = service match
     case MerchantService.WeaponUpgrade => true
     case MerchantService.Shop          => itemModes.nonEmpty && itemModes.forall(MerchantDef.SmithModes.contains)
-    case MerchantService.Storage       => false
+    case MerchantService.Storage | MerchantService.Trial => false
 
 object MerchantDef:
   private val SmithModes = Set(5, 6, 43)
