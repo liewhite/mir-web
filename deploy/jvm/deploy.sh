@@ -209,7 +209,8 @@ T=$DATA/trial
 #  - 试启动的几个 JVM 都用最省的配置（小堆、Serial GC、只用 C1 编译），CPU/IO 优先级最低，各自限内存，超了只杀它自己；
 #  - 开始前看整机可用内存，不够就不试（也就不换版）；
 #  - 试的过程中盯着整机内存压力（/proc/pressure/memory），一冒头就立即杀掉试启动、不换版。
-# 类缓存（#1290）用这套配置生成，线上 G1 大堆照样能用（只记类，不记 GC 和堆大小）。
+# 类缓存（#1290）用这套配置生成，线上 G1 大堆照样能用（只记类，不记 GC 和堆大小；#1526 在 JDK 21 上实测 Serial 生成、G1 -Xshare:on 能加载）。
+# 线上服的 GC 由 mir176.service 写明 G1，别靠 JVM 自动选（内存不到 1792MB 会自动选 Serial，#1526）。
 LEAN="-Xms32m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:ReservedCodeCacheSize=48m -Xss512k -Dfile.encoding=UTF-8"
 LOW=(-p Nice=19 -p CPUWeight=1 -p IOWeight=1 -p User=mir176 -p EnvironmentFile=/run/mir176-trial.env)
 UNITS="mir176-trial mir176-trial-check mir176-trial-smoke"
