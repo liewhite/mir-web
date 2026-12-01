@@ -165,13 +165,15 @@ object Pilot:
       case None    => m
 
   /**
-   * 亲手或自动普通攻击前要不要先开烈火（战士设置「烈火冷却好了自动开」）：学会了、没开着、不在冷却。
+   * 亲手或自动普通攻击前要不要先开烈火（战士设置「烈火冷却好了自动开」）：学会了、没开着、不在冷却，且这一刀是贴身砍 foe。
+   * 隔一格出刺杀那刀不开（#1514）：那刀不出烈火，开了就攥在手里让冷却先走，下一刀烈火砍完冷却已好、紧接着又一刀烈火（攒双烈火）。
    * 开烈火不占动作，和这一刀一起发。
    */
-  def fireFirst(s: Sight): Option[Order] =
+  def fireFirst(s: Sight, foe: Cell): Option[Order] =
     val fire = Skill.FireSword
     Option.when(
-      s.view.settings.autoFireSword && !s.view.sword.fireReady && knows(s, fire) && !s.view.cooldowns.get(fire.id).exists(_ > s.now)
+      s.view.settings.autoFireSword && s.me.cell.chebyshev(foe) == 1 && !s.view.sword.fireReady && knows(s, fire) &&
+        !s.view.cooldowns.get(fire.id).exists(_ > s.now)
     )(Order.Cast(fire, None, s.me.cell, quiet = true))
 
   // ---------------- 喝药、血少随机 ----------------
@@ -240,7 +242,7 @@ object Pilot:
       case Some(a) =>
         // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走（#1264）
         val r = reach(s)
-        if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(fireFirst(s).toList :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
+        if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(fireFirst(s, a.cell).toList :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
         else if free(s, t.m) then walk(t, MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes))
         else t
 
