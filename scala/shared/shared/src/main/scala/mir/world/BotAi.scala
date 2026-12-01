@@ -7,6 +7,9 @@ import mir.terrain.{MeleeReach, Path, Reach}
 import mir.world.skills.Amulets
 
 /**
+ * 中心思想（用户 12-01 16:42 #1519）：打伤害、躲伤害，不因为自己的血量改变打法（残血不逃、不缩）。自己的血只用来决定喝不喝药
+ * （试炼房不带药）；改打法、加新动作都对照这条，躲闪不能连着来（见 think 里的 mayDodge）。
+ *
  * 人机怎么打（#1440）：每个人机隔 BotTactics.ThinkMs 想一次，用和真人一样的规则出手（Combat.attack / Combat.cast、PlayerOps.useItem、
  * Placement.move），所以伤害、冷却、耗蓝、护身符、施法动作都和玩家一样，不作弊。
  *
