@@ -368,14 +368,18 @@ object TrialSpec extends ZIOSpecDefault:
         BlessOil.surely(full).isEmpty
       )
     },
-    test("试炼房表：五档都要写，终极档的高一档掉率只能是 0") {
+    test("试炼房表：五档都要写，终极档的高一档掉率只能是 0，门票装备件数至少 1（现在各档 5 件）") {
       val text = Tables.builtin.files(TrialTable.File)
-      val bad  = text.replace("终极\t3000000\t超级祝福油\t0", "终极\t3000000\t超级祝福油\t5")
+      val bad  = text.replace("终极\t3000000\t5\t超级祝福油\t0", "终极\t3000000\t5\t超级祝福油\t5")
+      val none = text.replace("沃玛\t500000\t5\t", "沃玛\t500000\t0\t")
       val dec  = (t: String) => Sheet.parse(TrialTable.File, t).flatMap(TrialTable.decode)
       assertTrue(
         dec(text).isRight,
         dec(bad).left.exists(_.exists(_.contains("只能写 0"))),
-        Tuning.current.trials(GearTier.Zuma).upgradePerMille == 200
+        dec(none).left.exists(_.exists(_.contains("门票装备件数"))),
+        bad != text, none != text,
+        Tuning.current.trials(GearTier.Zuma).upgradePerMille == 200,
+        GearTier.values.forall(Tuning.current.trials(_).pieces == 5)
       )
     }
   )

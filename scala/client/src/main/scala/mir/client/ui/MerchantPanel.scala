@@ -5,7 +5,7 @@ import mir.core.*
 import mir.data.{ItemDef, MerchantDef, MerchantService}
 import mir.model.{GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, ItemKind, Pricing, Purchase, Repair, WeaponRefine}
+import mir.rules.{Charges, Durability, ItemKind, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
 enum MerchantMode:
@@ -62,7 +62,11 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${repairText(d)}\\ \\<离开/@exit>"
     case MerchantService.Trial =>
       val tiers = GearTier.values.map(t => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
-      s"${d.name}：\\交 5 件同档的装备（哪个部位都行）再加金币，就能进试炼房，\\和同档的人机单挑。打赢必得祝福油（终极档是超级祝福油），\\还有机会得一件高一档的装备。房里不能用药。\\挑一档看门票和奖励：\\$tiers\\ \\<离开/@exit>"
+      // 件数按 trial.tsv（#1522）：各档一样就写几件，不一样写「几件」，选了档的确认框里有准数
+      val pieces = GearTier.values.map(TrialRules.tierOf(_).pieces).distinct match
+        case Array(n) => s" $n 件"
+        case _        => "几件"
+      s"${d.name}：\\交${pieces}同档的装备（哪个部位都行）再加金币，就能进试炼房，\\和同档的人机单挑。打赢必得祝福油（终极档是超级祝福油），\\还有机会得一件高一档的装备。房里不能用药。\\挑一档看门票和奖励：\\$tiers\\ \\<离开/@exit>"
 
   /**
    * 会修理的店在对话里加修理入口，并写清两种修理的差别（#1411）；不会修的为空。
