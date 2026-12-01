@@ -259,6 +259,16 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val fired = r.sent.exists { case GameCmd.Cast(id, _, _, true) => id == SkillId(26); case _ => false }
         assertTrue(fired, m.hp < 100_000, p.settings.autoFireSword)
       },
+      test("烈火冷却好了自动开：隔一格出刺杀的刀前不开，免得攥着烈火让冷却先走、攒双烈火（#1514）") {
+        val r = Rig()
+        val p = r.join(Job.Warrior, List(12, 26))
+        p.longHitOn = true
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val m = r.sturdy(Cell(32, 30))
+        r.until(4000)(r.sent.exists { case GameCmd.Attack(_, _) => true; case _ => false })
+        val fired = r.sent.exists { case GameCmd.Cast(id, _, _, _) => id == SkillId(26); case _ => false }
+        assertTrue(p.cell == Cell(30, 30), m.cell == Cell(32, 30), m.hp < 100_000, !fired, !p.fireReady)
+      },
       test("自动技能排在亲手动作前面（#1489）：按住攻击打怪、一直走时，宝宝不满照样补召唤，补完接着打") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(17), charm = true)
