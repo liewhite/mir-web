@@ -370,8 +370,8 @@ object GameServerSpec extends ZIOSpecDefault:
         alive.map(_.map) == Some(field.map)
       )
     },
-    test("管理命令 tables（#1452）：选人时发数值表；目录里的表整份校验过才换上并发给全部连接，坏表回原因、线上照旧") {
-      import mir.tuning.{Builtin, Tuning}
+    test("管理命令 tables（#1452、#1529）：选人时发和内置不同的表；目录里的表整份校验过才换上，只把改了的表发给收过表的连接，坏表回原因、线上照旧") {
+      import mir.tuning.{Builtin, TablePatch, Tuning}
       val f = Fixture()
       def ask(dir: Path): AdminReply =
         var got: Option[AdminReply] = None
@@ -386,30 +386,39 @@ object GameServerSpec extends ZIOSpecDefault:
         files.foreach((n, t) => Files.writeString(d.resolve(n), t))
         d
       val a       = f.connect(1)
+      val idle    = f.connect(2) // 连上了还没选人：换表不发给它，选人时按「和内置不同的表」拿
       // 连上只发 LoggedIn，比过版本要选人（ListChars）时才发表：要刷新的旧页面收不到不认识的消息。
-      // 用的是内置那份只说一声 BuiltinTables，不发原文；一个连接只发一次（#1520）
-      def tables  = a.got.collect { case m @ (ServerMsg.Tables(_) | ServerMsg.BuiltinTables) => m }.toList
-      val atOpen  = tables
+      // 用的是内置那份就是空差量，不发原文；一个连接只发一次（#1520、#1529）
+      def tables(l: FakeLink) = l.got.collect { case ServerMsg.Tables(p) => p }.toList
+      val atOpen  = tables(a)
       f.say(a, SessionCmd.ListChars)
       f.say(a, SessionCmd.ListChars)
-      val onOpen  = tables
+      val onOpen  = tables(a)
       val before  = Tuning.current
       // 只改说明行：数值不变（别的测试同时在跑，不能真改倍率），但算一次换表
       val same    = ask(write(Builtin.files.updated("rates.tsv", Builtin.files("rates.tsv") + "# 测试加的一行说明\n")))
-      val pushed  = tables
+      val pushed  = tables(a)
       val swapped = Tuning.current
+      val again   = ask(write(swapped.files))
+      val quiet   = tables(a)
+      val kept    = Tuning.current
+      val idleBefore = tables(idle)
+      f.say(idle, SessionCmd.ListChars)
+      val idleOpen = tables(idle)
       val typo    = ask(write(Builtin.files.updated("spell-vs.tsv", Builtin.files("spell-vs.tsv") + "雷电数\t\t200\n")))
       val noDir   = ask(Paths.get("/nonexistent/mir-tables"))
       val after   = Tuning.current
       Tuning.install(before)
       f.store.db.close()
       assertTrue(
-        atOpen.isEmpty, onOpen == List(ServerMsg.BuiltinTables), before.files == Builtin.files,
+        atOpen.isEmpty, onOpen == List(TablePatch.OverBuiltin(Map.empty)), before.files == Builtin.files,
         same match { case AdminReply.Done(t) => t.contains("改了 rates.tsv") && t.contains("1 个连接"); case _ => false },
-        pushed.size == 2 && pushed.last == ServerMsg.Tables(swapped.files) && swapped.rates == before.rates,
+        pushed.size == 2 && pushed.last == TablePatch.OverCurrent(Map("rates.tsv" -> swapped.files("rates.tsv"))) && swapped.rates == before.rates,
+        again match { case AdminReply.Done(t) => t.contains("没有变化") && !t.contains("连接"); case _ => false }, quiet.size == 2,
+        idleBefore.isEmpty, idleOpen == List(TablePatch.OverBuiltin(Map("rates.tsv" -> swapped.files("rates.tsv")))),
         typo match { case AdminReply.Failed(t) => t.contains("游戏数据里没有技能「雷电数」") && t.contains("线上照旧"); case _ => false },
         noDir match { case AdminReply.Failed(t) => t.contains("没有目录"); case _ => false },
-        after eq swapped
+        after eq kept
       )
     },
     test("管理命令 bosses（#1277）：没开过的图写「没人进过」；开过的图写活着的坐标血量或死了几点刷（北京时间）") {

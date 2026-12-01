@@ -277,25 +277,24 @@ final class GameServer(
       mir.tuning.Tables.load(files, catalog) match
         case Left(errs) => AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")
         case Right(t) =>
-          val before  = Tuning.current.files
-          val changed = (t.files.keySet ++ before.keySet).filter(f => t.files.get(f) != before.get(f)).toList.sorted
+          val patch   = mir.tuning.TablePatch.onReload(Tuning.current, t)
+          val changed = patch.files.keys.toList.sorted
           // 在游戏线程两步之间换：这一步之后算的伤害、掉落、刷新都用新表
           Tuning.install(t)
           maps.loaded.foreach(w => guard(s"换表后重算属性 ${w.mapId}")(w.retune()))
-          conns.values.foreach(_.link.send(tablesMsg(t)))
+          // 只发这次改了的表（#1529），只发给收过表的连接：没收过的选人、进游戏时按「和内置不同的表」拿，已经是新的
+          val told = conns.values.filter(_.tablesSent).toList
+          if changed.nonEmpty then told.foreach(_.link.send(ServerMsg.Tables(patch)))
           val what = if changed.isEmpty then "和线上的一样，没有变化" else s"改了 ${changed.mkString("、")}"
+          val sent = if changed.isEmpty then "" else s"；已发给 ${told.size} 个连接"
           System.err.println(s"数值表：换上 $dir（$what）")
-          AdminReply.Done(s"已换上数值表：$what；已发给 ${conns.size} 个连接")
+          AdminReply.Done(s"已换上数值表：$what$sent")
 
-  /** 数值表消息：和编进程序的一样只说「用内置的」，不一样才发整份原文（#1520：爆率表几百 KB，重连多时会挤满出网） */
-  private def tablesMsg(t: mir.tuning.Tables): ServerMsg =
-    if t.files == mir.tuning.Tables.builtin.files then ServerMsg.BuiltinTables else ServerMsg.Tables(t.files)
-
-  /** 选人、进游戏前给这个连接发一次数值表 */
+  /** 选人、进游戏前给这个连接发一次数值表：只发和内置不同的那几张（#1529；都一样就是空的，页面用内置的） */
   private def sendTables(c: Conn): Unit =
     if !c.tablesSent then
       c.tablesSent = true
-      c.link.send(tablesMsg(Tuning.current))
+      c.link.send(ServerMsg.Tables(mir.tuning.TablePatch.onEnter(Tuning.current)))
 
   /** 全服公告：发给全部连接（含还在选人的）。 */
   private def broadcast(text: String): Unit = conns.values.foreach(_.link.send(ServerMsg.Announce(text)))
