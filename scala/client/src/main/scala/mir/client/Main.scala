@@ -53,18 +53,29 @@ object Main:
         audio   <- Audio.load(assets)
       yield start(catalog, Release.of(text), assets, audio, local, form, loggedIn)
     // 自动重试过程中的失败不上报，只报最终失败（#1422）
-    boot.failed.foreach { e =>
+    def failed(e: Throwable): Unit =
       ErrorReport.caught("启动", e)
       if Retry.transient(e) then Lobby.bootFailed("网络不通，自动重试也没连上。检查网络后点「重新加载」", offerReload = true)
       else Lobby.bootFailed(s"出错了：${e.getMessage}", offerReload = false)
+    boot.failed.foreach {
+      // 数据解不开多半是页面旧了（部署前打开、部署后才登录，#1517）：服务端是另一版就刷新成新版，同一版本标签页只刷一次
+      case e: BadGameData if !local =>
+        Assets.serverBuild().foreach { server =>
+          val reloadedFor = Option(dom.window.sessionStorage.getItem(ReloadedForKey))
+          Freshness.afterBadData(Build.commit, server, reloadedFor).fold(failed(e))(reload(_, None))
+        }
+      case e => failed(e)
     }
 
-  /** 素材版本、游戏数据（原文和解好的）；数据有误不是网络问题，重试也没用 */
+  /** 游戏数据（game.json）解不开：不是网络问题，重试也没用 */
+  final case class BadGameData(reason: String) extends Exception(s"游戏数据有误：$reason")
+
+  /** 素材版本、游戏数据（原文和解好的） */
   private def loadData(): Future[(Assets, String, Catalog)] =
     for
       assets  <- Assets.load()
       text    <- assets.text("data/game.json")
-      catalog <- Catalog.decode(text).fold(e => Future.failed(Exception(s"游戏数据有误：$e")), Future.successful)
+      catalog <- Catalog.decode(text).fold(e => Future.failed(BadGameData(e.toString)), Future.successful)
     yield (assets, text, catalog)
 
   /**

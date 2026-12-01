@@ -115,6 +115,22 @@ object Assets:
       .recover(_ => Versions.Uniform("0"))
     versions.zip(AssetCache.open()).map(Assets(_, _))
 
+  /**
+   * 服务端当前构建的提交（version.json 的 build，#1517）；问不到、没有（本机开发页的静态 version.json）为 None，不会失败。
+   * 只在启动读数据出错时问，正常启动不多发请求。
+   */
+  def serverBuild(): Future[Option[String]] =
+    dom.fetch("assets/version.json", new dom.RequestInit { cache = dom.RequestCache.`no-store` })
+      .toFuture
+      .flatMap(r => if r.ok then r.json().toFuture.map(j => buildOf(j.asInstanceOf[js.Dynamic])) else Future.successful(None))
+      .recover(_ => None)
+
+  /** 从解好的 version.json 取 build；不是非空字符串就是没有 */
+  def buildOf(j: js.Dynamic): Option[String] =
+    (j.build: Any) match
+      case s: String if s.nonEmpty => Some(s)
+      case _                       => None
+
   def sleep(ms: Int): Future[Unit] =
     val p = Promise[Unit]()
     dom.window.setTimeout(() => p.success(()), ms)

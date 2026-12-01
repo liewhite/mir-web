@@ -24,7 +24,18 @@ final case class AssetVersion(dirs: Map[String, String]):
   /** 素材相对路径（按段）所在目录的版本；没有这个目录（素材里没有的文件）为 None。 */
   def of(rel: Seq[String]): Option[String] = dirs.get(rel.dropRight(1).mkString("/"))
 
+  /**
+   * `assets/version.json` 的正文：各目录版本，加上服务端本构建的提交 build。build 给还没连 WebSocket 的页面用（#1517）：
+   * 部署前打开、部署后才登录的旧页面读到新版游戏数据解不开时，凭它判断是页面旧了、自动刷新。
+   */
+  def json(build: String): String =
+    import zio.json.*
+    AssetVersion.Body(build, dirs).toJson
+
 object AssetVersion:
+  private final case class Body(build: String, dirs: Map[String, String])
+  private given zio.json.JsonEncoder[Body] = zio.json.DeriveJsonEncoder.gen
+
   /** 对 dir 下全部文件按所在目录算版本。线上约 6 万个文件、约 300 个目录，只读目录不读内容，零点几秒。 */
   def of(dir: Path): AssetVersion =
     val files = Vector.newBuilder[(String, String)]
