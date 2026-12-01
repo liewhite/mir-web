@@ -95,7 +95,9 @@ object GameDataSpec extends ZIOSpecDefault:
     },
     test("传送菜单不到 boss 层和迷宫，祖玛、牛魔到五层，赤月到抉择之地；祖玛阁的门照原版（#1315）") {
       val d         = catalog.data
-      val bossMaps  = spawns.filter(s => mir.rules.Rates.bosses(s.monster)).map(_.map).toSet
+      // 原精英（#1536 改成 boss）刷的图照旧在菜单里，不算 boss 层；这里按原来的 boss 看
+      val elites    = "白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 沃玛战将 虹魔猪卫 虹魔猪卫0 尸王 楔蛾 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将".split(" ").map(MonsterName(_)).toSet
+      val bossMaps  = spawns.filter(s => mir.rules.Rates.bosses(s.monster) && !elites(s.monster)).map(_.map).toSet
       val wild      = mir.tuning.Tables.builtin.teleports.rows.filter(_.group != "城市")
       val listed    = wild.map(_.map.value).toSet
       // 未知暗殿、幻境一层没有路进去，只能传，留着；幻境二到五层的 boss 是本服随机加的，用户定传到五层

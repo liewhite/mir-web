@@ -23,7 +23,7 @@ object BossReport:
   private[game] def cell(c: Cell): String = s"(${c.x},${c.y})"
 
   /**
-   * 全部 boss 刷怪点（含数值表 monster-ranks.tsv「boss报告」盯的虎卫、鹰卫，#1404、#1535）的现状，一个刷怪点一行，按怪名排。spots：开过的图里各 boss 刷怪点（没开过的图为空，即没人进过）。
+   * 全部 boss 刷怪点（含数值表 monsters.tsv「boss报告」盯的虎卫、鹰卫，#1404、#1535）的现状，一个刷怪点一行，按怪名排。spots：开过的图里各 boss 刷怪点（没开过的图为空，即没人进过）。
    */
   def status(catalog: Catalog, spots: MapId => Option[Vector[BossSpot]], now: Millis): String =
     val spawns   = mir.tuning.Tuning.current.spawns.rows

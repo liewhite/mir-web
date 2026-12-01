@@ -75,7 +75,7 @@ object Bestiary:
   )
 
   /**
-   * 服务端实际用的身板：数据表原值，走路间隔按 Rates.walkMs（boss 加快，#1333），原地不动的怪 walkMs 为空；
+   * 服务端实际用的身板：数据表原值，走路间隔照查怪时套上的怪物表（boss 加快 #1333 写在 monsters.tsv），原地不动的怪 walkMs 为空；
    * 经验已乘 Rates.exp。宝宝的道术加成不算（图鉴只看野怪）。
    */
   final case class Body(
@@ -153,7 +153,7 @@ object Bestiary:
       mac = d.mac,
       hit = d.hit,
       agility = d.speed,
-      walkMs = Option.when(walks)(Rates.walkMs(d.name, d.walkSpeed)),
+      walkMs = Option.when(walks)(d.walkSpeed),
       attackMs = d.attackSpeed,
       exp = Rates.killExp(d.exp, 1.0)
     )

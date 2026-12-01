@@ -32,12 +32,12 @@ object BestiarySpec extends ZIOSpecDefault:
         sections.flatMap(_.entries).forall(!_.monster.isGuard)
       )
     },
-    test("沃玛寺庙不含沃玛森林，圣域单列不混进幻境，封魔谷只列千年树妖") {
+    test("沃玛寺庙不含沃玛森林，圣域单列不混进幻境，封魔谷只列 boss（千年树妖，#1536 起原精英骷髅精灵也是 boss）") {
       val woma = find("沃玛寺庙", "沃玛教主")
       assertTrue(
         sections.find(_.label == "沃玛寺庙").get.entries.flatMap(_.haunts).forall(_.map.id != MapId("1")),
         sections.find(_.label == "幻境").get.entries.flatMap(_.haunts).forall(_.map.id != MapId("SY01")),
-        sections.find(_.label == "封魔谷").get.entries.map(_.monster.name.value) == List("千年树妖"),
+        sections.find(_.label == "封魔谷").get.entries.map(_.monster.name.value) == List("千年树妖", "骷髅精灵"),
         woma.rank == MonsterRank.Boss,
         sections.find(_.label == "沃玛寺庙").get.entries.head.rank == MonsterRank.Boss // boss 排前面
       )
@@ -56,8 +56,8 @@ object BestiarySpec extends ZIOSpecDefault:
       val moon = find("赤月", "赤月恶魔")
       val d    = catalog.monster(MonsterName("沃玛教主")).get
       assertTrue(
-        find("沃玛寺庙", "沃玛教主").stats.walkMs.contains(Rates.walkMs(d.name, d.walkSpeed)),
-        find("沃玛寺庙", "沃玛教主").stats.walkMs.exists(_ <= mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get),
+        find("沃玛寺庙", "沃玛教主").stats.walkMs.contains(d.walkSpeed), // boss 走得快（#1333）写在怪物表里
+        d.walkSpeed == 333,
         moon.stats.walkMs.isEmpty,
         zuma.stats.exp == Exp(zuma.monster.exp.toLong * Rates.exp),
         zuma.stats.hp == zuma.monster.hp

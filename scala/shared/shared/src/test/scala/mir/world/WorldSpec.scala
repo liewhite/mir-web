@@ -215,7 +215,7 @@ object WorldSpec extends ZIOSpecDefault:
           case _                                                       => false
         s.run(30_000)
         val crazy = (k.extras, k.attackInterval, k.walkInterval) match
-          case (Vector(ExtraState.CowKing(_, Rage.Crazy, _, _)), 500, w) => w == math.min(400, mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get)
+          case (Vector(ExtraState.CowKing(_, Rage.Crazy, _, _)), 500, w) => w == math.min(400, catalog.monster(MonsterName("沃玛教主")).get.walkSpeed)
           case _                                                       => false
         assertTrue(ready, crazy)
       },
@@ -239,12 +239,13 @@ object WorldSpec extends ZIOSpecDefault:
         val plain = gaps("沃玛战士")
         val table = catalog.monster(MonsterName("沃玛战士")).get.walkSpeed
         assertTrue(
-          catalog.monster(MonsterName("沃玛教主")).get.walkSpeed > mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get,
+          catalog.monstersByName(MonsterName("沃玛教主")).walkSpeed == 800, // 游戏数据 800，怪物表写 333（#1536）
+          catalog.monster(MonsterName("沃玛教主")).get.walkSpeed == 333,
           boss.size >= 4,
-          boss.forall(g => g >= mir.tuning.Tuning.current.tiers(MonsterRank.Boss).walkMsMax.get && g <= 350),
+          boss.forall(g => g >= 333 && g <= 350),
           plain.nonEmpty,
           plain.forall(_ >= table),
-          Rates.walkMs(MonsterName("赤月恶魔"), 0) == 0
+          catalog.monster(MonsterName("赤月恶魔")).get.walkSpeed == 0
         )
       },
       test("守卫平时不和玩家互打、不打鸡鹿羊，隔几格也一刀砍死野怪（#1205）") {

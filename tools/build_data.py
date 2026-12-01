@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from build_assets import OUT, bump_version, game_maps
-from catalog import load_catalog
+from catalog import MONSTER_STATS, load_catalog, read_table
 from monsters import ACT, action_table, monster_lib, monster_offset
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,17 +40,13 @@ REGION_NAMES = {
 }
 
 
-def ranked_monsters(rank: str) -> set[str]:
-    """数值表 monster-ranks.tsv 里某档位的怪名（# 开头是说明，第一行非说明的是列名）。"""
-    lines = [l.rstrip("\r\n") for l in (ROOT / "tables" / "monster-ranks.tsv").read_text(encoding="utf-8").splitlines()]
-    rows = [l.split("\t") for l in lines if l.strip() and not l.startswith("#")]
-    head = [c.strip() for c in rows[0]]
-    name, tier = head.index("怪名"), head.index("档位")
-    return {r[name].strip() for r in rows[1:] if len(r) > tier and r[tier].strip() == rank}
+def boss_monsters() -> set[str]:
+    """数值表 monsters.tsv 里 boss 列写「是」的怪名（#1536 起 boss 名单并进怪物表）。"""
+    return {r["怪名"] for r in read_table(MONSTER_STATS) if r.get("boss", "") == "是"}
 
 
 # boss 名单（import_v180_drops.py 用：boss 不按小怪的爆率套）
-BOSSES = ranked_monsters("boss")
+BOSSES = boss_monsters()
 # 迷宫门照原版改的地方（Mir176 数据表与 1.76 服务端 MapInfo 不同处；核对见 #1315）：(图, x, y) -> (去的图, x, y)
 ROUTE_FIXES = {
     # 祖玛阁第一格的这扇门数据表直通祖玛六层大厅（等于跳过迷宫），原版通往迷宫另一格

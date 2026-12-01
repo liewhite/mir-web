@@ -140,19 +140,19 @@ object SpellSpec extends ZIOSpecDefault:
           mon("白野猪").level >= 50 && mon("白野猪").undead != 0 && b("白野猪").isEmpty,
           mon("血僵尸0").level > 60 && b("血僵尸0").isEmpty,
           mon("骷髅").undead != 0 && b("骷髅").isEmpty,
-          // 名单在数值表 monster-ranks.tsv「不能诱惑」列（#1535），连带数字后缀的变体
+          // 名单在数值表 monsters.tsv「不能诱惑」列（#1535），连带数字后缀的变体
           b("稻草人1").contains("稻草人1不能诱惑"),
           b("触龙神").contains("触龙神不能诱惑"),
           b("圣域稻草人").isDefined
         )
       },
-      test("诱惑之光不收的名单换表即生效（#1535）：去掉触龙神那格就能收、给鹰卫写上就不收") {
-        import mir.tuning.{MonsterRanks, Tables, Tuning}
+      test("诱惑之光不收的名单换表即生效（#1535）：去掉触龙神那行就能收、给鹰卫写上就不收") {
+        import mir.tuning.{MonsterTable, Tables, Tuning}
         def mon(name: String) = catalog.monster(MonsterName(name)).get
         def b(name: String)   = SpellRules.tameBlocker(TameTarget.of(mon(name), mon(name).hp))
         val files = Tables.builtin.files
-        val text  = files(MonsterRanks.File).replace("触龙神\t精英\t是\t", "触龙神\t精英\t\t").replace("鹰卫\t普通\t\t是", "鹰卫\t普通\t是\t是")
-        val t     = Tables.decode(files.updated(MonsterRanks.File, text)).toOption.get
+        val text  = files(MonsterTable.File).split("\n", -1).filterNot(_.startsWith("触龙神\t")).mkString("\n").replace("鹰卫\t\t\t是", "鹰卫\t\t是\t是")
+        val t     = Tables.decode(files.updated(MonsterTable.File, text)).toOption.get
         // assertTrue 是事后才求值的，换表期间的结果先取出来
         val (dragon, hawk) = Tuning.withTables(t)((b("触龙神"), b("鹰卫")))
         assertTrue(dragon.isEmpty, hawk.contains("鹰卫不能诱惑"), b("触龙神").isDefined, b("鹰卫").isEmpty)
