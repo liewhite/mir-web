@@ -139,6 +139,18 @@ object BotSpec extends ZIOSpecDefault:
       run(w, 1000)
       assertTrue(w.bots.squadOf(b).flatMap(_.focus).contains(p.id))
     },
+    test("给人机下红毒（不掉血）也算挨打：人机去打下毒的人（#1513）") {
+      val w = world()
+      clearMonsters(w)
+      val p = join(w, "道长", Cell(70, 70), Job.Taoist)
+      val b = bots(w).find(_.charName.startsWith("沃玛战士")).get
+      isolate(w, b)
+      // 下毒的人在 HelpRange 内、AggroRange 外：只有记了仇才会去打他
+      w.grid.teleportActor(b, Cell(70 + mir.rules.BotTactics.AggroRange + 3, 70))
+      w.conditions.poison(b, PoisonKind.Red, 60_000, 25, p.id)
+      run(w, 1000)
+      assertTrue(w.bots.squadOf(b).flatMap(_.focus).contains(p.id))
+    },
     test("一组人机会放技能配合：法师开魔法盾、道士召神兽加防，战士贴上来砍") {
       val w = world()
       clearMonsters(w)

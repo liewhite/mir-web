@@ -321,6 +321,29 @@ object SpellSpec extends ZIOSpecDefault:
         assertTrue(m.statuses.has(StatusKind.RedPoison), p.bag(slots(0)).map(_.count).contains(10), p.bag(slots(1)).map(_.count).contains(9))
       }
     ),
+    suite("下毒拉仇恨（原版 RM_POISON，#1513）")(
+      test("怪正打别人时被施毒术下毒：立刻改打下毒的人") {
+        val s = sim()
+        val p = caster(s, Job.Taoist, List(6))
+        val slot = p.bag.indices.find(p.bag(_).isEmpty).get
+        p.bag(slot) = Some(charges(81L, "黄色药粉(少量)", 10))
+        val other = put(s, "半兽人", Cell(35, 31))
+        val m     = sturdy(s, Cell(34, 30))
+        m.target = Some(other.id)
+        s.cast(p, 6, Some(m), m.cell)
+        assertTrue(m.statuses.has(StatusKind.RedPoison), m.target.contains(p.id), m.lastHitBy.contains(p.id))
+      },
+      test("给玩家下毒：下毒那刻就记下是谁，页面收到 Assailed（红毒不掉血也一样）") {
+        val s = sim()
+        val p = caster(s, Job.Taoist, Nil)
+        val q = s.w.player(s.w.join(CharacterData.newbie(catalog, "乙", Job.Warrior, Sex.Male, UidSource.counter(6000))
+          .copy(place = Place(s.w.mapId, Cell(32, 30))))).get
+        s.w.flush(): Unit
+        s.w.conditions.poison(q, PoisonKind.Red, 60_000, 25, p.id)
+        val got = s.w.flush().messages.getOrElse(q.id, Vector.empty)
+        assertTrue(got.contains(ServerMsg.Assailed(p.id)), q.lastHitBy.contains(p.id))
+      }
+    ),
     suite("神兽照原版变身喷火（#1255）")(
       test("小神兽不打架；附近有怪就原地变成神兽1：同一只、主人和等级不变、身板按神兽1 底数重算、血按比例；变了身也算神兽的名额") {
         val s = sim()

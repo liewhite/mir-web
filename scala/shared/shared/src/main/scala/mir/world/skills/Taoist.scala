@@ -45,9 +45,6 @@ object Taoist:
           p.lastPoison = Some(kind)
           val dose = SpellRules.poisonDose(d, lv, sc, kind)
           w.conditions.poison(t, kind, dose.secs * 1000L, dose.power, p.id)
-          t match
-            case m: Monster => provoke(m)
-            case _          => ()
           c.fx("magic", 610, 10, 60, Anchor.OnActor(t.id))
         }
       })

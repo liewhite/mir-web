@@ -90,6 +90,23 @@ final class Vitals(w: World):
             case _                                           => ()
 
   /**
+   * 被动手但不当场掉血（下毒，原版 RM_POISON）：和挨打一样记仇（#1513）。
+   * 怪不管手上有没有目标都改打 by（SetTargetCreat，敌人才换；守卫照 provokeGuard 记仇）；玩家记下谁打的
+   * （人机据此还手，页面收到 Assailed 后自动还手），给人下毒算先动手（SetPKFlag）。
+   */
+  private[world] def assailed(target: Actor, by: Actor): Unit =
+    if !target.dead && target.id != by.id then
+      target.lastHitBy = Some(by.id)
+      provokeGuard(target, by.id)
+      w.justice.assaulted(target, by)
+      target match
+        case m: Monster if !m.isGuard && w.isEnemy(m, by) => m.target = Some(by.id)
+        case p: Player =>
+          if p.isBot then w.justice.ownerOf(by).foreach(w.bots.struck(p, _))
+          w.out.tell(p, ServerMsg.Assailed(by.id))
+        case _ => ()
+
+  /**
    * 记下打架（随身仓库的限制，PocketStorage，#1487）：挨打的玩家、打中别的玩家的那个玩家（宝宝打的算主人）。
    * 毒自己掉的血（struck = false）不算。
    */

@@ -167,6 +167,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       case ServerMsg.Damage(t, n, by)       =>
         fx = fx.float(Floater(t, s"-$n", if view.me.contains(t) then FloatTone.HurtMe else FloatTone.HurtOther, local))
         if view.me.contains(t) then by.foreach(b => pilot = pilot.struck(b))
+      case ServerMsg.Assailed(by)           => pilot = pilot.struck(by)
       case ServerMsg.Miss(t)                => fx = fx.float(Floater(t, "MISS", FloatTone.Miss, local))
       case ServerMsg.Heal(t, n)             => if n > 0 then fx = fx.float(Floater(t, s"+$n", FloatTone.Heal, local))
       case ServerMsg.Chat(from, text, kind) =>
