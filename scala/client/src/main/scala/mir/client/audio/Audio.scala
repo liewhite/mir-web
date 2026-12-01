@@ -11,7 +11,6 @@ import scala.scalajs.js
 
 /**
  * 音效与背景音乐：Web Audio 播放 assets/sound/<编号>.m4a（tools/build_sounds.py 生成），按离自己的距离降低音量。
- * 照 TS 版 audio/audio.ts。
  *
  * 浏览器（尤其 iOS Safari）的限制和对策（#1180）：
  *  - 要在用户手势里 resume 才出声：AudioContext 一开始就建好（挂起状态也能解码、排队播放），

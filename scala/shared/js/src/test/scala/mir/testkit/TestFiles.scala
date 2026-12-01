@@ -20,4 +20,4 @@ object TestFiles:
     NodeFs.readFileSync(p, "utf8")
 
   def gameJson: String = read("MIR_GAME_JSON")
-  def tsGolden: String = read("MIR_TS_GOLDEN")
+  def rulesGolden: String = read("MIR_RULES_GOLDEN")

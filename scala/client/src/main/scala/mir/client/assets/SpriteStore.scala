@@ -20,7 +20,7 @@ enum Frame:
     case _        => None
 
 /**
- * 图集按需加载：assets/img/<lib>/<block>.json + <block>_<page>.png（tools/atlas.py 生成），照 TS 版 assets/sprites.ts。
+ * 图集按需加载：assets/img/<lib>/<block>.json + <block>_<page>.png（tools/atlas.py 生成）。
  * json 是 {pages, frames}，frames 每项是 [page, sx, sy, w, h, ox, oy] 或 0（空帧）。
  */
 final class SpriteStore(assets: Assets, onFailure: (String, Throwable) => Unit = SpriteStore.warn):

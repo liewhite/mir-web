@@ -12,7 +12,7 @@ import zio.test.*
 
 /**
  * 世界的模拟测试：用真实 game.json，在全可走的空地上放玩家和怪，推进时间看结果。
- * 怪物行为 7 项 + 传送菜单照 TS 版 game/test/monster_ai.test.ts；多人、视野、非法指令是新加的。
+ * 怪物行为 7 项（移植自早期单机版的测试）+ 传送菜单；多人、视野、非法指令。
  */
 object WorldSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
@@ -73,7 +73,7 @@ object WorldSpec extends ZIOSpecDefault:
   private def sim(map: MapDef = testMap, seed: Long = 1): Sim = Sim(world(map, seed))
 
   def spec = suite("世界")(
-    suite("怪物行为（照 TS 版 7 项）")(
+    suite("怪物行为（7 项）")(
       test("食人花埋在地下，人走近才钻出来，打不到埋着的") {
         val s = sim()
         val p = join(s.w, "甲", Cell(30, 30))

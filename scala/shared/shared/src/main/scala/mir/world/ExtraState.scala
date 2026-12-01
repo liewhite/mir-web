@@ -29,7 +29,7 @@ object ExtraState:
     // 1/3 的僵尸能复活 1~3 次（ZilKinZombi.Create）
     case Extra.Revive     => ExtraState.Revive(left = if rng.random(3) == 0 then rng.random(3) + 1 else 0, at = None, times = 0)
     case Extra.SummonZuma => ExtraState.SummonZuma(level = 5, lastCheck = Millis.zero)
-    // 档位初值 0（CowKingMonster 构造 CrazyCount = 0）。TS 版和祖玛教主共用字段、初值误为 5，血刚好在第 5 档时第一次检查不狂暴
+    // 档位初值 0（CowKingMonster 构造 CrazyCount = 0）。早期单机版和祖玛教主共用字段、初值误为 5，血刚好在第 5 档时第一次检查不狂暴
     case Extra.CowKing    => ExtraState.CowKing(level = 0, rage = Rage.Calm, rageAt = Millis.zero, lastCheck = Millis.zero)
     // 没仗打的计时从出现那一刻算（TElfWarriorMonster.AppearNow dwDigDownTick := GetTickCount）
     case Extra.Shapeshift(into, when) => ExtraState.Shapeshift(into, when, engagedAt = now)

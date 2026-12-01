@@ -29,9 +29,9 @@ val V = new {
 // 测试读真实的游戏数据（tools/build_data.py 产出，不进 git；worktree 里 public/assets 软链到主仓库）
 lazy val gameJson = settingKey[File]("public/assets/data/game.json 的绝对路径")
 ThisBuild / gameJson := (ThisBuild / baseDirectory).value.getParentFile / "public" / "assets" / "data" / "game.json"
-// TS 版规则算出的对照值（testdata/gen-golden.sh 生成，进 git）
-lazy val tsGolden = settingKey[File]("testdata/ts-golden.json 的绝对路径")
-ThisBuild / tsGolden := (ThisBuild / baseDirectory).value / "testdata" / "ts-golden.json"
+// 规则对照值（移植时从早期单机版算出后冻结，进 git；见 RulesGoldenSpec）
+lazy val rulesGolden = settingKey[File]("testdata/rules-golden.json 的绝对路径")
+ThisBuild / rulesGolden := (ThisBuild / baseDirectory).value / "testdata" / "rules-golden.json"
 
 // mir.core.Build.commit：构建时的 git 提交。客户端报错上报时带上（#1228）；服务端登录时发给客户端，页面和服务端不是同一版就自动刷新（#1242）。
 // 放在 shared 里，服务端和客户端从同一次构建拿到同一个值。内容没变不重写，免得每次都重编
@@ -107,13 +107,13 @@ lazy val shared = crossProject(JVMPlatform, JSPlatform)
   .settings(wireFresh)
   .jvmSettings(
     Test / fork := true,
-    Test / javaOptions ++= Seq("-Dfile.encoding=UTF-8", s"-Dmir.gameJson=${gameJson.value}", s"-Dmir.tsGolden=${tsGolden.value}", s"-Dmir.scalaRoot=${(ThisBuild / baseDirectory).value}")
+    Test / javaOptions ++= Seq("-Dfile.encoding=UTF-8", s"-Dmir.gameJson=${gameJson.value}", s"-Dmir.rulesGolden=${rulesGolden.value}", s"-Dmir.scalaRoot=${(ThisBuild / baseDirectory).value}")
   )
   .jsSettings(
     // 测试在 Node 里跑，用 CommonJS 才能 import node:fs 读 game.json
     Test / scalaJSLinkerConfig ~= (_.withModuleKind(ModuleKind.CommonJSModule)),
     Test / jsEnv := new NodeJSEnv(
-      NodeJSEnv.Config().withEnv(Map("MIR_GAME_JSON" -> gameJson.value.toString, "MIR_TS_GOLDEN" -> tsGolden.value.toString))
+      NodeJSEnv.Config().withEnv(Map("MIR_GAME_JSON" -> gameJson.value.toString, "MIR_RULES_GOLDEN" -> rulesGolden.value.toString))
     )
   )
 
@@ -127,7 +127,7 @@ lazy val server = project
       "dev.zio"          %% "zio"           % V.zio,
       "dev.zio"          %% "zio-http"      % V.zioHttp,
       "org.xerial"        % "sqlite-jdbc"   % V.sqlite,
-      "org.bouncycastle"  % "bcprov-jdk18on" % V.bc // scrypt（与旧 Node 服务端同参数）
+      "org.bouncycastle"  % "bcprov-jdk18on" % V.bc // scrypt（与早期单机版服务端同参数，旧账号的密码哈希照样能验）
     ),
     // zio-http 3.11.6 默认拉 zio-schema 1.8.7；统一到 1.9.1（与本机其他项目一致，免得重复下载）
     dependencyOverrides ++= Seq("zio-schema", "zio-schema-json", "zio-schema-derivation").map("dev.zio" %% _ % "1.9.1"),

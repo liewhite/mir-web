@@ -9,7 +9,6 @@ import mir.rules.{Charges, Durability, ItemKind, ItemSounds, Pace, PocketStorage
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
  * 一切都按服务端的状态判定：没有的物品、不够的金币、够不着的 NPC 都拒绝，回 Refused 说明原因。
- * 物品逻辑照 TS 版 world.ts（useItem/equip/unequip/pickUp）和 ui/classic/classic.ts（挪位置、买卖、存取）移植。
  */
 object PlayerOps:
   import World.Slack

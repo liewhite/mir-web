@@ -7,7 +7,7 @@ import java.security.{MessageDigest, SecureRandom}
 import java.util.HexFormat
 
 /**
- * 密码哈希：scrypt（N=16384, r=8, p=1, 32 字节，与旧 Node 服务端 `scryptSync` 默认参数一致），
+ * 密码哈希：scrypt（N=16384, r=8, p=1, 32 字节，与早期单机版 Node 服务端 `scryptSync` 默认参数一致），
  * 存成 `scrypt$<盐 hex>$<哈希 hex>`。
  */
 object Passwords:

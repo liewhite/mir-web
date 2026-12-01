@@ -23,7 +23,7 @@ object Sex:
   val byCode: JsonCodec[Sex] = EnumCodec.byCode(values, _.code)
   given JsonCodec[Sex]       = EnumCodec.byName(values, _.toString)
 
-/** 装备位。key 与 TS 版存档的字段名一致（迁移旧存档用）。 */
+/** 装备位。key 与早期单机版存档的字段名一致（server tools.Migration 迁移旧存档用）。 */
 enum EquipSlot(val key: String, val label: String):
   case Weapon    extends EquipSlot("weapon", "武器")
   case Dress     extends EquipSlot("dress", "衣服")

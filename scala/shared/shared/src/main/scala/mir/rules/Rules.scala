@@ -7,7 +7,7 @@ import zio.json.*
 /**
  * 数值规则：全部照 1.76 服务端（ref/Mir176 OpenMir2）的公式，出处写在每个函数上。
  * 只做计算，不改任何状态；随机数从 Rng 取（服务端给真随机，测试给固定序列）。
- * 照 TS 版 game/src/world/rules.ts 移植，取整方式与 JS 的 Math.round / Math.floor 一致。
+ * 取整方式沿用早期单机版（JS 的 Math.round / Math.floor），改了会让属性差 1 点。
  */
 
 /** 随机数来源：Random(n) 取 0..n-1，n ≤ 0 时为 0（原版 Delphi 的 Random）。 */
@@ -135,7 +135,7 @@ object Rules:
   def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills): Stats =
     computeStats(job, level, equips, passive, Rates.jobBonus(job))
 
-  /** 同上，按给定的职业加成算（和 TS 版对照时用 TS 的倍率） */
+  /** 同上，按给定的职业加成算（RulesGoldenSpec 和冻结的对照值比时用当时的倍率） */
   def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills, bonus: mir.tuning.JobBonus): Stats =
     val base = levelAbility(job, level)
     val start = Stats(
@@ -242,7 +242,7 @@ object Rules:
  * 自然回复：每隔 intervalMs 回一次血和蓝。中绿毒期间不回，毒消失后从头计时（原版绿毒每掉一次血就把回血计时清零，
  * ObjBase.pas 2729–2736，#1214）。
  * - 玩家：每 IntervalMs 回 max(1, 上限/75) + 装备的体力/魔法恢复（原版 1.76 是每 6 秒回 上限/75+1、
- *   蓝每 16 秒回 上限/18+1，这里沿用 TS 版加快后的规则）。
+ *   蓝每 16 秒回 上限/18+1，这里沿用早期单机版加快后的规则）。
  * - 怪物和战斗中的宝宝：照原版每 MonsterIntervalMs 回 上限/75+1（ObjBase.pas 2276–2320），没有蓝。
  * - 本服改动（#1376）：野怪挨打后 StruckSlowMs 毫秒内，到点的那一跳只回 StruckHpPct%（向下取整），
  *   之后恢复正常；绿毒自己掉的血不算挨打。宝宝不受影响。

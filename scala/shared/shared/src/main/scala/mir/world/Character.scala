@@ -76,7 +76,7 @@ object CharacterData:
     }
   )
 
-  /** 新人出生点：比奇省（与 TS 版 main.ts START 一致） */
+  /** 新人出生点：比奇省（tools/build_data.py 的城中心也取这里） */
   val start: Place = Place(MapId("0"), Cell(333, 272))
 
   /**

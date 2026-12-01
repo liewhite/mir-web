@@ -10,7 +10,6 @@ import mir.model.*
  * 1.76 的物品表把很多属性藏在 AC/MAC 的高低字节里（不同 StdMode 含义不同），原版界面只显示
  * 「防御 0-2」这种字面值，玩家看不出项链其实加的是准确/敏捷。这里按服务端 ApplyItemParameters
  * （ref/Mir176 PlayObject.cs:4414）把每种 StdMode 翻成明确的效果，属性计算和物品说明都从这一处取。
- * 照 TS 版 game/src/world/items.ts 移植。
  */
 
 /** 卷轴的作用（StdMode 3 的 Shape）。 */
@@ -112,7 +111,7 @@ object ItemKind:
     case Potion(_, _, _) | Scroll(_) => true
     case _                           => false
 
-  /** 肉（StdMode 40）：ItemKind 里归「其他」（与 TS 版对照一致），自动捡物时和矿石、材料算一类。 */
+  /** 肉（StdMode 40）：ItemKind 里归「其他」（与冻结的规则对照值一致），自动捡物时和矿石、材料算一类。 */
   private val MeatMode = 40
 
   /** 自动捡物的分类（#1178）。 */

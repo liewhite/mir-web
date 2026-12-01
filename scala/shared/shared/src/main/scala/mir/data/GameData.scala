@@ -7,7 +7,7 @@ import zio.json.ast.Json
 
 /**
  * 游戏数据（public/assets/data/game.json，tools/build_data.py 从 1.76 数据表编译）解码成的不可变定义。
- * 字段名、含义与 TS 版 game/src/data/defs.ts 一致；JVM 和 JS 共用这一份解码。
+ * 字段名照 game.json（tools/build_data.py 写出）；JVM 和 JS 共用这一份解码。
  */
 
 /** 一个闭区间数值，数据表里写成 [下限, 上限]（攻击、防御等）。 */
@@ -213,7 +213,7 @@ final case class MonsterDef(
 ):
   /**
    * 守卫（见到怪就打，平时不打玩家；玩家亲手选中能打它，打了它会还手，见 Look.attackable）：按 Race 认（OpenMir2 Race.cs：11 Supreguard、12 Petsupreguard、
-   * 20 ArcherPolice、112 ArcherGuard）。TS 版按名字带「卫士」认，把沃玛卫士、祖玛卫士也当成了守卫。
+   * 20 ArcherPolice、112 ArcherGuard）。早期单机版按名字带「卫士」认，把沃玛卫士、祖玛卫士也当成了守卫。
    */
   def isGuard: Boolean = guard.isDefined
 

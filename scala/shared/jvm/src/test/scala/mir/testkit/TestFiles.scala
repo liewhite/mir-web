@@ -10,4 +10,4 @@ object TestFiles:
     Files.readString(Path.of(p), StandardCharsets.UTF_8)
 
   def gameJson: String = read("mir.gameJson")
-  def tsGolden: String = read("mir.tsGolden")
+  def rulesGolden: String = read("mir.rulesGolden")
