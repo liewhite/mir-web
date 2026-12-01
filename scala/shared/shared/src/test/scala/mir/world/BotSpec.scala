@@ -3,6 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
+import mir.protocol.ServerMsg
 import mir.rules.{BotSquads, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
@@ -63,6 +64,25 @@ object BotSpec extends ZIOSpecDefault:
     (0L until ms by 50L).foldLeft(p.hp) { (low, _) =>
       run(w, 50)
       low min p.hp
+    }
+
+  /** pinned 的结果：人机放了几次抗拒火环（玩家看到的施法特效，同一刻的算一次）、把玩家推动几次、退开几次、玩家最低的血 */
+  private final case class Pinned(repels: Int, pushes: Int, retreats: Int, low: Int)
+
+  /**
+   * 人机 b 一直贴在玩家 p 右边一格（p 在 (50,50)、b 在 (51,50)）：谁挪开了就放回原处，相当于两人被堵在一起，推进 ms 毫秒。
+   */
+  private def pinned(w: World, p: Player, b: Player, ms: Long): Pinned =
+    val (home, spot) = (Cell(50, 50), Cell(51, 50))
+    (0L until ms by 50L).foldLeft(Pinned(0, 0, 0, p.hp)) { (r, _) =>
+      w.tick(w.now + 50)
+      val got  = w.flush().messages.getOrElse(p.id, Vector.empty)
+      val cast = got.exists { case ServerMsg.Effect(e) => e.lib == "magic" && e.start == 900; case _ => false }
+      val pushed  = p.cell != home
+      val stepped = b.cell != spot
+      if pushed then w.grid.teleportActor(p, home)
+      if stepped then w.grid.teleportActor(b, spot)
+      Pinned(r.repels + (if cast then 1 else 0), r.pushes + (if pushed then 1 else 0), r.retreats + (if stepped then 1 else 0), r.low min p.hp)
     }
 
   /** 把除了 keep 以外的人机挪到地图另一角，测试只和 keep 打交道 */
@@ -253,6 +273,36 @@ object BotSpec extends ZIOSpecDefault:
         w.grid.teleportActor(b, Cell(51, 50))
         val low = lowest(w, p, 6000)
         assertTrue(p.cell == Cell(50, 50), b.cell.chebyshev(p.cell) >= 2, low < 100_000)
+      },
+      test("比法师人机低级的玩家背靠墙、或身后有人挡着：推不动就不放抗拒火环，退开、回手放招（#1527）") {
+        // 墙：玩家左边一整列（x = 49）不能走；挡人：玩家身后站着另一个玩家
+        def wallWorld: World =
+          val flags = Array.tabulate[Byte](other.width * other.height)(i => if i % other.width == 49 then 1 else 0)
+          World(catalog, other, Terrain.fromFlags(other.width, other.height, flags), Rng.seeded(7), UidSource.counter(1_000_000), Millis(0))
+        def blockedWorld: World =
+          val w = world(other)
+          join(w, "挡路", Cell(49, 50)): Unit
+          w
+        val results = List("背靠墙" -> wallWorld, "身后有人" -> blockedWorld).map { (why, w) =>
+          val p = join(w, "勇士", Cell(50, 50))
+          w.characters.filterNot(_.isBot).foreach(q => q.settings = q.settings.copy(autoHunt = false, autoFightBack = false))
+          p.level = 20
+          w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(51, 50))
+          val b = bots(w).head
+          val r = pinned(w, p, b, 8000)
+          why -> (r.repels, r.retreats > 0, r.low < 100_000, r.pushes)
+        }.toMap
+        assertTrue(results == Map("背靠墙" -> (0, true, true, 0), "身后有人" -> (0, true, true, 0)))
+      },
+      test("比法师人机低级、推得开的玩家贴身：照样放抗拒火环把人推开") {
+        val w = world(other)
+        val p = join(w, "勇士", Cell(50, 50))
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.level = 20
+        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(51, 50))
+        val b = bots(w).head
+        val r = pinned(w, p, b, 8000)
+        assertTrue(r.pushes >= 2, r.repels >= r.pushes)
       },
       test("被战士一直追着贴身砍：法师、道士人机不会只顾着退，照样还手（玩家抓不到「只退不打」的死循环）") {
         val hits = List(Job.Wizard, Job.Taoist).map { job =>
