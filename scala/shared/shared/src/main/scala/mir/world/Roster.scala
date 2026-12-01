@@ -37,7 +37,9 @@ final class Roster(w: World):
     p.attackMode = data.attackMode
     carried.statuses.foreach(t => p.statuses.put(t.status, t.until))
     p.statuses.until(StatusKind.Paralyzed).foreach(p.busyUntil = _)
-    p.potions = carried.potions
+    // 不能用药的图（试炼房，#1515）：没回完的药也不接着回
+    p.potions = if w.mapDef.has(mir.data.MapFlag.NoDrug) then Nil else carried.potions
+    p.trial = carried.trial
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode
     p.brawlAt = carried.brawlAt
@@ -56,6 +58,7 @@ final class Roster(w: World):
     if parked.nonEmpty then parkedNote(p, parked.size)
     pets.foreach(bring(p, _))
     w.vitals.refreshSummons(p) // 下线、换图期间道术变了的按现在算（#1406）
+    if !p.isBot then w.trials.arrive(p)
     p
 
   /** 把一只宝宝（存档里的样子）放到主人身边 */
@@ -107,6 +110,7 @@ final class Roster(w: World):
 
   /** 玩家下线：取出存档（带着活着的宝宝，#1383），人和宝宝从图上消失。 */
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
+    w.trials.left(p)
     val data = snapshot(p)
     w.remove(p)
     p.pets.flatMap(w.actor).foreach(w.remove)
@@ -156,6 +160,7 @@ final class Roster(w: World):
       w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
       w.out.sound(p.cell, Sounds.spaceIn)
     else
+      w.trials.left(p)
       w.out.sound(p.cell, Sounds.spaceOut)
       w.out.depart(Departure(p.id, snapshot(p).copy(place = to), carried(p)))
       w.remove(p)
@@ -171,7 +176,7 @@ final class Roster(w: World):
       case Timed(q: Status.Poisoned, until) => Timed(q.copy(by = None), until)
       case t                                 => t
     }
-    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode, p.brawlAt)
+    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial)
 
 object Roster:
   /** 刷回宝宝时离主人最远找多少格的空格（25×25 格）；再找不到就叠在主人脚下（#1402）。 */

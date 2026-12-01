@@ -204,6 +204,12 @@ enum GearTier(val label: String):
 
   def atLeast(floor: GearTier): Boolean = ordinal >= floor.ordinal
 
+  /** 高一档（终极没有） */
+  def next: Option[GearTier] = GearTier.values.lift(ordinal + 1)
+
+object GearTier:
+  given JsonCodec[GearTier] = EnumCodec.byName(values, _.toString)
+
 /**
  * 自动捡装备滑条的一挡（#1301）：最左「全部」，往右沃玛、祖玛、赤月、雷霆、终极（该档及以上），最右「不捡」（#1485：
  * 改成按职业分行后，想照旧不捡别的职业装备的选它）。名字进存档（CharSettings.pickupTiers），改名要兼顾旧存档。

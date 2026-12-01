@@ -64,6 +64,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     GameCmd.Withdraw(StorageAccess.AtNpc(ActorId(6)), ItemUid(44L)),
     GameCmd.RefineWeapon(ActorId(6), ItemUid(45L), Set(ItemUid(46L), ItemUid(47L))),
     GameCmd.Repair(ActorId(6), ItemUid(45L), RepairKind.Special),
+    GameCmd.EnterTrial(ActorId(6), GearTier.Zuma, Job.Wizard, Set(ItemUid(46L), ItemUid(47L))),
     GameCmd.SetSkillKey(SkillId(2), Some(3)),
     GameCmd.SetSkillKey(SkillId(2), None),
     GameCmd.UpdateSettings(CharSettings(autoHpPercent = 55, autoPickup = false)),

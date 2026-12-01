@@ -52,6 +52,16 @@ object BlessOil:
     case Some(b: ItemBonus.Weapon) => b
     case _                         => ItemBonus.Weapon()
 
+  /**
+   * 超级祝福油（#1515，用户 12-01 定）：每瓶必加 1 点、不会被诅咒，上限同祝福油（maxLuck）。
+   * 武器有诅咒时先去掉 1 点诅咒（和祝福油一样，幸运减诅咒同样 +1）；已到上限为 None（用不了、不消耗）。
+   */
+  def surely(weapon: ItemInstance): Option[ItemInstance] =
+    val b = blessing(weapon)
+    def put(nb: ItemBonus.Weapon): ItemInstance = weapon.copy(bonus = Option.when(nb != ItemBonus.Weapon())(nb))
+    if b.curse > 0 then Some(put(b.copy(curse = b.curse - 1)))
+    else Option.when(b.luck < maxLuck)(put(b.copy(luck = b.luck + 1)))
+
   /** 对手上的武器 weapon（物品表定义 d）用一瓶祝福油。 */
   def apply(weapon: ItemInstance, d: ItemDef)(using rng: Rng): Outcome =
     val b = blessing(weapon)

@@ -1,0 +1,206 @@
+{
+ "_说明": "试炼房（#1515，用户 12-01 定，原版没有）：盟重「试炼使者」（356,343）交门票（所选档的整套首饰 + 金币，数在 tables/trial.tsv）进一间试炼房，单挑同档人机。试炼房 SL01～SL20 共 20 间，同一时刻一间只给一个挑战者用（mir.world.TrialRooms），地图借竞技场 0137 的素材（没有门、不进传送菜单），标记 NODRUG（房里不能用药）、TRIAL（本服加：试炼房，进房、限时、胜负见 mir.world.Trials）。超级祝福油是终极档的奖励（StdMode 3 Shape 20，ScrollEffect.SuperBless：每瓶必加 1 点武器幸运、不会被诅咒），图标同祝福油。",
+ "maps": [
+  {
+   "id": "SL01",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL02",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL03",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL04",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL05",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL06",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL07",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL08",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL09",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL10",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL11",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL12",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL13",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL14",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL15",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL16",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL17",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL18",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL19",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  },
+  {
+   "id": "SL20",
+   "asset": "0137",
+   "title": "试炼房",
+   "flags": "NODRUG TRIAL",
+   "width": 30,
+   "height": 33
+  }
+ ],
+ "merchants": [
+  {
+   "map": "3",
+   "x": 356,
+   "y": 343,
+   "name": "试炼使者",
+   "appearance": 20,
+   "castle": 0,
+   "service": "trial",
+   "item_modes": [],
+   "goods": []
+  }
+ ],
+ "items": [
+  {
+   "Id": 2200,
+   "Name": "超级祝福油",
+   "StdMode": 3,
+   "Shape": 20,
+   "Weight": 1,
+   "AniCount": 0,
+   "Source": 0,
+   "Reserved": 0,
+   "ImgIndex": 26,
+   "DuraMax": 1,
+   "Ac": 0,
+   "AcMax": 0,
+   "Mac": 0,
+   "MacMax": 0,
+   "Dc": 0,
+   "DcMax": 0,
+   "Mc": 0,
+   "McMax": 0,
+   "Sc": 0,
+   "ScMax": 0,
+   "Need": 0,
+   "NeedLevel": 0,
+   "Price": 10000,
+   "Stock": 5
+  }
+ ]
+}

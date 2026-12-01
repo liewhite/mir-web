@@ -1,0 +1,151 @@
+package mir.world
+
+import mir.core.*
+import mir.model.{GearTier, Job}
+import mir.protocol.Tone
+import mir.rules.{Rates, Rng, TrialRules, Ward}
+
+import scala.collection.mutable
+
+/**
+ * 进试炼房的凭证（#1515）：挑战哪一档、对手什么职业、到什么时刻为止。盟重试炼使者收了门票后挂在挑战者身上，
+ * 随 Carried 带进试炼房（停服快照也带着：重启后重连回到房里接着打，限时照算）；离开试炼房就没了。
+ */
+final case class TrialPass(tier: GearTier, foe: Job, until: Millis)
+
+/** 一场试炼怎么收场（日志用） */
+enum TrialResult(val label: String):
+  case Won      extends TrialResult("胜")
+  case Lost     extends TrialResult("败（死在房里）")
+  case TimedOut extends TrialResult("超时")
+  case Quit     extends TrialResult("中途离开（回城卷、下线）")
+
+/**
+ * 试炼房的门房（#1515）：试炼房一间一张图、同时只给一个挑战者，挑哪间空着要看全部试炼房，跨图，归服务端（TrialRooms 一份全服共用）；
+ * 世界只问「给我一间空的」「这间我在用」「我走了」。时刻都是服务端统一的时钟。
+ */
+trait TrialDesk:
+  /** 挑一间空着的试炼房给 name 占到 until；都满了为 None */
+  def book(name: String, until: Millis, now: Millis): Option[MapId]
+  /** name 带着凭证进了 room：记成他在用（重启后带凭证回来时补记）；别人正占着为 false */
+  def hold(room: MapId, name: String, until: Millis, now: Millis): Boolean
+  /** name 离开了 room：空出来（不是他占着的不动） */
+  def release(room: MapId, name: String): Unit
+
+object TrialDesk:
+  /** 没有试炼房（测试、没给试炼房的场合） */
+  val Closed: TrialDesk = new TrialDesk:
+    def book(name: String, until: Millis, now: Millis): Option[MapId]              = None
+    def hold(room: MapId, name: String, until: Millis, now: Millis): Boolean     = false
+    def release(room: MapId, name: String): Unit                                  = ()
+
+/** 全服的试炼房登记（服务端、本机模式各一份，只在游戏线程里用）：每间记谁占着、占到几时；过了时刻的算空（防止漏记离开永远占着）。 */
+final class TrialRooms(rooms: Vector[MapId]) extends TrialDesk:
+  private val held = mutable.Map.empty[MapId, (String, Millis)]
+
+  private def free(r: MapId, now: Millis): Boolean = held.get(r).forall(_._2 <= now)
+
+  def book(name: String, until: Millis, now: Millis): Option[MapId] =
+    rooms.find(free(_, now)).map { r =>
+      held(r) = (name, until)
+      r
+    }
+
+  def hold(room: MapId, name: String, until: Millis, now: Millis): Boolean =
+    val mine = free(room, now) || held.get(room).exists(_._1 == name)
+    if mine then held(room) = (name, until)
+    mine
+
+  def release(room: MapId, name: String): Unit =
+    if held.get(room).exists(_._1 == name) then held.remove(room): Unit
+
+  /** 现在有几间在用（测试看） */
+  def busy(now: Millis): Int = rooms.count(!free(_, now))
+
+/**
+ * 一张试炼房里的这一场（#1515，规则 TrialRules）：挑战者带凭证进来就放对手人机，限时到了、打赢后 LeaveMs 送回盟重，
+ * 挑战者离开（回城卷、死了回城复活、下线）就收场：清掉人机、空出房间。没带凭证进来的（下线后重上、凭证已过期）直接送回盟重。
+ * 不是试炼房的图什么也不做。
+ */
+final class Trials(w: World):
+  private given Rng = w.rngOf
+
+  private final class Bout(val challenger: Player, val pass: TrialPass):
+    var wonAt: Option[Millis] = None
+    var warned                = false
+    /** 挑战者死过（回城复活时已经活了，收场时据此记「败」） */
+    var fell                  = false
+
+  private var bout: Option[Bout] = None
+
+  private def isRoom: Boolean = w.mapDef.has(mir.data.MapFlag.Trial)
+
+  private def sendOut(p: Player): Unit = w.roster.transfer(p, Place(TrialRules.ExitMap, TrialRules.ExitAt))
+
+  /** 真人进了本图（Roster.place 最后调）：试炼房里开打或送走；别的图上把凭证扔掉。 */
+  private[world] def arrive(p: Player): Unit =
+    val pass = p.trial
+    if !isRoom then p.trial = None
+    else
+      pass.filter(t => w.now < t.until && w.desk.hold(w.mapId, p.charName, t.until + TrialRules.HoldGraceMs, w.now)) match
+        case Some(t) => begin(p, t)
+        case None =>
+          p.trial = None
+          w.out.notice(p, "这一场试炼已经结束，送你回盟重。", Tone.System)
+          sendOut(p)
+
+  private def begin(p: Player, t: TrialPass): Unit =
+    w.bots.dismissTrial()
+    w.bots.challenge(t.tier, t.foe, TrialRules.FoeAt)
+    bout = Some(Bout(p, t))
+    val left = ((t.until - w.now) + 59_999) / 60_000 max 1 // 向上取整：刚进房时说「10 分钟」
+    w.out.notice(p, s"试炼开始：对手是${t.tier.label}档${t.foe.label}人机，打倒它就赢。限时约 $left 分钟，房里不能用药；用回城卷可以随时认输离开。", Tone.System)
+
+  /** 每次 tick：快到时提醒，到时送走（死着的先回城复活），打赢的过 LeaveMs 送走。 */
+  private[world] def run(): Unit = bout.foreach { b =>
+    val p = b.challenger
+    if !w.present(p) then close(b) // 离开时 left 已收场；这里只防漏
+    else
+      if p.dead then b.fell = true
+      b.wonAt match
+        case Some(at) => if w.now >= at + TrialRules.LeaveMs then sendOut(p)
+        case None =>
+          if w.now >= b.pass.until then
+            w.out.notice(p, "试炼时间到了，没分出胜负，送你回盟重（门票不退）。", Tone.Bad)
+            if p.dead then w.vitals.revivePlayer(p) else sendOut(p)
+          else if !b.warned && b.pass.until - w.now <= TrialRules.WarnMs then
+            b.warned = true
+            w.out.notice(p, s"试炼还剩 ${TrialRules.WarnMs / 1000} 秒。", Tone.Bad)
+  }
+
+  /** 对手人机倒下了（Bots.slain 调）：挑战者活着就算赢，发奖励。 */
+  private[world] def foeDown(): Unit = bout.filter(b => b.wonAt.isEmpty && !b.challenger.dead && w.present(b.challenger)).foreach { b =>
+    val p = b.challenger
+    b.wonAt = Some(w.now)
+    val names = TrialRules.prizes(b.pass.tier, b.pass.foe, p.sex, w.catalog.item)
+    names.flatMap(w.newItem).foreach { it =>
+      if PlayerOps.receive(w, p, Loot.Item(it)).isLeft then
+        w.dropAt(p.cell, Loot.Item(it), Some(Ward(p.charName, w.now + Rates.lootWardMs)))
+    }
+    w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回盟重（包裹满了掉在脚下，记得捡）。", Tone.Good)
+    w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))
+  }
+
+  /** 真人离开本图（换图、下线；Roster 调）：他是挑战者就收场。 */
+  private[world] def left(p: Player): Unit =
+    if isRoom then p.trial = None
+    bout.filter(_.challenger eq p).foreach { b =>
+      val result =
+        if b.wonAt.isDefined then None
+        else if p.dead || b.fell then Some(TrialResult.Lost)
+        else if w.now >= b.pass.until then Some(TrialResult.TimedOut)
+        else Some(TrialResult.Quit)
+      close(b)
+      result.foreach(r => w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, r, Nil)))
+    }
+
+  /** 收场：清掉对手人机（连宝宝）、空出房间 */
+  private def close(b: Bout): Unit =
+    w.bots.dismissTrial()
+    w.desk.release(w.mapId, b.challenger.charName)
+    bout = None

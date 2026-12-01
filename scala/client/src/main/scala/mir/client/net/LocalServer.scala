@@ -69,7 +69,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val mined  = if miner then minerOf(strong) else strong
       val geared = if gear180 then gear180Of(mined) else mined
       val worn   = if wornOut then wornOutOf(geared) else geared
-      val data   = startAt.fold(worn)(p => worn.copy(place = p))
+      val tried  = if trial then trialOf(worn) else worn
+      val data   = startAt.fold(tried)(p => tried.copy(place = p))
       chars :+= CharSummary(id, name, job, sex, data.level) -> data
       deliver(ServerMsg.CharList(chars.map(_._1).toList))
     case SessionCmd.DeleteChar(id) =>
@@ -175,6 +176,24 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       bag = free.zip(one("裁决之杖", 20_000).toList).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2)))
     )
 
+  /**
+   * 地址带 &trial（#1515，本机看试炼房用）：新建的角色 45 级、生在盟重试炼使者身边，包裹里放一套祖玛首饰和两瓶祝福油、一瓶超级祝福油，
+   * 60 万金币（配 &gear180 能打得过）。
+   */
+  private def trial: Boolean = dom.window.location.search.contains("trial")
+
+  private def trialOf(d: CharacterData): CharacterData =
+    def one(n: String) = catalog.item(ItemName(n)).map(it => mir.model.ItemInstance.fresh(uids.next(), it))
+    val kit  = List("绿色项链", "骑士手镯", "骑士手镯", "力量戒指", "力量戒指", "祝福油", "超级祝福油").flatMap(one)
+    val free = d.bag.indices.filter(d.bag(_).isEmpty)
+    val npc  = catalog.data.merchants.find(_.service == mir.data.MerchantService.Trial)
+    d.copy(
+      level = math.max(d.level, 45),
+      gold = Gold(600_000),
+      bag = free.zip(kit).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
+      place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
+    )
+
   private def enter(data: CharacterData, carried: Carried): Unit =
     world(data.place.map).recoverWith(_ => world(CharacterData.start.map)).foreach { w =>
       val place = if w.mapId == data.place.map then data.place else CharacterData.start
@@ -185,6 +204,9 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       if timer.isEmpty then timer = Some(dom.window.setInterval(() => tick(), TickMs))
     }
 
+  /** 本机的试炼房登记（#1515，同服务端：各图共用一份） */
+  private lazy val trialRooms = mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data))
+
   private def world(id: MapId): Future[World] =
     worlds.getOrElseUpdate(
       id,
@@ -194,7 +216,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
           assets.bytes(s"map/${defn.asset}.bin").flatMap { buf =>
             Terrain.parseBin(new Int8Array(buf).toArray) match
               case Left(e)  => Future.failed(Exception(e))
-              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock))
+              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock, desk = trialRooms))
           }
     )
 

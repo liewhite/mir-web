@@ -15,8 +15,8 @@ import scala.collection.mutable
 final class Bots(w: World):
   private given Rng = w.rngOf
 
-  /** 一个人机位：现在占着它的人机（死了的尸体也算，直到清掉），空着时什么时候重刷（不重刷的为空） */
-  private final class Seat(val slot: BotSquads.Slot, val squad: Squad):
+  /** 一个人机位：现在占着它的人机（死了的尸体也算，直到清掉），空着时什么时候重刷（不重刷的为空）；spoils：死了给什么 */
+  private final class Seat(val slot: BotSquads.Slot, val squad: Squad, val spoils: Spoils = Spoils.Worn):
     var bot: Option[Player]          = None
     var respawnAt: Option[Millis]    = None
     var corpseGoneAt: Option[Millis] = None
@@ -98,6 +98,25 @@ final class Bots(w: World):
     byBot(p.id) = s
     minds(p.id) = BotMind(w.now)
 
+  /**
+   * 试炼房（#1515）放对手：一个 tier 档、job 职业的人机，刷在 at 附近、在那一带转、见人就打；死了不重刷，
+   * 不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
+   */
+  private[world] def challenge(tier: GearTier, job: Job, at: Cell): Unit =
+    val q = Squad(0, None, BotOrder.Roam)
+    q.home = Some(at)
+    squads += q
+    val s = Seat(BotSquads.Slot(tier, 0, job), q, Spoils.Trial)
+    seats += s
+    spawn(s, at)
+
+  /** 试炼收场：对手人机连宝宝清掉 */
+  private[world] def dismissTrial(): Unit =
+    val gone = seats.filter(_.spoils == Spoils.Trial)
+    gone.foreach(s => s.bot.foreach(clear))
+    seats --= gone
+    squads.filterInPlace(q => seats.exists(_.squad eq q))
+
   /** 攻沙巴克打完：这场的人机（带旗的）连宝宝清掉 */
   private[world] def dismiss(): Unit =
     val gone = seats.filter(_.squad.side.isDefined)
@@ -170,13 +189,16 @@ final class Bots(w: World):
       val tier  = seat.slot.rules
       val owner = minds.get(p.id).flatMap(heldClaim).map(_._2)
       w.grid.vacate(p)
-      owner.foreach { o =>
-        w.vitals.killExp(o, tier.exp)
-        val ward = Some(Ward(o.charName, w.now + Rates.lootWardMs))
-        p.worn.toList.sortBy(_._1.ordinal).foreach { (_, it) =>
-          if BotSquads.drops(tier) then w.dropAt(p.cell, Loot.Item(it), ward)
-        }
-      }
+      seat.spoils match
+        case Spoils.Worn =>
+          owner.foreach { o =>
+            w.vitals.killExp(o, tier.exp)
+            val ward = Some(Ward(o.charName, w.now + Rates.lootWardMs))
+            p.worn.toList.sortBy(_._1.ordinal).foreach { (_, it) =>
+              if BotSquads.drops(tier) then w.dropAt(p.cell, Loot.Item(it), ward)
+            }
+          }
+        case Spoils.Trial => w.trials.foeDown()
       minds.get(p.id).foreach(_.claim = None)
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       seat.respawnAt = seat.respawnAt.map(_ => w.now + BotSquads.RespawnMs)
@@ -204,7 +226,8 @@ final class Bots(w: World):
     val p    = Player(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now, Pilot.Bot)
     p.level = slot.rules.level
     BotSquads.outfit(slot.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
-    BotSquads.supplies(slot.rules, slot.job).zipWithIndex.foreach { case ((name, count), i) =>
+    // 不能用药的图（试炼房，#1515）不带药，只带道士的符和药粉
+    BotSquads.supplies(slot.rules, slot.job, drugs = !w.mapDef.has(mir.data.MapFlag.NoDrug)).zipWithIndex.foreach { case ((name, count), i) =>
       if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
     }
     p.skills ++= BotSquads.skills(slot.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, BotSquads.SkillLevel, 0, None))
@@ -235,6 +258,10 @@ object BotOrder:
   def anchor(o: BotOrder): Option[Cell] = o match
     case Hold(post, _, _) => Some(post)
     case _                => None
+
+/** 人机死了给什么：Worn 照 #1440 给归属者经验、身上每件按档位概率掉地上；Trial 是试炼房的对手（#1515），由 Trials 发奖励。 */
+enum Spoils:
+  case Worn, Trial
 
 /** 攻沙巴克放的一组人机：组号、各人的档位和职业、刷在哪、怎么打。 */
 final case class SiegeSquad(key: Int, recruits: Vector[(GearTier, Job)], at: Cell, order: BotOrder)

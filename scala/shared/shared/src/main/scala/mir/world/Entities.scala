@@ -133,6 +133,8 @@ final class Player(
   private[world] var potions: List[PotionCourse] = Nil
   /** 上次打架的时刻：自己（或宝宝）打中别的玩家、自己挨打（随身仓库据此限制，PocketStorage，#1487）；不存档，换图跟着走（Carried） */
   private[world] var brawlAt: Option[Millis] = None
+  /** 进试炼房的凭证（#1515）：试炼使者收了门票后挂上，随 Carried 带进试炼房；在试炼房里一直带着（停服快照要），离开就没了 */
+  private[world] var trial: Option[TrialPass] = None
   // PK（#1225，规则见 mir.rules.Pk，由 Justice 改）
   /** PK 值（存档） */
   private[world] var pkPoints: Int = 0

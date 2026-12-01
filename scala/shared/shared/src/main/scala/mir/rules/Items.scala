@@ -23,6 +23,8 @@ enum ScrollEffect:
   case Town
   /** 祝福油：给手上的武器加幸运（BlessOil） */
   case Bless
+  /** 超级祝福油（本服加，试炼房终极档的奖励，#1515）：必加 1 点幸运、不会被诅咒（BlessOil.surely） */
+  case SuperBless
   /** 修复油（Normal）、战神油（Special）：修手上武器的持久（Repair.oiled，#1412） */
   case WeaponRepair(kind: RepairKind)
   case Other
@@ -51,6 +53,8 @@ object ItemKind:
   val BeltMode  = 54
   /** 照明物（蜡烛、火把）和荣誉勋章的 StdMode：戴在勋章格（原版 ClFunc.GetTakeOnPosition 30 → U_RIGHTHAND，#1332） */
   val MedalMode = 30
+  /** 超级祝福油的 Shape（StdMode 3 卷轴类；原版没有这个号，本服 tools/data/trial.json 加的物品用，#1515） */
+  val SuperBlessShape = 20
 
   def of(d: ItemDef): ItemKind = d.mode match
     case 0 => Potion(d.ac.lo, d.mac.lo, d.shape == 1)
@@ -60,6 +64,7 @@ object ItemKind:
         case 2 => ScrollEffect.Random
         case 3 => ScrollEffect.Town
         case 4 => ScrollEffect.Bless
+        case ItemKind.SuperBlessShape => ScrollEffect.SuperBless
         case 9  => ScrollEffect.WeaponRepair(RepairKind.Normal)
         case 10 => ScrollEffect.WeaponRepair(RepairKind.Special)
         case _ => ScrollEffect.Other
