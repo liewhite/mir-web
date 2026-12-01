@@ -12,12 +12,18 @@ final class Roster(w: World):
    * 玩家进图：位置用存档里的格子（被占就找附近空格）。返回他在本图的对象编号。
    * 数据表里已不存在的物品、技能丢掉（旧存档不会把游戏弄坏）。
    */
-  def join(data: CharacterData, carried: Carried = Carried()): ActorId = place(data, carried, Pilot.Person).id
+  def join(data: CharacterData, carried: Carried = Carried()): ActorId =
+    val p = place(data, carried, w.muster.bannerOf(data.name))(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now))
+    w.trials.arrive(p)
+    p.id
 
-  /** 把一个角色放上本图：真人上线换图（join），或攻沙巴克里从别的图冲过来的人机（Bots.admit，#1441）。 */
-  private[world] def place(data: CharacterData, carried: Carried, pilot: Pilot): Player =
+  /**
+   * 把一个角色放上本图：真人上线换图（join），或攻沙巴克里从别的图冲过来的人机（Bots.admit，#1441）。
+   * make 用编号和落脚格建出真人或人机；banner 是攻沙巴克里站哪边（宝宝跟主人）。
+   */
+  private[world] def place[P <: Player](data: CharacterData, carried: Carried, banner: Option[Banner])(make: (ActorId, Cell) => P): P =
     val cell = w.freeCellNear(data.place.cell).getOrElse(data.place.cell)
-    val p    = Player(w.newActorId(), data.name, data.job, data.sex, data.hair, cell, data.dir, w.now, pilot)
+    val p    = make(w.newActorId(), cell)
     def valid(it: ItemInstance): Option[ItemInstance] = w.catalog.item(it.name).map(_ => it)
     p.level = data.level
     p.exp = data.exp
@@ -43,7 +49,7 @@ final class Roster(w: World):
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode
     p.brawlAt = carried.brawlAt
-    if !p.isBot then p.banner = w.muster.bannerOf(p.charName)
+    p.banner = banner
     w.vitals.restore(p, data.hp, data.mp)
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
@@ -59,7 +65,6 @@ final class Roster(w: World):
     if parked.nonEmpty then parkedNote(p, parked.size)
     pets.foreach(bring(p, _))
     w.vitals.refreshSummons(p) // 下线、换图期间道术变了的按现在算（#1406）
-    if !p.isBot then w.trials.arrive(p)
     p
 
   /** 把一只宝宝（存档里的样子）放到主人身边 */

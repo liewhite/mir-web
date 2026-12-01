@@ -19,7 +19,7 @@ enum Look:
       weapon: Option[ItemName],
       dress: Option[ItemName],
       pk: PkStanding = PkStanding.Clean,
-      /** 人机（#1440）：阵营算野怪，见 side */
+      /** 谁在操控：真人或人机（#1440），阵营从它推（见 side） */
       pilot: Pilot = Pilot.Person,
       /** 攻沙巴克里站哪边（#1441），不参战为空：见 hostile */
       banner: Option[Banner] = None
@@ -29,16 +29,22 @@ enum Look:
   /** NPC：merchant 是 game.json merchants 里的下标（客户端据此取名字、外观、商品） */
   case Npc(merchant: MerchantRef)
 
-  /** 阵营（NPC 没有）；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
-  def side(isGuard: MonsterName => Boolean): Option[Side] = this match
-    case h: Human if h.pilot == Pilot.Bot   => Some(Side.Wild)
-    case _: Human                           => Some(Side.Players)
-    case m: Monster if m.pet.exists(_.pilot == Pilot.Bot) => Some(Side.Wild)
-    case m: Monster if m.master.isDefined   => Some(Side.Players)
-    case m: Monster if isGuard(m.kind)      => Some(Side.Guards)
-    case m: Monster if m.mood == Mood.Crazy => Some(Side.Crazy)
-    case _: Monster                         => Some(Side.Wild)
-    case _: Npc                             => None
+  /** 背后是谁在操控：人物自己的、宝宝主人的（真人或人机）；野怪、守卫、NPC 没有。 */
+  def controller: Option[Pilot] = this match
+    case h: Human   => Some(h.pilot)
+    case m: Monster => m.pet.map(_.pilot)
+    case _: Npc     => None
+
+  /** 阵营（NPC 没有）：有人操控的按操控者（真人一边、人机一边，#1542），其余按怪；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
+  def side(isGuard: MonsterName => Boolean): Option[Side] = controller match
+    case Some(Pilot.Person) => Some(Side.Players)
+    case Some(Pilot.Bot)    => Some(Side.Bots)
+    case None =>
+      this match
+        case m: Monster if isGuard(m.kind)      => Some(Side.Guards)
+        case m: Monster if m.mood == Mood.Crazy => Some(Side.Crazy)
+        case _: Monster                         => Some(Side.Wild)
+        case _                                  => None
 
   /** 宝宝的主人（野怪、玩家、NPC 没有）。 */
   def master: Option[ActorId] = this match
@@ -61,11 +67,6 @@ enum Look:
     case m: Monster => m.pet.flatMap(_.banner)
     case _: Npc     => None
 
-  /** 人机或人机的宝宝（#1440）：不算 PK（打它、被它打都是打怪），客户端不给它组队、私聊、交易键 */
-  def isBot: Boolean = this match
-    case h: Human   => h.pilot == Pilot.Bot
-    case m: Monster => m.pet.exists(_.pilot == Pilot.Bot)
-    case _: Npc     => false
 
 /**
  * 宝宝（召唤的或诱惑来的）：主人和此刻实际的攻击、防御、魔防（#1232）。召唤的按主人现在的技能等级和道术放大过（#1406），
@@ -87,24 +88,25 @@ object Look:
   given JsonCodec[Look] = DeriveJsonCodec.gen
 
   /**
-   * 长这样的 a 会不会把长这样的 b 当目标：a 的阵营打 b 的阵营（有方向，Side.attacks）、b 露在外面。
-   * 服务端结算和客户端选目标共用；死活、是不是同一个由调用方看（外观里没有）。
+   * 长这样的 a 会不会把长这样的 b 当目标：a 的阵营见了 b 的阵营就打（有方向，敌我表 Side.stance）、b 露在外面。
+   * 服务端结算和客户端选目标共用；死活、是不是同一个、记仇由调用方看（外观里没有）。
    * 攻沙巴克（#1441）先看旗：两边都带旗时只看是不是对面；带旗的人机（和它的宝宝）只打对面、谁也不打它，
    * 所以不参战的人、野怪、守卫和这场的人机互不相干；参战的真人对野怪照常。
    */
   def hostile(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
+    val (sa, sb) = (a.side(isGuard), b.side(isGuard))
     b.exposed && ((a.camp, b.camp) match
-      case (Some(x), Some(y))       => x != y
-      case (Some(_), _) if a.isBot  => false
-      case (_, Some(_)) if b.isBot  => false
-      case _                        => bySide(a, b, isGuard))
+      case (Some(x), Some(y))                     => x != y
+      case (Some(_), _) if sa.contains(Side.Bots) => false
+      case (_, Some(_)) if sb.contains(Side.Bots) => false
+      case _                                      => bySide(sa, sb, b))
 
-  private def bySide(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
-    ((a.side(isGuard), b) match
+  private def bySide(sa: Option[Side], sb: Option[Side], b: Look): Boolean =
+    ((sa, b) match
       // 守卫见了红名就砍（#1225，原版 SuperGuard.Run / GuardUnit.IsProperTarget：PKLevel >= 2）
-      case (Some(Side.Guards), h: Human) => h.pk == PkStanding.Red
-      case (Some(x), _)                  => b.side(isGuard).exists(Side.attacks(x, _))
-      case _                             => false)
+      case (Some(Side.Guards), h: Human) if h.pk == PkStanding.Red => true
+      case (Some(x), _)                                            => sb.exists(Side.attacks(x, _))
+      case _                                                       => false)
 
   /**
    * PK（#1225）：长这样的 a 在地形上打不打得到 b——a 是玩家，b 是玩家或宝宝（含自己的），双方都在安全区外
@@ -113,11 +115,10 @@ object Look:
    * 服务端 Justice.duel、客户端 GameClient.canAttack。
    */
   def duel(map: MapDef, a: Look, aCell: Cell, b: Look, bCell: Cell): Boolean =
-    val kinds = (a, b) match
-      case _ if a.isBot || b.isBot => false // 人机（#1440）是怪，不走 PK
-      case (_: Human, _: Human)   => true
-      case (_: Human, m: Monster) => m.master.isDefined
-      case _                      => false
+    // 只在真人一边（玩家和宝宝）之间：人机（#1440）是怪，不走 PK
+    val kinds = a match
+      case _: Human => a.controller.contains(Pilot.Person) && b.controller.contains(Pilot.Person)
+      case _        => false
     kinds && !SafeZone.covers(map, aCell) && !SafeZone.covers(map, bCell)
 
   /**

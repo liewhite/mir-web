@@ -2,7 +2,7 @@ package mir.client.ui
 
 import mir.client.input.Pt
 import mir.core.*
-import mir.model.{ItemInstance, ItemPlace}
+import mir.model.{ItemInstance, ItemPlace, Pilot}
 import mir.protocol.{DealOffer, DealView, GameCmd, Look, Tone}
 import mir.rules.TradeRules
 
@@ -118,7 +118,7 @@ object DealWindow:
   /** 发起交易的对象：锁定的玩家，否则身边（相邻）最近的玩家。 */
   def partner(ui: ClassicUi, m: Me): Option[ActorId] =
     def human(id: ActorId) = ui.client.actor(id).exists(a => a.id != m.actor.id && (a.look match
-      case h: Look.Human => !h.isBot
+      case h: Look.Human => h.pilot == Pilot.Person
       case _             => false))
     ui.client.locked.filter(human).orElse(
       ui.client.actors.filter(a => human(a.id) && a.cell.chebyshev(m.actor.cell) <= TradeRules.OpenRange)

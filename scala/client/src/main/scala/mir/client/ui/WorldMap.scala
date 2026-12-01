@@ -5,6 +5,7 @@ import mir.client.input.Pt
 import mir.core.*
 import mir.data.RouteDef
 import mir.protocol.Look
+import mir.model.Pilot
 
 /**
  * 全景地图（#1195，原版没有，原版只有右上角的局部小地图）：整张小地图图片等比缩放摆满屏幕，标出自己、正在去的路、
@@ -86,7 +87,7 @@ final class WorldMap(ui: ClassicUi) extends ToggleWindow:
       if !a.dead && a.id != m.actor.id then
         a.look match
           case Look.Npc(_)                    => ()
-          case l if l.isBot                   => dot(a.cell, "#f33", 2.5) // 人机算怪（#1440）
+          case l if l.controller.contains(Pilot.Bot) => dot(a.cell, "#f33", 2.5) // 人机算怪（#1440）
           case Look.Monster(_, _, Some(_), _) => dot(a.cell, "#6cf", 2.5)
           case _: Look.Human                  => dot(a.cell, "#39f", 3)
           case _                              => dot(a.cell, "#f33", 2.5)

@@ -47,8 +47,16 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] var dead: Boolean        = false
   /** 身上的限时状态：中毒、魔法盾、隐身、麻痹、战甲、幽灵盾、定住、发狂 */
   private[world] val statuses: Statuses   = Statuses()
-  /** 最近打过我的对象（人机找目标用，BotAi；看过就清掉） */
-  private[world] var lastHitBy: Option[ActorId] = None
+  /**
+   * 最近一次对我动手的对象和时刻（打中、打空、下毒都算，Vitals.noteAssault 记；原版 LastHiter）。对所有对象都记这一份（#1542）：
+   * 守卫还手、记仇的阵营还手（Hostility.isEnemy）、宝宝护主（Justice.petDefends、MonsterAi.inFight）、人机找回打它的人（BotAi）
+   * 都查它，Grudge.Ms 内算数。
+   */
+  private[world] var hitBy: Option[Grudge] = None
+  /** 这个对象 Grudge.Ms 内打过我 */
+  private[world] def hitRecentlyBy(by: ActorId, now: Millis): Boolean = recentHitter(now).contains(by)
+  /** Grudge.Ms 内最后打我的是谁 */
+  private[world] def recentHitter(now: Millis): Option[ActorId] = hitBy.filter(_.freshAt(now)).map(_.by)
   /** 治愈术还没回完的血（Vitals.mend / tickMending） */
   private[world] var mending: Option[Mending] = None
   /** 上次自然回复的时刻（Vitals.regen） */
@@ -84,13 +92,20 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] def buffedAc(base: Span): Span  = raised(base, statuses.find { case Status.ArmorUp(n) => n })
   private[world] def buffedMac(base: Span): Span = raised(base, statuses.find { case Status.MagicArmorUp(n) => n })
 
-/** 玩家：角色存档里的全部内容 + 在线时才有的战斗状态。 */
-final class Player(
-    id: ActorId, val charName: String, val job: Job, val sex: Sex, val hair: Int, cell: Cell, dir: Dir, now: Millis,
-    /** 真人，或服务端 AI 操作的人机（#1440，Bots / BotAi） */
-    val pilot: Pilot = Pilot.Person
+/**
+ * 会被人抢归属的：野怪和人机（经验、掉落给谁，规则 Claim；挂当和计算都在 Vitals，#1542 合成一份）。
+ */
+trait Claimable:
+  private[world] var claim: Option[Claim] = None
+
+/**
+ * 玩家角色：角色存档里的全部内容 + 在线时才有的战斗状态。按「谁在操控」分两种（#1542）：
+ * 真人 Person（有连接、存档、踩门换图、算 PK）和人机 Bot（服务端 AI 操作，#1440，Bots / BotAi；阵营算人机、会被抢归属）。
+ */
+sealed abstract class Player(
+    id: ActorId, val charName: String, val job: Job, val sex: Sex, val hair: Int, cell: Cell, dir: Dir, now: Millis
 ) extends Actor(id, cell, dir, now):
-  def isBot: Boolean = pilot == Pilot.Bot
+  def pilot: Pilot
   private[world] var level: Int  = 1
   private[world] var exp: Exp    = Exp.zero
   private[world] var gold: Gold  = Gold.zero
@@ -148,8 +163,6 @@ final class Player(
   private[world] var attackMode: AttackMode = AttackMode.Peace
   /** 下一次在线降 PK 值的时刻 */
   private[world] var pkDecayAt: Millis = now + Pk.DecayMs
-  /** 最近打了我的玩家和时刻（宝宝护主用，原版 Master.LastHiter） */
-  private[world] var assailant: Option[Grudge] = None
   /** 进图（含同图传送）的时刻：刚到的 Pk.ArrivalGraceMs 内不能打人、不挨人打（原版 m_dwMapMoveTick） */
   private[world] var arrivedAt: Millis = now
 
@@ -168,6 +181,16 @@ final class Player(
   /** 学会的等级，没学会为 0 */
   def skillLevel(s: Skill): Int                = skill(s.id).fold(0)(_.level)
 
+/** 真人玩家。 */
+final class Person(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis)
+    extends Player(id, charName, job, sex, hair, cell, dir, now):
+  def pilot: Pilot = Pilot.Person
+
+/** 人机（#1440）：长得和玩家一样，算怪（阵营 Side.Bots）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。 */
+final class Bot(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis)
+    extends Player(id, charName, job, sex, hair, cell, dir, now) with Claimable:
+  def pilot: Pilot = Pilot.Bot
+
 /** 玩家最近一次对 target 出手的时刻（见 Player.engaged）。 */
 final case class Engaged(target: ActorId, at: Millis):
   def freshAt(now: Millis): Boolean = now - at <= Engaged.HoldMs
@@ -178,7 +201,7 @@ object Engaged:
 
 /** 怪物（含守卫、宝宝）。 */
 final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKey], cell: Cell, dir: Dir, now: Millis)
-    extends Actor(id, cell, dir, now):
+    extends Actor(id, cell, dir, now) with Claimable:
   // 形态：怪物表那一行（含行为）、按外观的画法，一起变（只有变身会变，见 morph）
   private var form: MonsterDef        = initDefn
   private var formStyle: MonsterLook  = MonsterLook.of(initDefn)
@@ -200,8 +223,6 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
   private[world] var baseAc: Span   = defn.ac
   private[world] var baseMac: Span  = defn.mac
   private[world] var target: Option[ActorId] = None
-  /** 归属（经验和掉落给谁，Claim；Vitals 挨打时更新） */
-  private[world] var claim: Option[Claim] = None
   /** 上次挨打的时刻（绿毒掉血不算）：野怪挨打后几秒内自然回血变少（Recovery.monster，#1376）；宝宝据此和 lastAttack 判断脱离战斗（Recovery.pet，#1399） */
   private[world] var lastStruck: Option[Millis] = None
   private[world] var nextThink: Millis  = now
@@ -230,8 +251,6 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
   private[world] val minions: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
   /** 附加本领各自的状态（顺序同 behavior.extras，刷出来时由 MonsterAi.init 设好） */
   private[world] var extras: Vector[ExtraState] = Vector.empty
-  /** 守卫记着的最近打了它的人（只有守卫记，见 Hostility.isEnemy） */
-  private[world] var grudge: Option[Grudge] = None
   hp = defn.hp
 
   /** 打死给的经验倍数（僵尸复活一次减半） */
@@ -255,8 +274,9 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
 /** 宝宝的主人：编号、角色名（角色名不会变，认主时记下）、是不是人机（人机的宝宝也算野怪阵营，#1440）。 */
 final case class PetOwner(id: ActorId, name: String, pilot: Pilot = Pilot.Person)
 
-/** 记的仇：谁、最后一次打它的时刻（守卫记打它的人；玩家记打他的玩家，给宝宝护主用）。 */
-final case class Grudge(by: ActorId, at: Millis)
+/** 记的仇：谁、最后一次对它动手的时刻（Actor.hitBy）。 */
+final case class Grudge(by: ActorId, at: Millis):
+  def freshAt(now: Millis): Boolean = now - at <= Grudge.Ms
 
 object Grudge:
   /** 记多久：最后一次挨打后 30 秒（原版 LastHiter 过 30 秒清掉，BaseObject.Base.cs） */

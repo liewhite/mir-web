@@ -61,7 +61,6 @@ final class Vitals(w: World):
         target match
           case m: Monster =>
             if struck then m.lastStruck = Some(w.now)
-            src.flatMap(w.justice.ownerOf).foreach(o => m.claim = Some(Claim.struck(heldClaim(m).map(_._1), o.id, w.now)))
             val shape = src.collect { case p: Player => p }.flatMap(weaponShape)
             w.out.sound(m.cell, Sounds.struckBody(shape))
             if m.hp > 0 then w.out.sound(m.cell, Sounds.monster(m.defn.appr, Sounds.MonsterCry.Struck))
@@ -100,16 +99,16 @@ final class Vitals(w: World):
         case _                                            => ()
 
   /**
-   * 挨打（damage）和中毒（assailed）共用的记仇：记下谁动的手（人机据此还手）、守卫记仇、给人动手算先动手（变灰）、
-   * 人机记下归属（宝宝动的手算主人）。怪换不换目标两边规则不同，各自处理。
+   * 挨打（damage）和中毒（assailed）共用的记仇：记下谁动的手（Actor.hitBy，守卫还手、宝宝护主、人机找人都看它）、
+   * 守卫没目标就改打他、给人动手算先动手（变灰）、野怪和人机记下归属（stake）。怪换不换目标两边规则不同，各自处理。
    */
   private def noteAssault(target: Actor, by: Actor): Unit =
-    target.lastHitBy = Some(by.id)
+    if target.id != by.id then target.hitBy = Some(Grudge(by.id, w.now))
     provokeGuard(target, by.id)
     w.justice.assaulted(target, by)
     target match
-      case p: Player if p.isBot => w.justice.ownerOf(by).foreach(w.bots.struck(p, _))
-      case _                    => ()
+      case c: Claimable => stake(c, by)
+      case _            => ()
 
   /**
    * 记下打架（随身仓库的限制，PocketStorage，#1487）：挨打的玩家、打中别的玩家的那个玩家（宝宝打的算主人）。
@@ -124,14 +123,22 @@ final class Vitals(w: World):
         case _ => ()
 
   /**
-   * 打守卫就被它记仇（Hostility.isEnemy），打空、被防住也算：守卫敏捷 200、防御 100~200，大多数攻击打不动它，
-   * 只认打出血的话用户要的「打它会还手」几乎看不到（#1205；原版只在打中时记 LastHiter）。
+   * 打守卫就被它记仇（hitBy，Hostility.isEnemy），守卫手上没目标就改打他。打空、被防住也算（Vitals.strike 的打空分支也调）：
+   * 守卫敏捷 200、防御 100~200，大多数攻击打不动它，只认打出血的话用户要的「打它会还手」几乎看不到
+   * （#1205；原版只在打中时记 LastHiter）。
    */
   private def provokeGuard(target: Actor, by: ActorId): Unit = target match
     case m: Monster if m.isGuard && m.id != by =>
-      m.grudge = Some(Grudge(by, w.now))
+      m.hitBy = Some(Grudge(by, w.now))
       if m.target.isEmpty then m.target = Some(by)
     case _ => ()
+
+  /**
+   * 野怪、人机挨了 by 一下：照归属规则（Claim，先打者归属）记下经验和掉落归谁。宝宝动的手算主人；
+   * 只有真人抢得到归属（人机和它的宝宝打的不算，#1542 把怪和人机两份合成这一份）。
+   */
+  private def stake(c: Claimable, by: Actor): Unit =
+    w.justice.personOf(by).foreach(o => c.claim = Some(Claim.struck(heldClaim(c).map(_._1), o.id, w.now)))
 
   /** 魔法盾挡这一下，返回实际掉的血；挡满上限盾就破（去掉状态，旁人的光效随之消失）。 */
   private def shieldBlock(p: Player, s: Status.Shielded, incoming: Int): Int =
@@ -157,12 +164,12 @@ final class Vitals(w: World):
 
   // ---------------- 死与复活 ----------------
 
-  /** 怪现在还算数的归属和归属者：没停手太久、人还活着在这张图上。 */
-  private def heldClaim(m: Monster): Option[(Claim, Player)] =
-    m.claim.filter(_.freshAt(w.now)).flatMap(c => w.player(c.owner).filter(!_.dead).map(c -> _))
+  /** 现在还算数的归属和归属者：没停手太久、人还活着在这张图上。 */
+  private def heldClaim(c: Claimable): Option[(Claim, Player)] =
+    c.claim.filter(_.freshAt(w.now)).flatMap(cl => w.player(cl.owner).filter(!_.dead).map(cl -> _))
 
-  /** 怪现在归谁（经验掉落给谁）：没人打或归属过期了是 None。 */
-  private[world] def claimant(m: Monster): Option[Player] = heldClaim(m).map(_._2)
+  /** 野怪、人机现在归谁（经验掉落给谁）：没人打或归属过期了是 None。 */
+  private[world] def claimant(c: Claimable): Option[Player] = heldClaim(c).map(_._2)
 
   /** killer 是最后一下的来源（PK 算谁杀的）；怪的经验和掉落另按归属（Claim）给。 */
   private def kill(target: Actor, killer: Option[ActorId]): Unit =
@@ -186,16 +193,18 @@ final class Vitals(w: World):
         m.claim = None
         m.master.flatMap(w.player).foreach { o =>
           o.pets -= m.id
-          w.justice.petDied(m, o, killer)
+          o match
+            case person: Person => w.justice.petDied(m, person, killer)
+            case _: Bot         => ()
         }
         MonsterAi.onDeath(w, m)
-      case p: Player if p.isBot =>
+      case p: Bot =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
         p.potions = Nil
         w.bots.slain(p)
         petsFollow(p)
-      case p: Player =>
+      case p: Person =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
         p.potions = Nil

@@ -484,12 +484,16 @@ object MonsterAi:
     m.walkInterval = SpellRules.shinsuWalkMs(m.petLevel)
     m.attackInterval = SpellRules.shinsuHitMs(m.petLevel)
 
-  /** 有没有仗打：自己有活着的目标，或主人正按住攻击打着谁、最近挨过别的玩家打（原版 Master.TargetCret / LastHiter）。 */
+  /**
+   * 有没有仗打：自己有活着的目标，或主人正按住攻击打着谁、Grudge.Ms 内挨过别的真人（或他的宝宝）打（原版 Master.TargetCret / LastHiter；
+   * 主人挨打查 Actor.hitBy，#1542 起和守卫、人机共用一份；只认真人和他的宝宝打的，怪、人机打的不算）。
+   */
   private def inFight(w: World, m: Monster): Boolean =
     def alive(id: ActorId) = w.actor(id).exists(!_.dead)
     val mine = m.target.exists(alive)
     val masters = m.master.flatMap(w.player).exists { p =>
-      p.foe(w.now).exists(alive) || p.assailant.exists(g => w.now - g.at <= Grudge.Ms)
+      p.foe(w.now).exists(alive) ||
+        p.recentHitter(w.now).flatMap(w.actor).flatMap(w.justice.personOf).exists(_.id != p.id)
     }
     mine || masters
 

@@ -5,7 +5,10 @@ import mir.model.PetMode
 import mir.protocol.Look
 import mir.rules.Side
 
-/** 敌我：谁能打谁（按外观判断，规则和客户端共用 Look.hostile），以及给怪找最近的敌人。 */
+/**
+ * 敌我：谁能打谁，以及给怪找最近的敌人。#1542 起由三块拼成：阵营对阵营查表（Side.stance，按外观判断、和客户端共用
+ * Look.hostile）+ 记仇（Actor.hitBy）+ 攻击模式（PK，Justice）；守卫和宝宝、宝宝护主是按原版补的两条（guardVsPet、petDefends）。
+ */
 final class Hostility(w: World):
   /**
    * 本次 tick 开始时玩家一边的对象（玩家、宝宝）。野怪只会把它们当敌人（Side.attacks），找敌人时只看这些，
@@ -20,9 +23,9 @@ final class Hostility(w: World):
     prey = w.eachActor.filter(a => side(a).contains(Side.Players)).toVector
 
   /**
-   * a 会不会打 b（自动找目标、范围攻击、挨打还手都按它，有方向）：都活着、不是同一个、a 的阵营打 b 的阵营
-   * （Side.attacks：野怪不打守卫，所以挨了守卫的打也不还手，同原版 AnimalObject.Struck → IsProperTarget），埋着的、石像打不到；
-   * 守卫和玩家平时不互打，但守卫被谁打了，Grudge.Ms 内把他当敌人（原版 GuardUnit.IsProperTarget 认 LastHiter）；
+   * a 会不会打 b（自动找目标、范围攻击、挨打还手都按它，有方向）：都活着、不是同一个、a 的阵营见了 b 的阵营就打
+   * （敌我表 Side.stance：野怪不打守卫，所以挨了守卫的打也不还手，同原版 AnimalObject.Struck → IsProperTarget），埋着的、石像打不到；
+   * 表里「挨打才还手」的（守卫对玩家、人机），b Grudge.Ms 内打过 a 就是敌人（Actor.hitBy，原版 GuardUnit.IsProperTarget 认 LastHiter）；
    * 守卫和宝宝之间另看 guardVsPet（#1216）；守卫砍红名在 Look.hostile；宝宝护主打别的玩家和他的宝宝看 Justice.petDefends（#1225）。
    * 玩家之间不算敌人（自动还手、自动找怪不会去打人），PK 算在 harms 里。同一个人的（kin：主人和它的宝宝、兄弟宝宝）一律不是敌人；
    * 队友之间看主人的攻击模式（#1438，宝宝护主 Justice.petDefends 里算）。
@@ -33,7 +36,7 @@ final class Hostility(w: World):
    */
   def isEnemy(a: Actor, b: Actor): Boolean =
     alive(a, b) && !kin(a, b) && !petHolds(a, b) &&
-      (Look.hostile(a.look, b.look, w.catalog.isGuard) || grudge(a, b) || guardVsPet(a, b) || petDefends(a, b))
+      (Look.hostile(a.look, b.look, w.catalog.isGuard) || provoked(a, b) || guardVsPet(a, b) || petDefends(a, b))
 
   /** a 是玩家的宝宝，而且主人让它休息、或 b 被定住了 */
   private def petHolds(a: Actor, b: Actor): Boolean = a match
@@ -79,17 +82,17 @@ final class Hostility(w: World):
 
   private def alive(a: Actor, b: Actor): Boolean = !a.dead && !b.dead && a.id != b.id
 
-  /** a 是守卫、记着 b 刚打过它 */
-  private def grudge(a: Actor, b: Actor): Boolean = a match
-    case m: Monster => m.grudge.exists(g => g.by == b.id && w.now - g.at <= Grudge.Ms)
-    case _          => false
+  /** b 刚打过 a，而且 a 的阵营挨了 b 的阵营的打会还手（Side.retaliates） */
+  private def provoked(a: Actor, b: Actor): Boolean =
+    a.hitRecentlyBy(b.id, w.now) &&
+      (for sa <- side(a); sb <- side(b) yield Side.retaliates(sa, sb)).getOrElse(false)
 
   /** range 格以内最近的敌人（怪看不见隐身的，除非能看穿隐身）；远近按曼哈顿距离比（原版 SearchTarget）。 */
   private[world] def nearestEnemy(m: Actor, range: Int): Option[Actor] =
     val seesInvisible = m match
       case mon: Monster => mon.defn.seesInvisible
       case _            => true
-    val candidates = if side(m).contains(Side.Wild) then prey.iterator.filter(w.present) else w.eachActor
+    val candidates = if side(m).exists(Side.huntsPlayersOnly) then prey.iterator.filter(w.present) else w.eachActor
     candidates
       .filter(a => isEnemy(m, a) && (seesInvisible || !a.statuses.has(StatusKind.Invisible)) && !ignoredByGuard(m, a))
       .filter(a => m.cell.chebyshev(a.cell) <= range)
@@ -118,5 +121,5 @@ final class Hostility(w: World):
    */
   private def ignoredByGuard(g: Actor, a: Actor): Boolean = (g, a) match
     case (gm: Monster, am: Monster) if am.master.isEmpty =>
-      gm.defn.guard.exists(k => !k.huntsWild(am.defn.guardPrey)) && !grudge(g, a)
+      gm.defn.guard.exists(k => !k.huntsWild(am.defn.guardPrey)) && !g.hitRecentlyBy(a.id, w.now)
     case _ => false

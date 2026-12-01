@@ -37,7 +37,7 @@ object SiegeSpec extends ZIOSpecDefault:
     p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
     p
 
-  private def bots(w: World): Vector[Player] = w.characters.filter(_.isBot)
+  private def bots(w: World): Vector[Player] = w.characters.collect { case b: Bot => b }
 
   private def human(name: String, banner: Option[Banner]) =
     Look.Human(name, Job.Warrior, Sex.Male, 1, None, None, banner = banner)
