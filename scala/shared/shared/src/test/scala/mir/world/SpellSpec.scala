@@ -1123,6 +1123,28 @@ object SpellSpec extends ZIOSpecDefault:
         assertTrue(r.mpSpent == 0, r.hurt == List(true, false))
       }
     ),
+    suite("隔一格刺杀不被攻杀/半月抢（#1514）")(
+      test("正前方空、隔一格有怪、攻杀就绪：出刺杀打到那只，攻杀留着") {
+        val r = reachSwing(powerReady = true)
+        assertTrue(r.farHurt, r.powerStillReady, r.mpSpent == 0)
+      },
+      test("正前方空、隔一格有怪、半月开着、身边没怪：出刺杀，不扣半月的蓝") {
+        val r = reachSwing(wideOn = true)
+        assertTrue(r.farHurt, r.mpSpent == 0)
+      },
+      test("正前方空、半月开着、斜后方贴身有怪：出半月砍到它") {
+        val r = reachSwing(wideOn = true, flank = Some(Cell(29, 31)))
+        assertTrue(r.mpSpent == SwordRules.WideHitMp, r.flankHurt == Some(true))
+      },
+      test("正前方空、烈火蓄好：出刺杀，烈火留着") {
+        val r = reachSwing(fireReady = true)
+        assertTrue(r.farHurt, r.fireStillReady)
+      },
+      test("贴身时照旧：攻杀就绪就出攻杀、用掉") {
+        val r = reachSwing(powerReady = true, adjacent = true)
+        assertTrue(!r.powerStillReady)
+      }
+    ),
     suite("烈火必中（#1473）")(
       test("准确 0 的战士：烈火那一刀每次都打中") {
         assertTrue((1 to 30).forall(i => blindSwing(fire = true, seed = i)))
@@ -1132,6 +1154,32 @@ object SpellSpec extends ZIOSpecDefault:
       }
     )
   )
+
+  private final case class ReachResult(farHurt: Boolean, powerStillReady: Boolean, fireStillReady: Boolean, mpSpent: Int, flankHurt: Option[Boolean])
+
+  /** 开着刺杀、会攻杀和半月的战士在 (30,30) 朝右砍一刀：怪在 (32,30)（adjacent 时在 (31,30)），flank 是另一只贴身怪 */
+  private def reachSwing(
+      powerReady: Boolean = false, fireReady: Boolean = false, wideOn: Boolean = false, flank: Option[Cell] = None, adjacent: Boolean = false
+  ): ReachResult =
+    val s = sim()
+    val p = caster(s, Job.Warrior, List(12, 7, 25, 26))
+    p.longHitOn = true
+    p.wideHitOn = wideOn
+    p.powerHitReady = powerReady
+    p.fireReady = fireReady
+    p.settings = p.settings.copy(smartWideHit = false)
+    p.stats = p.stats.copy(dc = Span(50, 50), hit = 1000)
+    p.mp = 100_000
+    def mob(c: Cell) =
+      val m = put(s, "半兽人", c)
+      pin(m)
+      m.maxHpNow = 1_000_000
+      m.hp = 1_000_000
+      m
+    val far = mob(if adjacent then Cell(31, 30) else Cell(32, 30))
+    val side = flank.map(mob)
+    Combat.attack(s.w, p, Dir.Right)
+    ReachResult(far.hp < 1_000_000, p.powerHitReady, p.fireReady, 100_000 - p.mp, side.map(_.hp < 1_000_000))
 
   /** 准确 0 的战士在 (30,30) 朝右砍正前方的半兽人一刀（fire 时烈火已蓄好），返回怪有没有掉血 */
   private def blindSwing(fire: Boolean, seed: Long): Boolean =
