@@ -51,9 +51,10 @@ final class Roster(w: World):
     val (kept, dropped) = PetData.capTamed(data.pets ++ carried.pets)
     if dropped > 0 then
       w.out.notice(p, s"诱惑来的宝宝最多 ${mir.rules.SpellRules.TamedMax} 只，多出的 $dropped 只已经散去", Tone.System)
-    // 攻沙巴克的参战者（#1441，用户 11-29 17:34）：诱惑宝宝寄存在身上，出局或打完放回（World.refreshBanners）
+    // 攻沙巴克的参战者（#1441，用户 11-29 17:34）、试炼房里（#1515，用户 12-01 定）：诱惑宝宝寄存在身上，
+    // 出局或打完放回（World.refreshBanners）；出试炼房时寄存的随存档带到下一张图放回
     val (pets, parked) =
-      if p.banner.isDefined then kept.partition(pd => mir.rules.SpellRules.isSummoned(pd.kind)) else (kept, Nil)
+      if barsTamed(p) then kept.partition(pd => mir.rules.SpellRules.isSummoned(pd.kind)) else (kept, Nil)
     p.parkedPets = parked
     if parked.nonEmpty then parkedNote(p, parked.size)
     pets.foreach(bring(p, _))
@@ -74,8 +75,14 @@ final class Roster(w: World):
       p.pets += m.id
     }
 
+  /** 诱惑来的宝宝不让带的地方：攻沙巴克的战场（参战时）、试炼房（召唤的骷髅神兽照带） */
+  private def barsTamed(p: Player): Boolean = p.banner.isDefined || w.mapDef.has(mir.data.MapFlag.Trial)
+
   private def parkedNote(p: Player, n: Int): Unit =
-    w.out.notice(p, s"诱惑来的宝宝不进攻沙巴克的战场，$n 只先寄存着，出局或打完就回到你身边", Tone.System)
+    val text =
+      if p.banner.isDefined then s"诱惑来的宝宝不进攻沙巴克的战场，$n 只先寄存着，出局或打完就回到你身边"
+      else s"诱惑来的宝宝不进试炼房，$n 只先寄存着，出了试炼房就回到你身边"
+    w.out.notice(p, text, Tone.System)
 
   /** 刚参战（#1441）：诱惑来的宝宝从图上收起来，连血量身板寄存在身上（随存档带着） */
   private[world] def parkTamed(p: Player): Unit =
