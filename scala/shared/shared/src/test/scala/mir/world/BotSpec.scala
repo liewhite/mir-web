@@ -37,6 +37,27 @@ object BotSpec extends ZIOSpecDefault:
 
   private def bots(w: World): Vector[Player] = w.characters.filter(_.isBot)
 
+  /** 玩家 p 照真人的走法死追 b：贴身就砍，不贴身就朝它跑；推进 ms 毫秒，返回 p 挨了几下打（掉血的次数） */
+  private def chase(w: World, p: Player, b: Player, ms: Long, each: () => Unit = () => ()): Int =
+    (0L until ms by 50L).foldLeft((0, p.hp)) { case ((n, last), _) =>
+      each()
+      if w.now >= p.busyUntil && !b.dead then
+        val d = p.cell.chebyshev(b.cell)
+        if d <= 1 then Combat.attack(w, p, p.cell.dirTo(b.cell)): Unit
+        else
+          val dir = p.cell.dirTo(b.cell)
+          w.grid.move(p, dir, run = d > 2 && w.walkableFor(p)(p.cell.step(dir, 2))) || w.grid.move(p, dir, run = false): Unit
+      run(w, 50)
+      (if p.hp < last then n + 1 else n, p.hp)
+    }._1
+
+  /** 推进 ms 毫秒，返回 p 掉血的次数 */
+  private def hitsTaken(w: World, p: Player, ms: Long): Int =
+    (0L until ms by 50L).foldLeft((0, p.hp)) { case ((n, last), _) =>
+      run(w, 50)
+      (if p.hp < last then n + 1 else n, p.hp)
+    }._1
+
   /** 推进 ms 毫秒，返回这期间 p 最低的血（玩家自己回血快，只看结尾看不出挨没挨打） */
   private def lowest(w: World, p: Player, ms: Long): Int =
     (0L until ms by 50L).foldLeft(p.hp) { (low, _) =>
@@ -232,6 +253,37 @@ object BotSpec extends ZIOSpecDefault:
         w.grid.teleportActor(b, Cell(51, 50))
         val low = lowest(w, p, 6000)
         assertTrue(p.cell == Cell(50, 50), b.cell.chebyshev(p.cell) >= 2, low < 100_000)
+      },
+      test("被战士一直追着贴身砍：法师、道士人机不会只顾着退，照样还手（玩家抓不到「只退不打」的死循环）") {
+        val hits = List(Job.Wizard, Job.Taoist).map { job =>
+          val w = world(other)
+          val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
+          p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+          p.level = 40
+          w.bots.challenge(GearTier.Zuma, job, 40, Cell(52, 50))
+          val b = bots(w).head
+          job -> chase(w, p, b, 20_000)
+        }.toMap
+        // 20 秒里挨的打（道士只算本人和宝宝一起打的总伤害，宝宝也会帮着打）
+        assertTrue(hits(Job.Wizard) >= 10, hits(Job.Taoist) >= 10)
+      },
+      test("法师人机没蓝了（试炼房不能喝药）：不退也不发呆，贴上来砍") {
+        val w = world(other)
+        val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.level = 40
+        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(52, 50))
+        val b = bots(w).head
+        assertTrue(chase(w, p, b, 20_000, () => b.mp = 0) >= 10)
+      },
+      test("玩家拿自己的火墙把身边一圈围起来：战士人机照样站在火里砍他，不会挪开又走回来") {
+        val w = world(other)
+        val p = join(w, "法师", Cell(50, 50), Job.Wizard, hp = 10_000_000)
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        w.bots.challenge(GearTier.Zuma, Job.Warrior, 40, Cell(54, 50))
+        val b = bots(w).head
+        Dir.values.foreach(d => w.conditions.addField(p.cell.step(d), FieldEffect.Fire(p.id, 1), 60_000): Unit)
+        assertTrue(hitsTaken(w, p, 15_000) >= 10)
       },
       test("站在敌人的火墙上就挪开") {
         val w = world(other)

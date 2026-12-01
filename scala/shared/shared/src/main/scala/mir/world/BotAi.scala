@@ -19,7 +19,7 @@ import mir.world.skills.Amulets
  * 打法：战士贴身或刺杀位出刀、开烈火、身边两个以上敌人开半月、隔两三格直线时野蛮冲撞，挨了贴身一刀有时换到目标身边另一格再砍；
  * 法师开魔法盾、和目标保持 KeepMin 格以上（贴身先放抗拒火环，推不开的不放）、扎堆放冰咆哮/爆裂火焰、目标脚下放火墙、平时雷电术；
  * 道士召神兽、给组里缺血的治愈、给组里的人加神圣战甲术和幽灵盾、给目标补红绿毒、平时灵魂火符，同样保持距离。
- * 走位（用户 12-01 #1519）：法师道士贴身就退，近于 KeepMin 时退一步回手放一招再退；往后退挑离目标远、身后还有路的格子（不钻墙角）；
+ * 走位（用户 12-01 #1519）：法师道士近于 KeepMin（含贴身）时退一步、一定回手一招再退，不连着退；往后退挑离目标远、身后还有路的格子（不钻墙角）；
  * 站在敌人的火墙上就先挪开，追人、退的路都绕开敌人的火墙。
  * 血低于一半喝慢回的药，低于两成用万年雪霜；药喝完了（试炼房本来就不带药）也不逃，打到死（用户 12-01 #1519）。
  * 没目标时跟着组里第一个人，第一个人回本组地盘。
@@ -34,8 +34,11 @@ object BotAi:
   def allowed(w: World, c: Cell): Boolean =
     !SafeZone.covers(w.mapDef, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c) && !w.bots.keepsOut(c)
 
-  /** 这一次想事时看到的：focus 正在打的、struck 上次想事以来掉了血、burning 敌人的火墙烧着的格子 */
-  private final case class Sight(focus: Option[Actor], struck: Boolean, burning: Set[Cell])
+  /**
+   * 这一次想事时看到的：focus 正在打的、struck 上次想事以来掉了血、burning 敌人的火墙烧着的格子、
+   * mayDodge 这一下许不许躲（上一下躲过了就不许）。
+   */
+  private final case class Sight(focus: Option[Actor], struck: Boolean, burning: Set[Cell], mayDodge: Boolean)
 
   def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
@@ -44,16 +47,27 @@ object BotAi:
       val focus = squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(t => Engaged(t.id, w.now))
-      val sight = Sight(focus, p.hp < mind.lastHp, burning(w, p))
+      // 躲闪（往后退、踩火挪开、换位）不连着来：躲过一下，下一下就出手。不然玩家一直贴身追、或者拿火墙把自己围起来，
+      // 人机就会只躲不打（#1519 用户 16:26 问到）
+      val sight = Sight(focus, p.hp < mind.lastHp, burning(w, p), mayDodge = !mind.dodged)
+      mind.dodged = false
       drink(w, p, mind)
       mind.lastHp = p.hp
       if w.now >= p.busyUntil then
-        if sight.burning(p.cell) && stepOffFire(w, p, sight) then ()
+        // 战士在火上但站这儿就砍得到人：先砍（玩家拿火墙围住自己也得挨刀）
+        val striking = p.job == Job.Warrior && focus.exists(t => canStrike(w, p, t))
+        if sight.burning(p.cell) && !striking && dodge(mind, sight)(stepOffFire(w, p, sight)) then ()
         else
           p.job match
-            case Job.Warrior => warrior(w, p, squad, sight, mates)
+            case Job.Warrior => warrior(w, p, squad, mind, sight, mates)
             case Job.Wizard  => wizard(w, p, squad, mind, sight, mates)
             case Job.Taoist  => taoist(w, p, squad, mind, sight, mates)
+
+  /** 躲一下：这一下许躲才去躲（move），躲成了记下来（下一下不许再躲） */
+  private def dodge(mind: BotMind, sight: Sight)(move: => Boolean): Boolean =
+    val moved = sight.mayDodge && move
+    if moved then mind.dodged = true
+    moved
 
   /** 敌人放的火墙正烧着的格子（自己和同伙的不算） */
   private def burning(w: World, p: Player): Set[Cell] =
@@ -152,17 +166,26 @@ object BotAi:
 
   // ---------------- 各职业 ----------------
 
-  private def warrior(w: World, p: Player, squad: Squad, sight: Sight, mates: Vector[Player]): Unit = sight.focus match
+  /** 烈火、攻杀蓄好了这一刀只打正前方一格（Combat.swing 先挑它们，不出刺杀），要贴身才砍得到 */
+  private def reachOf(p: Player): Reach =
+    if p.fireReady || p.powerHitReady then Reach.Adjacent else Reach.of(p.longHitOn, p.knows(Skill.LongHit))
+
+  /** 站在这儿就砍得到 t */
+  private def canStrike(w: World, p: Player, t: Actor): Boolean = MeleeReach.canStrike(reachOf(p), p.cell, t.cell, w.terrain.walkable)
+
+  /** 贴身砍一刀（法师道士没蓝时也这样还手） */
+  private def swing(w: World, p: Player, t: Actor): Unit = Combat.attack(w, p, p.cell.dirTo(t.cell)): Unit
+
+  private def warrior(w: World, p: Player, squad: Squad, mind: BotMind, sight: Sight, mates: Vector[Player]): Unit = sight.focus match
     case None => idle(w, p, squad, mates)
     case Some(t) =>
-      // 烈火、攻杀蓄好了这一刀只打正前方一格（Combat.swing 先挑它们，不出刺杀），要贴身才砍得到
-      val reach = if p.fireReady || p.powerHitReady then Reach.Adjacent else Reach.of(p.longHitOn, p.knows(Skill.LongHit))
+      val reach = reachOf(p)
       val d     = p.cell.chebyshev(t.cell)
-      if sight.struck && d == 1 && w.rngOf.random(100) < SidestepPct && sidestep(w, p, t.cell, sight) then ()
-      else if MeleeReach.canStrike(reach, p.cell, t.cell, w.terrain.walkable) then
+      if sight.struck && d == 1 && w.rngOf.random(100) < SidestepPct && dodge(mind, sight)(sidestep(w, p, t.cell, sight)) then ()
+      else if canStrike(w, p, t) then
         p.wideHitOn = foesAround(w, p) >= 2
         if !p.fireReady && d == 1 then cast(w, p, Skill.FireSword, None): Unit
-        Combat.attack(w, p, p.cell.dirTo(t.cell)): Unit
+        swing(w, p, t)
       else if (d == 2 || d == 3) && inLine(p.cell, t.cell) && cast(w, p, Skill.Rush, Some(t)) then ()
       else
         val path = MeleeReach.path(reach, safe(w, p, sight), w.terrain.walkable, p.cell, t.cell, PathNodes)
@@ -187,7 +210,7 @@ object BotAi:
             (crowd >= 2 && (cast(w, p, Skill.IceStorm, Some(t)) || cast(w, p, Skill.FireBang, Some(t)))) ||
               (!burnt && d >= 2 && cast(w, p, Skill.FireWall, Some(t))) ||
               cast(w, p, Skill.Thunder, Some(t)) || cast(w, p, Skill.FireBall, Some(t))
-          if !done && w.now >= p.busyUntil && d > KeepMin then approach(w, p, t.cell, sight)
+          if !done && w.now >= p.busyUntil then closeIn(w, p, t, sight)
 
   private def taoist(w: World, p: Player, squad: Squad, mind: BotMind, sight: Sight, mates: Vector[Player]): Unit =
     // 召满骷髅（48 级起白虎）和神兽各 SpellRules.SummonsEach 只（用户 11-29 17:35 #1441），死了补召
@@ -213,7 +236,7 @@ object BotAi:
         else
           val done =
             (Amulets.canAddPoison(w, p, t) && cast(w, p, Skill.Poisoning, Some(t))) || cast(w, p, Skill.SoulFireBall, Some(t))
-          if !done && w.now >= p.busyUntil && d > KeepMin then approach(w, p, t.cell, sight)
+          if !done && w.now >= p.busyUntil then closeIn(w, p, t, sight)
 
   // ---------------- 出手与走位 ----------------
 
@@ -246,7 +269,19 @@ object BotAi:
       .orElse(Path.find(walkable(w, p), p.cell, to, PathNodes, adjacent = true))
     follow(w, p, path, run = p.cell.chebyshev(to) > 2, to)
 
-  private def approach(w: World, p: Player, to: Cell): Unit = approach(w, p, to, Sight(None, false, Set.empty))
+  private def approach(w: World, p: Player, to: Cell): Unit = approach(w, p, to, Sight(None, false, Set.empty, mayDodge = false))
+
+  /**
+   * 法师道士这一下没放出招：贴身就砍；远于 KeepMin，或者没蓝了（试炼房不能喝药，只能砍）就往前凑，不站着不还手。
+   */
+  private def closeIn(w: World, p: Player, t: Actor, sight: Sight): Unit =
+    if p.cell.chebyshev(t.cell) <= 1 then swing(w, p, t)
+    else if p.cell.chebyshev(t.cell) > KeepMin || outOfMana(w, p) then approach(w, p, t.cell, sight)
+
+  /** 蓝不够放本职业平时的攻击技能（法师雷电术、道士灵魂火符）了；战士或没学这招的算没蓝 */
+  private def outOfMana(w: World, p: Player): Boolean =
+    val main = if p.job == Job.Taoist then Skill.SoulFireBall else Skill.Thunder
+    p.skills.find(_.id == main.id).flatMap(l => w.catalog.skill(main.id).map(Skill.manaCost(_, l.level))).forall(p.mp < _)
 
   /** 沿路走一步；路的前两步同方向且 run 时跑两格。走不了就转过去等一下。 */
   private def follow(w: World, p: Player, path: Option[List[Dir]], run: Boolean, to: Cell): Unit =
@@ -259,13 +294,11 @@ object BotAi:
       p.busyUntil = w.now + 200
 
   /**
-   * 法师道士拉开距离：贴身就退；近于 KeepMin 而上一下没退过就退（退过了这一下回手放招）。退了返回 true；
-   * 退不动（被堵死）为 false，站着打。
+   * 法师道士拉开距离：近于 KeepMin（含贴身）就退一步；上一下躲过了这一下不退、一定回手（放招、召唤、加防）。
+   * 没蓝了不退（退开也放不了招，只能贴上去砍，closeIn）。退了返回 true；不许退或退不动（被堵死）为 false，站着打。
    */
   private def kite(w: World, p: Player, mind: BotMind, from: Cell, d: Int, sight: Sight): Boolean =
-    val backed = (d <= 1 || (d < KeepMin && !mind.backedOff)) && retreat(w, p, from, sight)
-    mind.backedOff = backed
-    backed
+    d < KeepMin && !outOfMana(w, p) && dodge(mind, sight)(retreat(w, p, from, sight))
 
   /**
    * 往后退（能跑就跑两格）：落脚处要比现在离 from 远、没有火墙；先挑离 from 最远的，一样远挑身后还能接着退的格子多的（不钻墙角）。
