@@ -27,7 +27,8 @@ final case class Tables(
     prices: ItemPriceTable,
     drops: DropTable,
     spawns: SpawnTable,
-    teleports: TeleportTable
+    teleports: TeleportTable,
+    monsterStats: MonsterStatTable
 ):
   /** 这只怪所在档位的规则 */
   def tierOf(m: mir.core.MonsterName): TierRule = tiers(ranks(m))
@@ -35,7 +36,8 @@ final case class Tables(
 object Tables:
   /** 一份表必须正好是这些文件 */
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, MonsterRanks.File, TierTable.File, PetTable.File, ShieldTable.File,
-    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, TrialTable.File, ItemPriceTable.File, DropTable.File, SpawnTable.File, TeleportTable.File)
+    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, TrialTable.File, ItemPriceTable.File, DropTable.File, SpawnTable.File, TeleportTable.File,
+    MonsterStatTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -58,17 +60,18 @@ object Tables:
     val drops   = table(DropTable.File, DropTable.decode)
     val spawns  = table(SpawnTable.File, SpawnTable.decode)
     val tele    = table(TeleportTable.File, TeleportTable.decode)
-    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots, trials, prices, drops, spawns, tele).flatMap(_.left.getOrElse(Nil))
+    val mstats  = table(MonsterStatTable.File, MonsterStatTable.decode)
+    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots, trials, prices, drops, spawns, tele, mstats).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
-      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; x <- trials; c <- prices; d <- drops; sp <- spawns; tp <- tele
-      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b, x, c, d, sp, tp)
+      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; x <- trials; c <- prices; d <- drops; sp <- spawns; tp <- tele; ms <- mstats
+      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b, x, c, d, sp, tp, ms)
 
   /** 和游戏数据对一遍（表里写的技能名、怪名、装备名、地图在 game.json 里有），爆率表、传送菜单和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
     SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
       ItemPriceTable.check(t.prices, catalog) ++ SpawnTable.check(t.spawns, catalog) ++ DropTable.check(t.drops, t.spawns, catalog) ++
-      TeleportTable.check(t.teleports, t.spawns, t.ranks, catalog)
+      TeleportTable.check(t.teleports, t.spawns, t.ranks, catalog) ++ MonsterStatTable.check(t.monsterStats, catalog)
 
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =

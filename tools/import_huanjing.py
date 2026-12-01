@@ -13,6 +13,8 @@
 - 十层另刷 1.80 的魔龙教主和本服加的暗之魔龙教主（用户 11-26，#1329），暗之魔龙教主定义在 DARK_LORD；
   另刷本服加的暗之赤月恶魔（用户 11-26，#1331），定义在 DARK_MOON；还另刷少量高级魔龙怪和一些普通魔龙怪（#1330）。
 
+暗之魔龙教主、暗之赤月恶魔的属性 #1533 起以数值表 tables/monsters.tsv 为准，下面 DARK_LORD、DARK_MOON 里的数值只是导入的初值。
+
 用法：uv run --no-project --with numpy python import_huanjing.py
 """
 from __future__ import annotations

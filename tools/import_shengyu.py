@@ -14,6 +14,8 @@
 - 爆率：每种怪掉原版表里那个号的勋章，原版写法 1/N（游戏里 ×20，四档算 boss 有 10% 高级装备保底），
   另掉金币和药（同魔龙怪的消耗品，不掉祝福油、战神油：本服没有幸运）。
 
+圣域怪的属性 #1533 起以数值表 tables/monsters.tsv 为准，下面 TIERS 里的等级、血、攻、防、经验只是导入的初值（勋章爆率那一列在 tables/drops.tsv）。
+
 用法：uv run --no-project --with numpy python import_shengyu.py
 """
 from __future__ import annotations
