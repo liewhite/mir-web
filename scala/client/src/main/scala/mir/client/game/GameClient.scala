@@ -406,7 +406,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    */
   def walk(dir: Dir, run: Boolean): Boolean =
     val now = serverNow
-    self.filter(s => !s.dead && map.isDefined && motion.ready(now) && actionDone(s, now)) match
+    self.filter(s => !s.dead && map.isDefined && canAct(s, now)) match
       case None => false
       case Some(s) =>
         val tries = (if run then List(dir -> true) else Nil) ++ List(0, 1, -1, 2, -2).map(k => dir.turn(k) -> false)
@@ -424,6 +424,9 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
   /** 自己在做的攻击、施法等动作完了没、服务端不再忙了没（忙的时候来的攻击被丢、走路被拉回，#1321）。 */
   def actionDone(s: ActorView, now: Millis): Boolean = pace.ready(s.action, hitInterval, now)
 
+  /** 能做下一个动作了：上一步走完、服务端也回了，攻击、施法也做完了。不满足时发的动作服务端会丢掉或拉回。 */
+  def canAct(s: ActorView, now: Millis): Boolean = motion.ready(now) && actionDone(s, now)
+
   /** 朝 dir 出一刀（挖矿也是它）：调用方先确认 actionDone。 */
   def attack(dir: Dir, target: Option[ActorId]): Unit =
     send(GameCmd.Attack(dir, target))
@@ -436,7 +439,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    */
   def cast(skill: SkillId, target: Option[ActorId], cell: Cell, quiet: Boolean = false): Unit =
     val now = serverNow
-    val likely = self.exists(actionDone(_, now)) && castable(skill, now)
+    val likely = self.exists(canAct(_, now)) && castable(skill, now)
     send(GameCmd.Cast(skill, target, cell, quiet))
     // 隐身术放出来不现身，别的出手都现身（服务端 Combat.reveal）
     if !Skill.of(skill).contains(Skill.Invisible) then revealedAt = Some(now)
