@@ -329,6 +329,40 @@ object TuningSpec extends ZIOSpecDefault:
         stray.exists(_.contains("祖玛教主 刷在 D514，表里既没有这张图的行也没有 * 行"))
       )
     },
+    test("怪物属性表（#1533）：本服加的 42 种怪写全，和游戏数据一样；换表后查怪立刻读新数，空格子照游戏数据，换回来复原") {
+      def mstats(edit: String => String) = good.updated(MonsterStatTable.File, edit(good(MonsterStatTable.File)))
+      val t      = Tables.builtin.monsterStats
+      val moth   = MonsterName("魔龙巨蛾")
+      val raw    = catalog.monstersByName(moth)
+      // 巨蛾血 6000 → 9000、出手留空（照游戏数据 1500）
+      val edited = Tables.decode(mstats(_.replace("魔龙巨蛾\t57\t2500\t6000\t20\t20\t70\t130\t20\t15\t1500\t", "魔龙巨蛾\t57\t2500\t9000\t20\t20\t70\t130\t20\t15\t\t"))).toOption.get
+      val during = Tuning.withTables(edited)(catalog.monster(moth).get)
+      val after  = catalog.monster(moth).get
+      assertTrue(
+        t.rows.size == 42,
+        t.rows.keySet.forall(n => n.value.startsWith("魔龙") || n.value.startsWith("圣域") || n.value.startsWith("暗之")),
+        t.rows.keySet.forall(n => catalog.monster(n).contains(catalog.monstersByName(n))), // 内置表的数就是当前 game.json 的数
+        raw.hp == 6000, raw.attackSpeed == 1500,
+        during == raw.copy(hp = 9000),
+        after == raw,
+        catalog.monster(MonsterName("鸡")) == catalog.monstersByName.get(MonsterName("鸡"))
+      )
+    },
+    test("怪物属性表（#1533）：列名不对、重复、空行、超范围、不是整数、怪名写错、攻下限大于上限都不要，错误一次列全") {
+      def mstats(edit: String => String) = good.updated(MonsterStatTable.File, edit(good(MonsterStatTable.File)))
+      val badCol = errs(mstats(_.replace("\t出手间隔毫秒\t", "\t出手\t")))
+      val cells  = errs(mstats(_ + "魔龙教主\t\t\t1\t\t\t\t\t\t\t\t\t\n鸡\t\t\t\t\t\t\t\t\t\t\t\t\n半兽人\t\t\t0\t\t\t\t\t\t\t50\t\t\n多钩猫\t\t\t1.5\t\t\t\t\t\t\t\t\t\n"))
+      val typo   = Tables.load(mstats(_ + "魔龙教猪\t\t\t100\t\t\t\t\t\t\t\t\t\n鸡\t\t\t\t\t\t1000\t\t\t\t\t\t\n"), catalog).left.getOrElse(Nil)
+      assertTrue(
+        badCol.exists(_.contains("列名要是")),
+        cells.exists(_.contains("怪 魔龙教主 写了 2 行")),
+        cells.exists(_.contains("鸡 一项都没写")),
+        cells.exists(_.contains("「血」：0 超出允许范围")), cells.exists(_.contains("「出手间隔毫秒」：50 超出允许范围")),
+        cells.exists(_.contains("「血」：「1.5」不是整数")),
+        typo.exists(_.contains("游戏数据里没有怪「魔龙教猪」")),
+        typo.exists(_.contains("鸡 攻下限 1000 大于攻上限"))
+      )
+    },
     test("怪物档位表：不认识的档位、重复、缺档、超范围、怪名写错都不要，错误一次列全") {
       val badRank  = errs(ranks(_ + "虎卫\t大王\t\n"))
       val dupName  = errs(ranks(_ + "沃玛教主\t精英\t\n"))
