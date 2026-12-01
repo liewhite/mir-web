@@ -401,10 +401,14 @@ enum ServerMsg:
    */
   case Announce(text: String)
   /**
-   * 本服数值表的原文（#1452，文件名 → TSV，见 mir.tuning.Tables）：连上时发一次，服务端不重启换表后再发给全部连接。
-   * 页面照同一份解码后换上（Tuning.install），技能说明、图鉴、本地预测跟着变。
+   * 本服数值表的原文（#1452，文件名 → TSV，见 mir.tuning.Tables）：服务端用的和编进程序的那份不同时（热换过表）才发整份，
+   * 连上时发一次、不重启换表后再发给全部连接。页面照同一份解码后换上（Tuning.install），技能说明、图鉴、本地预测跟着变。
    */
   case Tables(files: Map[String, String])
+  /**
+   * 服务端用的就是编进程序的那份数值表（#1520：爆率表几百 KB，同版本的页面里已经有了，不再整份发）：页面换回自己内置的那份。
+   */
+  case BuiltinTables
 
   /** 对时回应：带回客户端的 clientMs 和服务器此刻的时钟 */
   case Pong(clientMs: Long, server: Millis)

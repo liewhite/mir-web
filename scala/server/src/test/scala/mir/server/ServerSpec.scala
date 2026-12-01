@@ -455,6 +455,20 @@ object ServerSpec extends ZIOSpecDefault:
         yield r
       }.map(r => assertTrue(r == Right(AdminReply.Done("第一个")), !Files.exists(path)))
     },
+    test("管理入口收得下整份内置数值表（#1520：爆率表几百 KB，换表指令整份在一行里）") {
+      import mir.server.admin.{AdminCmd, AdminReply, AdminSocket}
+      val path = Files.createTempDirectory("mir-admin").resolve("admin.sock")
+      val got  = (c: AdminCmd) => c match
+        case AdminCmd.ReloadTables(_, files) => AdminReply.Done(s"${files.size} 张，${files.values.map(_.length).sum} 字")
+        case _                                 => AdminReply.Failed("不是换表")
+      val files = mir.tuning.Builtin.files
+      ZIO.scoped {
+        for
+          _ <- AdminSocket.serve(path, got)
+          r <- ZIO.attemptBlocking(AdminSocket.request(path, AdminCmd.ReloadTables("内置", files)))
+        yield r
+      }.map(r => assertTrue(r == Right(AdminReply.Done(s"${files.size} 张，${files.values.map(_.length).sum} 字"))))
+    },
     test("迁移旧单机存档") {
       val cfg  = tempConfig()
       val save = Files.createTempFile("save", ".json")
