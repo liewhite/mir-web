@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
+import mir.rules.{Charges, Claim, DeathDrop, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
 import mir.data.ItemKind
 
 /**
@@ -274,6 +274,23 @@ final class Vitals(w: World):
           w.out.tell(p, ServerMsg.LevelUp(lv))
           w.out.notice(p, s"升级了！现在 $lv 级", Tone.Good)
         }
+
+  /**
+   * 死了的玩家或人机把身上、包裹（含快捷栏）的东西每件按 d 的几率撒在脚边（#1543 两者共用）：先身上（按装备位顺序）后包裹逐件掷；
+   * 掉了的从身上拿走、身上少了东西重算属性。ward 是掉落保护（人机的给归属者，玩家被杀的没有）。返回掉了的东西。
+   */
+  private[world] def shed(v: Player, d: DeathDrop, ward: Option[Ward]): Vector[ItemInstance] =
+    def held(places: Seq[ItemPlace], drops: => Boolean) =
+      places.flatMap(place => Inventory.at(v, place).map(place -> _)).filter(_ => drops)
+    val worn = held(v.worn.keys.toList.sortBy(_.ordinal).map(ItemPlace.Worn(_)), d.wornDrops)
+    val bag  = held(v.bag.indices.map(ItemPlace.Bag(_)) ++ v.belt.indices.map(ItemPlace.Belt(_)), d.bagDrops)
+    val lost = worn ++ bag
+    lost.foreach { (place, it) =>
+      Inventory.put(v, place, None)
+      w.dropAt(v.cell, Loot.Item(it), ward)
+    }
+    if worn.nonEmpty then recalc(v)
+    lost.map(_._2).toVector
 
   /**
    * 按爆率表 drops.tsv 掉落（#1520：怪名 + 死在哪张图 + 物品查表，表里的掉率就是实际概率；金币数量 amount/2 + Random(amount)；装备照原版可能是极品，见 RandomUpgrade）。

@@ -2,9 +2,8 @@ package mir.world
 
 import mir.core.*
 import mir.data.MapFlag
-import mir.model.*
 import mir.protocol.{Look, Tone}
-import mir.rules.{Pk, Rival, Rng, SafeZone}
+import mir.rules.{Pk, Rival, SafeZone}
 
 /**
  * PK（#1225，规则在 mir.rules.Pk / SafeZone，照原版 M2Server）：谁能打谁（玩家之间、玩家和别人的宝宝）、
@@ -117,7 +116,7 @@ final class Justice(w: World):
             w.out.notice(k, "[你受到正当规则保护。]", Tone.Good)
             DeathVerdict.SelfDefense
         }
-        (verdict, person.fold(Vector.empty[ItemName])(k => scatter(v, k, Pk.SlainByPlayer)))
+        (verdict, person.fold(Vector.empty[ItemName])(k => scatter(v, k)))
     w.out.chronicle(Chronicle.PlayerSlain(v.charName, v.level, v.cell, slayer(by), verdict, v.pkPoints, lost))
 
   /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */
@@ -162,20 +161,10 @@ final class Justice(w: World):
 
   private def setPoints(p: Player, n: Int): Unit = p.pkPoints = math.max(0, n)
 
-  /** 被 killer 杀死：身上、包裹（含快捷栏）每件按 d 的几率掉在身边；身上掉了东西要重算属性。返回掉了的东西。 */
-  private def scatter(v: Player, killer: Player, d: Pk.DeathDrop): Vector[ItemName] =
-    val rng: Rng = w.rngOf
-    def held(places: Seq[ItemPlace], percent: Int) =
-      places.flatMap(place => Inventory.at(v, place).map(place -> _)).filter(_ => rng.random(100) < percent)
-    val worn = held(v.worn.keys.toList.sortBy(_.ordinal).map(ItemPlace.Worn(_)), d.wornPercent)
-    val bag  = held(v.bag.indices.map(ItemPlace.Bag(_)) ++ v.belt.indices.map(ItemPlace.Belt(_)), d.bagPercent)
-    val lost = worn ++ bag
-    lost.foreach { (place, it) =>
-      Inventory.put(v, place, None)
-      w.dropAt(v.cell, Loot.Item(it))
-    }
-    if worn.nonEmpty then w.vitals.recalc(v)
+  /** 被 killer 杀死：照 Pk.SlainByPlayer 把东西撒在脚边（Vitals.shed，没有掉落保护），告诉死者掉了什么。返回掉了的东西。 */
+  private def scatter(v: Player, killer: Player): Vector[ItemName] =
+    val lost = w.vitals.shed(v, Pk.SlainByPlayer, ward = None)
     if lost.nonEmpty then
-      val names = lost.map(_._2.name.value).mkString("、")
+      val names = lost.map(_.name.value).mkString("、")
       w.out.notice(v, s"被 ${killer.charName} 杀死，掉了：$names", Tone.Bad)
-    lost.map(_._2.name).toVector
+    lost.map(_.name)

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.ServerMsg
-import mir.rules.{BotSquads, Pk, Rng}
+import mir.rules.{BotSquads, DeathDrop, Pk, Rng, Ward}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
@@ -158,8 +158,23 @@ object BotSpec extends ZIOSpecDefault:
       given Rng = Rng.seeded(3)
       val t = BotSquads.tierOf(GearTier.Woma)
       val n = 20_000
-      val hits = (1 to n).count(_ => BotSquads.drops(t))
+      val hits = (1 to n).count(_ => BotSquads.deathDrop(t).wornDrops)
       assertTrue(math.abs(hits.toDouble / n - 0.05) < 0.01)
+    },
+    test("人机死了和玩家被杀走同一条撒装备（#1543）：包裹不掉、身上掉了的从身上拿走、带归属者的保护") {
+      val w = world()
+      clearMonsters(w)
+      val b    = lone(w, GearTier.Woma, Job.Warrior)
+      val worn = b.worn.size
+      val bag  = b.bag.count(_.isDefined)
+      val ward = Some(Ward("勇士", Millis(60_000)))
+      val lost = w.vitals.shed(b, DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = 10_000), ward)
+      val ground = w.groundItems.filter(_.loot.isInstanceOf[Loot.Item])
+      assertTrue(
+        BotSquads.deathDrop(BotSquads.tierOf(GearTier.Woma)).bagPerTenThousand == 0,
+        worn > 0, bag > 0, lost.size == worn, b.worn.isEmpty, b.bag.count(_.isDefined) == bag,
+        ground.size == worn, ground.forall(_.ward == ward)
+      )
     },
     test("被人机杀是普通死亡：不涨谁的 PK 值，日志写人机") {
       val w = world()

@@ -52,8 +52,8 @@ object BotSquads:
     val charms  = if job == Job.Taoist then List(n("护身符(大)") -> t.talisman, n("灰色药粉(大量)") -> t.greyPowder, n("黄色药粉(大量)") -> t.yellowPowder) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
 
-  /** 这件身上的装备死的时候掉不掉（每件独立判） */
-  def drops(t: BotTier)(using rng: Rng): Boolean = rng.random(10_000) < t.dropPerTenThousand
+  /** 死的时候掉什么：身上每件按本档掉率独立判，包裹（药、符）不掉 */
+  def deathDrop(t: BotTier): DeathDrop = DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = t.dropPerTenThousand)
 
 /**
  * 人机打法的旋钮（#1440，难度：用户要「比较大」；不让人遛：用户 11-29 15:52 补充）。

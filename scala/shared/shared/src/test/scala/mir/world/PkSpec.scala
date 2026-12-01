@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Pk, PkStanding, Rng, SafeZone, Skill}
+import mir.rules.{DeathDrop, Pk, PkStanding, Rng, SafeZone, Skill}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.json.*
@@ -213,7 +213,8 @@ object PkSpec extends ZIOSpecDefault:
       val (red, white) = victims.partition(_.pkPoints >= 300)
       val ground = s.w.groundItems.count { case GroundItem(_, _, Loot.Item(_), _, _) => true; case _ => false }
       assertTrue(
-        Pk.SlainByPlayer == Pk.DeathDrop(bagPercent = 5, wornPercent = 2),
+        Pk.SlainByPlayer == DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200),
+        List(500, 250, 5, 0).map(DeathDrop.percentText) == List("5", "2.5", "0.05", "0"),
         victims.forall(_.dead), bagSlots == 46,
         bagTotal >= 380, bagTotal <= 540,  // 9200 件 × 5% = 460
         wornTotal >= 25, wornTotal <= 65,  // 2200 件 × 2% = 44
