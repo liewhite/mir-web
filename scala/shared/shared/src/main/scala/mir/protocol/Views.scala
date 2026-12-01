@@ -1,7 +1,7 @@
 package mir.protocol
 
 import mir.core.*
-import mir.data.{MapDef, Span}
+import mir.data.Span
 import mir.model.*
 import mir.rules.{PkStanding, SafeZone, Side, Stats, Ward}
 import zio.json.*
@@ -114,7 +114,7 @@ object Look:
    * 攻击模式（#1438，Pk.allows：队友、红名、自己的宝宝）要知道组队和宝宝主人的名字颜色，外观里没有，由调用方另加：
    * 服务端 Justice.duel、客户端 GameClient.canAttack。
    */
-  def duel(map: MapDef, a: Look, aCell: Cell, b: Look, bCell: Cell): Boolean =
+  def duel(map: MapId, a: Look, aCell: Cell, b: Look, bCell: Cell): Boolean =
     // 只在真人一边（玩家和宝宝）之间：人机（#1440）是怪，不走 PK
     val kinds = a match
       case _: Human => a.controller.contains(Pilot.Person) && b.controller.contains(Pilot.Person)

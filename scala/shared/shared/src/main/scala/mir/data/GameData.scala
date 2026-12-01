@@ -322,18 +322,10 @@ object MonsterActs:
   given JsonCodec[MonsterActs] = DeriveJsonCodec.gen
 
 /**
- * 地区：从比奇沿传送点走过去，出城后第一张图起算的一片（组名和传送菜单 tables/teleports.tsv 的分组一样起）；城本身各算一个地区（城外的野地）。
- * maps 只列刷怪的图，按走过去的先后排。tools/build_data.py regions 算，怪物图鉴按它分组（#1384）。
- */
-final case class RegionDef(name: String, maps: List[MapId])
-
-object RegionDef:
-  given JsonCodec[RegionDef] = DeriveJsonCodec.gen
-
-/**
  * 物品不在游戏数据里，在数值表 tables/items.tsv（#1541，见 mir.tuning.ItemTable）。
  * 怪物不在游戏数据里，在数值表 tables/monsters.tsv（#1540，见 mir.tuning.MonsterTable）；掉率在 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
  * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）；传送菜单也是，在 tables/teleports.tsv（#1532，见 mir.tuning.TeleportTable）。
+ * 本服的地图规矩（安全区、攻沙巴克战场、试炼出口、图鉴栏目）在 tables/maps.tsv（#1544，见 mir.tuning.MapTable），原来的 regions（图鉴的地区分组）删了。
  */
 final case class GameData(
     maps: List[MapDef],
@@ -347,8 +339,7 @@ final case class GameData(
     exp: Map[Int, Long],
     monsterActions: Map[String, MonsterActionTable],
     /** 画法、外观 → 用哪张动作表（原版 GetRaceByPM，tools/monact.json） */
-    monsterActs: MonsterActs,
-    regions: List[RegionDef]
+    monsterActs: MonsterActs
 )
 
 object GameData:

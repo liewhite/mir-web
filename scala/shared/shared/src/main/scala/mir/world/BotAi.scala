@@ -37,7 +37,7 @@ object BotAi:
 
   /** 人机能站的格子：不在安全区、不是传送点 */
   def allowed(w: World, c: Cell): Boolean =
-    !SafeZone.covers(w.mapDef, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
+    !SafeZone.covers(w.mapId, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
 
   /**
    * 这一次想事时看到的：focus 正在打的、struck 上次想事以来掉了血、burning 敌人的火墙烧着的格子、

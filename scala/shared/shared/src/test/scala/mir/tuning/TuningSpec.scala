@@ -40,6 +40,10 @@ object TuningSpec extends ZIOSpecDefault:
     monCols.indices.map(i => (cells.toMap + ("怪名" -> name)).getOrElse(monCols(i), cs(i))).mkString("\t") + "\n"
   private def spawns(edit: String => String)  = good.updated(SpawnTable.File, edit(good(SpawnTable.File)))
   private def menu(edit: String => String)    = good.updated(TeleportTable.File, edit(good(TeleportTable.File)))
+  private def mapsTsv(edit: String => String) = good.updated(MapTable.File, edit(good(MapTable.File)))
+  /** 地图表里编号 id 那一行换成 row（制表符分格，不带备注） */
+  private def setMap(id: String, row: String)(text: String): String =
+    text.split("\n", -1).map(l => if l.startsWith(id + "\t") then row else l).mkString("\n")
 
   /** 合并怪物表（#1536）前 monster-ranks.tsv 里的 25 个 boss */
   private val oldBosses = Set(
@@ -630,6 +634,47 @@ object TuningSpec extends ZIOSpecDefault:
         errs("城市\t多列\t0\t\t1\t1\t是\t\n").exists(_.contains("有 8 格")), // 「有boss照列」列 #1536 删了
         // 内置菜单：12-01 从 game.json 原样导出的 120 条
         Tables.builtin.teleports.rows.size == 120
+      )
+    },
+    test("地图表（#1544）：内置表的安全区、攻沙、试炼出口、图鉴和搬表前代码里的一样；换表后规则立刻读新值") {
+      val t      = Tables.builtin.maps
+      val wholes = t.rows.filter(_.safe.contains(SafeArea.Whole)).map(_.map)
+      val points = t.rows.collect { case r if r.safe.exists(_ != SafeArea.Whole) => r.map.value -> r.safe.get }.toMap
+      val moved  = Tables.decode(mapsTsv(setMap("0137", "0137\t竞技场\t整张\t\t\t").andThen(setMap("3", "3\t盟重省\t330,330\t城区\t350,340\t")))).toOption.get
+      assertTrue(
+        t.rows.size == catalog.data.maps.size,
+        wholes.size == 77, !wholes.contains(mir.core.MapId("0137")),
+        points == Map(
+          "0" -> SafeArea.Around(List(mir.core.Cell(289, 618), mir.core.Cell(650, 631), mir.core.Cell(330, 266))),
+          "2" -> SafeArea.Around(List(mir.core.Cell(503, 483))), "3" -> SafeArea.Around(List(mir.core.Cell(330, 330))),
+          "4" -> SafeArea.Around(List(mir.core.Cell(240, 200))), "5" -> SafeArea.Around(List(mir.core.Cell(141, 337))),
+          "11" -> SafeArea.Around(List(mir.core.Cell(178, 326))), "6" -> SafeArea.Around(List(mir.core.Cell(124, 156)))
+        ),
+        t.siegeCity == mir.core.MapId("3"), t.siegePalace == mir.core.MapId("0150"),
+        t.trialExitMap == mir.core.MapId("3"), t.trialExitAt == mir.core.Cell(355, 345),
+        !t.shelf("沃玛寺庙").contains(mir.core.MapId("1")), t.shelf("圣域") == List(mir.core.MapId("SY01")),
+        Tuning.withTables(moved)(
+          mir.rules.SafeZone.covers(mir.core.MapId("0137"), mir.core.Cell(5, 5)) && mir.rules.TrialRules.ExitAt == mir.core.Cell(350, 340)
+        ),
+        !mir.rules.SafeZone.covers(mir.core.MapId("0137"), mir.core.Cell(5, 5))
+      )
+    },
+    test("地图表（#1544）：缺图、多写、重复、图名不对、坐标写错或在图外、攻沙和试炼出口不是正好一张、图鉴栏目不认得或空了都不要") {
+      def bad(edit: String => String) = Tables.load(mapsTsv(edit), catalog).left.getOrElse(Nil)
+      val sy = "SY01\t圣域\t\t\t\t"
+      assertTrue(
+        bad(setMap("0137", "")).exists(_.contains("「0137 竞技场」没写")),
+        bad(_ + "NOPE\t乱写\t\t\t\t\n").exists(_.contains("没有地图「NOPE」")),
+        bad(_ + "0137\t竞技场\t\t\t\t\n").exists(_.contains("「0137」写了 2 行")),
+        bad(setMap("0137", "0137\t竞技\t\t\t\t")).exists(_.contains("地图 0137 叫「竞技场」")),
+        bad(setMap("2", "2\t毒蛇山谷\t503，483\t\t\t")).exists(_.contains("不是「X,Y」坐标")),
+        bad(setMap("2", "2\t毒蛇山谷\t5030,483\t\t\t")).exists(_.contains("在图外")),
+        bad(setMap("0137", "0137\t竞技场\t\t城区\t\t")).exists(_.contains("攻沙「城区」要正好一张图，现在是 2 张")),
+        bad(setMap("0150", "0150\t沙巴克皇宫\t\t\t\t")).exists(_.contains("攻沙「皇宫」要正好一张图，现在是 0 张")),
+        bad(setMap("0150", "0150\t沙巴克皇宫\t\t宫殿\t\t")).exists(_.contains("要是「城区」或「皇宫」或空")),
+        bad(setMap("0137", "0137\t竞技场\t\t\t1,1\t")).exists(_.contains("试炼出口要正好一张图")),
+        bad(setMap("0137", "0137\t竞技场\t\t\t\t乱写")).exists(_.contains("图鉴没有「乱写」这一栏")),
+        bad(setMap("SY01", sy)).exists(_.contains("图鉴「圣域」这一栏一张图都没写"))
       )
     },
     test("技能伤害比例表只收认它的技能，战士的攻击技能格要留空（#1452 审查）") {

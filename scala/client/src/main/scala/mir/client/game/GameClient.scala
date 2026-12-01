@@ -329,7 +329,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
   def canAttack(a: ActorView): Boolean =
     !a.dead && self.exists { me =>
       me.id != a.id && (Look.attackable(me.look, a.look, catalog.isGuard) ||
-        view.map.flatMap(catalog.map).exists(Look.duel(_, me.look, me.cell, a.look, a.cell)) && modeAllows(me, a))
+        view.map.exists(Look.duel(_, me.look, me.cell, a.look, a.cell)) && modeAllows(me, a))
     }
 
   /**
