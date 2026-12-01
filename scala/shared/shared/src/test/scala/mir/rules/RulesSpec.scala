@@ -211,30 +211,64 @@ object RulesSpec extends ZIOSpecDefault:
           stuck == Progress(50, Exp(1L))
         )
       },
-      test("爆率：普通怪一律原版 ×20 封顶 100%，boss 的高级装备至少 10%（#1241）") {
-        // 按数据表里真实的爆率行算（第一行）
-        def chance(monster: String, name: String) =
-          val m = MonsterName(monster)
-          val d = catalog.drops(m).find(_.item == ItemName(name)).get
-          Rates.dropChance(Rates.rankOf(m), d, if d.isGold then None else catalog.item(d.item))
-        def near(a: Double, b: Double) = math.abs(a - b) < 1e-12
+      test("爆率查表（#1520）：怪名 + 死在哪张图 + 物品，表里写多少就是多少；没单写的图用 * 行，都没有就不掉") {
+        import mir.tuning.{DropLine, DropOdds, DropTable, Sheet, Tables}
+        def odds(monster: String, map: String, name: String): Option[DropOdds] =
+          Tables.builtin.drops.on(MonsterName(monster), MapId(map)).find(_.item == ItemName(name)).map(_.odds)
+        // 首版由旧规则换算（原版 ×20 封顶 1、boss 高级装备保底 1/10、boss 和精英按刷新加快同比降）：抽几行对一下
+        val real = List(
+          odds("祖玛卫士3", "D501", "裁决之杖") == Some(DropOdds(1, 4500)),   // 10/900000 ×20，普通怪没有保底
+          odds("祖玛卫士3", "D501", "黑铁头盔") == Some(DropOdds(1, 450)),
+          odds("祖玛卫士3", "D501", "强效金创药") == Some(DropOdds(2, 3)),
+          odds("祖玛教主", "D515", "力量戒指") == Some(DropOdds(1, 10)),      // 1/50 ×20 = 2/5，刷新 120 → 30 分钟 ×1/4
+          odds("祖玛教主", "D515", "裁决之杖") == Some(DropOdds(1, 40)),      // 保底 1/10 ×1/4
+          odds("祖玛教主", "H004", "力量戒指") == Some(DropOdds(2, 15)),      // 幻境四层刷怪表 90 分钟 → 30，×1/3
+          odds("祖玛教主", "D501", "力量戒指").isEmpty                         // 教主各图都单写了，没有 * 行
+        )
+        val text =
+          s"""怪名\t地图\t物品\t掉率\t数量\t次数
+            |鸡\t*\t肉\t1/2\t1\t1
+            |鸡\t*\t金币\t1\t50\t1
+            |鸡\t0\t肉\t0\t1\t1
+            |鸡\t0\t鸡蛋\t3/200\t2\t4
+            |""".stripMargin
+        val t = Sheet.parse(DropTable.File, text).flatMap(DropTable.decode).toOption.get
+        def items(map: String) = t.on(MonsterName("鸡"), MapId(map)).map(l => (l.item.value, l.odds.text, l.amount, l.rolls))
         assertTrue(
           Rates.bosses.forall(catalog.monster(_).isDefined),
           Rates.rankOf(MonsterName("祖玛教主")) == MonsterRank.Boss,
           Rates.rankOf(MonsterName("祖玛卫士3")) == MonsterRank.Common,
-          // 普通怪：高级装备也没有保底
-          near(chance("祖玛卫士3", "裁决之杖"), 10.0 / 900000 * 20), // ≈ 0.022%
-          near(chance("祖玛卫士3", "黑铁头盔"), 10.0 / 90000 * 20),  // ≈ 0.22%
-          near(chance("祖玛卫士3", "强效金创药"), 10.0 / 300 * 20),
-          // boss：高级装备原版 ×20，低于 10% 的抬到 10%
-          near(chance("祖玛教主", "力量戒指"), 0.4),  // 1/50 ×20
-          near(chance("沃玛教主", "三眼手镯"), 0.2),  // 1/100 ×20
-          chance("祖玛教主", "裁决之杖") == 0.1,       // 1/6000 ×20 → 10%
-          chance("祖玛教主", "井中月") == 0.1,         // 1/300 ×20 ≈ 6.7% → 10%
-          // boss 的非高级装备、药不保底
-          near(chance("祖玛教主", "复活戒指"), 1.0 / 100000 * 20),
-          chance("祖玛教主", "强效金创药") == 1.0,
-          Rates.dropChance(MonsterRank.Boss, DropDef(DropDef.GoldName, 1, 100, 50), None) == 0.2
+          real.forall(identity),
+          items("1") == List(("肉", "1/2", 1, 1), ("金币", "1", 50, 1)),
+          items("0") == List(("肉", "0", 1, 1), ("金币", "1", 50, 1), ("鸡蛋", "3/200", 2, 4)), // 单写的那样盖掉 * 的那样，其余照 *
+          t.on(MonsterName("鹿"), MapId("0")).isEmpty,
+          DropRules.rolls(t.on(MonsterName("鸡"), MapId("0"))).count(_.item == ItemName("鸡蛋")) == 4,
+          DropLine(DropLine.Gold, DropOdds.Always, 1, 1).isGold
+        )
+      },
+      test("爆率表写错整份不要：分数、重复、范围") {
+        import mir.tuning.{DropTable, Sheet}
+        def errs(rows: String) =
+          Sheet.parse(DropTable.File, "怪名\t地图\t物品\t掉率\t数量\t次数\n" + rows).flatMap(DropTable.decode).left.getOrElse(Nil)
+        assertTrue(
+          errs("鸡\t*\t肉\t2/1\t1\t1\n").nonEmpty,       // 大于 1
+          errs("鸡\t*\t肉\t0.5\t1\t1\n").nonEmpty,       // 不是分数
+          errs("鸡\t*\t肉\t1/0\t1\t1\n").nonEmpty,
+          errs("鸡\t*\t肉\t1/2\t0\t1\n").nonEmpty,       // 数量至少 1
+          errs("鸡\t*\t肉\t1/2\t1\t0\n").nonEmpty,       // 次数至少 1
+          errs("鸡\t*\t肉\t1/2\t1\t1\n鸡\t*\t肉\t1/3\t1\t1\n").exists(_.contains("写了 2 行")),
+          errs("鸡\t\t肉\t1/2\t1\t1\n").nonEmpty,         // 地图空
+          errs("鸡\t*\t肉\t1/2\t1\t1\n鸡\t0\t肉\t1/3\t1\t1\n").isEmpty
+        )
+      },
+      test("掷一次：num/den 的机会，0 永不、1 必中") {
+        import mir.tuning.DropOdds
+        given Rng = Rng.seeded(7)
+        val n    = 20_000
+        val hits = (1 to n).count(_ => DropRules.hits(DropOdds(3, 200)))
+        assertTrue(
+          (1 to 1000).forall(_ => !DropRules.hits(DropOdds.Never) && DropRules.hits(DropOdds.Always)),
+          math.abs(hits.toDouble / n - 0.015) < 0.004
         )
       },
       test("boss 和精英怪刷新最长 30 分钟，表里更快的点和别的怪照表（#1471）") {
@@ -250,26 +284,10 @@ object RulesSpec extends ZIOSpecDefault:
           capped.max == 30
         )
       },
-      test("爆率按刷新变快的比例降：boss 按原先封顶 120 分钟算，精英按刷怪表算，快的点不变（#1471）") {
-        def m(n: String) = MonsterName(n)
-        def near(a: Double, b: Double) = math.abs(a - b) < 1e-9
-        assertTrue(
-          near(Respawn.dropScale(m("祖玛教主"), 180), 0.25), // 原先 120 分钟 → 30
-          near(Respawn.dropScale(m("赤月恶魔"), 360), 0.25),
-          near(Respawn.dropScale(m("沃玛教主"), 90), 1.0 / 3), // 原先 90 → 30
-          near(Respawn.dropScale(m("石墓尸王"), 60), 0.5),
-          near(Respawn.dropScale(m("石墓尸王"), 30), 1.0),
-          near(Respawn.dropScale(m("白野猪"), 60), 0.5),
-          near(Respawn.dropScale(m("白野猪"), 120), 0.25),
-          near(Respawn.dropScale(m("虹魔猪卫"), 180), 1.0 / 6),
-          near(Respawn.dropScale(m("沃玛战将"), 3), 1.0),
-          near(Respawn.dropScale(m("祖玛卫士3"), 360), 1.0)
-        )
-      },
-      test("一只怪最多掉 10 件：多了留原版爆率最低的；可叠的一叠算一件（#1241）") {
+      test("一只怪最多掉 10 件：多了留表里掉率最低的；可叠的一叠算一件（#1241）") {
         given Rng = Rng.seeded(1)
         def item(n: String) = catalog.item(ItemName(n)).get
-        def row(n: String, den: Int, amount: Int = 1) = DropDef(ItemName(n), 1, den, amount)
+        def row(n: String, den: Int, amount: Int = 1) = mir.tuning.DropLine(ItemName(n), mir.tuning.DropOdds(1, den), amount, 1)
         val potions = (1 to 12).toList.flatMap(i => DropRules.pieces(row("金创药(中量)", 10 + i), item("金创药(中量)")))
         val charm   = DropRules.pieces(row("护身符", 10, amount = 50), item("护身符"))
         val rare    = List(row("力量戒指", 800), row("裁决之杖", 5000), row("绿色项链", 800))
@@ -283,18 +301,19 @@ object RulesSpec extends ZIOSpecDefault:
           kept.size == 10,
           kept.take(3).map(_.item.name.value) == List("裁决之杖", "力量戒指", "绿色项链"),
           // 药按爆率 1/22、1/21、…从低到高留；护身符 1/10 最常见，被截掉
-          kept.drop(3).map(_.row.denominator) == List(22, 21, 20, 19, 18, 17, 16),
+          kept.drop(3).map(_.line.odds.den) == List(22, 21, 20, 19, 18, 17, 16),
           !kept.exists(_.item.name.value == "护身符"),
           DropRules.cap(few) == few
         )
       },
       test("同爆率超名额时随机取，排表后面的也能掉；更稀有的仍必留（#1282）") {
         def item(n: String) = catalog.item(ItemName(n)).get
-        // 触龙神那样：12 件同为 1/10（乘倍率后都必掉），再加 1 件 1/800
+        // 触龙神那样：12 件同为必掉，再加 1 件 1/800
+        def line(n: String, den: Int) = mir.tuning.DropLine(ItemName(n), mir.tuning.DropOdds(1, den), 1, 1)
         val common = List("木剑", "青铜剑", "铁剑", "重盔甲(男)", "重盔甲(女)", "魔法长袍(男)",
           "魔法长袍(女)", "灵魂战衣(男)", "灵魂战衣(女)", "力量戒指", "绿色项链", "金创药(中量)")
-          .flatMap(n => DropRules.pieces(DropDef(ItemName(n), 1, 10, 1), item(n)))
-        val rare = DropRules.pieces(DropDef(ItemName("裁决之杖"), 1, 800, 1), item("裁决之杖"))
+          .flatMap(n => DropRules.pieces(line(n, 1), item(n)))
+        val rare = DropRules.pieces(line("裁决之杖", 800), item("裁决之杖"))
         val runs = (1 to 200).map(seed => DropRules.cap(common ++ rare)(using Rng.seeded(seed)))
         val seen = runs.flatMap(_.map(_.item.name.value)).toSet
         assertTrue(

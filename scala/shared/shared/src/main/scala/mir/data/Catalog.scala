@@ -28,7 +28,6 @@ final class Catalog(val data: GameData):
   def teleport(r: TeleportRef): Option[TeleportDef] = teleportsVec.lift(r.index)
   /** 刷怪点（game.json spawns 的下标，即 Monster.spawn） */
   def spawn(index: Int): Option[SpawnDef]          = spawnsVec.lift(index)
-  def drops(name: MonsterName): List[DropDef]        = data.drops.getOrElse(name, Nil)
 
   /** 怪物的动作表；没有动作表名或表里没有时为 None。 */
   def actions(m: MonsterDef): Option[MonsterActionTable] = m.act.flatMap(data.monsterActions.get)

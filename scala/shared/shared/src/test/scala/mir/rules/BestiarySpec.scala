@@ -19,8 +19,8 @@ object BestiarySpec extends ZIOSpecDefault:
   private def chance(e: Bestiary.Entry, item: String): Option[Double] =
     e.loot.find(_.item.name == ItemName(item)).map(_.chance)
 
-  private def row(item: String, num: Int, den: Int, amount: Int = 1): (DropDef, ItemDef) =
-    (DropDef(ItemName(item), num, den, amount), catalog.item(ItemName(item)).get)
+  private def row(item: String, num: Int, den: Int, amount: Int = 1): (mir.tuning.DropLine, ItemDef) =
+    (mir.tuning.DropLine(ItemName(item), mir.tuning.DropOdds(num, den), amount, 1), catalog.item(ItemName(item)).get)
 
   def spec = suite("怪物图鉴（#1384）")(
     test("每一栏的地区、地图都在数据里，都有怪；守卫不列") {
@@ -63,39 +63,38 @@ object BestiarySpec extends ZIOSpecDefault:
         zuma.stats.hp == zuma.monster.hp
       )
     },
-    test("掉落：只有装备和书，概率照本服倍率和 boss 保底") {
+    test("掉落：只有装备和书，概率照爆率表 drops.tsv 这只怪在各图的行") {
       val all   = sections.flatMap(_.entries).flatMap(_.loot)
       val kinds = all.map(l => ItemKind.of(l.item)).filter {
         case ItemKind.Equip(_) | ItemKind.Book(_, _) => false
         case _                                       => true
       }
       val zuma = find("祖玛寺庙", "祖玛教主")
-      // 祖玛教主掉的不超过 10 件、名额不挤：力量戒指 1/50 × 20 = 40%（DESIGN 爆率一节的例子），裁决之杖保底 10%；
-      // 祖玛寺庙的教主刷新从 120 分钟改 30 分钟，都再 ×1/4（#1471）
+      // 祖玛教主掉的不超过 10 件、名额不挤：表里祖玛教主之家（D515）力量戒指 1/10、裁决之杖 1/40；幻境四层（H004）力量戒指 2/15
       val zumaDef = zuma.monster
-      val mixed   = Bestiary.loot(catalog, zumaDef, List(1.0, 0.25)).find(_.item.name == ItemName("力量戒指"))
+      val mixed   = Bestiary.loot(catalog, zumaDef, List(MapId("D515"), MapId("H004"))).find(_.item.name == ItemName("力量戒指"))
       assertTrue(
         kinds.isEmpty,
         all.forall(l => l.chance > 0 && l.chance <= 1 && l.lowest > 0 && l.lowest <= l.chance),
         chance(zuma, "力量戒指").exists(p => math.abs(p - 0.1) < 0.005),
         chance(zuma, "裁决之杖").exists(p => math.abs(p - 0.025) < 0.0025),
         zuma.loot.head.tier.isDefined,
-        // 一栏里刷怪点系数不同：最高、最低分开记
-        mixed.exists(l => math.abs(l.chance - 0.4) < 0.02 && math.abs(l.lowest - 0.1) < 0.005 && l.oneIn == 3 && l.oneInAtMost == 10)
+        // 一栏里各图掉率不同：最高、最低分开记
+        mixed.exists(l => math.abs(l.chance - 2.0 / 15) < 0.005 && math.abs(l.lowest - 0.1) < 0.005 && l.oneIn == 8 && l.oneInAtMost == 10)
       )
     },
     test("件数上限：没超 10 件时就是掷中概率；超了按稀有度先留，同档平分名额") {
-      val few  = List.tabulate(5)(i => (row("力量戒指", 1, 2)._1, row("力量戒指", 1, 2)._2, 0.5))
-      val tied = List.fill(12)((row("力量戒指", 1, 1)._1, row("力量戒指", 1, 1)._2, 1.0))
-      // 10 行更稀有的必掉，再一行普通的：名额被占满，一件也轮不上
-      val rare   = List.fill(10)((row("裁决之杖", 1, 100)._1, row("裁决之杖", 1, 100)._2, 1.0))
-      val common = (row("木剑", 1, 2)._1, row("木剑", 1, 2)._2, 1.0)
+      val few  = List.fill(5)(row("力量戒指", 1, 2))
+      val tied = List.fill(12)(row("力量戒指", 1, 1))
+      // 10 行更稀有的（1/2），再一行必掉的：只有 10 行稀有的全掉了（1/1024）才轮不上
+      val rare    = List.fill(10)(row("裁决之杖", 1, 2))
+      val common  = row("木剑", 1, 1)
       val crowded = DropRules.keptOdds(rare :+ common)
       assertTrue(
         DropRules.keptOdds(few).forall(p => math.abs(p - 0.5) < 1e-9),
         DropRules.keptOdds(tied).forall(p => math.abs(p - 10.0 / 12) < 1e-9),
-        crowded.init.forall(p => math.abs(p - 1) < 1e-9),
-        crowded.last == 0.0
+        crowded.init.forall(p => math.abs(p - 0.5) < 1e-9),
+        math.abs(crowded.last - (1 - 1.0 / 1024)) < 1e-9
       )
     }
   )

@@ -24,7 +24,8 @@ final case class Tables(
     gearTiers: GearTierTable,
     bots: BotTable,
     trials: TrialTable,
-    prices: ItemPriceTable
+    prices: ItemPriceTable,
+    drops: DropTable
 ):
   /** 这只怪所在档位的规则 */
   def tierOf(m: mir.core.MonsterName): TierRule = tiers(ranks(m))
@@ -32,7 +33,7 @@ final case class Tables(
 object Tables:
   /** 一份表必须正好是这些文件 */
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, MonsterRanks.File, TierTable.File, PetTable.File, ShieldTable.File,
-    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, TrialTable.File, ItemPriceTable.File)
+    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, TrialTable.File, ItemPriceTable.File, DropTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -52,16 +53,17 @@ object Tables:
     val bots    = table(BotTable.File, BotTable.decode)
     val trials  = table(TrialTable.File, TrialTable.decode)
     val prices  = table(ItemPriceTable.File, ItemPriceTable.decode)
-    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots, trials, prices).flatMap(_.left.getOrElse(Nil))
+    val drops   = table(DropTable.File, DropTable.decode)
+    val errs    = extra ++ List(rates, spellVs, jobs, ranks, tiers, pets, shield, refine, oil, gear, bots, trials, prices, drops).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
-      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; x <- trials; c <- prices
-      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b, x, c)
+      for r <- rates; s <- spellVs; j <- jobs; k <- ranks; t <- tiers; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; x <- trials; c <- prices; d <- drops
+      yield Tables(files, r, s, j, k, t, p, m, w, o, g, b, x, c, d)
 
   /** 和游戏数据对一遍（表里写的技能名、怪名、装备名在 game.json 里有）；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
     SpellVsTable.check(t.spellVs, catalog) ++ MonsterRanks.check(t.ranks, catalog) ++ GearTierTable.check(t.gearTiers, catalog) ++ TrialTable.check(t.trials, catalog) ++
-      ItemPriceTable.check(t.prices, catalog) ++
+      ItemPriceTable.check(t.prices, catalog) ++ DropTable.check(t.drops, catalog) ++
       teleportBosses(t, catalog)
 
   /**

@@ -20,6 +20,14 @@ object WorldSpec extends ZIOSpecDefault:
 
   /** 一个不在数据表里的测试图（没有刷怪、守卫、NPC）。 */
   private val testMap = MapDef(MapId("T"), "T", "测试", Set.empty, 60, 60)
+  /** 鸡改掉这些行（#1520 爆率表 drops.tsv，地图写 *）后跑 body */
+  private def henDrops[A](lines: mir.tuning.DropLine*)(body: => A): A =
+    import scala.collection.immutable.VectorMap
+    val t = mir.tuning.Tables.builtin
+    val hen = mir.tuning.MonsterDrops(VectorMap.from(lines.map(l => l.item -> l)), Map.empty)
+    mir.tuning.Tuning.withTables(t.copy(drops = mir.tuning.DropTable(t.drops.monsters + (MonsterName("鸡") -> hen))))(body)
+  private def line(n: String, num: Int, den: Int, amount: Int = 1, rolls: Int = 1) =
+    mir.tuning.DropLine(ItemName(n), mir.tuning.DropOdds(num, den), amount, rolls)
 
   private final class Sim(val w: World):
     val views = scala.collection.mutable.Map.empty[ActorId, ViewState]
@@ -674,11 +682,9 @@ object WorldSpec extends ZIOSpecDefault:
         )
       },
       test("一只怪最多掉 10 件：掷中 13 件时留最稀有的，金币照掉不占名额（#1241）；金币、药和祝福油直接进归属者身上（#1328、#1389）") {
-        def row(n: String, num: Int, den: Int, amount: Int = 1) = DropDef(ItemName(n), num, den, amount)
-        // 11 行药各一叠（必中）+ 祝福油（比药稀有）+ 裁决之杖（原版 1/20，×20 必中，最稀有）+ 金币
-        val rows = List.fill(11)(row("金创药(小量)", 1, 1)) ++
-          List(row("祝福油", 1, 2), row("裁决之杖", 1, 20), row(DropDef.GoldName.value, 1, 1, 100))
-        val cat  = Catalog(catalog.data.copy(drops = catalog.data.drops + (MonsterName("鸡") -> rows)))
+        // 药掷 11 次各一叠（必中）+ 祝福油（99/100，比药稀有）+ 裁决之杖（49/50，最稀有）+ 金币；种子 1 下都掷中
+        henDrops(line("金创药(小量)", 1, 1, rolls = 11), line("祝福油", 99, 100), line("裁决之杖", 49, 50), line("金币", 1, 1, 100)) {
+        val cat  = catalog
         val w    = World(cat, testMap, Terrain.open(testMap.width, testMap.height), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))
         val p    = join(w, "甲", Cell(20, 30))
         def pots = (p.bag.iterator ++ p.belt.iterator).flatten.filter(_.name == ItemName("金创药(小量)")).map(_.count).sum
@@ -696,10 +702,11 @@ object WorldSpec extends ZIOSpecDefault:
           p.gold.value > gold0.value,
           loot.count { case Loot.Coins(_) => true; case _ => false } == 0
         )
+        }
       },
       test("怪掉的药放不下（包裹和快捷栏满了）照旧掉地上，带归属保护（#1328）") {
-        val rows = List(DropDef(ItemName("金创药(中量)"), 1, 1, 1), DropDef(DropDef.GoldName, 1, 1, 100))
-        val cat  = Catalog(catalog.data.copy(drops = catalog.data.drops + (MonsterName("鸡") -> rows)))
+        henDrops(line("金创药(中量)", 1, 1), line("金币", 1, 1, 100)) {
+        val cat  = catalog
         val w    = World(cat, testMap, Terrain.open(testMap.width, testMap.height), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))
         val p    = join(w, "甲", Cell(20, 30))
         p.settings = p.settings.copy(autoPickup = false)
@@ -716,10 +723,11 @@ object WorldSpec extends ZIOSpecDefault:
           ground.forall(_.ward.exists(_.owner == "甲")),
           p.gold.value > gold0.value
         )
+        }
       },
       test("归属照原版（#1158）：先打的人拿经验和掉落，补最后一刀的拿不走；保护 1 分钟内只有他和队友捡得起") {
-        val rows = List(DropDef(ItemName("铁剑"), 1, 1, 1), DropDef(ItemName("铁剑"), 1, 1, 1))
-        val cat  = Catalog(catalog.data.copy(drops = catalog.data.drops + (MonsterName("鸡") -> rows)))
+        henDrops(line("铁剑", 1, 1, rolls = 2)) {
+        val cat  = catalog
         val team = Set("甲", "丙")
         val w    = World(cat, testMap, Terrain.open(60, 60), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0), n => if team(n) then team.toSeq else Nil)
         val s    = Sim(w)
@@ -749,6 +757,7 @@ object WorldSpec extends ZIOSpecDefault:
           drops.size == 2, drops.forall(_.ward.exists(_.owner == "甲")),
           refused, mateOk, bagged(b) == 1
         )
+        }
       },
       test("归属者停手超过 6 秒就作废，下一个打它的人接手（#1158）") {
         val w   = world()
@@ -1496,7 +1505,7 @@ object WorldSpec extends ZIOSpecDefault:
           died == Vector(Chronicle.BossSlain(tiger, m.cell, Some("甲"), Some("甲"), Some(Millis(50 + 15 * 60_000L)))), // 虎卫 15 分钟刷（用户 11-30 #1451）
           eagle.bossSpots.exists(s => s.monster == MonsterName("鹰卫") && s.at == Cell(175, 246)),
           Rates.rankOf(tiger) == MonsterRank.Common, Rates.rankOf(MonsterName("鹰卫")) == MonsterRank.Common,
-          Respawn.minutes(tiger, 300) == 300, Respawn.dropScale(tiger, 300) == 1.0 // 虎卫不在刷新封顶表里
+          Respawn.minutes(tiger, 300) == 300 // 虎卫不在刷新封顶表里
         )
       },
       test("幻境十层刷牛魔小怪、魔龙怪和赤月恶魔、牛魔王、暗之牛魔王、暗之双头金刚、魔龙教主、暗之魔龙教主、暗之赤月恶魔，打得死（#1317、#1329、#1330、#1331）") {

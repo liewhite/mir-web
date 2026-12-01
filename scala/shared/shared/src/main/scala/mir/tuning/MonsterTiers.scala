@@ -7,34 +7,22 @@ import mir.model.MonsterRank
 /**
  * 一档怪的本服规则（怪物档位表 monster-tiers.tsv 的一行），None＝照原版 / 刷怪表：
  * - respawnCapMinutes：刷新封顶，刷怪表里比它慢的刷怪点改成它，本来更快的点不动；
- * - tunedCapMinutes：现在的爆率是在哪个刷新间隔下定的（刷怪表的分钟数再封顶到它；None＝刷怪表原值）。
- *   刷怪点实际间隔比那时快几倍，这只怪掉每样东西（含金币、保底）的概率就除以几，出货速度不变；
- * - walkMsMax：平时走路每格最多多少毫秒（数据表更快的照数据表；本来不走的照旧不走）；
- * - highEquipFloor：高级装备（见 Rates.isHighEquip）的掉落概率下限（0..1）。
+ * - walkMsMax：平时走路每格最多多少毫秒（数据表更快的照数据表；本来不走的照旧不走）。
+ * 爆率不按档位换算（#1520 起每只怪每张图的实际掉率写在 drops.tsv）。
  */
 final case class TierRule(
     respawnCapMinutes: Option[Int],
-    tunedCapMinutes: Option[Int],
-    walkMsMax: Option[Int],
-    highEquipFloor: Option[Double]
+    walkMsMax: Option[Int]
 ):
   /** 刷怪点实际的补怪间隔（分钟） */
   def respawnMinutes(tableMinutes: Int): Int = respawnCapMinutes.fold(tableMinutes)(math.min(tableMinutes, _))
 
-  /** 刷怪点的爆率系数：实际间隔 ÷ 定爆率时的间隔（都没封顶时为 1） */
-  def dropScale(tableMinutes: Int): Double =
-    val tuned = tunedCapMinutes.fold(tableMinutes)(math.min(tableMinutes, _))
-    math.min(1.0, math.max(1, respawnMinutes(tableMinutes)).toDouble / math.max(1, tuned)) // 只打折，解码也挡了放大
-
   /** 平时的走路间隔（毫秒） */
   def walkMs(tableMs: Int): Int = walkMsMax.fold(tableMs)(math.min(tableMs, _))
 
-  /** 一行高级装备的掉落概率抬到保底 */
-  def floorHighEquip(chance: Double): Double = highEquipFloor.fold(chance)(math.max(chance, _))
-
 object TierRule:
   /** 照原版 */
-  val Plain: TierRule = TierRule(None, None, None, None)
+  val Plain: TierRule = TierRule(None, None)
 
 /** 怪物档位表 monster-tiers.tsv：纵轴档位（每档正好一行），横轴规则；空格子照原版。 */
 final case class TierTable(rules: Map[MonsterRank, TierRule]):
@@ -44,10 +32,8 @@ object TierTable:
   val File = "monster-tiers.tsv"
   private val RankCol    = "档位"
   private val RespawnCol = "刷新上限分钟"
-  private val TunedCol   = "定爆率时刷新上限分钟"
   private val WalkCol    = "走路每格最多毫秒"
-  private val FloorCol   = "高级装备保底%"
-  private val Columns    = Vector(RankCol, RespawnCol, TunedCol, WalkCol, FloorCol)
+  private val Columns    = Vector(RankCol, RespawnCol, WalkCol)
 
   def decode(s: Sheet): Either[List[String], TierTable] =
     val r = Reader()
@@ -62,17 +48,7 @@ object TierTable:
           r.fail(s"$File 第 ${row.line} 行：${MonsterRanks.unknownRank(row(RankCol))}")
           None
         case Some(rank) =>
-          val floor = Option.when(row(FloorCol).nonEmpty)(r.take(Sheet.decimal(row, File, FloorCol, 0, 100), 0.0) / 100)
-          val respawn = int(row, RespawnCol, 1, 1440)
-          val tuned   = int(row, TunedCol, 1, 1440)
-          // 爆率系数 = 实际间隔 ÷ 定爆率时的间隔，只许打折（≤ 1）：写了定爆率间隔就必须有不小于它的……反过来说，刷新上限不能比它大
-          tuned.foreach { t =>
-            respawn match
-              case None => r.fail(s"$File 第 ${row.line} 行：写了「$TunedCol」就要写「$RespawnCol」（否则刷得慢的点爆率会被放大）")
-              case Some(c) if c > t => r.fail(s"$File 第 ${row.line} 行：「$RespawnCol」$c 不能比「$TunedCol」$t 大（爆率会被放大 ${c.toDouble / t} 倍）")
-              case _ => ()
-          }
-          Some(rank -> TierRule(respawn, tuned, int(row, WalkCol, 50, 5000), floor))
+          Some(rank -> TierRule(int(row, RespawnCol, 1, 1440), int(row, WalkCol, 50, 5000)))
     }.toMap
     // 每档都要写（少一行就整份不要，免得删错一行 boss 变回原版）
     MonsterRank.values.filterNot(rules.contains).foreach(k => r.fail(s"$File：缺档位 ${k.label}（照原版也要写一行、格子留空）"))

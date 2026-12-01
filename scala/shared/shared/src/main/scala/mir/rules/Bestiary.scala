@@ -6,7 +6,7 @@ import mir.model.{GearTier, MonsterRank}
 
 /**
  * 怪物图鉴（#1384，用户 11-27 定）：沃玛寺庙及更高级地图里的每种怪，身板、刷在哪、多久刷、掉什么装备和书。
- * 全部从 game.json 和本服规则现算（Rates 的爆率倍数和 boss 保底、boss 刷新封顶和走路加快、Behavior 的出招），
+ * 全部从 game.json 和本服规则现算（爆率表 drops.tsv、boss 刷新封顶和走路加快、Behavior 的出招），
  * 改了倍率或数据表图鉴自动跟着变，不另抄数字。客户端 ui.BestiaryWindow 只负责画。
  */
 object Bestiary:
@@ -104,8 +104,8 @@ object Bestiary:
   final case class Haunt(map: MapDef, count: Int, minutes: Span, spread: Spread)
 
   /**
-   * 打死一只掉这件装备或技能书的概率：已乘 Rates.drop、算上 boss 保底、刷怪点的爆率系数（Respawn.dropScale）和每只最多掉 10 件的挤占（DropRules.keptOdds）；
-   * 同一件写了几行的按各行独立合起来算（近似）。这一栏里各刷怪点系数不同时，chance 是最高的、lowest 是最低的，相同时两者相等。
+   * 打死一只掉这件装备或技能书的概率：爆率表 drops.tsv 里这只怪在这张图上的掉率，算上每只最多掉 10 件的挤占（DropRules.keptOdds）；
+   * 掷几次的按各次独立合起来算（近似）。这一栏里各图掉率不同时，chance 是最高的、lowest 是最低的，相同时两者相等。
    */
   final case class Loot(item: ItemDef, tier: Option[GearTier], chance: Double, lowest: Double):
     /** 大约几只出一件（按最高的概率） */
@@ -139,8 +139,7 @@ object Bestiary:
 
   private def entry(c: Catalog, d: MonsterDef, spawns: List[SpawnDef]): Entry =
     val behavior = Behavior.of(d)
-    val scales   = spawns.map(s => Respawn.dropScale(s.monster, s.minutes)).distinct
-    Entry(d, c.displayName(d.name), Rates.rankOf(d.name), body(d, behavior), behavior, haunts(c, spawns), loot(c, d, scales))
+    Entry(d, c.displayName(d.name), Rates.rankOf(d.name), body(d, behavior), behavior, haunts(c, spawns), loot(c, d, spawns.map(_.map).distinct))
 
   def body(d: MonsterDef, b: Behavior): Body =
     val walks = !b.rooted && d.walkSpeed > 0
@@ -178,20 +177,20 @@ object Bestiary:
 
   /**
    * 装备和技能书（药、金币、杂物不列）：有档位的装备在前（高档在前），再其余装备、书，各自常见的在前。
-   * scales 是这一栏里刷这种怪的各刷怪点的爆率系数（空当 1）。
+   * maps 是这一栏里刷这种怪的图。
    */
-  def loot(c: Catalog, d: MonsterDef, scales: List[Double]): List[Loot] =
-    val perScale = (if scales.isEmpty then List(1.0) else scales).map(lootAt(c, d, _))
-    perScale.flatten.groupMap(_._1)(_._2).toList
+  def loot(c: Catalog, d: MonsterDef, maps: List[MapId]): List[Loot] =
+    // 多数图查出来是同一份（都走 * 行），同样的只算一次
+    maps.map(m => mir.tuning.Tuning.current.drops.on(d.name, m)).distinct.flatMap(lootOf(c, _)).groupMap(_._1)(_._2).toList
       .map((i, ps) => Loot(i, GearTiers.of(i.name), ps.max, ps.min))
       .sortBy(l => (l.isBook, l.tier.fold(1)(_ => 0), -l.tier.fold(-1)(_.ordinal), -l.chance, l.item.name.value))
 
-  /** 爆率系数为 scale 时各件列出的东西打死一只掉的概率 */
-  private def lootAt(c: Catalog, d: MonsterDef, scale: Double): List[(ItemDef, Double)] =
-    val rank = Rates.rankOf(d.name)
-    val rows = c.drops(d.name).filterNot(_.isGold).flatMap(r => c.item(r.item).map(i => (r, i, Rates.dropChance(rank, r, Some(i)) * scale)))
+  /** 按这些行（一张图上查出来的）打死一只，列出的各件掉的概率 */
+  private def lootOf(c: Catalog, on: List[mir.tuning.DropLine]): List[(ItemDef, Double)] =
+    val lines = DropRules.rolls(on).filterNot(_.isGold)
+    val rows  = lines.flatMap(l => c.item(l.item).map(l -> _))
     rows.zip(DropRules.keptOdds(rows))
-      .collect { case ((_, i, _), p) if listed(i) && p > 0 => i -> p }
+      .collect { case ((_, i), p) if listed(i) && p > 0 => i -> p }
       .groupMap(_._1)(_._2)
       .toList
       .map((i, ps) => i -> (1 - ps.map(1 - _).product))

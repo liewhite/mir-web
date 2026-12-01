@@ -46,8 +46,8 @@ object BestiaryText:
       else shown.map(l => Line(s"${l.item.name.value}${tier(l)}　${odds(l)}", if l.tier.isDefined then Tint.Special else Tint.Plain))
     val foot = List(
       Option.when(rare.nonEmpty)(Line(s"另有 ${rare.size} 件一万只以上才出一件，不列", Tint.Dim)),
-      Option.when(shown.exists(spread))(Line("同种怪在刷新快的地方爆率按比例低，所以是个范围", Tint.Dim)),
-      Option.when(shown.nonEmpty)(Line("已算本服爆率、boss 保底和每只最多 10 件", Tint.Dim))
+      Option.when(shown.exists(spread))(Line("同种怪在这一栏几张图上的爆率不一样，所以是个范围", Tint.Dim)),
+      Option.when(shown.nonEmpty)(Line("按本服爆率表，已算每只最多 10 件", Tint.Dim))
     ).flatten
     head :: body ++ foot
 
@@ -58,7 +58,7 @@ object BestiaryText:
     else if l.oneIn <= 1 then "每只都掉"
     else s"约 ${l.oneIn} 只出一件"
 
-  /** 这一栏里各刷怪点爆率系数不同，几只出一件是个范围 */
+  /** 这一栏里各图的掉率不同，几只出一件是个范围 */
   private def spread(l: Loot): Boolean = l.oneIn != l.oneInAtMost
 
   private def haunt(h: Haunt): String =
