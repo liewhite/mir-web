@@ -8,7 +8,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Claim, Durability, Rng, Skill, SpellRules}
+import mir.rules.{Claim, Durability, Rng, Skill, SpellRules, SwordRules}
 import zio.json.*
 import zio.test.*
 
@@ -259,15 +259,19 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val fired = r.sent.exists { case GameCmd.Cast(id, _, _, true) => id == SkillId(26); case _ => false }
         assertTrue(fired, m.hp < 100_000, p.settings.autoFireSword)
       },
-      test("烈火冷却好了自动开：隔一格出刺杀的刀前不开，免得攥着烈火让冷却先走、攒双烈火（#1514）") {
+      test("烈火冷却好了自动开：闲着也开，冷却好了再用掉还能马上再开（攒双烈火，#1514）") {
         val r = Rig()
-        val p = r.join(Job.Warrior, List(12, 26))
-        p.longHitOn = true
-        r.settings(_.copy(autoHunt = true, autoPickup = false))
-        val m = r.sturdy(Cell(32, 30))
-        r.until(4000)(r.sent.exists { case GameCmd.Attack(_, _) => true; case _ => false })
-        val fired = r.sent.exists { case GameCmd.Cast(id, _, _, _) => id == SkillId(26); case _ => false }
-        assertTrue(p.cell == Cell(30, 30), m.cell == Cell(32, 30), m.hp < 100_000, !fired, !p.fireReady)
+        val p = r.join(Job.Warrior, List(26))
+        r.run(1000)
+        val idleReady = p.fireReady
+        val m = r.sturdy(Cell(31, 30))
+        r.run(SwordRules.FireCooldownMs + 500)
+        r.client.attack(Dir.Right, Some(m.id))
+        r.run(300)
+        val hurt = m.hp < 100_000
+        r.run(1000)
+        val casts = r.sent.count { case GameCmd.Cast(id, _, _, true) => id == SkillId(26); case _ => false }
+        assertTrue(p.settings.autoFireSword, idleReady, hurt, p.fireReady, casts == 2)
       },
       test("自动技能排在亲手动作前面（#1489）：按住攻击打怪、一直走时，宝宝不满照样补召唤，补完接着打") {
         val r = Rig()

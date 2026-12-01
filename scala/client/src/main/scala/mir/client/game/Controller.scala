@@ -281,7 +281,7 @@ final class Controller(client: GameClient):
           // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走到最近能出刀的格子（#1264）
           case Some(a) if MeleeReach.canStrike(reach, me.cell, a.cell, ground) =>
             if client.motion.ready(now) && client.actionDone(me, now) then
-              Pilot.fireFirst(ClientSight(client, me, now), a.cell).foreach(perform)
+              Pilot.fireFirst(ClientSight(client, me, now)).foreach(perform)
               client.attack(me.cell.dirTo(a.cell), Some(t))
               // 服务端「按住攻击」关着时只打一下
               if !client.view.settings.stickyAttack then intent = Intent.Idle
