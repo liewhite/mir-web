@@ -37,6 +37,33 @@ object TuningSpec extends ZIOSpecDefault:
     test("内置表解得开、和游戏数据对得上") {
       assertTrue(Tables.decode(good).isRight, Tables.check(Tables.builtin, catalog).isEmpty, Tables.load(good, catalog).isRight)
     },
+    test("数值表差量（#1529）：只带改了的表；以内置为底、以现在为底各自并对；并上没变就原样、回到内置就用内置那份；并上解不开报错") {
+      val builtin = Tables.builtin
+      val dearer  = Tables.decode(setRate("exp", "777")).toOption.get
+      val both    = Tables.decode(setRate("exp", "777").updated(SpellVsTable.File, good(SpellVsTable.File) + "# 说明\n")).toOption.get
+      val enter   = TablePatch.onEnter(dearer)
+      val reload  = TablePatch.onReload(dearer, both)
+      val back    = TablePatch.onReload(both, builtin)
+      // 页面手上是上次连接收的表（both），重连又收到以内置为底的：照样得到服务端用的 dearer
+      val reconnect = Tables.patched(both, enter)
+      val onBuiltin = Tables.patched(dearer, TablePatch.onEnter(builtin))
+      val bad       = Tables.patched(builtin, TablePatch.OverCurrent(Map(GlobalRates.File -> "键\t值\nexp\t很多\n")))
+      assertTrue(
+        TablePatch.onEnter(builtin) == TablePatch.OverBuiltin(Map.empty),
+        enter == TablePatch.OverBuiltin(Map(GlobalRates.File -> dearer.files(GlobalRates.File))),
+        reload == TablePatch.OverCurrent(Map(SpellVsTable.File -> both.files(SpellVsTable.File))),
+        back.files.keySet == Set(GlobalRates.File, SpellVsTable.File),
+        Tables.patched(builtin, enter).map(_.files) == Right(dearer.files),
+        Tables.patched(builtin, enter).map(_.rates.exp) == Right(777),
+        Tables.patched(dearer, reload).map(_.files) == Right(both.files),
+        Tables.patched(both, back).exists(_ eq builtin),
+        reconnect.map(_.files) == Right(dearer.files),
+        onBuiltin.exists(_ eq builtin),
+        Tables.patched(dearer, enter).exists(_ eq dearer),
+        Tables.patched(dearer, TablePatch.OverCurrent(Map.empty)).exists(_ eq dearer),
+        bad.isLeft
+      )
+    },
     // 迁移时确认和原来的代码常量一样（行为零变化）；以后改表里的数，这里跟着改，算一次确认
     test("全局倍率是表里写的那些") {
       assertTrue(

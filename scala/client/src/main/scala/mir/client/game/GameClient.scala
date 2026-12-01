@@ -177,14 +177,13 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       // 私聊照原版只进聊天框，不在头上冒字
       case ServerMsg.Whisper(peer, text, way) => ui.whisper(peer, text, way)
       case ServerMsg.Announce(text)         => ui.announce(text)
-      // 服务端的数值表（#1452）：和现在的一样就不重装（免得重连一次清一次说明、图鉴缓存）；解不开（版本对不上）就接着用手上这份，
-      // 伤害、掉落照样以服务端为准，只影响说明文字
-      case ServerMsg.Tables(files)          =>
-        if files != mir.tuning.Tuning.current.files then
-          mir.tuning.Tables.decode(files).fold(e => println(s"数值表解不开，接着用手上这份：${e.mkString("；")}"), mir.tuning.Tuning.install)
-      // 服务端用的就是内置那份（#1520）：之前收过热换的表就换回来
-      case ServerMsg.BuiltinTables          =>
-        if mir.tuning.Tuning.current.files != mir.tuning.Tables.builtin.files then mir.tuning.Tuning.install(mir.tuning.Tables.builtin)
+      // 服务端的数值表差量（#1452、#1529）：并上后和现在的一样就不重装；解不开（版本对不上）就接着用手上这份
+      case ServerMsg.Tables(patch)          =>
+        val now = mir.tuning.Tuning.current
+        mir.tuning.Tables.patched(now, patch).fold(
+          e => println(s"数值表解不开，接着用手上这份：${e.mkString("；")}"),
+          t => if t ne now then mir.tuning.Tuning.install(t)
+        )
       case ServerMsg.Notice(text, tone)     => ui.notice(text, tone)
       case ServerMsg.Refused(why, kind)     =>
         ui.notice(why, Tone.Bad)

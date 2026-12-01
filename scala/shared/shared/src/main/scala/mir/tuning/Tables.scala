@@ -7,7 +7,7 @@ import scala.collection.mutable.ListBuffer
 /**
  * 本服的数值表（#1452，用户 11-30 定「机制 + 表」）：公式和行为留在代码里，代码按标签查表；表是叠在原版 1.76 数据（game.json）上的调整层。
  * 表的原文在仓库 `tables/` 下（一张表一个 .tsv），编译时嵌进程序当默认值（Builtin）；线上服务端可以不重启换一份（mir176ctl tables，见 deploy/jvm/tables.sh），
- * 换的时候先整份解码、校验，有一处不对就整份不要、接着用旧的。客户端登录时从服务端拿同一份原文（ServerMsg.Tables），说明和面板跟着变。
+ * 换的时候先整份解码、校验，有一处不对就整份不要、接着用旧的。客户端从服务端只拿和自己不同的那几张表的原文（ServerMsg.Tables(TablePatch)，#1529），并上后整份解码，说明和面板跟着变。
  * 加一张表：写一个解码器（照 GlobalRates / SpellVsTable / JobTable），在 Tables 里加一个字段、在 FileNames 和 Tables.decode 里接上，tables/ 下放文件。
  */
 final case class Tables(
@@ -87,6 +87,16 @@ object Tables:
     decode(files).flatMap(t => check(t, catalog) match
       case Nil  => Right(t)
       case errs => Left(errs))
+
+  /**
+   * 页面收到差量（#1529）后该用的表：并上之后和现在的一样就原样返回（免得重连一次清一次说明、图鉴缓存），和内置的一样就用内置那份，
+   * 否则整份解码；解不开（版本对不上）返回错误，页面接着用手上这份（伤害、掉落照样以服务端为准，只影响说明文字）。
+   */
+  def patched(current: Tables, patch: TablePatch): Either[List[String], Tables] =
+    val files = patch.applyTo(builtin.files, current.files)
+    if files == current.files then Right(current)
+    else if files == builtin.files then Right(builtin)
+    else decode(files)
 
   /** 编译进程序的那份（仓库 tables/）；解不开说明仓库里的表写坏了，测试会先报 */
   lazy val builtin: Tables =
