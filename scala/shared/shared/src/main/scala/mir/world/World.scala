@@ -336,4 +336,3 @@ final class World(
 
   // 开图：放 NPC、守卫（放在类的最后，字段都已初始化）
   spawner.open()
-  bots.open()

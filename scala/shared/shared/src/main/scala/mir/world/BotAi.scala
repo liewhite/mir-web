@@ -26,16 +26,16 @@ import mir.world.skills.Amulets
  * 站在敌人的火墙上就先挪开，追人、退的路都绕开敌人的火墙。
  * 血低于一半喝慢回的药，低于两成用万年雪霜；药喝完了（试炼房本来就不带药）也不逃，打到死（用户 12-01 #1519）。
  * 没目标时跟着组里第一个人，第一个人回本组地盘。
- * 人机不进安全区、不踩传送点、不进门口缓冲区（allowed）；门口保护区里的玩家不打（valid，用户 11-29 #1440：堵门）。
+ * 人机不进安全区、不踩传送点（allowed）。
  */
 object BotAi:
   import BotTactics.*
 
   private val PathNodes = 2000
 
-  /** 人机能站的格子：不在安全区、不是传送点、不在门口缓冲区（Bots.keepsOut） */
+  /** 人机能站的格子：不在安全区、不是传送点 */
   def allowed(w: World, c: Cell): Boolean =
-    !SafeZone.covers(w.mapDef, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c) && !w.bots.keepsOut(c)
+    !SafeZone.covers(w.mapDef, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
 
   /**
    * 这一次想事时看到的：focus 正在打的、struck 上次想事以来掉了血、burning 敌人的火墙烧着的格子、
@@ -81,11 +81,11 @@ object BotAi:
   // ---------------- 选目标（全组一起） ----------------
 
   /**
-   * 能当目标的：活着、在本图、不在安全区和门口保护区、没隐身的真人玩家或真人的宝宝，而且是我的敌人
+   * 能当目标的：活着、在本图、不在安全区、没隐身的真人玩家或真人的宝宝，而且是我的敌人
    * （攻沙巴克的人机只打对面带旗的，#1441，Look.hostile）。
    */
   private def valid(w: World, me: Player, t: Actor): Boolean =
-    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !w.bots.sheltered(t.cell) && !t.statuses.has(StatusKind.Invisible) && (t match
+    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !t.statuses.has(StatusKind.Invisible) && (t match
       case q: Player  => !q.isBot
       case m: Monster => m.master.flatMap(w.player).exists(!_.isBot)
       case _: Npc     => false) && w.isEnemy(me, t)

@@ -9,20 +9,19 @@ import scala.collection.mutable
 /**
  * 人机（#1440，规则和用户定的数在 mir.rules.BotSquads，打法在 BotAi）：本图的人机位、刷出与重刷、挨打归属、死了给经验掉装备。
  * 人机是 Player（pilot = Bot），放在对象表里和真人一样走、打、放技能；这里只管它们的生老病死和组。
- * 两种来路：大厅开图时刷的（open，死了重刷；11-29 起大厅不开）；攻沙巴克放的（enlist，#1441：带旗、死了不重刷、
- * 往皇宫冲的从皇宫门换到皇宫那张图 → Outbox.botsLeaving → 目的地图 admit）。
+ * 两种来路，死了都不重刷：攻沙巴克放的（enlist，#1441：带旗、往皇宫冲的从皇宫门换到皇宫那张图 → Outbox.botsLeaving → 目的地图 admit）；
+ * 试炼房的对手（challenge，#1515）。牛魔寺庙大厅刷人机（开图刷、死了重刷、门口保护区）11-29 撤掉，代码 12-01 #1536 删了。
  */
 final class Bots(w: World):
   private given Rng = w.rngOf
 
   /**
-   * 一个人机位：现在占着它的人机（死了的尸体也算，直到清掉），空着时什么时候重刷（不重刷的为空）；spoils：死了给什么；
+   * 一个人机位：现在占着它的人机（死了的尸体也算，直到清掉）；spoils：死了给什么；
    * level：刷出来几级（试炼房跟挑战者一样，别的照 bots.tsv 那一档）
    */
   private final class Seat(val slot: BotSquads.Slot, val squad: Squad, val spoils: Spoils, val level: Int):
     def this(slot: BotSquads.Slot, squad: Squad) = this(slot, squad, Spoils.Worn, slot.rules.level)
     var bot: Option[Player]          = None
-    var respawnAt: Option[Millis]    = None
     var corpseGoneAt: Option[Millis] = None
 
   private val squads = mutable.ArrayBuffer.empty[Squad]
@@ -32,39 +31,8 @@ final class Bots(w: World):
   /** 人机在想什么（BotAi 用） */
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
-  /** 进图落点：别的图传进来的门的落点、传送菜单的落点（门口缓冲区以它们为中心） */
-  private lazy val doors: Vector[Cell] = BotSquads.doors(w.catalog.data, w.mapId)
-
-  private def fromDoor(c: Cell): Int = BotSquads.fromDoor(doors, c)
-
-  /** 这格在门口保护区里：站在这里的玩家人机不打 */
-  private[world] def sheltered(c: Cell): Boolean = fromDoor(c) <= BotSquads.DoorSafe
-
-  /** 人机不进的格子（保护区再外加一个技能射程） */
-  private[world] def keepsOut(c: Cell): Boolean = fromDoor(c) <= BotSquads.DoorKeepOut
-
   /** 本图有攻沙巴克的人机（活的或还没清掉的尸体）：没真人也要推进（World.awake） */
   private[world] def enlisted: Boolean = squads.exists(_.side.isDefined) && seats.exists(_.bot.isDefined)
-
-  /** 开图：放上这张图的人机位（BotSquads.slots）。 */
-  private[world] def open(): Unit = deploy(BotSquads.slots(w.mapId))
-
-  /** 放一批大厅人机位：每组挑一块离落点远、和已有各组分开的地盘，组里的人刷在那里，死了重刷。 */
-  private[world] def deploy(slots: List[BotSquads.Slot]): Unit =
-    val fresh = slots.map(_.squad).distinct.map(k => Squad(k, None, BotOrder.Roam))
-    fresh.foreach { q =>
-      val taken = (squads ++ fresh).flatMap(_.home)
-      val candidates = Iterator.continually(randomCell()).take(200).flatten.toVector
-      val far = candidates.filter(fromDoor(_) >= BotSquads.HomeMinFromDoor)
-      q.home = (if far.nonEmpty then far else candidates).maxByOption(c => taken.map(_.chebyshev(c)).minOption.getOrElse(0))
-    }
-    squads ++= fresh
-    val added = slots.map(s => Seat(s, fresh.find(_.key == s.squad).get))
-    seats ++= added
-    added.foreach { s =>
-      s.respawnAt = Some(Millis.zero)
-      s.squad.home.orElse(randomCell()).foreach(spawn(s, _))
-    }
 
   /**
    * 攻沙巴克（#1441）放一批人机：每组在 at 附近刷出，带旗 side，按 order 打（守岗或往皇宫冲）；死了不重刷。
@@ -103,16 +71,27 @@ final class Bots(w: World):
     minds(p.id) = BotMind(w.now)
 
   /**
+   * 放一组不带旗的人机（Roam：在 at 一带转、见人就打）：recruits 是各人的档位和职业，刷在 at 附近，死了不重刷；
+   * spoils 定死了给什么，level 不给就照 bots.tsv 那一档。组号接着本图已有的往下编（名字里的「·N」不重）。
+   */
+  private[world] def muster(recruits: List[(GearTier, Job)], at: Cell, spoils: Spoils, level: Option[Int] = None): Unit =
+    val key = squads.map(_.key).maxOption.fold(0)(_ + 1)
+    val q   = Squad(key, None, BotOrder.Roam)
+    q.home = Some(at)
+    squads += q
+    recruits.foreach { (tier, job) =>
+      val slot = BotSquads.Slot(tier, key, job)
+      val s    = Seat(slot, q, spoils, level.getOrElse(slot.rules.level))
+      seats += s
+      spawn(s, at)
+    }
+
+  /**
    * 试炼房（#1515）放对手：一个 tier 档、job 职业、level 级（和挑战者同级，用户 12-01 #1519）的人机，刷在 at 附近、
    * 在那一带转、见人就打；死了不重刷，不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
    */
   private[world] def challenge(tier: GearTier, job: Job, level: Int, at: Cell): Unit =
-    val q = Squad(0, None, BotOrder.Roam)
-    q.home = Some(at)
-    squads += q
-    val s = Seat(BotSquads.Slot(tier, 0, job), q, Spoils.Trial, level)
-    seats += s
-    spawn(s, at)
+    muster(List(tier -> job), at, Spoils.Trial, Some(level))
 
   /** 试炼收场：对手人机连宝宝清掉 */
   private[world] def dismissTrial(): Unit =
@@ -138,15 +117,12 @@ final class Bots(w: World):
         case _ => ()
     }
 
-  /** 每次 tick：尸体到点清掉（连它的宝宝），空位到点重刷（大厅的）。 */
+  /** 每次 tick：尸体到点清掉（连它的宝宝），人机位跟着撤掉。 */
   private[world] def run(): Unit = seats.toVector.foreach { s =>
     s.corpseGoneAt.filter(_ <= w.now).foreach { _ =>
       s.bot.foreach(clear)
-      s.bot = None
-      s.corpseGoneAt = None
-      if s.respawnAt.isEmpty then seats -= s
+      seats -= s
     }
-    if s.bot.isEmpty && s.respawnAt.exists(w.now >= _) then randomCell().foreach(spawn(s, _))
   }
 
   private[world] def think(p: Player): Unit =
@@ -186,7 +162,7 @@ final class Bots(w: World):
 
   /**
    * 人机死了（Vitals.kill 调）：归属者拿经验（BotSquads 定的数，已含倍率；照打怪经验分给附近队友）、身上每件装备按档位概率掉地上
-   * （带归属者的掉落保护）；尸体照怪的时长留着，大厅的 BotSquads.RespawnMs 后在图上随机一处重刷，攻沙巴克的不重刷。
+   * （带归属者的掉落保护）；尸体照怪的时长留着，不重刷。
    */
   private[world] def slain(p: Player): Unit =
     byBot.get(p.id).foreach { seat =>
@@ -205,7 +181,6 @@ final class Bots(w: World):
         case Spoils.Trial => w.trials.foeDown()
       minds.get(p.id).foreach(_.claim = None)
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
-      seat.respawnAt = seat.respawnAt.map(_ => w.now + BotSquads.RespawnMs)
     }
 
   /** 尸体清掉、换图：人和它的宝宝离开本图 */
@@ -214,12 +189,6 @@ final class Bots(w: World):
     if w.present(p) then w.remove(p)
     byBot.remove(p.id): Unit
     minds.remove(p.id): Unit
-
-  /** 图上随机一格能站的（这张图不许随机传送，人机照样随机刷）、不在安全区、不在传送点上 */
-  private def randomCell(): Option[Cell] =
-    val rng = w.rngOf
-    Iterator.fill(300)(Cell(rng.random(w.terrain.width), rng.random(w.terrain.height)))
-      .find(c => w.grid.canSettle(c) && BotAi.allowed(w, c))
 
   /** 在 near 附近刷出这个位的人机：穿一身本档本职业的装备、带药、学会技能，满血满蓝；攻沙巴克的带上组的旗。 */
   private def spawn(s: Seat, near: Cell): Unit =
@@ -247,8 +216,8 @@ final class Bots(w: World):
     minds(p.id) = BotMind(w.now)
 
 /**
- * 一组人机怎么打（#1441 加，大厅的是 Roam）：
- *  - Roam：回自己的地盘（Squad.home）闲逛，见人就打（大厅）；
+ * 一组人机怎么打（#1441 加）：
+ *  - Roam：回自己的地盘（Squad.home）闲逛，见人就打（试炼房的对手）；
  *  - Hold：守岗位 post，只打离岗 leash 格以内的敌人，没目标回岗；retreat 是叫回防时改成的打法（守外围的人机，用户 17:33）；
  *  - March：沿路点一边打身边 reach 格内的敌人一边往前冲，走到通往 to 那张图的门旁边就过去，到了那边按 next 打（攻方冲皇宫、守军回防）。
  */
@@ -273,7 +242,7 @@ final case class SiegeSquad(key: Int, recruits: Vector[(GearTier, Job)], at: Cel
 /** 去别的图的人机（#1441）：存档样子（位置已是目的地）、身上的状态、人机位、旗、到了那边怎么打。 */
 final case class BotTransfer(data: CharacterData, carried: Carried, slot: BotSquads.Slot, side: Banner, next: BotOrder)
 
-/** 一组人机：集火同一个目标（focus），换目标有冷却（BotTactics.SwitchCooldownMs）；side 是攻沙巴克的旗（大厅的为空）。 */
+/** 一组人机：集火同一个目标（focus），换目标有冷却（BotTactics.SwitchCooldownMs）；side 是攻沙巴克的旗（试炼房的为空）。 */
 final class Squad(val key: Int, val side: Option[Banner], private[world] var order: BotOrder):
   /** 正在打的：玩家（或身边没玩家时打它的宝宝） */
   private[world] var focus: Option[ActorId] = None
@@ -281,7 +250,7 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
   private[world] var focusSince: Millis = Millis.zero
   /** 上次全组重新挑目标的时刻（几个人共用一次判断） */
   private[world] var decidedAt: Millis = Millis(-1)
-  /** 地盘：没目标时回这里（大厅开图时挑，离门口远，#1440；守岗的就是岗位） */
+  /** 地盘：没目标时回这里（刷出的地方；守岗的就是岗位） */
   private[world] var home: Option[Cell] = None
 
 /** 一个人机此刻的心思：下次想事的时刻、归属、上次喝药、上次想事时的血（看有没有挨打）、上一下是不是躲了（往后退、踩火挪开、换位；躲过一下下一下就出手）。 */

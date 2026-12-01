@@ -1,47 +1,22 @@
 package mir.rules
 
-import mir.core.{ItemName, MapId}
+import mir.core.ItemName
 import mir.model.{EquipSlot, GearTier, Job, Sex}
 import mir.tuning.{BotTier, Tuning}
 
 /**
- * 人机（#1440，用户 11-29 定，原版没有）：牛魔寺庙大厅里刷战法道三人一组的人机，穿本职业整套装备，主动打玩家、会放技能、互相配合。
+ * 人机（#1440，用户 11-29 定，原版没有）：战法道三人一组、穿本职业整套装备、主动打玩家、会放技能、互相配合。
+ * 现在用在攻沙巴克（#1441，SiegeRules）和试炼房的对手（#1515，TrialRules）；牛魔寺庙大厅刷人机 11-29 撤掉，代码 12-01 #1536 删了。
  * 人机是服务端里没人操作的玩家角色：走、打、放技能、喝药和真人走同一套规则（Combat、技能处理器、PlayerOps.useItem），不作弊；
  * 阵营算野怪（Look.side），杀它不涨 PK 值，被它杀按普通死亡（不掉东西，#1474 只有被玩家杀才掉）；不存档、不算在线人数。打法在 mir.world.BotAi。
- *
- * 地图：牛魔寺庙大厅 D2079，原有的牛魔王、暗之牛魔王、牛魔怪照旧刷。
- * 用户定的数和自己定的难度旋钮在数值表（#1479 迁入，数和谁哪天定的写在表里）：各档的大厅组数、攻沙巴克比例、等级、经验、
- * 每件装备掉率、带药量在 bots.tsv（mir.tuning.BotTier），重刷间隔 botRespawnMs、门口保护区 botDoorSafe 在 rates.tsv。
+ * 用户定的数和自己定的难度旋钮在数值表（#1479 迁入，数和谁哪天定的写在表里）：各档的攻沙巴克比例、等级、经验、
+ * 每件装备掉率、带药量在 bots.tsv（mir.tuning.BotTier）。
  * 代码里自己定的（难度旋钮，没进表）：每档穿哪几件（outfit）、技能都 3 级、反应延迟等打法（BotTactics）。
  * 道士照玩家的上限召满骷髅（48 级起是白虎）和神兽各 SpellRules.SummonsEach 只，死了有符有蓝就补召（用户 11-29 17:35 #1441）。
  */
 object BotSquads:
-  /** 刷人机的地图：牛魔寺庙大厅 */
-  val map: MapId = MapId("D2079")
-
-  private def rates = Tuning.current.rates
-
-  /** 死后多久在图上随机位置重刷（毫秒，rates.tsv 的 botRespawnMs） */
-  def RespawnMs: Long = rates.botRespawnMs
-
-  /**
-   * 门口缓冲区（#1440：上线后人机堵在入口落点，进图就死）：
-   * 离进图落点 DoorSafe 格（rates.tsv 的 botDoorSafe）以内的玩家人机不打（追着的人进去了就放下）；人机自己离落点 DoorKeepOut 格以内不进——
-   * 比保护区再远一个技能射程，玩家也没法站在保护区里放技能白打人机。距离按切比雪夫。
-   */
-  def DoorSafe: Int    = rates.botDoorSafe
-  def DoorKeepOut: Int = DoorSafe + SpellRules.CastRange + 1
-
-  /** 这张图的进图落点（别的图传进来的门的落点、传送菜单的落点）；不刷人机的图为空。 */
-  def doors(d: mir.data.GameData, m: MapId): Vector[mir.core.Cell] =
-    if m != map then Vector.empty
-    else (d.routes.filter(_.to == m).map(_.target) ++ Tuning.current.teleports.on(m).map(_.at)).distinct.toVector
-
-  /** 离最近的落点几格（切比雪夫）；没有落点为 Int.MaxValue */
-  def fromDoor(doors: Vector[mir.core.Cell], c: mir.core.Cell): Int = doors.map(_.chebyshev(c)).minOption.getOrElse(Int.MaxValue)
-  /** 每组的地盘（开图时挑，尽量彼此分开）离落点至少这么远；没目标时回地盘，离地盘 HomeLeash 格内闲逛 */
-  val HomeMinFromDoor: Int = 30
-  val HomeLeash: Int       = 8
+  /** 没目标时回地盘（Squad.home），离地盘 HomeLeash 格内闲逛 */
+  val HomeLeash: Int = 8
 
   /** 一档人机的数（人机表 bots.tsv 的一行）：每次用到时查现在生效的表，换表后新刷出、新死的人机按新数 */
   def tierOf(t: GearTier): BotTier = Tuning.current.bots(t)
@@ -49,32 +24,12 @@ object BotSquads:
   /** 一组人机：先战士、再法师、再道士 */
   val squadJobs: List[Job] = List(Job.Warrior, Job.Wizard, Job.Taoist)
 
-  /** 一个人机位：几档、第几组（组号在一张图里不重复）、什么职业（大厅的重刷时还是这个位） */
+  /** 一个人机位：几档、第几组（组号在一张图里不重复）、什么职业 */
   final case class Slot(tier: GearTier, squad: Int, job: Job):
     /** 头顶的名字：档位 + 职业 + 组号，带「·」，玩家起不了这种名字（角色名只许汉字字母数字下划线），不会和真人重名 */
     def name: String = s"${tier.label}${job.label}·${squad + 1}"
     /** 这档现在的数 */
     def rules: BotTier = tierOf(tier)
-
-  /**
-   * 大厅的全部人机位，按档位、组、职业排好（组号全图连着编）。组数按现在的表算，只在开图时取一次：
-   * 换表改了大厅组数，已开的图不增减人机位，等下次开图（重启）生效。
-   */
-  def hallSlots: List[Slot] =
-    val squads = for
-      t  <- GearTier.values.toList
-      sq <- (0 until tierOf(t).squads).toList
-    yield t
-    squads.zipWithIndex.flatMap((t, key) => squadJobs.map(job => Slot(t, key, job)))
-
-  /**
-   * 大厅开不开人机：11-29 16:33 上线后人机堵门，用户 17:10 定撤掉大厅人机、人机只用在攻沙巴克（#1441），所以关着。
-   * 人机本身（打法、装备、掉落、门口缓冲区）都留着，攻沙巴克接着用。
-   */
-  val HallOpen: Boolean = false
-
-  /** 开图时这张图刷的人机位 */
-  def slots(m: MapId): List[Slot] = if HallOpen && m == map then hallSlots else Nil
 
   private def n(s: String): ItemName = ItemName(s)
 

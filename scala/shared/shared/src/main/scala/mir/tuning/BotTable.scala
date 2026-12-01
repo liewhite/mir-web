@@ -5,14 +5,12 @@ import mir.model.GearTier
 
 /**
  * 一档人机（人机表 bots.tsv 的一行，#1440/#1441）：
- * - squads：牛魔寺庙大厅刷几组（三人一组；大厅现在不开，见 BotSquads.HallOpen）；
  * - siegeWeight：攻沙巴克按档位配人机的底子比例（SiegeRules.weights 再按队伍实力挪一格）；
  * - level：等级；exp：打死给多少经验（实际拿到的，已含倍率，不再乘 rates.tsv 的 exp）；
  * - dropPerTenThousand：身上每件装备死的时候掉的概率（万分之几，不乘爆率倍率、没有 boss 保底）；
  * - hpPotions / mpPotions：带几瓶强效金创药 / 强效魔法药（慢回），snow：几个万年雪霜（急救）。
  */
 final case class BotTier(
-    squads: Int,
     siegeWeight: Int,
     level: Int,
     exp: Exp,
@@ -30,7 +28,6 @@ final case class BotTable(rows: Map[GearTier, BotTier]):
 object BotTable:
   val File = "bots.tsv"
   private val TierCol   = "档位"
-  private val SquadsCol = "大厅组数"
   private val SiegeCol  = "攻沙巴克比例"
   private val LevelCol  = "等级"
   private val ExpCol    = "经验"
@@ -38,7 +35,7 @@ object BotTable:
   private val HpCol     = "强效金创药"
   private val MpCol     = "强效魔法药"
   private val SnowCol   = "万年雪霜"
-  private val Columns   = Vector(TierCol, SquadsCol, SiegeCol, LevelCol, ExpCol, DropCol, HpCol, MpCol, SnowCol)
+  private val Columns   = Vector(TierCol, SiegeCol, LevelCol, ExpCol, DropCol, HpCol, MpCol, SnowCol)
 
   def decode(s: Sheet): Either[List[String], BotTable] =
     val r = Reader()
@@ -55,7 +52,6 @@ object BotTable:
           // 掉率最多一位小数（2.5%），存成万分之几（250）
           val drop = r.take(Sheet.tenths(row, File, DropCol, 0, 100), 0) * 10
           Some(t -> BotTier(
-            squads = int(row, SquadsCol, 0, 20),
             siegeWeight = int(row, SiegeCol, 0, 100),
             level = int(row, LevelCol, 1, 1000),
             exp = Exp(r.take(Sheet.int(row, File, ExpCol, 0, 1_000_000_000L), 0L)),
