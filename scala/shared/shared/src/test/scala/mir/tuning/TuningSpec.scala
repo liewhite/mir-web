@@ -329,22 +329,21 @@ object TuningSpec extends ZIOSpecDefault:
         stray.exists(_.contains("祖玛教主 刷在 D514，表里既没有这张图的行也没有 * 行"))
       )
     },
-    test("怪物属性表（#1533）：本服加的 42 种怪写全，和游戏数据一样；换表后查怪立刻读新数，空格子照游戏数据，换回来复原") {
+    test("怪物属性表（#1533）：本服加的 42 种怪；查怪套上表，换表后立刻读新数，空格子照游戏数据，换回来复原") {
       def mstats(edit: String => String) = good.updated(MonsterStatTable.File, edit(good(MonsterStatTable.File)))
       val t      = Tables.builtin.monsterStats
       val moth   = MonsterName("魔龙巨蛾")
-      val raw    = catalog.monstersByName(moth)
-      // 巨蛾血 6000 → 9000、出手留空（照游戏数据 1500）
+      val now    = catalog.monster(moth).get
+      // 巨蛾血 6000 → 9000、出手留空（照游戏数据）
       val edited = Tables.decode(mstats(_.replace("魔龙巨蛾\t57\t2500\t6000\t20\t20\t70\t130\t20\t15\t1500\t", "魔龙巨蛾\t57\t2500\t9000\t20\t20\t70\t130\t20\t15\t\t"))).toOption.get
       val during = Tuning.withTables(edited)(catalog.monster(moth).get)
       val after  = catalog.monster(moth).get
       assertTrue(
         t.rows.size == 42,
         t.rows.keySet.forall(n => n.value.startsWith("魔龙") || n.value.startsWith("圣域") || n.value.startsWith("暗之")),
-        t.rows.keySet.forall(n => catalog.monster(n).contains(catalog.monstersByName(n))), // 内置表的数就是当前 game.json 的数
-        raw.hp == 6000, raw.attackSpeed == 1500,
-        during == raw.copy(hp = 9000),
-        after == raw,
+        now.hp == 6000, now.dc == mir.data.Span(70, 130),
+        during == now.copy(hp = 9000, attackSpeed = catalog.monstersByName(moth).attackSpeed),
+        after == now,
         catalog.monster(MonsterName("鸡")) == catalog.monstersByName.get(MonsterName("鸡"))
       )
     },
