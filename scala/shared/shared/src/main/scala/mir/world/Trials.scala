@@ -9,16 +9,29 @@ import scala.collection.mutable
 
 /**
  * 进试炼房的凭证（#1515）：挑战哪一档、对手什么职业、到什么时刻为止。盟重试炼使者收了门票后挂在挑战者身上，
- * 随 Carried 带进试炼房（停服快照也带着：重启后重连回到房里接着打，限时照算）；离开试炼房就没了。
+ * 随 Carried 带进试炼房；在房里时也进角色存档（CharacterData.trial）：掉线、停服后限时内重连回到房里重新开打（#1516），
+ * 限时照算。离开试炼房（回城卷、死、超时、打赢送走）就没了。
  */
 final case class TrialPass(tier: GearTier, foe: Job, until: Millis)
+
+object TrialPass:
+  given zio.json.JsonCodec[TrialPass] = zio.json.DeriveJsonCodec.gen
+
+/** 挑战者怎么离开试炼房这张图（Roster 告诉 Trials） */
+enum TrialExit:
+  /** 走了：回城卷、死后回城复活、被送回盟重 */
+  case Moved
+  /** 下线：掉线、切后台被断、顶号、停服 */
+  case Dropped
 
 /** 一场试炼怎么收场（日志用） */
 enum TrialResult(val label: String):
   case Won      extends TrialResult("胜")
   case Lost     extends TrialResult("败（死在房里）")
   case TimedOut extends TrialResult("超时")
-  case Quit     extends TrialResult("中途离开（回城卷、下线）")
+  case Quit     extends TrialResult("中途离开（回城卷）")
+  /** 掉线：房间和凭证留到限时结束，限时内重连回房重新开打（#1516） */
+  case Dropped  extends TrialResult("掉线（限时内重连回房重打）")
 
 /**
  * 试炼房的门房（#1515）：试炼房一间一张图、同时只给一个挑战者，挑哪间空着要看全部试炼房，跨图，归服务端（TrialRooms 一份全服共用）；
@@ -64,7 +77,8 @@ final class TrialRooms(rooms: Vector[MapId]) extends TrialDesk:
 
 /**
  * 一张试炼房里的这一场（#1515，规则 TrialRules）：挑战者带凭证进来就放对手人机，限时到了、打赢后 LeaveMs 送回盟重，
- * 挑战者离开（回城卷、死了回城复活、下线）就收场：清掉人机、空出房间。没带凭证进来的（下线后重上、凭证已过期）直接送回盟重。
+ * 挑战者离开（回城卷、死了回城复活）就收场：清掉人机、空出房间。限时内活着掉线的（#1516，用户 12-01 定「怎么简单怎么做」）
+ * 也清掉人机，但房间和凭证留着，限时内重连回来对手满血重刷、重新开打，限时照旧。没带凭证进来的（凭证已过期、已收场）直接送回盟重。
  * 不是试炼房的图什么也不做。
  */
 final class Trials(w: World):
@@ -131,21 +145,33 @@ final class Trials(w: World):
     w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))
   }
 
-  /** 真人离开本图（换图、下线；Roster 调）：他是挑战者就收场。 */
-  private[world] def left(p: Player): Unit =
-    if isRoom then p.trial = None
-    bout.filter(_.challenger eq p).foreach { b =>
+  /**
+   * 真人离开本图（换图、下线；Roster 在取存档前调）：他是挑战者就收场。限时内活着掉线的记「掉线」，
+   * 凭证留在身上（随存档存下）、房间不空出；别的情况凭证扔掉、房间空出。
+   */
+  private[world] def left(p: Player, how: TrialExit): Unit =
+    val ending = bout.filter(_.challenger eq p).map { b =>
       val result =
         if b.wonAt.isDefined then None
         else if p.dead || b.fell then Some(TrialResult.Lost)
         else if w.now >= b.pass.until then Some(TrialResult.TimedOut)
+        else if how == TrialExit.Dropped then Some(TrialResult.Dropped)
         else Some(TrialResult.Quit)
-      close(b)
+      b -> result
+    }
+    val resumable = ending.exists(_._2.contains(TrialResult.Dropped))
+    if isRoom && !resumable then p.trial = None
+    ending.foreach { (b, result) =>
+      if resumable then pause(b) else close(b)
       result.foreach(r => w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, r, Nil)))
     }
 
   /** 收场：清掉对手人机（连宝宝）、空出房间 */
   private def close(b: Bout): Unit =
-    w.bots.dismissTrial()
+    pause(b)
     w.desk.release(w.mapId, b.challenger.charName)
+
+  /** 挑战者掉线：清掉对手人机，房间还给他留着（登记到限时 + HoldGraceMs 自己过期） */
+  private def pause(b: Bout): Unit =
+    w.bots.dismissTrial()
     bout = None

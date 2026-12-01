@@ -46,5 +46,4 @@ object FrozenCodecs:
   given JsonCodec[PotionCourse] = DeriveJsonCodec.gen
   given JsonCodec[Status]       = DeriveJsonCodec.gen
   given JsonCodec[Timed]        = DeriveJsonCodec.gen
-  given JsonCodec[TrialPass]    = DeriveJsonCodec.gen
   given JsonCodec[Carried]      = DeriveJsonCodec.gen

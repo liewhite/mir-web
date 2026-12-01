@@ -39,7 +39,7 @@ final class Roster(w: World):
     p.statuses.until(StatusKind.Paralyzed).foreach(p.busyUntil = _)
     // 不能用药的图（试炼房，#1515）：没回完的药也不接着回
     p.potions = if w.mapDef.has(mir.data.MapFlag.NoDrug) then Nil else carried.potions
-    p.trial = carried.trial
+    p.trial = carried.trial.orElse(data.trial) // 换图带着走的、掉线时留在存档里的（#1516）
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode
     p.brawlAt = carried.brawlAt
@@ -110,7 +110,7 @@ final class Roster(w: World):
 
   /** 玩家下线：取出存档（带着活着的宝宝，#1383），人和宝宝从图上消失。 */
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
-    w.trials.left(p)
+    w.trials.left(p, TrialExit.Dropped)
     val data = snapshot(p)
     w.remove(p)
     p.pets.flatMap(w.actor).foreach(w.remove)
@@ -126,7 +126,7 @@ final class Roster(w: World):
       hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir, home = p.home,
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
-      social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p)
+      social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p), trial = p.trial
     )
 
   /**
@@ -160,7 +160,7 @@ final class Roster(w: World):
       w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
       w.out.sound(p.cell, Sounds.spaceIn)
     else
-      w.trials.left(p)
+      w.trials.left(p, TrialExit.Moved)
       w.out.sound(p.cell, Sounds.spaceOut)
       w.out.depart(Departure(p.id, snapshot(p).copy(place = to), carried(p)))
       w.remove(p)
