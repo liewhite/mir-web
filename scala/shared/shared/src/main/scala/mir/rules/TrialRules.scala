@@ -2,14 +2,14 @@ package mir.rules
 
 import mir.core.*
 import mir.data.{GameData, ItemDef, MapFlag}
-import mir.model.{EquipSlot, GearTier, ItemInstance, Job, Sex}
+import mir.model.{GearTier, ItemInstance, Job, Sex}
 import mir.tuning.{TrialTier, Tuning}
 
 /**
  * 试炼房（#1515，用户 12-01 定，原版没有）：在盟重找「试炼使者」，挑一档（沃玛～终极）和对手职业，交门票进一间只有自己的试炼房，
  * 和一个同档的人机一对一；打赢必得一件（祝福油，终极档超级祝福油），另有机会得一件高一档、对手职业的装备。
  *
- * - 门票（用户定）：所选档的武器、衣服、首饰任意 5 件（档位按 GearTiers，不限职业，只收包裹里的；12-01 13:34 起不用凑一套）加金币（trial.tsv），
+ * - 门票（用户定）：所选档的任意装备 5 件（档位按 GearTiers，不限职业，只收包裹里的；12-01 13:34 起不用凑一套，13:55 起头盔腰带靴子也算）加金币（trial.tsv），
  *   进房时扣掉，输了、超时、认输都不退。多于 5 件时先收不是极品的、再收持久低的（好的留给玩家）；客户端按同一个函数列出要收走哪几件。
  * - 对手：照人机（BotSquads）那一档的等级、装备、技能，房里不带药（地图标 NODRUG，谁都不能用药，mir176 自定、用户没说）。
  * - 试炼房：游戏数据里标了 TRIAL 的图（tools/data/trial.json 的 SL01～SL20），一间同时只给一个挑战者（mir.world.TrialRooms），
@@ -20,23 +20,20 @@ object TrialRules:
   /** 一档的数（试炼房表 trial.tsv 的一行） */
   def tierOf(t: GearTier): TrialTier = Tuning.current.trials(t)
 
-  /** 门票要几件装备（用户 12-01 13:34 定：所选档的武器、衣服、首饰任意 5 件，不用凑一套） */
+  /** 门票要几件装备（用户 12-01 13:34 定：所选档的装备任意 5 件，不用凑一套；13:55 定头盔、腰带、靴子也算，只要是本档的） */
   val TicketPieces = 5
 
-  /** 门票收哪些装备：武器、衣服、项链、手镯、戒指（头盔、腰带靴子不收；护身符、药粉虽能戴手镯位但不是装备，不算） */
-  private val TicketSlots: Set[EquipSlot] = Set(EquipSlot.Weapon, EquipSlot.Dress, EquipSlot.Necklace, EquipSlot.BraceletL, EquipSlot.RingL)
-
-  /** 这件能不能当门票（只看种类，不看档位） */
+  /** 这件能不能当门票（只看种类，不看档位）：装备都算（档位表里本来就只有装备；护身符、药粉不是装备，不算） */
   def counts(d: ItemDef): Boolean = ItemKind.of(d) match
-    case ItemKind.Equip(slots) => slots.exists(TicketSlots)
-    case _                     => false
+    case ItemKind.Equip(_) => true
+    case _                 => false
 
   /** 交得起的门票：要收走的装备和金币 */
   final case class Ticket(tier: GearTier, pieces: Vector[ItemInstance], fee: Gold):
     def uids: Set[ItemUid] = pieces.map(_.uid).toSet
 
   /**
-   * 从包裹 bag 里配 tier 档的门票：挑 TicketPieces 件这一档的武器、衣服、首饰，多的先收不是极品的、再收持久低的（好的留给玩家）；
+   * 从包裹 bag 里配 tier 档的门票：挑 TicketPieces 件这一档的装备，多的先收不是极品的、再收持久低的（好的留给玩家）；
    * 缺的列出来（「还缺：祖玛档装备 2 件、金币 200000」）。item：物品名 → 物品表（查不到的不算）。
    */
   def ticket(tier: GearTier, bag: Iterable[ItemInstance], gold: Gold, item: ItemName => Option[ItemDef]): Either[String, Ticket] =
@@ -48,9 +45,9 @@ object TrialRules:
     if missing.nonEmpty then Left(s"门票不够，还缺：${missing.mkString("、")}")
     else Right(Ticket(tier, got, fee))
 
-  /** 门票说明：「祖玛档的武器、衣服、首饰任意 5 件（不限职业，从包裹里收），加 1500000 金币」 */
+  /** 门票说明：「祖玛档的任意装备 5 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 1500000 金币」 */
   def ticketText(tier: GearTier): String =
-    s"${tier.label}档的武器、衣服、首饰任意 $TicketPieces 件（不限职业，从包裹里收），加 ${tierOf(tier).fee.value} 金币"
+    s"${tier.label}档的任意装备 $TicketPieces 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 ${tierOf(tier).fee.value} 金币"
 
   /**
    * 打赢的奖励 tier 档、对手 foe、挑战者 sex：必得 trial.tsv 的必掉，另有机会得一件高一档装备（upgradeChoices 里随机一件）。
