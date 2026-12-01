@@ -293,6 +293,25 @@ object AutoPilotSpec extends ZIOSpecDefault:
         // 不开挂机时 6 秒跑 20 格（每步 600 毫秒跑 2 格）；修之前一格都跑不动
         assertTrue(casts == 0, x0 - p.cell.x >= 18)
       },
+      test("宝宝落在身后视野外（20 格内不飞回）：自动召唤照服务端的数不补，按住跑照样一直跑（#1511）") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(17, 30), charm = true)
+        r.settings(_.copy(autoSummonSkeleton = true, autoSummonShinsu = true, autoHunt = false))
+        r.run(6000)
+        val full = p.pets.size
+        // 宝宝被别的怪缠住、原地不动，人往下跑：很快就出了 14 格视野，但还在 20 格的飞回距离内
+        p.pets.flatMap(r.w.actor).zipWithIndex.foreach { (a, i) =>
+          r.w.grid.teleportActor(a, Cell(30 + 16, 28 + i))
+          a.busyUntil = Millis(Long.MaxValue / 2)
+        }
+        r.run(300)
+        val n0 = r.sent.size
+        r.ctl.stick(Dir.Down, run = true)
+        r.run(6000)
+        val casts = r.sent.drop(n0).count { case GameCmd.Cast(_, _, _, _) => true; case _ => false }
+        // 修之前：反复发被拒的召唤，6 秒只跑 8 格
+        assertTrue(full == 2 * SpellRules.SummonsEach, casts == 0, p.cell.y - 30 >= 18)
+      },
       test("自动技能被服务端忙丢掉（没回音）马上重试，不白等 3 秒（#1489）") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(31))

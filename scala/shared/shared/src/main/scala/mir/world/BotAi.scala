@@ -177,10 +177,7 @@ object BotAi:
 
   private def taoist(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
     // 召满骷髅（48 级起白虎）和神兽各 SpellRules.SummonsEach 只（用户 11-29 17:35 #1441），死了补召
-    def have(slot: MonsterName) = p.pets.flatMap(w.actor).count {
-      case m: Monster => !m.dead && SpellRules.summonedAs(m.defn.name).contains(slot)
-      case _          => false
-    }
+    def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     val hurt   = mates.filter(m => inRange(m) && m.mending.isEmpty && m.hp * 100 < m.maxHp * HealPct).minByOption(m => m.hp.toDouble / m.maxHp)
     val bare   = mates.find(m => inRange(m) && !m.statuses.has(StatusKind.ArmorUp))

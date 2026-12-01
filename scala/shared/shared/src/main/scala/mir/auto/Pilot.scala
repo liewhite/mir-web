@@ -459,13 +459,12 @@ object Pilot:
       .filter(t => s.canAttack(t) && s.me.cell.chebyshev(t.cell) <= SpellRules.CastRange && powders(s).exists(k => !t.afflictions(poisonMark(k))))
       .map(t => Some(t.id) -> t.cell)
 
-  /** 自动召唤：这种宝宝不满 SummonsEach 只（变了身的大神兽也算神兽；看得见的才算，离太远的宝宝会自己飞回主人身边） */
+  /**
+   * 自动召唤：这种宝宝不满 SummonsEach 只（变了身的大神兽也算神兽）。按服务端发来的名额数（含视野外、落在身后的），
+   * 不数视野里的：宝宝离主人 20 格内不飞回、视野只有 14 格，数视野会反复发被拒的召唤、卡住走路（#1511）。
+   */
   private def shortOf(pet: MonsterName)(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =
-    val have = s.actors.count(a => !a.dead && (a.look match
-      case Look.Monster(kind, _, Some(pv), _) => pv.master == s.me.id && SpellRules.summonedAs(kind).contains(pet)
-      case _                                  => false
-    ))
-    if have < SpellRules.SummonsEach then onSelf(s) else None
+    if s.view.status.summoned.count(_ == pet) < SpellRules.SummonsEach then onSelf(s) else None
 
   /** 自动隐身：没隐身、不在安全区（不白费护身符）、没在打、上次出手已过 ReHideAfterMs */
   private def hideAgain(s: Sight, m: Pilot, h: Hand): Option[(Option[ActorId], Cell)] =

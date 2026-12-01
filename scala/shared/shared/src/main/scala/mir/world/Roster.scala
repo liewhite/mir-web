@@ -125,6 +125,13 @@ final class Roster(w: World):
       social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p)
     )
 
+  /**
+   * 活着的召唤宝宝各占哪个召唤名额（SpellRules.summonedAs：白虎算骷髅、大神兽算神兽），一只一项。
+   * 召唤时查名额、人机补召、发给本人（SelfStatus.summoned，挂机自动召唤照它数，#1511）都用它。
+   */
+  private[world] def summoned(p: Player): List[MonsterName] =
+    p.pets.flatMap(w.actor).toList.collect { case m: Monster if !m.dead => mir.rules.SpellRules.summonedAs(m.defn.name) }.flatten
+
   /** 活着的宝宝：此刻的形态、血、身板、等级；加上寄存着的诱惑宝宝（#1440）。 */
   private def petsOf(p: Player): List[PetData] =
     p.pets.flatMap(w.actor).collect {
