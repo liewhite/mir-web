@@ -17,7 +17,7 @@ enum MiniMark(val color: String, val size: Double, val round: Boolean, val outli
   case Boss    extends MiniMark("#f0f", 5, false, Some("#fff"))
 
 object MiniMark:
-  /** boss 用爆率那份名单（Rates.bosses），不另立。 */
+  /** boss 名单是 Rates.bosses（怪物表 monsters.tsv 的 boss 列，#1536），不另立。 */
   def of(look: Look): MiniMark = look match
     case Look.Npc(_)                         => Npc
     case l if l.isBot                        => Monster // 人机和它的宝宝算怪（#1440）
