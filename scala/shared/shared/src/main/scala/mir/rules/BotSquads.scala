@@ -189,14 +189,19 @@ object BotTactics:
   /** 身边这么近、血比例低于 SwitchLowHpPct 的另一个玩家，过了冷却可以改打他 */
   val SwitchNear: Int = 2
   val SwitchLowHpPct: Int = 30
-  /** 喝药：血低于这个百分比喝一瓶慢回的，低于 FleeHpPct 用急救药并边退边喝；蓝低于 ManaPct 喝蓝 */
+  /** 喝药：血低于这个百分比喝一瓶慢回的，低于 UrgentHpPct 用急救药；蓝低于 ManaPct 喝蓝。药喝完了也不逃，打到死（用户 12-01 #1519） */
   val PotionHpPct: Int = 50
-  val FleeHpPct: Int   = 20
+  val UrgentHpPct: Int = 20
   val ManaPct: Int     = 30
   /** 两次喝药至少隔多久（同玩家自动喝药） */
   val PotionGapMs: Long = 1500
-  /** 法师、道士和目标保持的距离（格）：近于 KeepMin 就往后退，远于 CastRange 就往前 */
-  val KeepMin: Int = 3
+  /**
+   * 法师、道士和目标保持的距离（格，用户 12-01 #1519「尽量和对手保持距离」）：贴身就退；近于 KeepMin 时退一步、回手放一招、再退，
+   * 远于 CastRange 就往前。
+   */
+  val KeepMin: Int = 4
+  /** 战士人机挨了贴身一刀后，有这么大机会（%）换到目标身边另一格再砍，逼玩家跟着转身走位（用户 12-01 #1519） */
+  val SidestepPct: Int = 30
   /** 没目标时离同组的人超过这么远就往回走 */
   val Regroup: Int = 6
   /** 治愈队友：血低于这个百分比 */

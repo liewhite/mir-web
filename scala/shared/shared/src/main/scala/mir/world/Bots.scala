@@ -15,8 +15,12 @@ import scala.collection.mutable
 final class Bots(w: World):
   private given Rng = w.rngOf
 
-  /** 一个人机位：现在占着它的人机（死了的尸体也算，直到清掉），空着时什么时候重刷（不重刷的为空）；spoils：死了给什么 */
-  private final class Seat(val slot: BotSquads.Slot, val squad: Squad, val spoils: Spoils = Spoils.Worn):
+  /**
+   * 一个人机位：现在占着它的人机（死了的尸体也算，直到清掉），空着时什么时候重刷（不重刷的为空）；spoils：死了给什么；
+   * level：刷出来几级（试炼房跟挑战者一样，别的照 bots.tsv 那一档）
+   */
+  private final class Seat(val slot: BotSquads.Slot, val squad: Squad, val spoils: Spoils, val level: Int):
+    def this(slot: BotSquads.Slot, squad: Squad) = this(slot, squad, Spoils.Worn, slot.rules.level)
     var bot: Option[Player]          = None
     var respawnAt: Option[Millis]    = None
     var corpseGoneAt: Option[Millis] = None
@@ -99,14 +103,14 @@ final class Bots(w: World):
     minds(p.id) = BotMind(w.now)
 
   /**
-   * 试炼房（#1515）放对手：一个 tier 档、job 职业的人机，刷在 at 附近、在那一带转、见人就打；死了不重刷，
-   * 不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
+   * 试炼房（#1515）放对手：一个 tier 档、job 职业、level 级（和挑战者同级，用户 12-01 #1519）的人机，刷在 at 附近、
+   * 在那一带转、见人就打；死了不重刷，不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
    */
-  private[world] def challenge(tier: GearTier, job: Job, at: Cell): Unit =
+  private[world] def challenge(tier: GearTier, job: Job, level: Int, at: Cell): Unit =
     val q = Squad(0, None, BotOrder.Roam)
     q.home = Some(at)
     squads += q
-    val s = Seat(BotSquads.Slot(tier, 0, job), q, Spoils.Trial)
+    val s = Seat(BotSquads.Slot(tier, 0, job), q, Spoils.Trial, level)
     seats += s
     spawn(s, at)
 
@@ -224,7 +228,7 @@ final class Bots(w: World):
     val sex  = if rng.random(2) == 0 then Sex.Male else Sex.Female
     val slot = s.slot
     val p    = Player(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now, Pilot.Bot)
-    p.level = slot.rules.level
+    p.level = s.level
     BotSquads.outfit(slot.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
     // 不能用药的图（试炼房，#1515）不带药，只带道士的符和药粉
     BotSquads.supplies(slot.rules, slot.job, drugs = !w.mapDef.has(mir.data.MapFlag.NoDrug)).zipWithIndex.foreach { case ((name, count), i) =>
@@ -280,8 +284,10 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
   /** 地盘：没目标时回这里（大厅开图时挑，离门口远，#1440；守岗的就是岗位） */
   private[world] var home: Option[Cell] = None
 
-/** 一个人机此刻的心思：下次想事的时刻、归属、上次喝药。 */
+/** 一个人机此刻的心思：下次想事的时刻、归属、上次喝药、上次想事时的血（看有没有挨打）、上一下是不是往后退了。 */
 final class BotMind(born: Millis):
   private[world] var nextThink: Millis = born
   private[world] var claim: Option[Claim] = None
   private[world] var lastPotion: Millis = Millis.zero
+  private[world] var lastHp: Int = 0
+  private[world] var backedOff: Boolean = false

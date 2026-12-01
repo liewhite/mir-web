@@ -37,6 +37,13 @@ object BotSpec extends ZIOSpecDefault:
 
   private def bots(w: World): Vector[Player] = w.characters.filter(_.isBot)
 
+  /** 推进 ms 毫秒，返回这期间 p 最低的血（玩家自己回血快，只看结尾看不出挨没挨打） */
+  private def lowest(w: World, p: Player, ms: Long): Int =
+    (0L until ms by 50L).foldLeft(p.hp) { (low, _) =>
+      run(w, 50)
+      low min p.hp
+    }
+
   /** 把除了 keep 以外的人机挪到地图另一角，测试只和 keep 打交道 */
   private def isolate(w: World, keep: Player): Unit =
     bots(w).filterNot(_ eq keep).zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(2 + i % 30, 95 - i / 30)))
@@ -203,5 +210,55 @@ object BotSpec extends ZIOSpecDefault:
         run(w, 300)
       }
       assertTrue(first.contains(a.id), w.bots.squadOf(b).flatMap(_.focus).contains(a.id))
-    }
+    },
+    suite("打法加强（用户 12-01 #1519）")(
+      test("药喝完了也不逃：两成血以下的法师人机照样放招打人") {
+        val w = world(other)
+        val p = join(w, "勇士", Cell(50, 50))
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(53, 50))
+        val b = bots(w).head
+        b.bag.indices.foreach(b.bag(_) = None)
+        b.hp = b.maxHp / 10
+        assertTrue(!b.dead, lowest(w, p, 6000) < 100_000)
+      },
+      test("法师人机贴着同级玩家：不放推不开的抗拒火环，往开阔处退开、回手放招") {
+        val w = world(other)
+        val p = join(w, "勇士", Cell(50, 50))
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.level = 40
+        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(51, 50))
+        val b = bots(w).head
+        w.grid.teleportActor(b, Cell(51, 50))
+        val low = lowest(w, p, 6000)
+        assertTrue(p.cell == Cell(50, 50), b.cell.chebyshev(p.cell) >= 2, low < 100_000)
+      },
+      test("站在敌人的火墙上就挪开") {
+        val w = world(other)
+        val p = join(w, "法师", Cell(50, 50), Job.Wizard)
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(55, 50))
+        val b = bots(w).head
+        run(w, 2500) // 先开好魔法盾、锁定玩家
+        val under = b.cell
+        w.conditions.addField(under, FieldEffect.Fire(p.id, 1), 20_000): Unit
+        run(w, 1000)
+        assertTrue(b.cell != under)
+      },
+      test("战士人机挨了贴身的刀，有时换到玩家身边另一格") {
+        val w = world(other)
+        val p = join(w, "勇士", Cell(50, 50))
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        w.bots.challenge(GearTier.Zuma, Job.Warrior, 40, Cell(51, 50))
+        val b = bots(w).head
+        w.grid.teleportActor(b, Cell(51, 50))
+        run(w, 2500)
+        val spots = (1 to 20).map { _ =>
+          w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
+          run(w, 500)
+          b.cell
+        }
+        assertTrue(spots.distinct.size >= 2, spots.forall(_.chebyshev(p.cell) <= 2))
+      }
+    )
   )
