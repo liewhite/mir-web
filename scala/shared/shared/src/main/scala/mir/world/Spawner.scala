@@ -59,7 +59,7 @@ final class Spawner(w: World, start: Millis):
   /** 刷怪点 k 下次补怪的时刻（刷怪表里已没有这个刷怪点为空） */
   private[world] def nextRefill(k: SpawnKey): Option[Millis] = due.get(k)
 
-  /** 本图各 boss 刷怪点（含 Watch.extra 里盯的怪，#1404）此刻的样子（#1277） */
+  /** 本图各 boss 刷怪点（含数值表里「boss报告」盯的怪，#1404、#1535）此刻的样子（#1277） */
   def bossSpots: Vector[BossSpot] = spots.toVector.collect {
     case (k, s) if Watch(s.monster) =>
       BossSpot(s.monster, s.at, s.count, livingOf(k).map(m => BossAlive(m.cell, m.hp, m.maxHp)), due.get(k))

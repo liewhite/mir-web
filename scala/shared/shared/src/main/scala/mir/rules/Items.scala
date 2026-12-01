@@ -224,17 +224,17 @@ object PotionRules:
 
 /**
  * 持久：存的是千分之一点（界面显示 存值/PerPoint 向上取整）。
- * 武器每次砍到目标有 1/WeaponWearOdds 的机会掉 WeaponWearPerHit；其他装备不掉持久。持久为 0 的装备不加任何属性。
+ * 武器每次砍到目标有 1/WeaponWearOdds（数值表 rates.tsv 的 weaponWearOdds，#1535）的机会掉 WeaponWearPerHit；其他装备不掉持久。持久为 0 的装备不加任何属性。
  * 物品表里护身符、药粉的持久是一份的次数×PerUse（身上的按次叠，数量就是次数，见 Charges）。
  */
 object Durability:
   val PerPoint         = 1000
-  val WeaponWearOdds   = 3
+  def WeaponWearOdds: Int = mir.tuning.Tuning.current.rates.weaponWearOdds
   val WeaponWearPerHit = 1
   val PerUse           = 100
 
   /**
-   * 这一刀武器磨不磨。原版每刀磨 max(0, Random(5)+2−强度) 点（强度 0 时平均 4），本服磨损比原版轻（平均每刀 1/3 点），
+   * 这一刀武器磨不磨。原版每刀磨 max(0, Random(5)+2−强度) 点（强度 0 时平均 4），本服磨损比原版轻（平均每刀 1/WeaponWearOdds 点，现为 1/3），
    * 强度（#1191 极品武器）按同样的比例减：磨损机会 = 1/3 × 原版这一刀的磨损点数 ÷ 4。
    */
   def weaponWears(strength: Int)(using rng: Rng): Boolean =
