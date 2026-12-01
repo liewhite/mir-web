@@ -119,7 +119,6 @@ sealed abstract class Player(
   /** 社交偏好：世界不用，只原样从存档带到存档（当前值归服务端 mir.social，#1220） */
   private[world] var social: SocialPrefs = SocialPrefs()
   private[world] var stats: Stats = scala.compiletime.uninitialized
-  private[world] var home: Place  = Place(MapId("0"), cell)
   // 战士剑术：攻杀计数、烈火是否蓄好、刺杀/半月开关
   private[world] var powerHitReady = false
   private[world] var powerHitCount = 0

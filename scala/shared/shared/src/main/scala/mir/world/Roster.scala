@@ -28,7 +28,6 @@ final class Roster(w: World):
     p.level = data.level
     p.exp = data.exp
     p.gold = data.gold
-    p.home = data.home
     data.bag.take(Capacity.bag).zipWithIndex.foreach((it, i) => p.bag(i) = it.flatMap(valid))
     data.belt.take(Capacity.belt).zipWithIndex.foreach((it, i) => p.belt(i) = it.flatMap(valid))
     data.worn.foreach((s, it) => valid(it).foreach(p.worn(s) = _))
@@ -135,7 +134,7 @@ final class Roster(w: World):
   private[world] def snapshot(p: Player): CharacterData =
     CharacterData(
       name = p.charName, job = p.job, sex = p.sex, hair = p.hair, level = p.level, exp = p.exp, gold = p.gold,
-      hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir, home = p.home,
+      hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir,
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
       social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p), trial = p.trial

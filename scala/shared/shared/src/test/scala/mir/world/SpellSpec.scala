@@ -1076,7 +1076,7 @@ object SpellSpec extends ZIOSpecDefault:
             s.run(2000)
         }
         assertTrue(
-          p.home.map != s.w.mapId,
+          CharacterData.start.map != s.w.mapId,
           s.w.player(p.id).isDefined,
           p.cell != start,
           pet.cell.chebyshev(p.cell) <= 6

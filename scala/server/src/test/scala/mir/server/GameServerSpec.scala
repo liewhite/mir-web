@@ -366,7 +366,7 @@ object GameServerSpec extends ZIOSpecDefault:
       val alive = enterAt(2)
       f.store.db.close()
       assertTrue(
-        dead.map(_.map) == Some(f.char.data.home.map), saved.place.map == f.char.data.home.map, saved.hp.value > 0,
+        dead.map(_.map) == Some(CharacterData.start.map), saved.place.map == CharacterData.start.map, saved.hp.value > 0,
         alive.map(_.map) == Some(field.map)
       )
     },
@@ -421,21 +421,31 @@ object GameServerSpec extends ZIOSpecDefault:
         after eq kept
       )
     },
-    test("传送菜单（#1532）：内置表的落点都能走；换表时新加、挪了的落点不能走就整份不换") {
-      import mir.tuning.{Builtin, TeleportTable}
+    test("传送菜单（#1532）、城的那一点（#1545）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
+      import mir.tuning.{Builtin, MapTable, TeleportTable}
       val f = Fixture()
       val blocked = mir.tuning.Tables.builtin.teleports.rows.flatMap(d => f.maps.terrain(d.map).fold(e => Some(s"${d.name}：$e"), t => Option.unless(t.walkable(d.at))(s"${d.name} (${d.x},${d.y})")))
-      val town  = f.maps.terrain(MapId("0")).fold(e => throw AssertionError(e), identity)
-      val wall  = (for y <- 0 until town.height; x <- 0 until town.width yield Cell(x, y)).find(!town.walkable(_)).get
+      def wallOn(m: String) =
+        val tr = f.maps.terrain(MapId(m)).fold(e => throw AssertionError(e), identity)
+        (for y <- 0 until tr.height; x <- 0 until tr.width yield Cell(x, y)).find(!tr.walkable(_)).get
+      val wall  = wallOn("2")
+      val wall3 = wallOn("3")
       val dir   = Files.createTempDirectory("mir-tables")
-      Builtin.files.updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t0\t\t${wall.x}\t${wall.y}\t\n").foreach((n, t) => Files.writeString(dir.resolve(n), t))
+      val maps  = Builtin.files(MapTable.File).split("\n", -1).map(l => if l.startsWith("3\t") then l.replace("\t330,330\t", s"\t${wall3.x},${wall3.y}\t") else l).mkString("\n")
+      Builtin.files
+        .updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t2\t\t${wall.x}\t${wall.y}\t\n")
+        .updated(MapTable.File, maps)
+        .foreach((n, t) => Files.writeString(dir.resolve(n), t))
       var got: Option[AdminReply] = None
       mir.server.game.TableFiles.read(dir).foreach(files => f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r)))
       f.game.step()
       f.store.db.close()
       assertTrue(
         blocked.isEmpty,
-        got.exists { case AdminReply.Failed(t) => t.contains(s"「城市 · 墙里」的落点 (${wall.x},${wall.y}) 在图 0 上不能走"); case _ => false }
+        maps != Builtin.files(MapTable.File),
+        got.exists { case AdminReply.Failed(t) =>
+          t.contains(s"「城市 · 墙里」的落点 (${wall.x},${wall.y}) 在图 2 上不能走") && t.contains(s"图「3」的「城」 (${wall3.x},${wall3.y}) 在图 3 上不能走")
+        case _ => false }
       )
     },
     test("管理命令 bosses（#1277）：没开过的图写「没人进过」；开过的图写活着的坐标血量或死了几点刷（北京时间）") {

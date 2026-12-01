@@ -239,7 +239,7 @@ object PlayerOps:
                 ok
         case ItemKind.Scroll(ScrollEffect.Town | ScrollEffect.Escape) =>
           consumeOne(w, p, uid)
-          w.roster.transfer(p, p.home)
+          w.roster.transfer(p, CharacterData.start)
           ok
         case ItemKind.Scroll(ScrollEffect.Random) =>
           // EatUseItems 2：原版带 NORANDOMMOVE 的图用不了，卷轴不消耗；本服数值表 randomScrollAnywhere 开着时所有图都能用（#1481）

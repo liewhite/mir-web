@@ -242,7 +242,7 @@ final class Vitals(w: World):
     p.hp = math.max(1, p.stats.maxHp / 3)
     p.mp = p.stats.maxMp / 3
     w.grid.setAction(p, ActKind.Stand, 0)
-    w.roster.transfer(p, p.home)
+    w.roster.transfer(p, CharacterData.start)
 
   // ---------------- 经验与掉落 ----------------
 

@@ -627,10 +627,10 @@ object TuningSpec extends ZIOSpecDefault:
     test("传送菜单表：同组重名、没有的图、落点在图外、图名对不上都不要（#1532）") {
       def errs(row: String) = Tables.load(menu(_ + row), catalog).left.getOrElse(Nil)
       assertTrue(
-        errs("城市\t比奇省\t0\t\t333\t272\t\n").exists(_.contains("分组「城市」里「比奇省」写了 2 行")),
+        errs("城市\t比奇省\t0\t\t\t\t\n").exists(_.contains("分组「城市」里「比奇省」写了 2 行")),
         errs("城市\t乱写\tNOPE\t\t1\t1\t\n").exists(_.contains("地图「NOPE」游戏数据里没有")),
-        errs("城市\t图外\t0\t\t700\t1\t\n").exists(_.contains("在图 0 外")),
-        errs("城市\t图名\t0\t盟重省\t1\t1\t\n").exists(_.contains("地图 0 叫「比奇省」")),
+        errs("城市\t图外\t2\t\t7000\t1\t\n").exists(_.contains("在图 2 外")),
+        errs("城市\t图名\t2\t盟重省\t1\t1\t\n").exists(_.contains("地图 2 叫「毒蛇山谷」")),
         errs("城市\t多列\t0\t\t1\t1\t是\t\n").exists(_.contains("有 8 格")), // 「有boss照列」列 #1536 删了
         // 内置菜单：12-01 从 game.json 原样导出的 120 条
         Tables.builtin.teleports.rows.size == 120
@@ -640,12 +640,12 @@ object TuningSpec extends ZIOSpecDefault:
       val t      = Tables.builtin.maps
       val wholes = t.rows.filter(_.safe.contains(SafeArea.Whole)).map(_.map)
       val points = t.rows.collect { case r if r.safe.exists(_ != SafeArea.Whole) => r.map.value -> r.safe.get }.toMap
-      val moved  = Tables.decode(mapsTsv(setMap("0137", "0137\t竞技场\t整张\t\t\t").andThen(setMap("3", "3\t盟重省\t330,330\t城区\t350,340\t")))).toOption.get
+      val moved  = Tables.decode(mapsTsv(setMap("0137", "0137\t竞技场\t整张\t\t\t\t\t").andThen(setMap("3", "3\t盟重省\t\t330,330\t\t城区\t350,340\t")))).toOption.get
       assertTrue(
         t.rows.size == catalog.data.maps.size,
         wholes.size == 77, !wholes.contains(mir.core.MapId("0137")),
         points == Map(
-          "0" -> SafeArea.Around(List(mir.core.Cell(289, 618), mir.core.Cell(650, 631), mir.core.Cell(330, 266))),
+          "0" -> SafeArea.Around(List(mir.core.Cell(330, 266), mir.core.Cell(289, 618), mir.core.Cell(650, 631))),
           "2" -> SafeArea.Around(List(mir.core.Cell(503, 483))), "3" -> SafeArea.Around(List(mir.core.Cell(330, 330))),
           "4" -> SafeArea.Around(List(mir.core.Cell(240, 200))), "5" -> SafeArea.Around(List(mir.core.Cell(141, 337))),
           "11" -> SafeArea.Around(List(mir.core.Cell(178, 326))), "6" -> SafeArea.Around(List(mir.core.Cell(124, 156)))
@@ -661,20 +661,51 @@ object TuningSpec extends ZIOSpecDefault:
     },
     test("地图表（#1544）：缺图、多写、重复、图名不对、坐标写错或在图外、攻沙和试炼出口不是正好一张、图鉴栏目不认得或空了都不要") {
       def bad(edit: String => String) = Tables.load(mapsTsv(edit), catalog).left.getOrElse(Nil)
-      val sy = "SY01\t圣域\t\t\t\t"
+      val sy = "SY01\t圣域\t\t\t\t\t\t"
       assertTrue(
         bad(setMap("0137", "")).exists(_.contains("「0137 竞技场」没写")),
-        bad(_ + "NOPE\t乱写\t\t\t\t\n").exists(_.contains("没有地图「NOPE」")),
-        bad(_ + "0137\t竞技场\t\t\t\t\n").exists(_.contains("「0137」写了 2 行")),
-        bad(setMap("0137", "0137\t竞技\t\t\t\t")).exists(_.contains("地图 0137 叫「竞技场」")),
-        bad(setMap("2", "2\t毒蛇山谷\t503，483\t\t\t")).exists(_.contains("不是「X,Y」坐标")),
-        bad(setMap("2", "2\t毒蛇山谷\t5030,483\t\t\t")).exists(_.contains("在图外")),
-        bad(setMap("0137", "0137\t竞技场\t\t城区\t\t")).exists(_.contains("攻沙「城区」要正好一张图，现在是 2 张")),
-        bad(setMap("0150", "0150\t沙巴克皇宫\t\t\t\t")).exists(_.contains("攻沙「皇宫」要正好一张图，现在是 0 张")),
-        bad(setMap("0150", "0150\t沙巴克皇宫\t\t宫殿\t\t")).exists(_.contains("要是「城区」或「皇宫」或空")),
-        bad(setMap("0137", "0137\t竞技场\t\t\t1,1\t")).exists(_.contains("试炼出口要正好一张图")),
-        bad(setMap("0137", "0137\t竞技场\t\t\t\t乱写")).exists(_.contains("图鉴没有「乱写」这一栏")),
+        bad(_ + "NOPE\t乱写\t\t\t\t\t\t\n").exists(_.contains("没有地图「NOPE」")),
+        bad(_ + "0137\t竞技场\t\t\t\t\t\t\n").exists(_.contains("「0137」写了 2 行")),
+        bad(setMap("0137", "0137\t竞技\t\t\t\t\t\t")).exists(_.contains("地图 0137 叫「竞技场」")),
+        bad(setMap("2", "2\t毒蛇山谷\t503，483\t\t\t\t\t")).exists(_.contains("不是「X,Y」坐标")),
+        bad(setMap("2", "2\t毒蛇山谷\t5030,483\t\t\t\t\t")).exists(_.contains("在图外")),
+        bad(setMap("0137", "0137\t竞技场\t\t\t\t城区\t\t")).exists(_.contains("攻沙「城区」要正好一张图，现在是 2 张")),
+        bad(setMap("0150", "0150\t沙巴克皇宫\t\t\t\t\t\t")).exists(_.contains("攻沙「皇宫」要正好一张图，现在是 0 张")),
+        bad(setMap("0150", "0150\t沙巴克皇宫\t\t\t\t宫殿\t\t")).exists(_.contains("要是「城区」或「皇宫」或空")),
+        bad(setMap("0137", "0137\t竞技场\t\t\t\t\t1,1\t")).exists(_.contains("试炼出口要正好一张图")),
+        bad(setMap("0137", "0137\t竞技场\t\t\t\t\t\t乱写")).exists(_.contains("图鉴没有「乱写」这一栏")),
         bad(setMap("SY01", sy)).exists(_.contains("图鉴「圣域」这一栏一张图都没写"))
+      )
+    },
+    test("每座城一个点（#1545，用户 12-02 定）：传送菜单的城市行、新角色出生、回城都落在地图表「城」那一点，也是安全区中心") {
+      val t     = Tables.builtin
+      val towns = t.maps.rows.flatMap(r => r.town.map(r.map.value -> _)).toMap
+      val tele  = t.teleports.rows.filter(d => towns.contains(d.map.value))
+      // 挪盟重的城：菜单落点、安全区跟着挪；改出生的城：出生、回城跟着换
+      val moved = Tables.decode(mapsTsv(setMap("3", "3\t盟重省\t\t350,340\t\t城区\t355,345\t")
+        .andThen(setMap("0", "0\t比奇省\t289,618 650,631\t330,266\t\t\t\t"))
+        .andThen(setMap("11", "11\t白日门\t\t178,326\t是\t\t\t")))).toOption.get
+      def bad(edit: String => String) = Tables.load(mapsTsv(edit), catalog).left.getOrElse(Nil)
+      def badMenu(edit: String => String) = Tables.load(menu(edit), catalog).left.getOrElse(Nil)
+      assertTrue(
+        towns == Map("0" -> mir.core.Cell(330, 266), "3" -> mir.core.Cell(330, 330), "11" -> mir.core.Cell(178, 326),
+          "4" -> mir.core.Cell(240, 200), "5" -> mir.core.Cell(141, 337), "6" -> mir.core.Cell(124, 156)),
+        tele.map(_.name).toSet == Set("比奇省", "盟重省", "白日门", "封魔谷", "苍月岛", "魔龙城"),
+        tele.forall(d => d.at == towns(d.map.value)),
+        t.maps.homeMap == mir.core.MapId("0"), t.maps.homeAt == mir.core.Cell(330, 266),
+        mir.world.CharacterData.start == mir.world.Place(mir.core.MapId("0"), mir.core.Cell(330, 266)),
+        towns.forall((m, c) => mir.rules.SafeZone.covers(mir.core.MapId(m), c)),
+        Tuning.withTables(moved)(
+          moved.teleports.rows.find(_.name == "盟重省").map(_.at).contains(mir.core.Cell(350, 340)) &&
+            mir.rules.SafeZone.covers(mir.core.MapId("3"), mir.core.Cell(360, 350)) && !mir.rules.SafeZone.covers(mir.core.MapId("3"), mir.core.Cell(320, 320)) &&
+            mir.world.CharacterData.start == mir.world.Place(mir.core.MapId("11"), mir.core.Cell(178, 326))
+        ),
+        badMenu(_.replace("城市\t盟重省\t3\t盟重省\t\t", "城市\t盟重省\t3\t盟重省\t350\t340")).exists(_.contains("是城，落点就是地图表")),
+        badMenu(_ + "沃玛\t无坐标\t1\t\t\t\t\n").exists(_.contains("「X」")),
+        bad(setMap("0", "0\t比奇省\t289,618 650,631\t330,266\t\t\t\t")).exists(_.contains("「出生」要正好一张图，现在是 0 张")),
+        bad(setMap("2", "2\t毒蛇山谷\t503,483\t\t是\t\t\t")).exists(_.contains("「出生」的图要写「城」")),
+        bad(setMap("0137", "0137\t竞技场\t整张\t1,1\t\t\t\t")).exists(_.contains("不能写「城」")),
+        bad(setMap("6", "6\t魔龙城\t\t124,156\t对\t\t\t魔龙")).exists(_.contains("要是「是」或空"))
       )
     },
     test("技能伤害比例表只收认它的技能，战士的攻击技能格要留空（#1452 审查）") {

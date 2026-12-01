@@ -274,7 +274,7 @@ final class GameServer(
     case AdminCmd.Bosses() =>
       AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), clock()))
     case AdminCmd.ReloadTables(dir, files) =>
-      mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t.teleports) ++ mir.tuning.ItemTable.dropped(Tuning.current.items, t.items) match
+      mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t) ++ mir.tuning.ItemTable.dropped(Tuning.current.items, t.items) match
         case Nil  => Right(t)
         case errs => Left(errs)) match
         case Left(errs) => AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")
@@ -293,18 +293,21 @@ final class GameServer(
           AdminReply.Done(s"已换上数值表：$what$sent")
 
   /**
-   * 换表时传送菜单的落点要能走（#1532；表本身只对得上游戏数据，地形在这里查）。
-   * 只查和现在生效的不同的行（新加、挪了的），免得在游戏线程上一次读一百多张图；内置表的落点由 TeleportTableSpec 对着地图文件查。
+   * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）要能走（#1532；表本身只对得上游戏数据，地形在这里查）。
+   * 只查和现在生效的不同的（新加、挪了的），免得在游戏线程上一次读一百多张图；内置表的落点由 TeleportTableSpec 对着地图文件查。
    */
-  private def landingErrors(t: mir.tuning.TeleportTable): List[String] =
-    val same = Tuning.current.teleports.rows.toSet
-    t.rows.filterNot(same).toList.flatMap { d =>
-      val where = s"${mir.tuning.TeleportTable.File}：「${d.group} · ${d.name}」"
-      maps.terrain(d.map) match
-        case Left(e)                         => List(s"${where}查不到地形：$e")
-        case Right(tr) if !tr.walkable(d.at) => List(s"${where}的落点 (${d.x},${d.y}) 在图 ${d.map.value} 上不能走")
-        case Right(_)                        => Nil
-    }
+  private def landingErrors(t: mir.tuning.Tables): List[String] =
+    val sameTele = Tuning.current.teleports.rows.toSet
+    val sameTown = Tuning.current.maps.rows.flatMap(r => r.town.map(r.map -> _)).toSet
+    val tele = t.teleports.rows.filterNot(sameTele).toList.map(d => (s"${mir.tuning.TeleportTable.File}：「${d.group} · ${d.name}」的落点", d.map, d.at))
+    val town = t.maps.rows.flatMap(r => r.town.map(r.map -> _)).filterNot(sameTown).toList
+      .map((m, c) => (s"${mir.tuning.MapTable.File}：图「${m.value}」的「城」", m, c))
+    (tele ++ town).flatMap { (where, map, at) =>
+      maps.terrain(map) match
+        case Left(e)                      => List(s"${where}查不到地形：$e")
+        case Right(tr) if !tr.walkable(at) => List(s"$where (${at.x},${at.y}) 在图 ${map.value} 上不能走")
+        case Right(_)                     => Nil
+    }.distinct
 
   /** 选人、进游戏前给这个连接发一次数值表：只发和内置不同的那几张（#1529；都一样就是空的，页面用内置的） */
   private def sendTables(c: Conn): Unit =
@@ -368,7 +371,7 @@ final class GameServer(
 
   /** 把角色放进存档里那张图（死着下线的回城，见 CharacterData.landing）；那张图开不了（数据表或素材缺了）就送回城，再不行送新手村。 */
   private def enter(o: Online, data: CharacterData, carried: Carried = Carried()): Unit =
-    val tries = List(data.landing, data.home, CharacterData.start).distinct
+    val tries = List(data.landing, CharacterData.start).distinct
     val placed = tries.iterator.map(p => p -> maps.get(p.map)).collectFirst { case (p, Right(w)) => (p, w) }
     placed match
       case Some((p, w)) =>

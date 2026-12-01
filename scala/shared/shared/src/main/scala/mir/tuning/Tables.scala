@@ -55,10 +55,11 @@ object Tables:
     val trials  = table(TrialTable.File, TrialTable.decode)
     val drops   = table(DropTable.File, DropTable.decode)
     val spawns  = table(SpawnTable.File, SpawnTable.decode)
-    val tele    = table(TeleportTable.File, TeleportTable.decode)
     val mons    = table(MonsterTable.File, MonsterTable.decode)
     val items   = table(ItemTable.File, ItemTable.decode)
     val maps    = table(MapTable.File, MapTable.decode)
+    // 传送菜单的城市行落在地图表的城上：地图表解不开时只报地图表的错
+    val tele    = maps.fold(_ => Left(Nil), m => table(TeleportTable.File, TeleportTable.decode(_, m)))
     val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
