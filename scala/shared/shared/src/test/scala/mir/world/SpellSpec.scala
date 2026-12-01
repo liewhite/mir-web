@@ -13,6 +13,8 @@ import zio.test.*
 
 /** 法师、道士技能的实际效果（#1163）：公式按 MagicManager.cs，世界里放出来看结果。 */
 object SpellSpec extends ZIOSpecDefault:
+  /** 神兽有仗打时变成的大神兽（宝宝表 pets.tsv「变身成」） */
+  private val ShinsuWarrior = MonsterName("神兽1")
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
 
@@ -140,7 +142,7 @@ object SpellSpec extends ZIOSpecDefault:
           mon("白野猪").level >= 50 && mon("白野猪").undead != 0 && b("白野猪").isEmpty,
           mon("血僵尸0").level > 60 && b("血僵尸0").isEmpty,
           mon("骷髅").undead != 0 && b("骷髅").isEmpty,
-          // 名单在数值表 monsters.tsv「不能诱惑」列（#1535），连带数字后缀的变体
+          // 名单在数值表 monsters.tsv「不能诱惑」列（#1535），变体单写（#1539）
           b("稻草人1").contains("稻草人1不能诱惑"),
           b("触龙神").contains("触龙神不能诱惑"),
           b("圣域稻草人").isDefined
@@ -280,12 +282,12 @@ object SpellSpec extends ZIOSpecDefault:
       val mine   = p.pets.flatMap(s.w.actor).collect { case m: Monster => m }.toList
       val tigers = mine.filter(_.defn.name == SpellRules.WhiteTigerPet)
       val tiger  = tigers.head
-      val big    = catalog.monster(SpellRules.ShinsuWarrior).get
+      val big    = catalog.monster(ShinsuWarrior).get
       val td     = catalog.monster(SpellRules.WhiteTigerPet).get
       assertTrue(
         young == List(SpellRules.SkeletonPet),
-        SpellRules.skeletonSkillPet(47) == SpellRules.SkeletonPet,
-        SpellRules.skeletonSkillPet(48) == SpellRules.WhiteTigerPet,
+        SpellRules.summonPet(Skill.SummonSkeleton, 47) == SpellRules.SkeletonPet,
+        SpellRules.summonPet(Skill.SummonSkeleton, 48) == SpellRules.WhiteTigerPet,
         mine.count(_.defn.name == SpellRules.SkeletonPet) == 1, // 48 级前召的骷髅留着
         tigers.size == 1,                                        // 骷髅 + 白虎一共 2 只
         s.notices.exists(_.contains(s"变异骷髅和白虎一共最多 ${SpellRules.SummonsEach} 只")),
@@ -373,7 +375,7 @@ object SpellSpec extends ZIOSpecDefault:
         foe.maxHpNow = 100_000
         foe.hp = 100_000
         s.run(500)
-        val big  = catalog.monster(SpellRules.ShinsuWarrior).get
+        val big  = catalog.monster(ShinsuWarrior).get
         val want = Summoning(3, 20).body(big)
         val seen = s.view.actors.get(m.id).map(_.look).collect { case l: Look.Monster => l.kind }
         val half = m.hp.toDouble / m.maxHp
@@ -384,14 +386,14 @@ object SpellSpec extends ZIOSpecDefault:
         }
         assertTrue(
           small == (SpellRules.ShinsuPet, Strike.Hold, SpellRules.shinsuWalkMs(3)),
-          m.defn.name == SpellRules.ShinsuWarrior,
+          m.defn.name == ShinsuWarrior,
           s.w.actor(m.id).contains(m),
           m.master.contains(p.id),
           m.petLevel == 3,
           m.body == want,
           math.abs(half - 0.5) < 0.03, // 半血变身还是半血（允许这期间自然回一跳）
           m.attackInterval == SpellRules.shinsuHitMs(3),
-          seen.contains(SpellRules.ShinsuWarrior),
+          seen.contains(ShinsuWarrior),
           shinsu == SpellRules.SummonsEach,
           s.notices.exists(_.contains(s"最多 ${SpellRules.SummonsEach} 只"))
         )
@@ -413,7 +415,7 @@ object SpellSpec extends ZIOSpecDefault:
         val aside = foe(Cell(20, 22))
         s.run(3000)
         assertTrue(
-          m.defn.name == SpellRules.ShinsuWarrior,
+          m.defn.name == ShinsuWarrior,
           near.hp < 100_000,
           far.hp < 100_000,
           aside.hp == 100_000,
@@ -469,8 +471,8 @@ object SpellSpec extends ZIOSpecDefault:
         (1 to 8).foreach { _ => m.lastAttack = s.w.now; s.run(1000) } // 当成战斗中，免得脱战快速回血（#1399）把血回满
         val want = Summoning(3, 20).body(catalog.monster(SpellRules.ShinsuPet).get)
         assertTrue(
-          grew == SpellRules.ShinsuWarrior,
-          still == SpellRules.ShinsuWarrior,
+          grew == ShinsuWarrior,
+          still == ShinsuWarrior,
           m.defn.name == SpellRules.ShinsuPet,
           m.body == want,
           ratio < 1.0,
@@ -498,7 +500,7 @@ object SpellSpec extends ZIOSpecDefault:
     },
     test("神兽（#1285、#1245、#1334）：技能每级 +30%；道术每点血 +1.6%、攻 +1.2%、防魔防 +0.6%；攻底数 ×0.65、防魔防 ×0.85，两种形态同一份") {
       val g = SpellRules.growthOf(SpellRules.ShinsuPet)
-      val big = catalog.monster(SpellRules.ShinsuWarrior).get
+      val big = catalog.monster(ShinsuWarrior).get
       def x(v: Int, k: Double) = math.floor(v * k + 0.5).toInt
       val b = SpellRules.summonedBody(big, 3, 50)
       val hpSc  = 1.8 // 1 + 50×1.6%
@@ -506,7 +508,7 @@ object SpellSpec extends ZIOSpecDefault:
       val defSc = 1.3 // 1 + 50×0.6%
       val lv    = 1.9 // 1 + 3×30%
       assertTrue(
-        SpellRules.growthOf(SpellRules.ShinsuWarrior) == g,
+        SpellRules.growthOf(ShinsuWarrior) == g,
         g.hp.scBoost(50) == hpSc,
         g.attack.scBoost(50) == atkSc,
         g.guard.scBoost(50) == defSc,
@@ -577,7 +579,7 @@ object SpellSpec extends ZIOSpecDefault:
         PetTable.File,
         Builtin.files(PetTable.File).split("\n", -1).map { l =>
           val c = l.split("\t", -1)
-          if c.head == "骷髅" then c.updated(2, "200").mkString("\t") else l
+          if c.head == "骷髅" then c.updated(7, "200").mkString("\t") else l
         }.mkString("\n")
       )
       val during = Tuning.withTables(Tables.decode(edited).toOption.get) {
@@ -787,7 +789,7 @@ object SpellSpec extends ZIOSpecDefault:
         s.notices.exists(n => n.contains("定住") || n.contains("没有成功") || n.contains("发狂"))
       )
     },
-    test("诱惑之光：动物、稻草人这类摆设直接说明，不扣蓝") {
+    test("诱惑之光：动物、稻草人这类摆设直接说明，不扣蓝（动物 #1539 起也在「不能诱惑」名单）") {
       val s  = sim()
       val p  = caster(s, Job.Wizard, List(20), level = 8)
       val ck = put(s, "鸡", Cell(31, 30))
@@ -796,7 +798,7 @@ object SpellSpec extends ZIOSpecDefault:
       s.cast(p, 20, Some(ck), ck.cell)
       s.run(1000)
       s.cast(p, 20, Some(sc), sc.cell)
-      assertTrue(p.mp == mp, s.notices.exists(_.contains("动物")), s.notices.exists(_.contains("稻草人不能诱惑")))
+      assertTrue(p.mp == mp, s.notices.exists(_.contains("鸡不能诱惑")), s.notices.exists(_.contains("稻草人不能诱惑")))
     },
     test("困魔咒：目标周围比自己低的怪被定住、不动，四周 8 格光圈；挨打就醒") {
       val s = sim()

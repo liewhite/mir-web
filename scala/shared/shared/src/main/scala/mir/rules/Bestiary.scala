@@ -146,7 +146,7 @@ object Bestiary:
     val walks = !b.rooted && d.walkSpeed > 0
     Body(
       level = d.level,
-      undead = d.undead > 0,
+      undead = SpellRules.kindOf(d) == mir.model.MonsterKind.Undead,
       hp = d.hp,
       attack = d.dc,
       ac = d.ac,

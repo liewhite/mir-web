@@ -350,7 +350,7 @@ final class Board(ui: ClassicUi):
               stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
             )
           case None =>
-            val tag = if d.undead > 0 then "（不死系）" else ""
+            val tag = if SpellRules.kindOf(d) == mir.model.MonsterKind.Undead then "（不死系）" else ""
             TargetCard(s"$name$tag", friend = false, List(stats(d.dc, d.ac, d.mac), s"经验 ${d.exp.toLong * Rates.exp}"))
       }
     case _: Look.Npc => None

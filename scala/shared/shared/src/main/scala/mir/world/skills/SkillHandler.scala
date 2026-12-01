@@ -187,7 +187,7 @@ final class SpellCtx(
 
 object SpellCtx:
   def isUndead(a: Actor): Boolean = a match
-    case m: Monster => m.defn.undead > 0
+    case m: Monster => SpellRules.kindOf(m.defn) == mir.model.MonsterKind.Undead
     case _          => false
 
   /** 技能伤害比例表里算哪一类（NPC 打不到，按普通算） */
