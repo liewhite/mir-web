@@ -77,24 +77,22 @@ object TuningSpec extends ZIOSpecDefault:
           refineJewelPct = 2, refineMaxChance = 95, blessCurseOdds = 100, mineOdds = 2, maxPerBuy = 999,
           slainBagPct = 5, slainWornPct = 2, struckRegenMs = 5000, struckRegenPct = 20,
           petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10,
-          botRespawnMs = 600_000L, botDoorSafe = 15, siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
+          siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
           randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L, weaponWearOdds = 3
         )
       )
     },
-    test("人机：和迁移前的 BotSquads.tiers、SiegeRules.BaseWeights、RespawnMs、DoorSafe、攻沙巴克时长一样（#1479）") {
+    test("人机：和迁移前的 BotSquads.tiers、SiegeRules.BaseWeights、攻沙巴克时长一样（#1479；大厅组数、重刷、门口保护区 #1536 删了）") {
       import mir.core.Exp
-      import mir.rules.{BotSquads, SiegeRules}
+      import mir.rules.SiegeRules
       val t = Tables.builtin.bots
       assertTrue(
-        t(GearTier.Woma) == BotTier(4, 4, 35, Exp(200_000), 500, 6, 6, 3),
-        t(GearTier.Zuma) == BotTier(3, 3, 40, Exp(300_000), 400, 8, 8, 4),
-        t(GearTier.Redmoon) == BotTier(2, 2, 44, Exp(500_000), 300, 10, 10, 5),
-        t(GearTier.Thunder) == BotTier(1, 1, 48, Exp(800_000), 250, 12, 12, 6),
-        t(GearTier.Ultimate) == BotTier(1, 1, 52, Exp(1_200_000), 200, 15, 15, 8),
+        t(GearTier.Woma) == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3),
+        t(GearTier.Zuma) == BotTier(3, 40, Exp(300_000), 400, 8, 8, 4),
+        t(GearTier.Redmoon) == BotTier(2, 44, Exp(500_000), 300, 10, 10, 5),
+        t(GearTier.Thunder) == BotTier(1, 48, Exp(800_000), 250, 12, 12, 6),
+        t(GearTier.Ultimate) == BotTier(1, 52, Exp(1_200_000), 200, 15, 15, 8),
         SiegeRules.baseWeights.map(_._2) == Vector(4, 3, 2, 1, 1),
-        BotSquads.hallSlots.size == 33,
-        BotSquads.RespawnMs == 600_000L, BotSquads.DoorSafe == 15, BotSquads.DoorKeepOut == 15 + SpellRules.CastRange + 1,
         SiegeRules.DurationMs == 1_800_000L, SiegeRules.HoldMs == 60_000L, SiegeRules.BotsPerPerson == 2
       )
     },
@@ -431,14 +429,14 @@ object TuningSpec extends ZIOSpecDefault:
       def lines(f: String => Boolean) = bots(_.split("\n", -1).filterNot(f).mkString("\n"))
       val noUltimate = errs(lines(_.startsWith("终极\t")))
       val typo       = errs(bots(_.replace("赤月\t", "赤血\t")))
-      val dup        = errs(bots(s => s + "沃玛\t4\t4\t35\t200000\t5\t6\t6\t3\n"))
+      val dup        = errs(bots(s => s + "沃玛\t4\t35\t200000\t5\t6\t6\t3\n"))
       val fine       = errs(bots(_.replace("\t2.5\t", "\t2.55\t")))
       val far        = errs(bots(_.replace("\t2.5\t", "\t101\t")))
       val zero       = errs(bots(_.split("\n", -1).map { l =>
         val c = l.split("\t", -1)
-        if GearTier.values.exists(t => c.head == t.label) then c.updated(2, "0").mkString("\t") else l
+        if GearTier.values.exists(t => c.head == t.label) then c.updated(1, "0").mkString("\t") else l
       }.mkString("\n")))
-      val cols = errs(bots(_.replace("大厅组数", "组数")))
+      val cols = errs(bots(_.replace("攻沙巴克比例", "比例")))
       assertTrue(
         noUltimate == List("bots.tsv：缺档位 终极"),
         typo.exists(_.contains("不认识的档位「赤血」")), typo.contains("bots.tsv：缺档位 赤月"),
@@ -453,22 +451,22 @@ object TuningSpec extends ZIOSpecDefault:
     test("换人机表和攻沙巴克的数后规则立刻读新值，换回来复原（#1479）") {
       import mir.core.Exp
       import mir.rules.{BotSquads, SiegeRules}
-      val withRates = setRates("botRespawnMs" -> "300000", "botDoorSafe" -> "10", "siegeDurationMs" -> "600000", "siegeHoldMs" -> "30000", "siegeBotsPerPerson" -> "3")
-      val edited = withRates.updated(BotTable.File, withRates(BotTable.File).replace("沃玛\t4\t4\t35\t200000\t5\t", "沃玛\t2\t0\t30\t100000\t7.5\t"))
+      val withRates = setRates("siegeDurationMs" -> "600000", "siegeHoldMs" -> "30000", "siegeBotsPerPerson" -> "3")
+      val edited = withRates.updated(BotTable.File, withRates(BotTable.File).replace("沃玛\t4\t35\t200000\t5\t", "沃玛\t0\t30\t100000\t7.5\t"))
       def snapshot = (
-        BotSquads.tierOf(GearTier.Woma), BotSquads.hallSlots.size, BotSquads.RespawnMs, BotSquads.DoorSafe,
+        BotSquads.tierOf(GearTier.Woma),
         SiegeRules.DurationMs, SiegeRules.HoldMs, SiegeRules.recruits(2, GearTier.Redmoon).size, SiegeRules.mix(7, GearTier.Redmoon)
       )
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       val r = GearTier.Redmoon; val z = GearTier.Zuma; val th = GearTier.Thunder; val u = GearTier.Ultimate; val wo = GearTier.Woma
       assertTrue(
-        before._1 == BotTier(4, 4, 35, Exp(200_000), 500, 6, 6, 3), before._2 == 33, before._3 == 600_000L, before._4 == 15,
-        before._5 == 1_800_000L, before._6 == 60_000L, before._7 == 4,
+        before._1 == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3),
+        before._2 == 1_800_000L, before._3 == 60_000L, before._4 == 4,
         // 底子 0:3:2:1:1，7 个：7×3/7=3、7×2/7=2、1、1
-        during._1 == BotTier(2, 0, 30, Exp(100_000), 750, 6, 6, 3), during._2 == 27, during._3 == 300_000L, during._4 == 10,
-        during._5 == 600_000L, during._6 == 30_000L, during._7 == 6,
-        during._8 == Vector(wo -> 0, z -> 3, r -> 2, th -> 1, u -> 1),
+        during._1 == BotTier(0, 30, Exp(100_000), 750, 6, 6, 3),
+        during._2 == 600_000L, during._3 == 30_000L, during._4 == 6,
+        during._5 == Vector(wo -> 0, z -> 3, r -> 2, th -> 1, u -> 1),
         snapshot == before
       )
     },
