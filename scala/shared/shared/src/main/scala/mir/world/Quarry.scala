@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.MapFlag
 import mir.model.*
 import mir.protocol.{Anchor, Tone}
-import mir.rules.{ItemSounds, Mining, Pace, Rng}
+import mir.rules.{ItemSounds, Mining, Pace, Pricing, Rng}
 
 import scala.collection.mutable
 
@@ -34,20 +34,21 @@ final class Quarry(w: World):
       given Rng    = w.rngOf
       val rock     = p.cell.step(dir)
       val vein     = veins.getOrElseUpdate(rock, Mining.Vein.fresh(w.now.value))
-      val room     = w.catalog.item(Mining.Ore.Copper.item).exists(Inventory.hasRoom(p, _))
-      val (left, r) = Mining.strike(vein, w.now.value, room)
+      val (left, r) = Mining.strike(vein, w.now.value)
       veins(rock) = left
       r match
         case Mining.Strike.Nothing   => ()
         case Mining.Strike.Exhausted => hint(p, "这处矿壁挖空了，换一处矿壁再挖")
-        case Mining.Strike.Chip(ore) =>
-          if !room then hint(p, "包裹满了，挖不出矿石")
+        case Mining.Strike.Chip =>
           wearPickaxe(p)
           w.afterOn(p, ChipDelayMs) { me =>
             w.out.effect("effect", 8 * dir.ordinal, 3, 80, Anchor.OnCell(me.cell))
             w.out.sound(me.cell, StrikeStone)
           }
-          if ore then give(p, Mining.ore(), Mining.purity())
+          val ore = Mining.ore()
+          ore.haul match
+            case Mining.Haul.Keep => keep(p, ore, Mining.purity())
+            case Mining.Haul.Cash => cash(p, ore)
 
   private def hint(p: Player, text: String): Unit =
     if hinted.get(p.id).forall(w.now - _ >= HintGapMs) then
@@ -58,10 +59,19 @@ final class Quarry(w: World):
     given Rng = w.rngOf
     p.worn.get(EquipSlot.Weapon).foreach(wp => p.worn(EquipSlot.Weapon) = wp.copy(dura = math.max(0, wp.dura - Mining.wear())))
 
-  /** 矿石进包裹：纯度存在持久里，持久上限是物品表的（原版 MakeMine）。 */
-  private def give(p: Player, o: Mining.Ore, purity: Int): Unit =
+  /** 矿石进包裹：纯度存在持久里，持久上限是物品表的（原版 MakeMine）；包裹满了不出。 */
+  private def keep(p: Player, o: Mining.Ore, purity: Int): Unit =
     w.newItem(o.item).foreach { it =>
-      if Inventory.add(w.catalog, p, it.copy(dura = purity)) then
+      if !Inventory.add(w.catalog, p, it.copy(dura = purity)) then hint(p, s"包裹满了，挖到的${o.item.value}放不下")
+      else
         w.catalog.item(o.item).foreach(d => w.out.selfSound(p, ItemSounds.click(d)))
         w.out.notice(p, s"挖到 ${o.item.value}（纯度 ${Mining.shownPurity(purity)}）", Tone.Item)
+    }
+
+  /** 不留的矿石当场换成金币（#1559）：价钱同卖给商店，包裹满了也照换。 */
+  private def cash(p: Player, o: Mining.Ore): Unit =
+    w.catalog.item(o.item).map(Pricing.sell).filter(_ > 0).foreach { price =>
+      p.gold = p.gold + Gold(price)
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"挖到 ${o.item.value}，换成 $price 金币", Tone.Item)
     }

@@ -8,9 +8,11 @@ import mir.data.{ItemDef, ItemKind}
  * 带 MINE 标记的地图（1.76 数据里只有比奇的「废矿入口」）上，拿着鹤嘴锄朝挡路的格子（矿壁）攻击就是挖。
  * - 每个矿壁格有一条矿脉，第一次挖时定下还剩几下能挖（Random(VeinMax)），每挖一下少一下；
  *   挖空了，离上次补满过了 RefillMs 再挖就补成这一格固定的补充量（Random(RefillMax)，这一下不出东西）。
- * - 有剩的时候每挖一下：1/chipOdds 敲下碎石（武器磨 Random(15)+5 点持久），敲下就出一块矿石（包裹满了不出）。
+ * - 有剩的时候每挖一下：1/chipOdds 敲下碎石（武器磨 Random(15)+5 点持久），敲下就出一块矿石。
  * 本服加快：原版敲下 1/4、敲下时再 1/12 出矿（每下 1/48），这里每下 1/chipOdds 出矿（表 rates.tsv 的 mineOdds，谁哪天定的写在表里）；
  *   出哪种矿、纯度、矿脉仍照原版。
+ * 本服改（用户 12-02 定，#1559「挖矿只留黑铁，其他自动变现成金币」）：只有黑铁矿石进包裹（包裹满了不出）；
+ *   铜/铁/银/金矿不进包裹，当场按商店收购价（Pricing.sell，表价一半，不看纯度）换成金币，包裹满了照样换。哪种矿怎么处理看 Ore.haul。
  */
 object Mining:
   /** 鹤嘴锄：武器外观 Shape 19 */
@@ -26,13 +28,20 @@ object Mining:
   /** 敲下碎石时武器磨多少（原始持久单位，1000 = 显示的 1 点） */
   def wear()(using rng: Rng): Int = rng.random(15) + 5
 
-  /** 几种矿石（数据表里的名字）和 MakeMine 里 Random(120) 落在哪段出哪种：其余（0、57–119）出铜矿 */
-  enum Ore(val item: ItemName, val from: Int, val to: Int):
-    case Gold      extends Ore(ItemName("金矿"), 1, 2)
-    case Silver    extends Ore(ItemName("银矿"), 3, 20)
-    case Iron      extends Ore(ItemName("铁矿"), 21, 45)
-    case BlackIron extends Ore(ItemName("黑铁矿石"), 46, 56)
-    case Copper    extends Ore(ItemName("铜矿"), -1, -1)
+  /** 挖到的矿石怎么处理（#1559）：Keep 进包裹；Cash 不进包裹，当场按商店收购价换成金币 */
+  enum Haul:
+    case Keep, Cash
+
+  /** 几种矿石（数据表里的名字）和 MakeMine 里 Random(120) 落在哪段出哪种：其余（0、57–119）出铜矿；haul 见 Haul（用户 12-02 定只留黑铁，#1559） */
+  enum Ore(val item: ItemName, val from: Int, val to: Int, val haul: Haul):
+    case Gold      extends Ore(ItemName("金矿"), 1, 2, Haul.Cash)
+    case Silver    extends Ore(ItemName("银矿"), 3, 20, Haul.Cash)
+    case Iron      extends Ore(ItemName("铁矿"), 21, 45, Haul.Cash)
+    case BlackIron extends Ore(ItemName("黑铁矿石"), 46, 56, Haul.Keep)
+    case Copper    extends Ore(ItemName("铜矿"), -1, -1, Haul.Cash)
+
+  /** 进包裹的矿石（界面说明用） */
+  def kept: List[Ore] = Ore.values.toList.filter(_.haul == Haul.Keep)
 
   val OreRoll = 120
 
@@ -61,16 +70,15 @@ object Mining:
     case Nothing
     /** 这处矿脉挖空了（还没到补充的时候） */
     case Exhausted
-    /** 敲下碎石；ore：同时出一块矿石（哪种、纯度再由 ore()、purity() 定） */
-    case Chip(ore: Boolean)
+    /** 敲下碎石，同时出一块矿石（哪种、纯度再由 ore()、purity() 定，怎么处理看 Ore.haul） */
+    case Chip
 
-  /** 挖矿脉一下：返回挖过后的矿脉和结果。roomForOre：包裹还放得下矿石。 */
-  def strike(v: Vein, now: Long, roomForOre: Boolean)(using rng: Rng): (Vein, Strike) =
+  /** 挖矿脉一下：返回挖过后的矿脉和结果。 */
+  def strike(v: Vein, now: Long)(using rng: Rng): (Vein, Strike) =
     if v.left <= 0 then
       if now - v.refilledAt > RefillMs then (v.copy(left = v.refill, refilledAt = now), Strike.Nothing)
       else (v, Strike.Exhausted)
     else
       val dug = v.copy(left = v.left - 1)
       if rng.random(chipOdds) != 0 then (dug, Strike.Nothing)
-      else
-        (dug, Strike.Chip(roomForOre))
+      else (dug, Strike.Chip)

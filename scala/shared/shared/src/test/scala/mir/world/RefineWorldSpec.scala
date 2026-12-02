@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Mining, Rng, WeaponRefine}
+import mir.rules.{Rng, WeaponRefine}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
@@ -95,14 +95,15 @@ object RefineWorldSpec extends ZIOSpecDefault:
       )
     },
     // ---------------- 挖矿 ----------------
-    test("矿区拿鹤嘴锄朝矿壁一直挖：挖出带纯度的矿石进包裹，锄头磨损；别的图挥空") {
-      def mine(flags: Set[MapFlag]) =
+    test("矿区拿鹤嘴锄朝矿壁一直挖：黑铁矿石带纯度进包裹，别的矿当场按收购价换金币（#1559），锄头磨损；别的图挥空") {
+      def mine(flags: Set[MapFlag], fullBag: Boolean = false) =
         val md   = MapDef(MapId("MT"), "MT", "测试矿区", flags, 20, 20)
         val grid = new Array[Byte](20 * 20)
         grid(10 * 20 + 11) = 1 // (11,10) 是矿壁
         val s = Sim(md, Terrain.fromFlags(20, 20, grid))
         val p = s.join("甲", Cell(10, 10))
-        p.bag.indices.foreach(p.bag(_) = None)
+        p.bag.indices.foreach(i => p.bag(i) = Option.when(fullBag)(s.item("木剑")))
+        p.gold = Gold(0)
         val pick = s.item("鹤嘴锄")
         p.worn(EquipSlot.Weapon) = pick
         (1 to 3000).foreach { _ =>
@@ -111,16 +112,20 @@ object RefineWorldSpec extends ZIOSpecDefault:
           s.cmd(p, GameCmd.Attack(Dir.Right, None))
         }
         (p, pick)
-      val (p, pick)   = mine(Set(MapFlag.Mine))
-      val (q, pick2)  = mine(Set.empty)
-      val ores        = p.bag.flatten.toVector
-      val names       = Mining.Ore.values.map(_.item).toSet
+      val (p, pick)  = mine(Set(MapFlag.Mine))
+      val (q, pick2) = mine(Set.empty)
+      val (f, _)     = mine(Set(MapFlag.Mine), fullBag = true)
+      val ores       = p.bag.flatten.toVector
+      // 换钱的几种矿收购价：铜 750、铁 1500、银 3000、金 5000（表价一半），都是 750 的倍数
+      val cashUnit   = 750
       assertTrue(
         ores.nonEmpty,
-        ores.forall(o => names.contains(o.name) && o.dura >= 3000 && o.dura < 26000),
+        ores.forall(o => o.name.value == "黑铁矿石" && o.dura >= 3000 && o.dura < 26000),
+        p.gold.value > 0, p.gold.value % cashUnit == 0,
         p.worn(EquipSlot.Weapon).dura < pick.dura,
-        q.bag.flatten.isEmpty,
-        q.worn(EquipSlot.Weapon).dura == pick2.dura
+        q.bag.flatten.isEmpty, q.gold.value == 0,
+        q.worn(EquipSlot.Weapon).dura == pick2.dura,
+        f.bag.flatten.forall(_.name.value == "木剑"), f.gold.value > 0
       )
     }
   )

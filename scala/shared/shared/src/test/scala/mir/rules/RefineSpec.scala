@@ -125,37 +125,29 @@ object RefineSpec extends ZIOSpecDefault:
         WeaponRefine.refusal(w, 10000, m).isEmpty
       )
     },
-    test("挖矿：出哪种矿照原版 Random(120) 分段；本服每下 1/2 出矿，包裹满了不出") {
+    test("挖矿：出哪种矿照原版 Random(120) 分段；本服每下 1/2 出矿；只留黑铁，别的换金币（#1559）") {
       val kinds = Odds.of()(rng => Mining.ore()(using rng)).get
       val v     = Mining.Vein(left = 5, refill = 7, refilledAt = 0)
-      val hit   = Odds.of()(rng => Mining.strike(v, 1000, roomForOre = true)(using rng)._2 match
-        case Mining.Strike.Chip(true)    => 2
-        case Mining.Strike.Chip(false)   => 1
-        case _                           => 0
-      ).get
-      val full = Odds.chance()(rng => Mining.strike(v, 1000, roomForOre = false)(using rng)._2 match
-        case Mining.Strike.Chip(ore) => ore
-        case _                       => false
-      ).get
+      val hit   = Odds.chance()(rng => Mining.strike(v, 1000)(using rng)._2 == Mining.Strike.Chip).get
       assertTrue(
         near(kinds(Mining.Ore.BlackIron), 11.0 / 120),
         near(kinds(Mining.Ore.Gold), 2.0 / 120),
         near(kinds(Mining.Ore.Copper), 64.0 / 120),
-        near(hit(0), 1.0 / 2),
-        near(hit(2), 1.0 / 2),
-        full == 0.0
+        near(hit, 1.0 / 2),
+        Mining.kept == List(Mining.Ore.BlackIron),
+        Mining.Ore.values.forall(o => (o.haul == Mining.Haul.Keep) == (o == Mining.Ore.BlackIron))
       )
     },
     test("矿脉挖空后不出东西，离上次补满过 10 分钟再挖就补上（这一下不出）") {
       given Rng   = Rng.sequence(0)
       val empty   = Mining.Vein(left = 0, refill = 7, refilledAt = 0)
-      val (a, ra) = Mining.strike(empty, Mining.RefillMs, roomForOre = true)
-      val (b, rb) = Mining.strike(empty, Mining.RefillMs + 1, roomForOre = true)
-      val (c, rc) = Mining.strike(b, Mining.RefillMs + 2, roomForOre = true)
+      val (a, ra) = Mining.strike(empty, Mining.RefillMs)
+      val (b, rb) = Mining.strike(empty, Mining.RefillMs + 1)
+      val (c, rc) = Mining.strike(b, Mining.RefillMs + 2)
       assertTrue(
         a == empty, ra == Mining.Strike.Exhausted,
         b.left == 7, rb == Mining.Strike.Nothing,
-        c.left == 6, rc.isInstanceOf[Mining.Strike.Chip]
+        c.left == 6, rc == Mining.Strike.Chip
       )
     }
   )
