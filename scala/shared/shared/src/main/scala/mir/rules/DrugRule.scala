@@ -21,6 +21,9 @@ enum DrugRule(val label: String):
 
   def permits(k: ItemKind.Potion): Boolean = permits(k.hp, k.mp)
 
+  /** 说明里的一句：「房里只能喝魔法药」（试炼房说明、进房提示用） */
+  def inRoom: String = s"房里$label${if this == Any then "药" else ""}"
+
   /** 不许时给玩家看的话 */
   def refusal: String = this match
     case ManaOnly => "这里只能喝魔法药"

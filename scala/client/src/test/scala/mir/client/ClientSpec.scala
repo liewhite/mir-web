@@ -1136,6 +1136,57 @@ object ClientSpec extends ZIOSpecDefault:
         fire2.exists(_.startsWith("打不死系（骷髅、僵尸等） ×2："))
       )
     },
+    test("说明文字里的数和名字从表里拼（#1583）：改表后跟着变") {
+      import mir.tuning.{Builtin, Tables, Tuning}
+      import mir.client.ui.{BestiaryText, Describe, GroupWindow, SkillInfo, TrialInfo}
+      import mir.rules.{ItemEffects, Stats}
+      /** 键值表某个键改成 v */
+      def kv(fs: Map[String, String], file: String, key: String, v: String) =
+        fs.updated(file, fs(file).linesIterator.map(l => if l.startsWith(key + "\t") then l.split("\t", -1).updated(1, v).mkString("\t") else l).mkString("", "\n", "\n"))
+      /** 一行一项的表：首列是 row 的那一行、列名 col 的格子改成 v */
+      def cell(fs: Map[String, String], file: String, header: String, row: String, col: String, v: String) =
+        val lines = fs(file).linesIterator.toVector
+        val c     = lines.find(_.startsWith(header + "\t")).get.split("\t", -1).indexOf(col)
+        fs.updated(file, lines.map(l => if l.startsWith(row + "\t") then l.split("\t", -1).updated(c, v).mkString("\t") else l).mkString("", "\n", "\n"))
+      val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 0, 0, 0, 0, 0)
+      val me    = SelfStats(30, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
+      def skill(name: String) =
+        val d = catalog.skillsByName(name)
+        SkillInfo.lines(catalog, d, LearnedSkill(d.id, 3, 0, None), me).map(_.text)
+      val zuma   = catalog.monster(MonsterName("祖玛教主")).get.behavior
+      val zombie = catalog.monster(MonsterName("僵尸3")).get.behavior
+      def snapshot = List(
+        skill("治愈术"), skill("诱惑之光"), skill("召唤神兽"),
+        List(BestiaryText.strike(Strike.Spit(false)), BestiaryText.strike(Strike.Lightning)), BestiaryText.traits(zuma), BestiaryText.traits(zombie),
+        GroupWindow.Hints, Describe.effectLines(ItemEffects.none.copy(attackSpeed = 2)).map(_.text),
+        List(TrialInfo.drugsText(long = false), TrialInfo.prizeText, Speech.maxLength("你好"), Speech.maxLength("/甲 你好")).map(_.toString)
+      ).flatten
+      val before = snapshot
+      val fs0 = Builtin.files
+      val fs1 = kv(kv(kv(kv(fs0, "skills.tsv", "healTickMaxCutMs", "300"), "monster-ai.tsv", "spitReach", "3"), "monster-ai.tsv", "lightningLength", "7"), "monster-ai.tsv", "zumaHpSteps", "4")
+      val fs2 = kv(kv(kv(kv(fs1, "monster-ai.tsv", "reviveHpDiv", "3"), "social.tsv", "groupShareRange", "15"), "combat.tsv", "hitSpeedDiv", "3"), "trial-room.tsv", "drugs", "不能用药")
+      val fs3 = kv(kv(kv(fs2, "social.tsv", "sayMaxChars", "60"), "social.tsv", "whisperMaxChars", "80"), "skills.tsv", "tameRollMin", "4")
+      val fs4 = cell(cell(fs3, "trial.tsv", "档位", "终极", "必掉", "祝福油"), "monsters.tsv", "怪名", "触龙神", "不能诱惑", "")
+      val after = Tuning.withTables(Tables.decode(fs4).toOption.get)(snapshot)
+      assertTrue(
+        // 现在的表：治愈术 40 级才最快（原来写错成 20 级）、试炼房只能喝魔法药（原来写错成不能用药）
+        before.contains("不是一下回满：40 级以上每 0.2 秒回 5 点"),
+        before.contains("房里只能喝魔法药"), before.contains("祝福油（终极档是超级祝福油）"),
+        before.exists(_.startsWith("对血 300 以下的怪")), before.exists(l => l.startsWith("诱惑不了：") && l.contains("鸡")), before.exists(_.contains("触龙神")),
+        before.exists(_.contains("朝前方 2 格喷火")), before.contains("朝前方 2 格喷（魔法）"), before.contains("放 8 格电光（魔法），一条线上都挨打"),
+        before.contains("血每掉 20% 召一批祖玛怪"), before.contains("死后可能原地复活（每复活一次血上限 ÷2、经验 ×0.5）"),
+        before.contains("同图 12 格内的队友分经验有加成。"), before.exists(_.contains("全身攻速合计每 2 点")),
+        before.contains("100"), before.contains(s"${"/甲 ".length + 100}"),
+        // 改表后
+        after.contains("不是一下回满：30 级以上每 0.3 秒回 5 点"),
+        after.contains("房里不能用药"), after.contains("祝福油"), !after.exists(_.contains("超级祝福油")),
+        after.exists(_.startsWith("对血 500 以下的怪")), !after.exists(_.contains("触龙神")),
+        after.exists(_.contains("朝前方 3 格喷火")), after.contains("朝前方 3 格喷（魔法）"), after.contains("放 7 格电光（魔法），一条线上都挨打"),
+        after.contains("血每掉 25% 召一批祖玛怪"), after.contains("死后可能原地复活（每复活一次血上限 ÷3、经验 ×0.5）"),
+        after.contains("同图 15 格内的队友分经验有加成。"), after.exists(_.contains("全身攻速合计每 3 点")),
+        after.contains("60"), after.contains(s"${"/甲 ".length + 80}")
+      )
+    },
     test("人机名字（#1445）：加「[人机]」、用不同于任何 PK 身份和宝宝的颜色；它的宝宝跟主人；真人不变") {
       import mir.client.render.Renderer
       import mir.rules.PkStanding

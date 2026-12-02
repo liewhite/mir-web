@@ -27,15 +27,15 @@ object RefineInfo:
     val what = List(
       Line(s"武器：${weapon.fold("（手上没拿武器）")(_.name.value)}", if weapon.isDefined then Tint.Plain else Tint.Bad),
       Line(
-        if m.ores.isEmpty then "黑铁矿石：包裹里没有"
-        else s"收走黑铁矿石 ×${m.ores.size}：纯度 ${m.ores.map(o => Mining.shownPurity(o.dura)).sorted.reverse.mkString("、")}",
+        if m.ores.isEmpty then s"${WeaponRefine.BlackIron.value}：包裹里没有"
+        else s"收走${WeaponRefine.BlackIron.value} ×${m.ores.size}：纯度 ${m.ores.map(o => Mining.shownPurity(o.dura)).sorted.reverse.mkString("、")}",
         if m.ores.isEmpty then Tint.Bad else Tint.Plain
       ),
       Line(
         if m.jewels.isEmpty then "收走首饰：无（不带首饰也能升，但成功率最低）"
         else s"收走首饰：${m.jewels.map(_._1.name.value).mkString("、")}"
       ),
-      Line("包裹里的黑铁矿石和首饰（含头盔）会全部收走，不想用的先存仓库", Tint.Dim)
+      Line(s"包裹里的${WeaponRefine.BlackIron.value}和首饰（含头盔）会全部收走，不想用的先存仓库", Tint.Dim)
     )
     val body = WeaponRefine.refusal(weapon, gold, m) match
       case Some(why) => (List(Line(why, Tint.Bad)), None)

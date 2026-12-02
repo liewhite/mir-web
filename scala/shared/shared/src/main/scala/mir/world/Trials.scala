@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.{GearTier, Job}
 import mir.protocol.Tone
-import mir.rules.{Rates, Rng, TrialRules, Ward}
+import mir.rules.{DrugRule, Rates, Rng, TrialRules, Ward}
 
 import scala.collection.mutable
 
@@ -94,6 +94,9 @@ final class Trials(w: World):
 
   private def isRoom: Boolean = w.mapDef.has(mir.data.MapFlag.Trial)
 
+  /** 打完送回的那张图的名字（maps.tsv「试炼出口」），说明用 */
+  private def exitTitle: String = w.catalog.map(TrialRules.ExitMap).fold("城里")(_.title)
+
   private def sendOut(p: Player): Unit = w.roster.transfer(p, Place(TrialRules.ExitMap, TrialRules.ExitAt))
 
   /** 真人进了本图（Roster.place 最后调）：试炼房里开打或送走；别的图上把凭证扔掉。 */
@@ -105,7 +108,7 @@ final class Trials(w: World):
         case Some(t) => begin(p, t)
         case None =>
           p.trial = None
-          w.out.notice(p, "这一场试炼已经结束，送你回盟重。", Tone.System)
+          w.out.notice(p, s"这一场试炼已经结束，送你回$exitTitle。", Tone.System)
           sendOut(p)
 
   private def begin(p: Player, t: TrialPass): Unit =
@@ -113,7 +116,7 @@ final class Trials(w: World):
     w.bots.challenge(t.tier, t.foe, p.level, TrialRules.FoeAt)
     bout = Some(Bout(p, t))
     val left = ((t.until - w.now) + 59_999) / 60_000 max 1 // 向上取整：刚进房时说「10 分钟」
-    w.out.notice(p, s"试炼开始：对手是${t.tier.label}档${t.foe.label}人机，打倒它就赢。限时约 $left 分钟，房里只能喝魔法药；用回城卷可以随时认输离开。", Tone.System)
+    w.out.notice(p, s"试炼开始：对手是${t.tier.label}档${t.foe.label}人机，打倒它就赢。限时约 $left 分钟，${DrugRule.of(w.mapDef).inRoom}；用回城卷可以随时认输离开。", Tone.System)
 
   /** 每次 tick：快到时提醒，到时送走（死着的先回城复活），打赢的过 LeaveMs 送走。 */
   private[world] def run(): Unit = bout.foreach { b =>
@@ -125,7 +128,7 @@ final class Trials(w: World):
         case Some(at) => if w.now >= at + TrialRules.LeaveMs then sendOut(p)
         case None =>
           if w.now >= b.pass.until then
-            w.out.notice(p, "试炼时间到了，没分出胜负，送你回盟重（门票不退）。", Tone.Bad)
+            w.out.notice(p, s"试炼时间到了，没分出胜负，送你回$exitTitle（门票不退）。", Tone.Bad)
             if p.dead then w.vitals.revivePlayer(p) else sendOut(p)
           else if !b.warned && b.pass.until - w.now <= TrialRules.WarnMs then
             b.warned = true
@@ -141,8 +144,7 @@ final class Trials(w: World):
       if PlayerOps.receive(w, p, Loot.Item(it)).isLeft then
         w.dropAt(p.cell, Loot.Item(it), Some(Ward(p.charName, w.now + Rates.lootWardMs)))
     }
-    val home = w.catalog.map(TrialRules.ExitMap).fold("城里")(_.title)
-    w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回$home（包裹满了掉在脚下，记得捡）。", Tone.Good)
+    w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回$exitTitle（包裹满了掉在脚下，记得捡）。", Tone.Good)
     w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))
   }
 

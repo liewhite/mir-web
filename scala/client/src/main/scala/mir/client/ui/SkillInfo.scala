@@ -20,6 +20,19 @@ import scala.collection.mutable
  * 顺序是 标题 / 耗魔法与冷却 / 当前等级的效果（算法、附注用灰字）/ 各级对照（每级一行，当前级绿字）/ 熟练度 / 操作提示。
  */
 object SkillInfo:
+  /** 诱惑之光说明里「血越多越难收」举例的血量（只是拿来算给人看的样本，不是规则；低于 TameFlatBelowHp 或超过诱惑血量上限的不列） */
+  val TameSampleHp: List[Int] = List(500, 1000)
+  /** 说明里一行最多几个字（说明框约 26 个汉字宽，留一点余量） */
+  private val LineChars = 24
+
+  /** 一串名字接在 head 后面、用「、」隔开，超过 LineChars 就换行（新行前面空一格）；名单空时没有行。 */
+  def wrapNames(head: String, names: List[String]): List[String] =
+    names.foldLeft(List.empty[String]) {
+      case (Nil, n)                                                  => List(head + n)
+      case (cur :: done, n) if cur.length + n.length + 1 <= LineChars => (cur + "、" + n) :: done
+      case (cur :: done, n)                                          => ("　" + n) :: (cur + "、") :: done
+    }.reverse
+
   private def lo(f: Rng => Int): Int = f(Rng.lowest)
   private def hi(f: Rng => Int): Int = f(Rng.highest)
   private def span(f: Rng => Int): String =
@@ -126,9 +139,12 @@ object SkillInfo:
     /** 「选中的自己人周围 w×w 格」这类范围 */
     private def around(radius: Int)    = s"选中的自己人（没选就是自己）周围 ${radius * 2 + 1}×${radius * 2 + 1} 格"
     /** 治愈术、群体治疗术怎么回（SpellRules 的回血池规则） */
-    private val healingNotes = List(
-      note(s"不是一下回满：20 级以上每 ${SpellRules.healingTickMs(20) / 1000.0} 秒回 ${SpellRules.HealingPerTick} 点"),
-      note(s"等级越低回得越慢（1 级 ${SpellRules.healingTickMs(1) / 1000.0} 秒回一次）"),
+    private val healingNotes = SpellRules.healingFastestLevel.fold(
+      List(note(s"不是一下回满：每 ${SpellRules.healingTickMs(1) / 1000.0} 秒回 ${SpellRules.HealingPerTick} 点"))
+    )(fast =>
+      note(s"不是一下回满：$fast 级以上每 ${SpellRules.healingTickMs(fast) / 1000.0} 秒回 ${SpellRules.HealingPerTick} 点") ::
+        Option.when(fast > 1)(note(s"等级越低回得越慢（1 级 ${SpellRules.healingTickMs(1) / 1000.0} 秒回一次）")).toList
+    ) ++ List(
       note(s"连放几次会累加，最多攒 ${SpellRules.HealingPoolCap} 点；血满了就作废"),
       note("满血的目标放了不涨熟练度")
     )
@@ -137,7 +153,7 @@ object SkillInfo:
 
     /** 诱惑一次各结果的概率：先按 tameChance 收服，没收服再走原版流程（流程里的收服算没反应）。 */
     private def tameOdds(l: Int): Option[Map[String, Double]] =
-      val t    = SpellRules.TameTarget(200, SpellRules.TameKind.Ordinary)
+      val t    = SpellRules.TameTarget(SpellRules.TameFlatBelowHp - 1, SpellRules.TameKind.Ordinary)
       val p    = SpellRules.tameChance(l, t)
       val rest = Odds.of()(r => SpellRules.tameOriginal(l, t)(using r) match
         case SpellRules.TameOutcome.Tamed => SpellRules.TameOutcome.NoEffect
@@ -262,12 +278,13 @@ object SkillInfo:
         List(
           say(s"诱惑一只怪当宝宝，最远 $R 格"),
           note(s"诱惑来的宝宝最多 ${SpellRules.TamedMax} 只（召唤的不算），下线后跟着存档"),
-          note(s"最大血量 ${SpellRules.TameMaxHp} 及以下的怪都能诱惑（不死系也行），不看怪物等级"),
-          note("诱惑不了：boss、练功师、宝箱、稻草人，鸡鹿羊狼这类动物"),
-          say("对血 300 以下的怪，每放一次：")
+          note(s"最大血量 ${SpellRules.TameMaxHp} 及以下的怪都能诱惑（不死系也行），不看怪物等级")
+        ) ++ SkillInfo.wrapNames("诱惑不了：", SpellRules.tameBarredShown.map(_.value)).map(note) ++ List(
+          say(s"对血 ${SpellRules.TameFlatBelowHp} 以下的怪，每放一次：")
         ) ++ odds ++ List(
           say("血越多越难收："),
-          say(s"　血 500 收服 ${tame(500)}，血 1000 收服 ${tame(1000)}，血 ${SpellRules.TameMaxHp} 收服 ${tame(SpellRules.TameMaxHp)}")
+          say("　" + (SkillInfo.TameSampleHp.filter(h => h >= SpellRules.TameFlatBelowHp && h < SpellRules.TameMaxHp) :+ SpellRules.TameMaxHp)
+            .map(h => s"血 $h 收服 ${tame(h)}").mkString("，"))
         )
       case Skill.Healing =>
         List(
@@ -325,7 +342,7 @@ object SkillInfo:
         summonHead ++ List(
           say("平时是小神兽，跟着你，不打架"),
           say("它或你有仗打（你在打怪、刚被人打）时"),
-          say(s"　原地变成$big，朝前方 2 格喷火"),
+          say(s"　原地变成$big，朝前方 ${Tuning.current.monsterAi(mir.tuning.MonsterAiParams.spitReach)} 格喷火"),
           say(s"　魔法伤害按魔防减，每 ${SpellRules.shinsuHitMs(l) / 1000.0} 秒喷一次"),
           say(s"$calm 秒没仗打变回小神兽")
         ) ++ (SpellRules.ShinsuPet :: SpellRules.otherForm(SpellRules.ShinsuPet).toList).flatMap(f => petBody(f.value, l)) ++ petRule(SpellRules.growthOf(SpellRules.ShinsuPet))

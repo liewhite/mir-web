@@ -292,6 +292,22 @@ object Speech:
     else if text.startsWith(GroupPrefix) then SocialCmd.GroupSay(text.drop(GroupPrefix.length).trim)
     else GameCmd.Say(text)
 
+  /**
+   * 聊天框里以 text 开头的一句最多能打几个字（含开头的符号、名字和空格；聊天框照它限字数，social.tsv）：
+   * 「/名字 」开头按私聊的 whisperMaxChars；别的（说话、「!」喊话、「!!」队伍聊天）按 sayMaxChars，「!!」不算在内。
+   * 服务端照样各自截断，这里只是让输入框别放多打的字。
+   */
+  def maxLength(text: String): Int =
+    val t = mir.tuning.Tuning.current.social
+    if text.startsWith(WhisperPrefix) then
+      val rest = text.drop(WhisperPrefix.length)
+      val lead = rest.takeWhile(_.isWhitespace).length
+      val name = rest.drop(lead).takeWhile(!_.isWhitespace).length
+      val gap  = rest.drop(lead + name).takeWhile(_.isWhitespace).length
+      WhisperPrefix.length + lead + name + math.max(gap, 1) + t(mir.tuning.SocialParams.whisperMaxChars)
+    else if text.startsWith(GroupPrefix) then GroupPrefix.length + t(mir.tuning.SocialParams.sayMaxChars)
+    else t(mir.tuning.SocialParams.sayMaxChars)
+
   /** 私聊某人时聊天框里预填的字 */
   def whisperTo(name: String): String = s"$WhisperPrefix$name "
 

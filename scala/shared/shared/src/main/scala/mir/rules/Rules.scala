@@ -157,6 +157,10 @@ object Rules:
   def HitIntervalStepMs: Int = c(CombatParams.hitIntervalStepMs)
   def HitIntervalMinMs: Int  = c(CombatParams.hitIntervalMinMs)
   def HitSpeedMaxLevel: Int  = c(CombatParams.hitSpeedMaxLevel)
+  /** 全身装备攻速合计每这么多点算一档（combat.tsv hitSpeedDiv；说明用） */
+  def HitSpeedDiv: Int       = c(CombatParams.hitSpeedDiv)
+  /** 幸运触发机会「N 次里 1 次」里 N 的底数（combat.tsv luckOddsBase；说明用） */
+  def LuckOddsBase: Int      = c(CombatParams.luckOddsBase)
 
   /**
    * 全身装备攻速合计 + 职业 → 攻速档：合计 ÷ 2 向下取整（原版 PlayObject.RecalcHitSpeed 写成 x>0 取 x/2、否则 (x-1)/2，结果相同；2 在 combat.tsv hitSpeedDiv），

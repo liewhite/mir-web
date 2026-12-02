@@ -97,7 +97,8 @@ final class Groups(book: Book):
 
   /** 队伍聊天 */
   def say(me: String, text: String): Vector[Letter] =
-    val t = text.trim
+    // 一句最多 sayMaxChars 个字，和说话、喊话一样（#1583 补上，之前队伍聊天不限）
+    val t = text.trim.take(mir.tuning.Tuning.current.social(mir.tuning.SocialParams.sayMaxChars))
     if t.isEmpty then Vector.empty
     else if !leaderOf.contains(me) then refuse(me, "你还没有加入小组（「!!」开头是队伍聊天）。")
     else mates(me).map(Letter(_, ServerMsg.Chat(me, t, ChatKind.Group)))

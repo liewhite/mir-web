@@ -92,11 +92,11 @@ object GroupWindow:
   def memberAt(i: Int): (Double, Double) =
     if i == 0 then (28.0, 80.0) else (28.0 + ((i - 1) % 2) * 100, 96.0 + ((i - 1) / 2) * 16)
 
-  /** 还没组队时名单区的说明（原版没有） */
-  val Hints = List(
+  /** 还没组队时名单区的说明（原版没有）；分经验的范围现读 social.tsv */
+  def Hints: List[String] = List(
     "勾上「允许组队」才能被拉进组。",
     "锁定玩家后点信息卡上的「组队」，",
     "或点「新建」输入对方名字。",
     "聊天打「!!」开头是队伍聊天。",
-    "同图 12 格内的队友分经验有加成。"
+    s"同图 ${mir.tuning.Tuning.current.social(mir.tuning.SocialParams.groupShareRange)} 格内的队友分经验有加成。"
   )

@@ -535,7 +535,7 @@ object PlayerOps:
       _      <- WeaponRefine.refusal(weapon, p.gold.value, m).toLeft(())
       wpn    <- weapon.filter(_.uid == weaponUid).toRight("手上的武器换了，请重新确认")
       _      <- Either.cond(m.uids == seen, (), "包裹里的东西变了，请重新确认要收走的材料")
-      recipe <- WeaponRefine.recipe(m).toRight("包裹里没有黑铁矿石")
+      recipe <- WeaponRefine.recipe(m).toRight(s"包裹里没有${WeaponRefine.BlackIron.value}")
     yield
       given Rng = w.rngOf
       p.gold = p.gold - Gold(WeaponRefine.Price)

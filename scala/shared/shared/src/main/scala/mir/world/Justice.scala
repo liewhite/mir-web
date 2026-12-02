@@ -146,7 +146,7 @@ final class Justice(w: World):
       if p.pkPoints > 0 then
         val wasRed = Pk.isRed(p.pkPoints)
         setPoints(p, p.pkPoints - 1)
-        if wasRed && !Pk.isRed(p.pkPoints) then w.out.notice(p, "PK 值降到 200 以下，名字不再是红色", Tone.Good)
+        if wasRed && !Pk.isRed(p.pkPoints) then w.out.notice(p, s"PK 值降到 ${Pk.pointsFor(Pk.RedLevel)} 以下，名字不再是红色", Tone.Good)
         else if p.pkPoints == 0 then w.out.notice(p, "PK 值降到 0，名字恢复白色", Tone.Good)
 
   private def setPoints(p: Player, n: Int): Unit = p.pkPoints = math.max(0, n)

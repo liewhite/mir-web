@@ -1,5 +1,6 @@
 package mir.client.ui
 
+import mir.protocol.Speech
 import org.scalajs.dom
 
 /**
@@ -35,6 +36,8 @@ final class ChatInput(say: String => Unit):
         case _        => ()
   )
   input.addEventListener("blur", (_: dom.Event) => close())
+  // 字数上限看开头：私聊、说话各按各的（Speech.maxLength）；开头变了就跟着换
+  input.addEventListener("input", (_: dom.Event) => input.maxLength = Speech.maxLength(input.value))
 
   def isOpen: Boolean = !input.classList.contains("hidden")
 
@@ -48,7 +51,7 @@ final class ChatInput(say: String => Unit):
     st.width = s"${w}px"
     st.height = s"${math.max(h, ChatInput.MinHeightCss)}px"
     input.value = prefill
-    input.maxLength = ChatInput.MaxLength
+    input.maxLength = Speech.maxLength(prefill)
     input.classList.remove("hidden")
     input.focus()
     input.setSelectionRange(prefill.length, prefill.length) // 光标放到预填的字后面（Safari 聚焦时会放到最前）
@@ -59,9 +62,5 @@ final class ChatInput(say: String => Unit):
 
 object ChatInput:
   val ChatHint  = "说话（回车发送，! 开头全图喊话，!! 队伍聊天，/名字 空格 私聊）"
-  /** 一句最多几个字：说话和私聊（social.tsv 的 sayMaxChars、whisperMaxChars）里大的那个，每次打开时现取 */
-  def MaxLength: Int =
-    val t = mir.tuning.Tuning.current.social
-    math.max(t(mir.tuning.SocialParams.sayMaxChars), t(mir.tuning.SocialParams.whisperMaxChars))
   /** 手机上底栏缩得很小，输入框至少这么高才点得到、看得清 */
   val MinHeightCss = 28.0

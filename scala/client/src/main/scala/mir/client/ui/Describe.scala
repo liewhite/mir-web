@@ -41,12 +41,12 @@ object Describe:
       Option.when(e.hit != 0)(Line(s"准确 ${signed(e.hit)}　命中率 =（准确+1）÷ 目标敏捷")),
       Option.when(e.agility != 0)(Line(s"敏捷 ${signed(e.agility)}　被打中率 =（对方准确+1）÷ 你的敏捷")),
       Option.when(e.attackSpeed != 0)(Line(
-        if e.attackSpeed > 0 then s"攻击速度 ${signed(e.attackSpeed)}　全身攻速合计每 2 点，两刀间隔 −$step 毫秒"
-        else s"攻击速度 ${signed(e.attackSpeed)}　全身攻速合计为负时，从 −1 起每 2 点两刀间隔 +$step 毫秒",
+        if e.attackSpeed > 0 then s"攻击速度 ${signed(e.attackSpeed)}　全身攻速合计每 ${Rules.HitSpeedDiv} 点，两刀间隔 −$step 毫秒"
+        else s"攻击速度 ${signed(e.attackSpeed)}　全身攻速合计为负时，从 −1 起每 ${Rules.HitSpeedDiv} 点两刀间隔 +$step 毫秒",
         if e.attackSpeed > 0 then Tint.Good else Tint.Bad
       )),
-      Option.when(e.luck != 0)(Line(s"幸运 +${e.luck}　全身幸运 L>0 时每次普攻、攻击魔法、道术有 1/(10−L) 机会打出上限", Tint.Good)),
-      Option.when(e.curse != 0)(Line(s"诅咒 +${e.curse}　抵消幸运；幸运为负时每次普攻、攻击魔法、道术有 1/(10−|L|) 机会只打出下限", Tint.Bad)),
+      Option.when(e.luck != 0)(Line(s"幸运 +${e.luck}　全身幸运 L>0 时每次普攻、攻击魔法、道术有 1/(${Rules.LuckOddsBase}−L) 机会打出上限", Tint.Good)),
+      Option.when(e.curse != 0)(Line(s"诅咒 +${e.curse}　抵消幸运；幸运为负时每次普攻、攻击魔法、道术有 1/(${Rules.LuckOddsBase}−|L|) 机会只打出下限", Tint.Bad)),
       Option.when(e.magicAvoid != 0)(Line(s"魔法躲避 +${e.magicAvoid}$notYet", Tint.Dim)),
       Option.when(e.poisonAvoid != 0)(Line(s"毒物躲避 +${e.poisonAvoid}$notYet", Tint.Dim)),
       Option.when(e.hpRegen != 0)(Line(s"体力恢复 +${e.hpRegen}　每 ${sec(Recovery.IntervalMs)}自然回血多 ${e.hpRegen} 点")),
@@ -288,7 +288,7 @@ object Describe:
         s"敏捷 ${s.agility}：被打中率 =（对方准确+1）÷ ${s.agility}，附近怪（准确约 $monsterHit）打中你 ${pct(Rules.hitChance(monsterHit, s.agility))}"
       )),
       Some(Line(
-        s"攻击间隔 ${s.hitInterval} 毫秒：基础 ${Rules.HitIntervalBaseMs}，全身攻速每 2 点 −${Rules.HitIntervalStepMs}，最快 ${Rules.HitIntervalMinMs}"
+        s"攻击间隔 ${s.hitInterval} 毫秒：基础 ${Rules.HitIntervalBaseMs}，全身攻速每 ${Rules.HitSpeedDiv} 点 −${Rules.HitIntervalStepMs}，最快 ${Rules.HitIntervalMinMs}"
       )),
       Option.when(bonus.hitSpeed > 0)(Line(
         s"本服${job.label}加成：白送 ${bonus.hitSpeed} 档攻速（不穿攻速装 ${Rules.HitIntervalBaseMs} → ${Rules.hitInterval(0, job)} 毫秒一刀），和装备攻速叠加，上面已算进去",

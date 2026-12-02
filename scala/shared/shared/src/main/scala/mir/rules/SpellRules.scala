@@ -150,8 +150,13 @@ object SpellRules:
   def HealingPoolCap: Int = k(K.healPoolCap)
   def HealingPerTick: Int = k(K.healPerTick)
 
-  /** 回复节拍：600 − min(400, 等级×10) 毫秒（20 级以上 200 毫秒；数在 skills.tsv healTick*）。 */
+  /** 回复节拍：600 − min(400, 等级×10) 毫秒（40 级起最快 200 毫秒；数在 skills.tsv healTick*）。 */
   def healingTickMs(level: Int): Int = k(K.healTickBaseMs) - math.min(k(K.healTickMaxCutMs), level * k(K.healTickPerLevelMs))
+
+  /** 回复节拍从哪一级起不再变快（maxCut ÷ perLevel 向上取整，说明用）；每级不缩短（perLevel 为 0）时为 None。 */
+  def healingFastestLevel: Option[Int] =
+    val per = k(K.healTickPerLevelMs)
+    Option.when(per > 0)(-Math.floorDiv(-k(K.healTickMaxCutMs), per))
 
   /** 待回治疗量再加一份：加完不到上限就累加，到了就是上限。 */
   def addHealing(pool: Int, amount: Int): Int = if pool + amount < HealingPoolCap then pool + amount else HealingPoolCap
@@ -287,6 +292,14 @@ object SpellRules:
    */
   def isTameBarred(name: MonsterName): Boolean =
     Tuning.current.monsters.flagged(mir.tuning.MonsterFlag.NoTame)(name)
+
+  /** 「不能诱惑」名单里的怪（技能说明用）：按显示名去重，等级低的在前。 */
+  def tameBarredShown: List[MonsterName] =
+    val t = Tuning.current.monsters
+    t.flagged(mir.tuning.MonsterFlag.NoTame).toList.flatMap(t.monster).sortBy(d => (d.level, d.display.value)).map(_.display).distinct
+
+  /** 最大血量低于这个数的怪，收服那一关都按 tameRollMin 算、收服概率一样（说明用）：(tameRollMin + 1) × tameHpUnit。 */
+  def TameFlatBelowHp: Int = (k(K.tameRollMin) + 1) * k(K.tameHpUnit)
 
   /** 诱惑之光眼里这只怪属于哪一类。 */
   enum TameKind:

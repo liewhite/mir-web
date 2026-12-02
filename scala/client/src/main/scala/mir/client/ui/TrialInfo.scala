@@ -4,6 +4,7 @@ import mir.core.{Gold, ItemUid}
 import mir.data.Catalog
 import mir.model.{GearTier, Job, Sex}
 import mir.rules.TrialRules
+import mir.tuning.{TrialRoomParams, Tuning}
 import mir.view.ViewState
 
 /**
@@ -22,7 +23,7 @@ object TrialInfo:
       case _ => Nil
     val lines =
       List(
-        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（${mir.rules.BotSquads.tierOf(tier).level} 级、穿${tier.label}档整套、技能 3 级）", Tint.Title),
+        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（${mir.rules.BotSquads.tierOf(tier).level} 级、穿${tier.label}档整套、技能 ${mir.rules.BotSquads.SkillLevel} 级）", Tint.Title),
         Line(s"门票：${TrialRules.ticketText(tier)}", Tint.Plain)
       ) ++
         (ticket match
@@ -30,11 +31,32 @@ object TrialInfo:
           case Left(why) => List(Line(why, Tint.Bad))) ++
         List(Line(s"打赢必得：${t.prize.value}", Tint.Good)) ++ upgrade ++
         List(
-          Line(s"限时 ${t.limitMs / 60_000} 分钟；房里只能喝魔法药（回血的药不许喝，人机也只带魔法药），回城卷可以随时认输离开", Tint.Dim),
+          Line(s"限时 ${t.limitMs / 60_000} 分钟；${drugsText(long = true)}，回城卷可以随时认输离开", Tint.Dim),
           Line(s"输了、超时、认输门票都不退；死在房里${deathText(catalog)}，点「回城复活」出来", Tint.Dim),
           Line("下面选对手的职业：", Tint.Plain)
         )
     (lines, ticket.toOption.map(_.uids))
+
+  /** 房里许喝哪些药（trial-room.tsv 的 drugs）；long 时把为什么、人机带什么药也写上 */
+  def drugsText(long: Boolean): String =
+    import mir.rules.DrugRule
+    val rule = Tuning.current.trialRoom(TrialRoomParams.drugs)
+    val more = rule match
+      case DrugRule.Any      => ""
+      case DrugRule.ManaOnly => "（回血的药不许喝，人机也只带魔法药）"
+      case DrugRule.Banned   => "（人机也不带药）"
+    rule.inRoom + (if long then more else "")
+
+  /** 打赢必得什么（trial.tsv 的「必掉」）：多数档一样的写在前面，不一样的档括号里补上，如「祝福油（终极档是超级祝福油）」 */
+  def prizeText: String =
+    val byPrize = GearTier.values.toList.groupBy(TrialRules.tierOf(_).prize.value)
+    val (main, _) = byPrize.maxBy((p, ts) => (ts.size, -ts.map(_.ordinal).min))
+    val others = byPrize.removed(main).toList.sortBy(_._2.map(_.ordinal).min).map((p, ts) => s"${ts.map(_.label).mkString("、")}档是$p")
+    main + (if others.isEmpty then "" else others.mkString("（", "，", "）"))
+
+  /** 有哪一档打赢还有机会得高一档的装备（trial.tsv「高一档装备掉率%」）就补一句（句号结尾），都没有为空 */
+  def upgradeHint: String =
+    if GearTier.values.exists(t => t.next.isDefined && TrialRules.tierOf(t).upgradePerMille > 0) then "还有机会得一件高一档的装备。" else ""
 
   /** 死在房里（被人机打死）掉什么：查死亡掉落表（#1578 表里试炼房写的不掉）；各间写得不一样就都列出来 */
   private def deathText(catalog: Catalog): String =

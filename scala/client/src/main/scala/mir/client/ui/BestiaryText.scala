@@ -3,6 +3,7 @@ package mir.client.ui
 import mir.model.MonsterRank
 import mir.data.{Behavior, Extra, Hiding, Strike}
 import mir.rules.Bestiary.{Entry, Haunt, Loot, Section, Spread}
+import mir.tuning.MonsterAiParams as Ai
 
 /**
  * 怪物图鉴（#1384）的文字：把 Bestiary 算好的数据写成玩家看的话，纯函数，不碰画布。
@@ -47,7 +48,7 @@ object BestiaryText:
     val foot = List(
       Option.when(rare.nonEmpty)(Line(s"另有 ${rare.size} 件一万只以上才出一件，不列", Tint.Dim)),
       Option.when(shown.exists(spread))(Line("同种怪在这一栏几张图上的爆率不一样，所以是个范围", Tint.Dim)),
-      Option.when(shown.nonEmpty)(Line("按本服爆率表，已算每只最多 10 件", Tint.Dim))
+      Option.when(shown.nonEmpty)(Line(s"按本服爆率表，已算每只最多 ${mir.tuning.Tuning.current.rates.maxDropsPerKill} 件", Tint.Dim))
     ).flatten
     head :: body ++ foot
 
@@ -76,10 +77,10 @@ object BestiaryText:
     case Strike.Split(_)             => "贴身攻击，一半物理一半魔法"
     case Strike.Magic                => "贴身魔法攻击"
     case Strike.Gas                  => "贴身喷毒气（魔法），可能麻痹"
-    case Strike.Spit(poison)         => "朝前方 2 格喷（魔法）" + (if poison then "，可能中绿毒" else "")
+    case Strike.Spit(poison)         => s"朝前方 ${ai(Ai.spitReach)} 格喷（魔法）" + (if poison then "，可能中绿毒" else "")
     case Strike.Hold                 => "不出手"
     case Strike.Missile(r, _, poison) => s"远程 $r 格（物理）" + (if poison then "，可能中绿毒" else "")
-    case Strike.Lightning            => "放 8 格电光（魔法），一条线上都挨打"
+    case Strike.Lightning            => s"放 ${ai(Ai.lightningLength)} 格电光（魔法），一条线上都挨打"
     case Strike.Area(r, poison, _)   => s"打周围 ${r - 1} 格内所有人（魔法）" + (if poison then "，可能中毒、麻痹" else "")
     case Strike.Explode              => "贴身自爆"
     case Strike.Warp                 => "瞬移过去砍"
@@ -95,12 +96,19 @@ object BestiaryText:
       case Hiding.Statue(all)     => Some("石像，人走近才醒" + (if all then "，附近的石像一起醒" else ""))
     val passive = Option.when(b.passive)("不主动打人")
     val extras = b.extras.flatMap {
-      case Extra.Revive           => Some("死后可能原地复活（血和经验减半）")
-      case Extra.SummonZuma       => Some("血每掉 20% 召一批祖玛怪")
+      case Extra.Revive           => Some(s"死后可能原地复活（每复活一次血上限 ÷${ai(Ai.reviveHpDiv)}、经验 ×${num(ai(Ai.reviveExpFactor))}）")
+      case Extra.SummonZuma       => Some(s"血每掉 ${num(100.0 / ai(Ai.zumaHpSteps))}% 召一批祖玛怪")
       case Extra.CowKing          => Some("被围住时瞬移到目标身后，血越少越狂暴")
       case Extra.Shapeshift(_)    => None
     }
     hiding.toList ++ passive ++ extras
+
+  /** 怪物行为表 monster-ai.tsv 的当前值（换表后图鉴跟着变） */
+  private def ai[A](k: Ai.Key[A]): A = mir.tuning.Tuning.current.monsterAi(k)
+
+  /** 最多一位小数，去掉多余的 0（0.5、20、33.3） */
+  private def num(x: Double): String =
+    BigDecimal(x).setScale(1, BigDecimal.RoundingMode.HALF_UP).bigDecimal.stripTrailingZeros.toPlainString
 
   private def span(lo: Int, hi: Int): String = if lo == hi then lo.toString else s"$lo-$hi"
 
