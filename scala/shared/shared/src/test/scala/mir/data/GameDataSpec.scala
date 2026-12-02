@@ -21,12 +21,12 @@ object GameDataSpec extends ZIOSpecDefault:
       assertTrue(
         d.maps.size == 265 + 16 + 10 + 1 + 20, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）
         d.routes.size == 1301 + 173 + 19 + 3,
-        spawns.size == 2378 + 100 + 1 + 227 + 33, // 魔龙血域加暗之魔龙教主 1（12-02）； 魔龙 100（高级怪只留血域和龙源血路的，#1245）；幻境含十层两只魔龙教主（#1329）、6 种魔龙怪（#1330）、暗之赤月恶魔（#1331）；圣域 33 种怪
         d.guards.size == 49,
         d.merchants.size == 69 + 8 + 1, // + 试炼使者（#1515）
         d.minimaps.size == 117 + 14 + 9 + 1,
-        monsters.size == 188 + 7 + 2 + 33 + 1, // 怪物表（#1540）：1.76 + 魔龙 + 暗之魔龙教主（#1329）、暗之赤月恶魔（#1331）、圣域怪（#1332）、白虎（#1336，召唤的，没有爆率表）
-        monsters.count(m => m.display != m.name) == 66, // 带数字的变体显示本名
+        // 刷怪点、怪的条数不在这里数（#1552：它们在数值表里，加一行就变；表本身的约束在 TuningSpec）。带数字的变体显示本名
+        monsters.exists(m => m.display != m.name),
+        monsters.filter(m => m.display != m.name).forall(m => m.name.value.startsWith(m.display.value) && m.name.value.drop(m.display.value.length).forall(_.isDigit)),
         d.skills.size == 33,
         d.exp.size == 47,
         d.monsterActions.size == 38
