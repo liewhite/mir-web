@@ -61,8 +61,8 @@ object ManorSpec extends ZIOSpecDefault:
         catalog.item(ItemName("火龙珠")).exists(_.kind == ItemKind.ExpOrb(100_000_000L))
       )
     },
-    test("卧龙笔记：没开放时只放行表里的账号；够 45 级、交 100 万门票传到入口") {
-      Tuning.withTables(tables()()) {
+    test("卧龙笔记：没开放时只放行表里的账号；够 45 级、交门票（这里写成 100 万）传到入口") {
+      Tuning.withTables(tables("manorFee" -> "1000000")()) {
         val w   = open(town)
         val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Manor => n }.get
         def tryIn(p: Player): Vector[String] =
@@ -89,7 +89,7 @@ object ManorSpec extends ZIOSpecDefault:
       }
     },
     test("开关打开后谁都能进") {
-      Tuning.withTables(tables("manorOpen" -> "1")()) {
+      Tuning.withTables(tables("manorOpen" -> "1", "manorFee" -> "1000000")()) {
         val w   = open(town)
         val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Manor => n }.get
         val p   = join(w, "路人", npc.cell.step(Dir.Down), None)
