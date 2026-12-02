@@ -20,6 +20,8 @@ object ManorRules:
   def fee: Gold      = Gold(v(K.fee).toInt)
   def minLevel: Int  = v(K.minLevel)
   def drugs: DrugRule = v(K.drugs)
+  /** 一个人机挨打，身边几格内的人机一起记仇 */
+  def helpRange: Int = v(K.helpRange)
 
   def isManor(m: MapDef): Boolean = m.id == map
 

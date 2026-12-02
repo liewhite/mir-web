@@ -26,10 +26,18 @@ object ManorParams extends KeyValueSchema("manor.tsv"):
   val drugs     = choice("manorDrugs", DrugRule.values.toSeq, _.label)
   /** 人机包裹里每种药、符、药粉带多少（喝不完，等于无限） */
   val supplyStock = int("manorSupplyStock", 1, 1_000_000)
+  /** 一个人机挨打，身边这么多格内的人机一起记仇（#1591） */
+  val helpRange = int("manorHelpRange", 1, 50)
   /** 火龙珠是哪件物品（要在物品表里、类别是「经验 N」） */
   val fireOrb   = word("manorFireOrb")
 
   def mapId(v: Values): MapId = MapId(v(map))
+
+  /** 一份表里山庄要能走的格子（说明，图，格）：入口和各站点中心（人机刷在那一带、没目标回那里）；地形由服务端换表时查（#1591） */
+  def landings(t: Tables): List[(String, MapId, Cell)] =
+    val m = mapId(t(this))
+    (s"$file：manorEntry", m, t(this)(entry)) ::
+      t(ManorSpotTable).rows.toList.map(sp => (s"${ManorSpotTable.File}：${sp.rank}的站点", m, sp.at))
 
   override def verify(t: Tables, catalog: Catalog): List[String] =
     val v = t(this)
@@ -41,6 +49,14 @@ object ManorParams extends KeyValueSchema("manor.tsv"):
       case Some(d) if !d.kind.isInstanceOf[ItemKind.ExpOrb] => List(s"$file：manorFireOrb「${v(fireOrb)}」类别要是「经验 N」")
       case Some(_)                                 => Nil
     mapErrs ++ orbErrs
+
+  /**
+   * 线上换表不许改 manorMap（#1591）：旧图上的人机组不会撤、新图会照站点再刷一份，站点坐标也是对着旧图挑的。
+   * 要换图发版重启（开服按新表放）。
+   */
+  override def swapErrors(current: Tables, next: Tables): List[String] =
+    val (was, now) = (current(this)(map), next(this)(map))
+    Option.when(was != now)(s"$file：manorMap 不能不重启地换（「$was」改成「$now」）：旧图上的人机不会撤，要换图请发版").toList
 
 /**
  * 卧龙山庄的一档人机（manor-ranks.tsv 一行）：key 名号（护卫、将军……，别的两张表按它认）；name 头顶的名字（一组几个职业的再加「【战】」这类）；
@@ -155,9 +171,14 @@ object ManorSpotTable extends TableOf[ManorSpotTable]:
     if s.dataColumns != Columns then r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
     def int(row: Sheet.Row, col: String, lo: Long, hi: Long): Int = r.take(Sheet.int(row, File, col, lo, hi), lo).toInt
     val rows = s.rows.map { row =>
-      ManorSpot(row(RankCol), Cell(int(row, XCol, 0, 10_000), int(row, YCol, 0, 10_000)), int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50))
+      row.line -> ManorSpot(row(RankCol), Cell(int(row, XCol, 0, 10_000), int(row, YCol, 0, 10_000)), int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50))
     }
-    r.result(ManorSpotTable(rows))
+    // 名号 + 坐标认一个站点（Manor 换表时按它对上在场的组）：两行一样会被当成同一个站点，组数要写在一行里（#1591）
+    rows.groupBy((_, sp) => (sp.rank, sp.at)).collect {
+      case ((k, at), xs) if xs.size > 1 =>
+        r.fail(s"$File：$k ${at.x},${at.y} 写了 ${xs.size} 行（第 ${xs.map(_._1).sorted.mkString("、")} 行），同一个站点放几组写在「${CountCol}」列")
+    }
+    r.result(ManorSpotTable(rows.map(_._2)))
 
   /**
    * 三张人机表和山庄地图对一遍：站点、装备表的名号在 manor-ranks.tsv 里有，每档至少写了一个职业的装备，

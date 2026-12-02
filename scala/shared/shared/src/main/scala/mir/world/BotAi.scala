@@ -24,6 +24,7 @@ import mir.rules.SkillCost
  *    用户 12-02 #1561 定人机照样看得见隐身的玩家；人机的骷髅神兽是怪，照原版看不见，MonsterAi），
  *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
  *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
+ *  - 卧龙山庄守站点的人机不按组共享，各自选（警戒范围 + 身边人机挨打一起记仇，#1591），见 watch。
  *
  * 打法（用户 12-02 #1562 简化成三职业各几条，攻沙巴克和试炼房一样）：
  *  - 战士：追着人砍（人穿怪走，不讲走位），烈火好了贴身砸；身边两个以上敌人开半月、刺杀位出刀、隔两三格直线时野蛮冲撞；
@@ -45,8 +46,11 @@ object BotAi:
   def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
       mind.nextThink = w.now + ThinkMs + w.rngOf.random(ThinkJitterMs)
-      decide(w, p, squad, mates)
-      val focus = squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
+      val focus = squad.order match
+        case BotOrder.Hold(post, leash, _, Reprisal.Watch(help)) => watch(w, p, mind, post, leash, help)
+        case _ =>
+          decide(w, p, squad, mates)
+          squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(t => Engaged(t.id, w.now))
       drink(w, p, mind, squad.thirst)
@@ -71,9 +75,46 @@ object BotAi:
 
   /** 这组的打法让不让打 t（#1441）：守岗的只打离岗位近的，往前冲的只打身边的 */
   private def reaches(squad: Squad, members: Vector[Player], t: Actor): Boolean = squad.order match
-    case BotOrder.Roam                 => true
-    case BotOrder.Hold(post, leash, _) => post.chebyshev(t.cell) <= leash
-    case BotOrder.March(_, _, reach, _) => near(members, t, reach)
+    case BotOrder.Roam                    => true
+    case BotOrder.Hold(post, leash, _, _) => post.chebyshev(t.cell) <= leash
+    case BotOrder.March(_, _, reach, _)   => near(members, t, reach)
+
+  /** 30 秒内打过 bodies 里谁（含他们的宝宝）的：人或宝宝 */
+  private def hitters(w: World, bodies: Vector[Player]): Vector[Actor] =
+    (bodies ++ bodies.flatMap(_.pets.flatMap(w.actor))).flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
+
+  /**
+   * 各自选目标（卧龙山庄守站点的人机，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
+   *  - 警戒：离站点 leash 格内的玩家都打；
+   *  - 仇恨：自己和身边 help 格内的人机（含它们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离站点 leash + 施法距离以内就追着打；
+   *  - 目标出了上面的范围（离开警戒圈且不记仇，或跑出 leash + 施法距离）就放下、回站点。
+   * 先挑、换目标的规矩同组的（BotTactics：先残血再按职业；锁定后过了冷却、身边有更残的才换）；身边一个能打的人都没有时打正在打我们的宝宝。
+   */
+  private def watch(w: World, me: Player, mind: BotMind, post: Cell, leash: Int, help: Int): Option[Actor] =
+    val chase   = leash + SpellRules.CastRange
+    val allies  = w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help => b: Player }.toVector
+    val hitters = BotAi.hitters(w, allies)
+    val grudge  = hitters.flatMap(w.justice.ownerOf).map(_.id).toSet
+    def eligible(t: Actor): Boolean =
+      val d = post.chebyshev(t.cell)
+      valid(w, me, t) && (d <= leash || (d <= chase && w.justice.ownerOf(t).exists(o => grudge(o.id))))
+    val people = w.players.filter(eligible).toVector
+    val pets   = hitters.collect { case m: Monster if eligible(m) => m }
+    def set(t: Actor): Option[Actor] =
+      if !mind.focus.contains(t.id) then
+        mind.focus = Some(t.id)
+        mind.focusSince = w.now
+      Some(t)
+    val picked = mind.focus.flatMap(w.actor).filter(eligible) match
+      case Some(t: Player) =>
+        val switchTo = Option.when(w.now - mind.focusSince >= SwitchCooldownMs)(
+          people.find(q => q.id != t.id && q.cell.chebyshev(me.cell) <= SwitchNear && lowHp(q) && !lowHp(t))
+        ).flatten
+        switchTo.fold(Some(t))(set)
+      case Some(t) => best(Vector(me), people).fold(Some(t))(set)
+      case None    => best(Vector(me), people).orElse(pets.headOption).flatMap(set)
+    if picked.isEmpty then mind.focus = None
+    picked
 
   private def decide(w: World, me: Player, squad: Squad, members: Vector[Player]): Unit =
     if squad.decidedAt != w.now then
@@ -81,9 +122,8 @@ object BotAi:
       def near(a: Actor, r: Int) = BotAi.near(members, a, r)
       def valid(t: Actor) = BotAi.valid(w, me, t) && reaches(squad, members, t)
       // 30 秒内打过组里谁的（组里道士的宝宝挨打也算，卧龙山庄用户 12-02 #1570 定「宝宝也算进全组仇恨」）
-      val bodies  = members ++ members.flatMap(_.pets.flatMap(w.actor))
-      val hitters = bodies.flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
-      val avengers = hitters.flatMap(w.justice.ownerOf).collect { case q: Player if valid(q) && near(q, HelpRange) => q }
+      val hitters  = BotAi.hitters(w, members)
+      val avengers = hitters.flatMap(w.justice.ownerOf).distinctBy(_.id).filter(q => valid(q) && near(q, HelpRange))
       val nearby   = w.players.filter(q => valid(q) && near(q, AggroRange)).toVector
       val people   = (avengers ++ nearby).distinctBy(_.id)
       val pets     = hitters.collect { case m: Monster if valid(m) => m }

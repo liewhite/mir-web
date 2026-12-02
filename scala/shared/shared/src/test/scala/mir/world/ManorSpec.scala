@@ -122,17 +122,56 @@ object ManorSpec extends ZIOSpecDefault:
         val bs = bots(w)
         val p  = join(w, "勇士", Cell(100, 125)) // 离站点 25 格，不在任何人机的视线里
         run(w, 2_000)
-        val calm = bs.forall(b => w.bots.squadOf(b).forall(_.focus.isEmpty))
+        val calm = bs.forall(b => w.bots.targetOf(b).isEmpty)
         w.grid.teleportActor(p, Cell(100, 111))
         val one = bs.head
         w.vitals.strike(Some(p), one, Blow(Defence.Pierce, 1)): Unit
         run(w, 1_000)
-        val all = bs.forall(b => w.bots.squadOf(b).flatMap(_.focus).contains(p.id))
+        val all = bs.forall(b => w.bots.targetOf(b).contains(p.id))
         w.grid.teleportActor(p, Cell(100, 140))
         run(w, 2_000)
-        val dropped = bs.forall(b => w.bots.squadOf(b).forall(_.focus.isEmpty))
+        val dropped = bs.forall(b => w.bots.targetOf(b).isEmpty)
         assertTrue(calm, all, dropped)
       }
+    },
+    test("各自选目标（#1591）：站在警戒圈外放魔法也被追打，身边 10 格内的人机一起记仇、远处站点的不管；跑出范围 + 施法距离就放下") {
+      val spots = Some(Vector(ManorSpot("护卫", Cell(100, 100), 12, 1), ManorSpot("护卫", Cell(100, 140), 12, 1)))
+      Tuning.withTables(tables()(spots)) {
+        val w    = open(manorDef.id)
+        val all  = bots(w)
+        val (near, far) = all.partition(_.cell.chebyshev(Cell(100, 100)) <= 12)
+        val p    = join(w, "法师", Cell(100, 115), job = Job.Wizard) // 离站点 15 格：警戒圈 12 格外、12 + 8 格内
+        run(w, 2_000)
+        val calm = all.forall(b => w.bots.targetOf(b).isEmpty) // 没打过它们的不理
+        w.vitals.strike(Some(p), near.head, Blow(Defence.Pierce, 1)): Unit
+        run(w, 6_000)
+        val chased = near.forall(b => w.bots.targetOf(b).contains(p.id))
+        val hurt   = p.hp < p.maxHp
+        val aloof  = far.forall(b => w.bots.targetOf(b).isEmpty)
+        w.grid.teleportActor(p, Cell(100, 75)) // 离站点 25 格：超出 12 + 8
+        run(w, 2_000)
+        val dropped = near.forall(b => w.bots.targetOf(b).isEmpty)
+        assertTrue(near.size == 3, far.size == 3, calm, chased, hurt, aloof, dropped)
+      }
+    },
+    test("警戒：站点范围里有人就各自去打，没人挨打也一样") {
+      Tuning.withTables(tables()(oneGuard)) {
+        val w  = open(manorDef.id)
+        val bs = bots(w)
+        val p  = join(w, "路人", Cell(100, 110))
+        run(w, 2_000)
+        assertTrue(bs.forall(b => w.bots.targetOf(b).contains(p.id)))
+      }
+    },
+    test("站点表：同一名号同一坐标写两行报错；线上换表不许改 manorMap（#1591）") {
+      val spots = Builtin.files(ManorSpotTable.File)
+      val dup   = Tables.decode(Builtin.files.updated(ManorSpotTable.File, spots + "护卫\t177\t170\t12\t1\t\n"))
+      val moved = tables("manorMap" -> "3")()
+      assertTrue(
+        dup.left.exists(_.exists(e => e.contains("护卫 177,170 写了 2 行"))),
+        Tables.swapErrors(Tables.builtin, moved).exists(_.contains("manorMap")),
+        Tables.swapErrors(Tables.builtin, tables("manorMinLevel" -> "50")()).isEmpty
+      )
     },
     test("一组死光：归属者拿经验，过 15 分钟整组补齐") {
       Tuning.withTables(tables()(oneGuard)) {

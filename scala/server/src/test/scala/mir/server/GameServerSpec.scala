@@ -421,21 +421,24 @@ object GameServerSpec extends ZIOSpecDefault:
         after eq kept
       )
     },
-    test("传送菜单（#1532）、城的那一点（#1545）、攻沙巴克和试炼房的落点（#1577）、试炼出口（#1581）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
-      import mir.tuning.{Builtin, MapTable, SiegeParams, TeleportTable, TrialRoomParams}
+    test("传送菜单（#1532）、城的那一点（#1545）、攻沙巴克和试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄入口和站点（#1591）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
+      import mir.tuning.{Builtin, ManorParams, ManorSpotTable, MapTable, SiegeParams, TeleportTable, TrialRoomParams}
       val f = Fixture()
       val builtin = mir.tuning.Tables.builtin
       val blocked = builtin.teleports.rows.flatMap(d => f.maps.terrain(d.map).fold(e => Some(s"${d.name}：$e"), t => Option.unless(t.walkable(d.at))(s"${d.name} (${d.x},${d.y})")))
       val rooms   = mir.rules.TrialRules.rooms(catalog.data)
       val cells   = SiegeParams.landings(builtin.siege, builtin.maps) ++
         TrialRoomParams.landingCells(builtin.trialRoom).flatMap((k, c) => rooms.map(r => (k, r, c))) :+
-        ("试炼出口", builtin.maps.trialExitMap, builtin.maps.trialExitAt)
+        ("试炼出口", builtin.maps.trialExitMap, builtin.maps.trialExitAt) :++
+        ManorParams.landings(builtin)
       val blockedCells = cells.filterNot((_, m, c) => f.maps.terrain(m).exists(_.walkable(c)))
       def wallOn(m: String) =
         val tr = f.maps.terrain(MapId(m)).fold(e => throw AssertionError(e), identity)
         (for y <- 0 until tr.height; x <- 0 until tr.width yield Cell(x, y)).find(!tr.walkable(_)).get
       val wall  = wallOn("2")
       val wall3 = wallOn("3")
+      val manorMap = ManorParams.mapId(builtin(ManorParams))
+      val wallM = wallOn(manorMap.value)
       val dir   = Files.createTempDirectory("mir-tables")
       val maps  = Builtin.files(MapTable.File).split("\n", -1).map(l => if l.startsWith("3\t") then l.replace("\t330,330\t", s"\t${wall3.x},${wall3.y}\t").replace("\t355,345\t", s"\t${wall3.x},${wall3.y}\t") else l).mkString("\n")
       val siege = Builtin.files(SiegeParams.File).split("\n", -1).map(l => if l.startsWith("attackStart\t") then s"attackStart\t${wall3.x},${wall3.y}" else l).mkString("\n")
@@ -443,6 +446,7 @@ object GameServerSpec extends ZIOSpecDefault:
         .updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t2\t\t${wall.x}\t${wall.y}\t\n")
         .updated(MapTable.File, maps)
         .updated(SiegeParams.File, siege)
+        .updated(ManorSpotTable.File, Builtin.files(ManorSpotTable.File) + s"护卫\t${wallM.x}\t${wallM.y}\t12\t1\t\n")
         .foreach((n, t) => Files.writeString(dir.resolve(n), t))
       var got: Option[AdminReply] = None
       mir.server.game.TableFiles.read(dir).foreach(files => f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r)))
@@ -450,13 +454,14 @@ object GameServerSpec extends ZIOSpecDefault:
       f.store.db.close()
       assertTrue(
         blocked.isEmpty,
-        cells.size == 3 + builtin.siege(SiegeParams.approach).size + 2 * rooms.size + 1, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
+        cells.size == 3 + builtin.siege(SiegeParams.approach).size + 2 * rooms.size + 1 + 1 + builtin(ManorSpotTable).rows.size, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
         blockedCells.isEmpty,
         maps != Builtin.files(MapTable.File),
         got.exists { case AdminReply.Failed(t) =>
           t.contains(s"「城市 · 墙里」的落点 (${wall.x},${wall.y}) 在图 2 上不能走") && t.contains(s"图「3」的「城」 (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
             t.contains(s"siege.tsv：attackStart (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
-            t.contains(s"图「3」的「试炼出口」 (${wall3.x},${wall3.y}) 在图 3 上不能走")
+            t.contains(s"图「3」的「试炼出口」 (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
+            t.contains(s"manor-spots.tsv：护卫的站点 (${wallM.x},${wallM.y}) 在图 ${manorMap.value} 上不能走")
         case _ => false }
       )
     },

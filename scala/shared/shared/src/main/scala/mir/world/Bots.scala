@@ -115,7 +115,7 @@ final class Bots(w: World):
   private[world] def fallBack(): Unit =
     squads.foreach { q =>
       q.order match
-        case BotOrder.Hold(post, _, Some(retreat)) =>
+        case BotOrder.Hold(post, _, Some(retreat), _) =>
           q.order = retreat
           q.focus = None
         case _ => ()
@@ -132,11 +132,11 @@ final class Bots(w: World):
 
   /**
    * 放一组守站点的人机（站哪由 Manor 照表定）：tag 认这一组（换表时按它增删）；recruits 是组里每个人（现查，查不到不刷）；
-   * 守 home 一带，只打离 home leash 格内的人，追出去就放下目标回来（BotOrder.Hold）；不满血不满蓝就喝药（Thirst.Full）；
+   * 守 home 一带，各自选目标：警戒 leash 格内的人，身边 help 格内的人机挨打也记仇（Reprisal.Watch），追出去就放下目标回来；不满血不满蓝就喝药（Thirst.Full）；
    * 死了的位留着，refillMs（现查）后整组补齐（Standing）。
    */
-  private[world] def garrison(tag: String, recruits: List[() => Option[Recruit]], spoils: Spoils, home: Cell, leash: Int, refillMs: () => Option[Long]): Unit =
-    val q = Squad(nextKey, None, BotOrder.Hold(home, leash))
+  private[world] def garrison(tag: String, recruits: List[() => Option[Recruit]], spoils: Spoils, home: Cell, leash: Int, help: Int, refillMs: () => Option[Long]): Unit =
+    val q = Squad(nextKey, None, BotOrder.Hold(home, leash, reprisal = Reprisal.Watch(help)))
     q.home = Some(home)
     q.thirst = Thirst.Full
     q.standing = Some(Standing(tag, refillMs))
@@ -153,10 +153,10 @@ final class Bots(w: World):
   /** 撤掉一组守站点的人机（换表删了那个站点） */
   private[world] def disband(tag: String): Unit = drop(_.squad.standing.exists(_.tag == tag))
 
-  /** 守站点的组改地盘和追击范围（换表挪了站点、改了范围） */
-  private[world] def regarrison(tag: String, home: Cell, leash: Int): Unit =
+  /** 守站点的组改地盘、警戒范围和叫帮手范围（换表挪了站点、改了范围） */
+  private[world] def regarrison(tag: String, home: Cell, leash: Int, help: Int): Unit =
     garrisons.get(tag).foreach { q =>
-      q.order = BotOrder.Hold(home, leash)
+      q.order = BotOrder.Hold(home, leash, reprisal = Reprisal.Watch(help))
       q.home = Some(home)
     }
 
@@ -172,7 +172,7 @@ final class Bots(w: World):
       if w.now >= since + ms
       mine   = seats.filter(_.squad eq q)
       vacant = mine.filter(s => s.bot.forall(_.dead))
-      if vacant.size == mine.size || q.focus.isEmpty
+      if vacant.size == mine.size || mine.flatMap(_.bot).forall(b => targetOf(b).isEmpty)
     do
       q.vacantSince = None
       q.focus = None
@@ -220,6 +220,10 @@ final class Bots(w: World):
   /** 同组活着、在图上的人机（含自己） */
   private def mates(q: Squad): Vector[Bot] =
     seats.iterator.filter(_.squad eq q).flatMap(_.bot).filter(b => !b.dead && w.present(b)).toVector
+
+  /** 人机正在打谁：各自选目标的（Reprisal.Watch）看自己的，别的看组的 */
+  private[world] def targetOf(p: Player): Option[ActorId] =
+    minds.get(p.id).flatMap(_.focus).orElse(squadOf(p).flatMap(_.focus))
 
   /** 本图人机的组（测试、BotAi 看） */
   private[world] def squadOf(p: Player): Option[Squad] = byBot.get(p.id).map(_.squad)
@@ -333,19 +337,30 @@ object Recruit:
 /**
  * 一组人机怎么打（#1441 加）：
  *  - Roam：回自己的地盘（Squad.home）闲逛，见人就打（试炼房的对手）；
- *  - Hold：守岗位 post，只打离岗 leash 格以内的敌人，没目标回岗；retreat 是叫回防时改成的打法（守外围的人机，用户 17:33；卧龙山庄守站点的组，#1570）；
+ *  - Hold：守岗位 post，只打离岗 leash 格以内的敌人，没目标回岗；retreat 是叫回防时改成的打法（守外围的人机，用户 17:33）；
+ *    reprisal 是怎么选目标（攻沙巴克全组共享；卧龙山庄守站点的各自选，#1591）；
  *  - March：沿路点一边打身边 reach 格内的敌人一边往前冲，走到通往 to 那张图的门旁边就过去，到了那边按 next 打（攻方冲皇宫、守军回防）。
  */
 enum BotOrder:
   case Roam
-  case Hold(post: Cell, leash: Int, retreat: Option[BotOrder] = None)
+  case Hold(post: Cell, leash: Int, retreat: Option[BotOrder] = None, reprisal: Reprisal = Reprisal.Inside)
   case March(waypoints: List[Cell], to: MapId, reach: Int, next: BotOrder)
 
 object BotOrder:
   /** 这种打法没目标时回哪儿（Roam 的地盘另挑） */
   def anchor(o: BotOrder): Option[Cell] = o match
-    case Hold(post, _, _) => Some(post)
-    case _                => None
+    case Hold(post, _, _, _) => Some(post)
+    case _                   => None
+
+/** 守岗的人机怎么选目标（#1591） */
+enum Reprisal:
+  /** 全组共享一个目标，只打岗位 leash 格以内的人（攻沙巴克的岗位） */
+  case Inside
+  /**
+   * 各自选目标（卧龙山庄的站点，用户 12-03 00:47）：警戒岗位 leash 格内的人；自己或身边 help 格内的人机挨打就记仇，
+   * 打的人离岗位 leash + 施法距离以内都追着打（站在圈外放魔法也跑不掉），出了就放下回岗。见 BotAi.watch。
+   */
+  case Watch(help: Int)
 
 /**
  * 人机死了给什么：Worn 照 bots.tsv 那一档（#1440）给归属者经验、身上每件按档位概率掉地上（slot 也是攻沙巴克换图时带着的人机位）；
@@ -390,3 +405,7 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
 final class BotMind(born: Millis):
   private[world] var nextThink: Millis = born
   private[world] var lastPotion: Millis = Millis.zero
+  /** 各自选目标的人机（Reprisal.Watch，卧龙山庄）正在打的；按组共享目标的用 Squad.focus */
+  private[world] var focus: Option[ActorId] = None
+  /** 上次换目标的时刻 */
+  private[world] var focusSince: Millis = Millis.zero
