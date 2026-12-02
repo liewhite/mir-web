@@ -809,6 +809,29 @@ object SpellSpec extends ZIOSpecDefault:
       s.cast(p, 20, Some(sc), sc.cell)
       assertTrue(p.mp == mp, s.notices.exists(_.contains("鸡不能诱惑")), s.notices.exists(_.contains("稻草人不能诱惑")))
     },
+    test("诱惑之光收不了别人的宝宝，全体攻击模式也不行（不然法师能把抢来的骷髅、神兽、白虎当召唤宝宝带进试炼房）") {
+      val s = sim(seed = 11)
+      val p = caster(s, Job.Wizard, List(20), level = 40)
+      p.attackMode = AttackMode.All
+      val body = mir.rules.PetBody(100, Span(1, 2), Span(0, 0), Span(0, 0))
+      val d    = CharacterData.newbie(catalog, "乙", Job.Taoist, Sex.Male, UidSource.counter(7000))
+      val pets = List("变异骷髅", "神兽", "白虎").map(n => PetData(MonsterName(n), 100, body, 1, Some(mir.rules.Summoning(1, 10))))
+      val q    = s.w.player(s.w.join(d.copy(place = Place(s.w.mapId, Cell(40, 30)), pets = pets))).get
+      s.flush()
+      val theirs = q.pets.flatMap(s.w.actor).collect { case m: Monster => m }.toList
+      (0 until 200).foreach { _ =>
+        theirs.foreach { m =>
+          p.mp = 100_000
+          s.cast(p, 20, Some(m), m.cell)
+          s.run(100)
+        }
+      }
+      assertTrue(
+        theirs.size == 3,
+        theirs.forall(m => m.master.contains(q.id) && !p.pets.contains(m.id)),
+        p.pets.isEmpty
+      )
+    },
     test("困魔咒：目标周围比自己低的怪被定住、不动，四周 8 格光圈；挨打就醒") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(16), charm = true)
