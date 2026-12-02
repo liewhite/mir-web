@@ -43,7 +43,19 @@ object Freshness:
   /**
    * 启动时游戏数据解不开（#1517）：页面部署前打开、停在登录框，部署后才登录，旧脚本读到了新版数据（如新加的地图标记）。
    * 这时还没连 WebSocket、拿不到服务端的 Release，只有 version.json 里的服务端提交 server。
-   * 和本页提交 mine 不同、本标签页也没为它刷新过：返回要刷新到的提交；否则（同一版、问不到、刷过还解不开）是真的数据有误，None。
+   * 和本页提交 mine 不同：没为它刷新过就刷新；刷过还是旧页面就请玩家手动刷新（#1553）。同一版、问不到服务端是哪版：真的数据有误。
    */
-  def afterBadData(mine: String, server: Option[String], reloadedFor: Option[String]): Option[String] =
-    server.filter(s => s != mine && !reloadedFor.contains(s))
+  def afterBadData(mine: String, server: Option[String], reloadedFor: Option[String]): BadData =
+    server.filter(_ != mine) match
+      case None                               => BadData.Broken
+      case Some(s) if reloadedFor.contains(s) => BadData.StillStale(s)
+      case Some(s)                            => BadData.Refresh(s)
+
+/** 启动时游戏数据解不开，怎么办（见 Freshness.afterBadData） */
+enum BadData:
+  /** 页面旧了：自动刷新成服务端这一版 */
+  case Refresh(commit: String)
+  /** 为这一版自动刷过一次，浏览器给的还是旧页面（恢复标签页时用了缓存，#1553）：不再自动刷，请玩家点「重新加载」 */
+  case StillStale(commit: String)
+  /** 页面和服务端同一版（或问不到服务端是哪版）还解不开：真的数据有误，照常报错 */
+  case Broken

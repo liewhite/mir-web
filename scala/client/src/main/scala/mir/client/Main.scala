@@ -2,7 +2,7 @@ package mir.client
 
 import mir.client.assets.{Assets, SpriteStore}
 import mir.client.audio.Audio
-import mir.client.game.{ClientEnv, Controller, Freshness, GameClient, LoadTimer, LoginForm}
+import mir.client.game.{BadData, ClientEnv, Controller, Freshness, GameClient, LoadTimer, LoginForm}
 import mir.client.input.{Input, Joystick}
 import mir.client.net.{AccountApi, LocalServer, NetWatch, Retry, WsTransport}
 import mir.client.render.{Renderer, ViewOptions}
@@ -57,12 +57,21 @@ object Main:
       ErrorReport.caught("启动", e)
       if Retry.transient(e) then Lobby.bootFailed("网络不通，自动重试也没连上。检查网络后点「重新加载」", offerReload = true)
       else Lobby.bootFailed(s"出错了：${e.getMessage}", offerReload = false)
+    // 数据解不开多半是页面旧了（部署前打开、部署后才登录，#1517）：服务端是另一版就刷新成新版，同一版本标签页只自动刷一次
     boot.failed.foreach {
-      // 数据解不开多半是页面旧了（部署前打开、部署后才登录，#1517）：服务端是另一版就刷新成新版，同一版本标签页只刷一次
       case e: BadGameData if !local =>
         Assets.serverBuild().foreach { server =>
           val reloadedFor = Option(dom.window.sessionStorage.getItem(ReloadedForKey))
-          Freshness.afterBadData(Build.commit, server, reloadedFor).fold(failed(e))(reload(_, None))
+          Freshness.afterBadData(Build.commit, server, reloadedFor) match
+            case BadData.Refresh(commit) => reload(commit, None)
+            // 刷过还是旧页面（#1553）：不是新 bug，只记一行不带堆栈；按钮带新的 ?r= 再刷一次
+            case BadData.StillStale(commit) =>
+              ErrorReport.notice("页面为新版刷新过仍是旧脚本（启动时数据解不开）", s"页面 ${Build.commit} 服务端 $commit")
+              Lobby.mustReload(
+                "游戏已更新，但浏览器还在用旧页面。请点「重新加载」；还不行就按 Ctrl+F5（手机上关掉页面重新打开）。",
+                () => reload(commit, None)
+              )
+            case BadData.Broken => failed(e)
         }
       case e => failed(e)
     }

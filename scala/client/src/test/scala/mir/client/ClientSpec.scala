@@ -881,14 +881,16 @@ object ClientSpec extends ZIOSpecDefault:
         Freshness.judge(mine, server("bbb"), Some("bbb")) == Freshness.Stuck
       )
     },
-    test("启动时游戏数据解不开（#1517）：服务端是另一版、没为它刷过就刷新成它；同一版、问不到、刷过还解不开都算真出错；version.json 里的 build 只认非空字符串") {
+    test("启动时游戏数据解不开（#1517、#1553）：服务端是另一版、没为它刷过就刷新成它，刷过还是旧页面就请玩家手动重新加载；同一版、问不到算真出错；version.json 里的 build 只认非空字符串") {
       import mir.client.assets.Assets
       assertTrue(
-        Freshness.afterBadData("aaa", Some("bbb"), None) == Some("bbb"),
-        Freshness.afterBadData("aaa", Some("bbb"), Some("ccc")) == Some("bbb"),
-        Freshness.afterBadData("aaa", Some("bbb"), Some("bbb")).isEmpty,
-        Freshness.afterBadData("aaa", Some("aaa"), None).isEmpty,
-        Freshness.afterBadData("aaa", None, None).isEmpty,
+        Freshness.afterBadData("aaa", Some("bbb"), None) == BadData.Refresh("bbb"),
+        Freshness.afterBadData("aaa", Some("bbb"), Some("ccc")) == BadData.Refresh("bbb"),
+        Freshness.afterBadData("aaa", Some("bbb"), Some("bbb")) == BadData.StillStale("bbb"),
+        Freshness.afterBadData("aaa", Some("aaa"), None) == BadData.Broken,
+        Freshness.afterBadData("aaa", Some("aaa"), Some("aaa")) == BadData.Broken,
+        Freshness.afterBadData("aaa", None, None) == BadData.Broken,
+        Freshness.afterBadData("aaa", None, Some("bbb")) == BadData.Broken,
         Assets.buildOf(js.JSON.parse("""{"build":"e6e7b26","dirs":{"data":"d1"}}""")) == Some("e6e7b26"),
         Assets.buildOf(js.JSON.parse("""{"v":1795848493}""")).isEmpty,
         Assets.buildOf(js.JSON.parse("""{"build":""}""")).isEmpty,
