@@ -141,7 +141,8 @@ final class Trials(w: World):
       if PlayerOps.receive(w, p, Loot.Item(it)).isLeft then
         w.dropAt(p.cell, Loot.Item(it), Some(Ward(p.charName, w.now + Rates.lootWardMs)))
     }
-    w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回盟重（包裹满了掉在脚下，记得捡）。", Tone.Good)
+    val home = w.catalog.map(TrialRules.ExitMap).fold("城里")(_.title)
+    w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回$home（包裹满了掉在脚下，记得捡）。", Tone.Good)
     w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))
   }
 

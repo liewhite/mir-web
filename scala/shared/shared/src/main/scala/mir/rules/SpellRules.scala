@@ -227,6 +227,9 @@ object SpellRules:
   /** 一次最多冲几格：max(2, 技能等级 + 1)。 */
   def rushSteps(level: Int): Int = math.max(k(K.rushMinSteps), level + 1)
 
+  /** 技能到这一级起，推面前那个时连它身后紧挨的一个也推开一格（DoMotaebo 3 级） */
+  def rushPushTwoLevel: Int = k(K.rushPushTwoLevel)
+
   /** 能不能把挡路的推开一格：比自己等级低，且 Random(20) < 技能等级×4 + 6 + 等级差（DoMotaeboCanMotaebo）。 */
   def rushPushes(casterLevel: Int, targetLevel: Int, level: Int)(using rng: Rng): Boolean =
     casterLevel > targetLevel && rng.random(k(K.rushRoll)) < level * k(K.rushPerLevel) + k(K.rushBase) + (casterLevel - targetLevel)

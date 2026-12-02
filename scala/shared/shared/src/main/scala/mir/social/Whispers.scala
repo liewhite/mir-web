@@ -8,8 +8,8 @@ import mir.protocol.*
  * 原版的拒绝私聊开关、黑名单这次不做。
  */
 object Whispers:
-  /** 一句私聊最多多少字（和聊天框、普通说话一样） */
-  val MaxLength = 100
+  /** 一句私聊最多多少字（social.tsv 的 whisperMaxChars） */
+  def MaxLength: Int = mir.tuning.Tuning.current.social(mir.tuning.SocialParams.whisperMaxChars)
 
   def send(me: String, to: String, text: String, online: String => Option[Seen]): Vector[Letter] =
     val who = to.trim

@@ -4,6 +4,7 @@ import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantService, ScrollEffect}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
+import mir.tuning.{SocialParams, Tuning, WorldParams}
 import mir.rules.{Charges, DrugRule, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, Skill, SkillAim, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
 
 /**
@@ -97,8 +98,8 @@ object PlayerOps:
 
   /** 记「在打谁」时目标最远几格：近身（刺杀隔一格）、技能射程，各多给 1 格（客户端看到的位置可能落后一步） */
   private object EngageReach:
-    val Melee: Int = 2 + 1
-    val Spell: Int = SpellRules.CastRange + 1
+    def Melee: Int = Tuning.current.world(WorldParams.engageMeleeReach)
+    def Spell: Int = SpellRules.CastRange + 1
 
   private def report(w: World, p: Player, o: Outcome): Unit = o match
     case Outcome.Refused(why, kind) => w.out.refuse(p, why, kind)
@@ -590,7 +591,7 @@ object PlayerOps:
 
   /** 说话：附近的人看到；「!」开头全图喊话。 */
   private def say(w: World, p: Player, raw: String): Unit =
-    val text = raw.trim.take(100)
+    val text = raw.trim.take(Tuning.current.social(SocialParams.sayMaxChars))
     if text.startsWith("!") then
       val msg = text.drop(1).trim
       if msg.nonEmpty then w.players.foreach(w.out.tell(_, ServerMsg.Chat(p.charName, msg, ChatKind.Shout)))

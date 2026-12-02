@@ -3,7 +3,7 @@ package mir.rules
 import mir.core.*
 import mir.data.{GameData, ItemDef, ItemKind, MapFlag}
 import mir.model.{GearTier, ItemInstance, Job, Sex}
-import mir.tuning.{TrialTier, Tuning}
+import mir.tuning.{TrialRoomParams, TrialTier, Tuning}
 
 /**
  * 试炼房（#1515，用户 12-01 定，原版没有）：在盟重找「试炼使者」，挑一档（沃玛～终极）和对手职业，交门票进一间只有自己的试炼房，
@@ -15,7 +15,7 @@ import mir.tuning.{TrialTier, Tuning}
  *   对手只带 trial.tsv 里那么多强效魔法药（够打满限时，用户 12-02 #1566），见 foeSupplies。
  * - 试炼房：游戏数据里标了 TRIAL 的图（tools/data/trial.json 的 SL01～SL20），一间同时只给一个挑战者（mir.world.TrialRooms），
  *   没有门、不进传送菜单；进房、限时、胜负、送回在 mir.world.Trials。
- * 档位表里的数（门票金币和装备件数、必掉、高一档装备机会、限时）在 trial.tsv；房里的落点、赢了多久送回是这里的常量。
+ * 档位表里的数（门票金币和装备件数、必掉、高一档装备机会、限时）在 trial.tsv；房里的落点、赢了多久送回在 trial-room.tsv（#1577）。
  */
 object TrialRules:
   /** 一档的数（试炼房表 trial.tsv 的一行） */
@@ -82,17 +82,19 @@ object TrialRules:
   /** 全部试炼房：游戏数据里标了 TRIAL 的图，按编号排 */
   def rooms(d: GameData): Vector[MapId] = d.maps.filter(_.has(MapFlag.Trial)).map(_.id).sortBy(_.value).toVector
 
-  /** 挑战者进房的落点、人机刷出的地方（试炼房借竞技场 0137 的地图，两处都在中间那块空地上，相隔 8 格） */
-  val Entry: Cell = Cell(11, 22)
-  val FoeAt: Cell = Cell(19, 14)
+  private def k[A](key: TrialRoomParams.Key[A]): A = Tuning.current.trialRoom(key)
+
+  /** 挑战者进房的落点、人机刷出的地方（试炼房借竞技场 0137 的地图，两处都在中间那块空地上） */
+  def Entry: Cell = k(TrialRoomParams.entry)
+  def FoeAt: Cell = k(TrialRoomParams.foeAt)
 
   /** 结束后送回哪儿：地图表 tables/maps.tsv 的「试炼出口」（#1544；现在是盟重试炼使者（356,343）旁边） */
   def ExitMap: MapId = mir.tuning.Tuning.current.maps.trialExitMap
   def ExitAt: Cell   = mir.tuning.Tuning.current.maps.trialExitAt
 
   /** 打赢后过多久送回（这段时间可以捡掉在地上的奖励） */
-  val LeaveMs: Long = 30_000
+  def LeaveMs: Long = k(TrialRoomParams.leaveMs)
   /** 还剩这么久时提醒一次 */
-  val WarnMs: Long = 60_000
+  def WarnMs: Long = k(TrialRoomParams.warnMs)
   /** 房间占到限时之后再多这么久（挑战者死在房里没点复活时，到点也会被送走）；过了别人就能进 */
-  val HoldGraceMs: Long = LeaveMs + 30_000
+  def HoldGraceMs: Long = LeaveMs + k(TrialRoomParams.holdExtraMs)

@@ -83,50 +83,39 @@ object CharacterData:
     Place(t.homeMap, t.homeAt)
 
   /**
-   * 新建角色：直接 StarterKit.level 级（经验从 0 起），穿 StarterKit 那身基础装（#1310），300 金币，
-   * 4 瓶小红 2 瓶小蓝（各叠一格）放快捷栏，满血满蓝。物品编号由 uids 分配。
+   * 新建角色：直接 StarterKit.level 级（经验从 0 起），带 starter-kit.tsv 里的东西（#1310 穿一身基础装，快捷栏放小红小蓝，#1577 进表）、
+   * growth.tsv 的 starterGold 金币、pk.tsv 的默认攻击模式，满血满蓝。物品编号由 uids 分配。
    */
   def newbie(catalog: Catalog, name: String, job: Job, sex: Sex, uids: UidSource): CharacterData =
-    def item(n: String): Option[ItemInstance] = catalog.item(ItemName(n)).map(d => Charges.fresh(uids.next(), d))
-    // 同名药叠成一格（#1159）
-    val potions = List(item("金创药(小量)").map(_.copy(count = 4)), item("魔法药(小量)").map(_.copy(count = 2)))
-    val worn = StarterKit.outfit(job, sex).toList.flatMap((s, n) => item(n.value).map(s -> _)).toMap
+    def item(n: ItemName): Option[ItemInstance] = catalog.item(n).map(d => Charges.fresh(uids.next(), d))
+    val kit = StarterKit.of(job, sex)
+    // 同名药叠成一格（#1159）：快捷栏一行一格，数量写总数
+    val potions = kit.belt.toList.map((n, count) => item(n).map(_.copy(count = count)))
+    val worn = kit.worn.toList.flatMap((s, n) => item(n).map(s -> _)).toMap
     val effects = worn.values.flatMap(it => catalog.item(it.name).map(mir.rules.ItemEffects.of(_, it)))
     val stats   = mir.rules.Rules.computeStats(job, StarterKit.level, effects, mir.rules.PassiveSkills())
     CharacterData(
-      name = name, job = job, sex = sex, hair = 1, level = StarterKit.level, exp = Exp.zero, gold = Gold(300),
+      name = name, job = job, sex = sex, hair = 1, level = StarterKit.level, exp = Exp.zero, gold = Gold(StarterKit.gold),
       hp = Hp(stats.maxHp), mp = Mp(stats.maxMp), place = start, dir = Dir.Down,
       bag = Vector.fill(Capacity.bag)(None),
       belt = potions.padTo(Capacity.belt, None).take(Capacity.belt).toVector,
-      worn = worn, storage = Nil, skills = Nil, settings = CharSettings(), longHitOn = true, wideHitOn = false
+      worn = worn, storage = Nil, skills = Nil, settings = CharSettings(), longHitOn = true, wideHitOn = false,
+      attackMode = mir.rules.Pk.DefaultAttackMode
     )
 
 /**
  * 新角色的起点（#1310：初始等级在数值表 rates.tsv 的 startLevel，穿一身基础装）。
- * 装备都是 1.76 数据表里 10 级能穿（只看等级、不看属性）的普通货，按职业挑：
- * 战士重攻防，法师戒指加魔法，道士戒指加道术；衣服按性别。
+ * 带什么在 starter-kit.tsv（#1577；装备都是 1.76 数据表里 10 级能穿的普通货，按职业挑，衣服按性别），金币在 growth.tsv 的 starterGold。
  */
 object StarterKit:
   def level: Int = mir.tuning.Tuning.current.rates.startLevel
+  def gold: Int  = mir.tuning.Tuning.current.growth(mir.tuning.GrowthParams.starterGold)
 
-  def outfit(job: Job, sex: Sex): Map[EquipSlot, ItemName] =
-    val (weapon, bracelet, ring) = job match
-      case Job.Warrior => ("铁剑", "大手镯", "牛角戒指")
-      case Job.Wizard  => ("乌木剑", "钢手镯", "六角戒指")
-      case Job.Taoist  => ("乌木剑", "钢手镯", "玻璃戒指")
-    val dress = sex match
-      case Sex.Male   => "布衣(男)"
-      case Sex.Female => "布衣(女)"
-    Map(
-      EquipSlot.Weapon    -> weapon,
-      EquipSlot.Dress     -> dress,
-      EquipSlot.Helmet    -> "青铜头盔",
-      EquipSlot.Necklace  -> "金项链",
-      EquipSlot.BraceletL -> bracelet,
-      EquipSlot.BraceletR -> bracelet,
-      EquipSlot.RingL     -> ring,
-      EquipSlot.RingR     -> ring
-    ).view.mapValues(ItemName(_)).toMap
+  /** 这个职业这种性别的新角色带的（穿的、快捷栏的） */
+  def of(job: Job, sex: Sex): mir.tuning.NewbieKit = mir.tuning.Tuning.current.starterKit(job, sex)
+
+  /** 穿的：装备位 → 物品 */
+  def outfit(job: Job, sex: Sex): Map[EquipSlot, ItemName] = of(job, sex).worn
 
 /** 跟着主人换图的宝宝：此刻的形态、血、身板、宝宝等级，召唤的还有召唤加成（变身时重算身板用）。 */
 final case class PetData(kind: MonsterName, hp: Int, body: PetBody, level: Int, summoning: Option[Summoning] = None)

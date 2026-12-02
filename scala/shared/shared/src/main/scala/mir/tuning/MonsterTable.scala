@@ -190,14 +190,13 @@ object MonsterTable:
       val rank = if yes(row, BossCol) then MonsterRank.Boss else MonsterRank.Common
       MonsterName(name) -> MonsterRow(defn, rank, MonsterFlag.values.filter(f => yes(row, f.column)).toSet)
     }.toMap
-    // 出招放的小怪、祖玛教主召的小怪要在表里
+    // 出招放的小怪要在表里（祖玛教主召的小怪在 monster-ai.tsv 的 zumaMinions，那张表查）
     val names = rows.keySet
     rows.values.toList.sortBy(_.defn.name.value).foreach { row =>
       val d = row.defn
-      val wanted = (d.behavior.strike match
+      val wanted = d.behavior.strike match
         case Strike.Spawn(child, _) => List(child)
         case _                      => Nil
-      ) ++ (if d.behavior.extras.contains(Extra.SummonZuma) then Behavior.zumaMinions.toList else Nil)
       wanted.filterNot(names).foreach(c => r.fail(s"$File：${d.name.value} 会放出「${c.value}」，表里没有这种怪"))
     }
     r.result(MonsterTable(rows))

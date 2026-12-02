@@ -10,6 +10,11 @@ enum SafeArea:
   /** 这些点（城的那一点和另写的原版出生点）横竖 mir.rules.SafeZone.Radius 格内 */
   case Around(points: List[Cell])
 
+/** 走路跑步的脚步声用哪一套（#1577 进表；搬表前代码按图编号 D 开头认洞穴） */
+enum Footing(val label: String):
+  case Ground extends Footing("")
+  case Cave   extends Footing("洞穴")
+
 /** 攻沙巴克的两张战场图（#1441） */
 enum SiegeGround:
   case City, Palace
@@ -29,7 +34,9 @@ final case class MapRow(
     /** 试炼房打完送回这张图的这一格 */
     trialExit: Option[Cell],
     /** 怪物图鉴的栏目名（mir.rules.Bestiary.Shelves） */
-    shelf: Option[String]
+    shelf: Option[String],
+    /** 脚步声 */
+    footing: Footing = Footing.Ground
 )
 
 /**
@@ -41,6 +48,8 @@ final case class MapTable(rows: Vector[MapRow], siegeCity: MapId, siegePalace: M
   private lazy val byMap: Map[MapId, MapRow] = rows.map(r => r.map -> r).toMap
   def apply(m: MapId): Option[MapRow] = byMap.get(m)
   def safeArea(m: MapId): Option[SafeArea] = byMap.get(m).flatMap(_.safe)
+  /** 这张图的脚步声（表里没有的图按地面） */
+  def footing(m: MapId): Footing = byMap.get(m).fold(Footing.Ground)(_.footing)
   /** 这张图是城时的那一点（传送菜单的城市行落在这里） */
   def town(m: MapId): Option[Cell] = byMap.get(m).flatMap(_.town)
   /** 攻沙巴克的两张图：参战的真人到了别的图就算出局 */
@@ -58,7 +67,8 @@ object MapTable:
   private val SiegeCol  = "攻沙"
   private val TrialCol  = "试炼出口"
   private val ShelfCol  = "图鉴"
-  private val Columns   = Vector(MapCol, TitleCol, SafeCol, TownCol, HomeCol, SiegeCol, TrialCol, ShelfCol)
+  private val FootCol   = "脚步声"
+  private val Columns   = Vector(MapCol, TitleCol, SafeCol, TownCol, HomeCol, SiegeCol, TrialCol, ShelfCol, FootCol)
   private val WholeText = "整张"
   private val HomeText  = "是"
   private val SiegeText = Map("城区" -> SiegeGround.City, "皇宫" -> SiegeGround.Palace)
@@ -90,6 +100,10 @@ object MapTable:
     case ""  => Right(None)
     case raw => SiegeText.get(raw).map(Some(_)).toRight(s"$File 第 ${row.line} 行「$SiegeCol」：「$raw」要是「${SiegeText.keys.mkString("」或「")}」或空")
 
+  private def footing(row: Sheet.Row): Either[String, Footing] =
+    Footing.values.find(_.label == row(FootCol))
+      .toRight(s"$File 第 ${row.line} 行「$FootCol」：「${row(FootCol)}」要是${Footing.values.filter(_.label.nonEmpty).map(f => s"「${f.label}」").mkString("或")}或空（地面）")
+
   def decode(s: Sheet): Either[List[String], MapTable] =
     val r = Reader()
     if s.dataColumns != Columns then
@@ -104,7 +118,8 @@ object MapTable:
         _     <- Either.cond(!born || town.nonEmpty, (), s"$File 第 ${row.line} 行：「$HomeCol」的图要写「$TownCol」（出生在城的那一点）")
         side  <- siege(row)
         trial <- optCell(row, TrialCol)
-      yield (MapRow(MapId(row(MapCol)), row(TitleCol), safe, town, side, trial, Option.when(row(ShelfCol).nonEmpty)(row(ShelfCol))), born)
+        foot  <- footing(row)
+      yield (MapRow(MapId(row(MapCol)), row(TitleCol), safe, town, side, trial, Option.when(row(ShelfCol).nonEmpty)(row(ShelfCol)), foot), born)
       cols.fold(e => { r.fail(e); None }, d => Option.when(empty.isEmpty)(d))
     }
     val born = parsed.collect { case (row, true) => row }

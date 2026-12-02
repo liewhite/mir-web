@@ -105,9 +105,6 @@ final case class Behavior(
 )
 
 object Behavior:
-  /** 祖玛教主召唤的小怪 */
-  val zumaMinions: Vector[MonsterName] = Vector("祖玛卫士", "祖玛雕像", "祖玛弓箭手", "楔蛾").map(MonsterName(_))
-
   /**
    * 赤月恶魔（race 115 TBigHeartMonster，千年树妖、暗之赤月恶魔同类）出手时每个挨打的人脚下冒的地钉：服务端 ObjMon2.pas
    * AttackTarget 对每个目标发 RM_10205 type 1 → 客户端 ClMain.pas DrawEffectHum type 1 = Mon14 410 起 6 帧、每帧 120ms（#1435）。

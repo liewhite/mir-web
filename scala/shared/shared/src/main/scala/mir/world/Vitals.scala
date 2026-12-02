@@ -5,6 +5,7 @@ import mir.model.*
 import mir.protocol.*
 import mir.rules.{Charges, Claim, DeathDrop, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
 import mir.data.ItemKind
+import mir.tuning.{Tuning, WorldParams}
 
 /**
  * 血、蓝与生死：一下攻击的结算、扣血、死亡（经验、掉落）、复活、回血回蓝、属性重算。
@@ -236,11 +237,11 @@ final class Vitals(w: World):
     m.removeAt = Millis.zero
     w.grid.occupy(m)
 
-  /** 死了的玩家回城复活：血蓝回三分之一。 */
+  /** 死了的玩家回城复活：血蓝回三分之一（world.tsv 的 reviveHpDiv、reviveMpDiv）。 */
   private[world] def revivePlayer(p: Player): Unit =
     p.dead = false
-    p.hp = math.max(1, p.stats.maxHp / 3)
-    p.mp = p.stats.maxMp / 3
+    p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.reviveHpDiv))
+    p.mp = p.stats.maxMp / Tuning.current.world(WorldParams.reviveMpDiv)
     w.grid.setAction(p, ActKind.Stand, 0)
     w.roster.transfer(p, CharacterData.start)
 
@@ -303,7 +304,7 @@ final class Vitals(w: World):
     val hits = DropRules.rolls(mir.tuning.Tuning.current.drops.on(m.defn.name, w.mapId)).filter(l => DropRules.hits(l.odds))
     val (gold, items) = hits.partition(_.isGold)
     val coins = gold.flatMap { d =>
-      val g = d.amount / 2 + rng.random(d.amount)
+      val g = d.amount / Tuning.current.world(WorldParams.goldDropBaseDiv) + rng.random(d.amount)
       Option.when(g > 0)(Loot.Coins(Gold(g)))
     }
     val pieces = items.flatMap(d => w.catalog.item(d.item).toList.flatMap(DropRules.pieces(d, _)))
@@ -352,7 +353,7 @@ final class Vitals(w: World):
     p.hp = hp.value
     p.mp = mp.value
     recalc(p)
-    if p.hp <= 0 then p.hp = math.max(1, p.stats.maxHp / 3)
+    if p.hp <= 0 then p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.reviveHpDiv))
 
   /** 喝下的普通药：分几跳慢慢回（PotionRules），到点的跳都补上。 */
   private[world] def drinkPotions(p: Player): Unit =

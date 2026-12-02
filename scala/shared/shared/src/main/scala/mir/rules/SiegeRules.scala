@@ -2,6 +2,7 @@ package mir.rules
 
 import mir.core.{Cell, ItemName, MapId}
 import mir.model.{GearTier, Job}
+import mir.tuning.SiegeParams
 
 /**
  * 攻沙巴克（#1441，用户 11-29 定，原版的行会攻城本服不做，改成真人小队打人机）：
@@ -14,11 +15,12 @@ import mir.model.{GearTier, Job}
  *  - 奖励：人机身上的装备照 #1440 的概率掉（bots.tsv），经验也照它。
  * 用户定的数在数值表（#1479 迁入）：坚守时长 siegeDurationMs、站住时长 siegeHoldMs、人机倍数 siegeBotsPerPerson 在 rates.tsv，
  * 各档底子比例是 bots.tsv 的「攻沙巴克比例」。一场开打时定下结束时刻和人机配比，换表从下一场起生效（站住时长对正在打的那场马上生效）。
- * 战场是哪两张图在地图表 tables/maps.tsv 的「攻沙」列（#1544）；城门、路点、岗位等坐标是那两张图的地形，留在代码里。
+ * 战场是哪两张图在地图表 tables/maps.tsv 的「攻沙」列（#1544）；城区范围、出发点、路点、岗位等坐标在 siege.tsv（#1577），从下一场起生效。
  */
 object SiegeRules:
   private def maps  = mir.tuning.Tuning.current.maps
   private def rates = mir.tuning.Tuning.current.rates
+  private def k[A](key: SiegeParams.Key[A]): A = mir.tuning.Tuning.current.siege(key)
 
   /** 沙巴克城区所在的图（盟重省） */
   def CityMap: MapId = maps.siegeCity
@@ -32,39 +34,37 @@ object SiegeRules:
   /** 攻方在皇宫站住多久算赢 */
   def HoldMs: Long = rates.siegeHoldMs
   /** 开打后这么久内不判胜负（全队从别的图传过来要一步） */
-  val GraceMs: Long = 3_000L
+  def GraceMs: Long = k(SiegeParams.graceMs)
   /** 人机人数 = 真人 × 这个数 */
   def BotsPerPerson: Int = rates.siegeBotsPerPerson
 
   /**
-   * 沙巴克城区：盟重省地图上城墙围起来的斜方块。按斜坐标 u = x + y、v = x − y 看是个正方块（地图 3.map 的可走格量出来的：
-   * 西北墙 u≈850–860、东南墙（城门在这面）u≈990–1000、西南墙 v≈260–270、东北墙 v≈418–426）。城门洞 u 990–1000、v 340–346。
+   * 沙巴克城区：盟重省地图上城墙围起来的斜方块。按斜坐标 u = x + y、v = x − y 看是个正方块（地图 3.map 的可走格量出来的，
+   * 范围在 siege.tsv 的 cityUFrom～cityVTo）。
    */
   def inCity(c: Cell): Boolean =
     val u = c.x + c.y
     val v = c.x - c.y
-    u >= 860 && u <= 1000 && v >= 270 && v <= 418
+    u >= k(SiegeParams.cityUFrom) && u <= k(SiegeParams.cityUTo) && v >= k(SiegeParams.cityVFrom) && v <= k(SiegeParams.cityVTo)
 
   /** 攻方出发点（城门外）：真人和人机都传到这附近 */
-  val AttackStart: Cell = Cell(675, 333)
+  def AttackStart: Cell = k(SiegeParams.attackStart)
   /** 守方真人出发点：皇宫正中 */
-  val DefendStart: Cell = Cell(12, 13)
+  def DefendStart: Cell = k(SiegeParams.defendStart)
   /** 皇宫里人机守着、攻进来的人机奔去的地方 */
-  val PalaceHeart: Cell = Cell(12, 14)
+  def PalaceHeart: Cell = k(SiegeParams.palaceHeart)
+  /** 在皇宫里的人机打离皇宫中心多远的敌人 */
+  def PalaceLeash: Int = k(SiegeParams.palaceLeash)
 
   /** 从城门到皇宫门口的路点（城门洞、城门里、城内大道、皇宫门前），人机攻城、守军回防都沿它走，最后从皇宫门进去 */
-  val Gate: Cell      = Cell(669, 327)
-  val GateIn: Cell    = Cell(662, 320)
-  val Road: Cell      = Cell(647, 299)
-  val DoorFront: Cell = Cell(636, 280)
-  val Approach: List[Cell] = List(Gate, GateIn, Road, DoorFront)
+  def Approach: List[Cell] = k(SiegeParams.approach)
 
-  /** 守外围的岗位（用户 17:33：先守城门、城内要道，有敌人进了皇宫就进皇宫回防），一组人机占一个，轮着排 */
-  val Posts: List[Cell] = List(GateIn, Road, DoorFront)
+  /** 守外围的岗位（用户 17:33：先守城门、城内要道，有敌人进了皇宫就进皇宫回防），一组人机占一个，轮着排；都是路点之一 */
+  def Posts: List[Cell] = k(SiegeParams.posts)
   /** 守岗的人机只打离岗位这么近的敌人，追远了就回去（格，切比雪夫） */
-  val PostLeash: Int = 12
+  def PostLeash: Int = k(SiegeParams.postLeash)
   /** 往皇宫冲的人机只打身边这么近的敌人（边打边冲，不追远） */
-  val MarchReach: Int = 6
+  def MarchReach: Int = k(SiegeParams.marchReach)
 
   /** 从岗位 post 回防皇宫要走的路点（岗位之后的路点） */
   def fallBack(post: Cell): List[Cell] = Approach.dropWhile(_ != post).drop(1)

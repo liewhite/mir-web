@@ -4,7 +4,7 @@ import scala.collection.mutable.ListBuffer
 
 /**
  * 键值表（一行一个参数：「键」「值」两列，另加说明、备注列；如 rates.tsv）的通用读法（#1573）。
- * 表的解码器（通常是那张表结果类型的伴生对象）继承它，在对象体里用 int / long / flag 逐个声明键的名字、类型和允许范围，
+ * 表的解码器（通常是那张表结果类型的伴生对象）继承它，在对象体里用 int / long / flag / decimal / decimals / cell / cells / names / choice（#1577 起值不只是数：小数、坐标、名单、代码枚举之一）逐个声明键的名字、类型和允许范围，
  * 再用 decodeWith 读：列名不对、键重复、不认识的键、缺键、值不合法一次列全，都对才用 build 拼出结果。
  * 键由代码认、不能增删：少一行整份不要（免得删错一行某个数悄悄变回原版）。
  *
@@ -41,6 +41,45 @@ abstract class KeyValueSchema(val file: String):
   protected final def flag(name: String): Key[Boolean] =
     declare(name)(row => Sheet.int(row, file, KeyValueSchema.ValueCol, 0, 1).map(_ == 1L))
 
+  /** 小数键，范围 [lo, hi] */
+  protected final def decimal(name: String, lo: Double, hi: Double): Key[Double] =
+    declare(name)(row => Sheet.decimal(row, file, KeyValueSchema.ValueCol, lo, hi))
+
+  /** 一串小数（空格分开，至少 min 个），每个在 [lo, hi] */
+  protected final def decimals(name: String, lo: Double, hi: Double, min: Int): Key[Vector[Double]] =
+    declare(name)(row => listOf(row, min)(raw => Sheet.decimal(Sheet.Row(row.line, Map(KeyValueSchema.ValueCol -> raw)), file, KeyValueSchema.ValueCol, lo, hi)))
+
+  /** 一个格子坐标：「X,Y」 */
+  protected final def cell(name: String): Key[mir.core.Cell] =
+    declare(name)(row => KeyValueSchema.cellText(file, row, row(KeyValueSchema.ValueCol)))
+
+  /** 一串格子坐标（「X,Y」空格分开，至少 min 个，按写的先后） */
+  protected final def cells(name: String, min: Int): Key[List[mir.core.Cell]] =
+    declare(name)(row => listOf(row, min)(KeyValueSchema.cellText(file, row, _)).map(_.toList))
+
+  /**
+   * 一串名字（空格分开，至少 min 个，不许重复）：物品名、怪名这类引用，存在不存在由那张表的 check 对着物品表、怪物表查。
+   */
+  protected final def names(name: String, min: Int): Key[Vector[String]] =
+    declare(name)(row => listOf(row, min)(Right(_)).flatMap { ns =>
+      val dup = ns.diff(ns.distinct).distinct
+      Either.cond(dup.isEmpty, ns, s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：${dup.mkString("、")} 写了不止一次")
+    })
+
+  /** 选项键：值是代码里的枚举之一，表里写它的中文名 label */
+  protected final def choice[E](name: String, options: Seq[E], label: E => String): Key[E] =
+    declare(name)(row =>
+      val raw = row(KeyValueSchema.ValueCol)
+      options.find(label(_) == raw).toRight(s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：「$raw」要是 ${options.map(label).mkString("、")} 之一")
+    )
+
+  private def listOf[A](row: Sheet.Row, min: Int)(each: String => Either[String, A]): Either[String, Vector[A]] =
+    val parts = row(KeyValueSchema.ValueCol).split(" ").toVector.filter(_.nonEmpty)
+    if parts.size < min then Left(s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：至少要写 $min 个（空格分开）")
+    else
+      val got = parts.map(each)
+      got.collectFirst { case Left(e) => e }.toLeft(got.collect { case Right(a) => a })
+
   /** 整份读：都对才 build。 */
   protected final def decodeWith[A](s: Sheet)(build: Values => A): Either[List[String], A] =
     import KeyValueSchema.{KeyCol, ValueCol}
@@ -61,3 +100,10 @@ abstract class KeyValueSchema(val file: String):
 object KeyValueSchema:
   val KeyCol   = "键"
   val ValueCol = "值"
+
+  private val CellText = "(0|[1-9][0-9]{0,4}),(0|[1-9][0-9]{0,4})".r
+
+  /** 「X,Y」→ 格子（半角逗号、不带空格和前导 0） */
+  private[tuning] def cellText(file: String, row: Sheet.Row, raw: String): Either[String, mir.core.Cell] = raw match
+    case CellText(x, y) => Right(mir.core.Cell(x.toInt, y.toInt))
+    case _              => Left(s"$file 第 ${row.line} 行「$ValueCol」：「$raw」不是坐标（写成「X,Y」，如 12,14）")

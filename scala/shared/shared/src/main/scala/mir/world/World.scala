@@ -68,12 +68,17 @@ object Muster:
   val Nobody: Muster = _ => None
 
 object World:
-  /** 视野：玩家能看到身边多少格以内（切比雪夫距离） */
-  val ViewRange = 14
+  private def k[A](key: mir.tuning.WorldParams.Key[A]): A = mir.tuning.Tuning.current.world(key)
+
+  /** 视野：玩家能看到身边多少格以内（切比雪夫距离；world.tsv 的 viewRange） */
+  def ViewRange: Int = k(mir.tuning.WorldParams.viewRange)
   /** 指令到早了也算数的余量（网络抖动），毫秒；客户端也按它排动作，数值和缘由见 Pace.EarlyMs */
   def Slack: Int = mir.rules.Pace.EarlyMs
-  val CorpseMs    = 10_000L
-  val ItemKeepMs  = 10 * 60_000L
+  /** 尸体留多久、地上的东西留多久（world.tsv） */
+  def CorpseMs: Long   = k(mir.tuning.WorldParams.corpseMs)
+  def ItemKeepMs: Long = k(mir.tuning.WorldParams.itemKeepMs)
+  /** 东西掉地上时在周围几格内找没东西的格 */
+  def DropSearchRadius: Int = k(mir.tuning.WorldParams.dropSearchRadius)
 
 /**
  * 一张地图的世界：地图上的玩家、怪物、NPC、地上的东西，时间推进和玩家指令。
@@ -272,7 +277,7 @@ final class World(
   /** 放到 at 附近没有东西的可走格上。 */
   private[world] def dropAt(at: Cell, loot: Loot, ward: Option[Ward] = None): Unit =
     val taken = ground.valuesIterator.map(_.cell).toSet
-    val cell = (0 until 4).iterator.flatMap { r =>
+    val cell = (0 to World.DropSearchRadius).iterator.flatMap { r =>
       for
         dy <- (-r to r).iterator
         dx <- (-r to r).iterator

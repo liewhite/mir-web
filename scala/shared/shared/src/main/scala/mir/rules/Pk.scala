@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.{Cell, EnumCodec, MapId}
-import mir.tuning.SafeArea
+import mir.tuning.{PkParams, SafeArea, Tuning}
 import mir.model.AttackMode
 import zio.json.JsonCodec
 
@@ -21,6 +21,7 @@ object PkStanding:
 
 /**
  * PK 规则（#1225，照原版 M2Server ObjBase.pas / ObjPlay.pas 与默认配置 M2Share.g_Config）：
+ * 数在 tables/pk.tsv（#1577）：
  *  - 杀死不是红名、也不是灰名的玩家：凶手 PK 值 +KillPoints（原版 IncPkPoint(100)，「你犯了谋杀罪」）；
  *    杀灰名的不加（「你受到正当规则保护」），杀红名的什么都不算；宝宝杀的算主人的；
  *  - 打清白的玩家（或他的宝宝）：自己变灰名 FlagMs（原版 SetPKFlag：双方都不是红名、挨打的人自己不是灰名）；
@@ -30,20 +31,26 @@ object PkStanding:
  * 不做的：监狱、红名复活回红名村（用户 11-24 定不做监狱）、杀人扣幸运（本服没有人物幸运值）。
  */
 object Pk:
-  val KillPoints: Int = 100
-  val DecayMs: Long   = 2 * 60_000L
-  val FlagMs: Long    = 60_000L
-  /** 进图、传送后多久内不能打人也不挨人打（原版 IsProtectTarget：MapMoveTick 3 秒） */
-  val ArrivalGraceMs: Long = 3_000L
+  private def k[A](key: PkParams.Key[A]): A = Tuning.current.pk(key)
 
-  /** 原版 PKLevel = PK 值 div 100：1 黄名，2 及以上红名 */
+  def KillPoints: Int = k(PkParams.killPoints)
+  def DecayMs: Long   = k(PkParams.decayMs)
+  def FlagMs: Long    = k(PkParams.flagMs)
+  /** 进图、传送后多久内不能打人也不挨人打（原版 IsProtectTarget：MapMoveTick 3 秒） */
+  def ArrivalGraceMs: Long = k(PkParams.arrivalGraceMs)
+  /** 新建角色的攻击模式（用户 11-29 #1438 定默认和平） */
+  def DefaultAttackMode: AttackMode = k(PkParams.defaultAttackMode)
+
+  /** 原版 PKLevel = PK 值 div 100：1 黄名，2 及以上红名（数在 pk.tsv） */
   def level(points: Int): Int = points / PointsPerLevel
-  val PointsPerLevel: Int = 100
+  def PointsPerLevel: Int = k(PkParams.pointsPerLevel)
+  /** 到这一级起红名 */
+  def RedLevel: Int = k(PkParams.redLevel)
 
   /** 到这一级的 PK 值（说明用） */
   def pointsFor(level: Int): Int = level * PointsPerLevel
 
-  def isRed(points: Int): Boolean = level(points) >= 2
+  def isRed(points: Int): Boolean = level(points) >= RedLevel
 
   /**
    * 攻击模式让不让打（#1438，原版 ObjBase.pas IsAttackTarget 玩家那段 + IsProperTarget 宝宝那段）：
@@ -65,7 +72,7 @@ object Pk:
   def standing(points: Int, brawler: Boolean): PkStanding =
     if isRed(points) then PkStanding.Red
     else if brawler then PkStanding.Brawler
-    else if level(points) == 1 then PkStanding.Yellow
+    else if level(points) > 0 then PkStanding.Yellow
     else PkStanding.Clean
 
   /** 杀了这个人算不算谋杀（他不是红名，也不是灰名） */
@@ -88,9 +95,12 @@ enum Rival:
  * 整张的是 #1230 用户定「店里算安全」的城里店铺、客栈、仓库、房屋）。
  */
 object SafeZone:
-  val Radius: Int = 10
+  /** 横竖几格以内（pk.tsv 的 safeRadius） */
+  def Radius: Int = Tuning.current.pk(PkParams.safeRadius)
 
-  def covers(map: MapId, c: Cell): Boolean = mir.tuning.Tuning.current.maps.safeArea(map) match
+  def covers(map: MapId, c: Cell): Boolean = Tuning.current.maps.safeArea(map) match
     case Some(SafeArea.Whole)          => true
-    case Some(SafeArea.Around(points)) => points.exists(p => math.abs(c.x - p.x) <= Radius && math.abs(c.y - p.y) <= Radius)
+    case Some(SafeArea.Around(points)) =>
+      val r = Radius
+      points.exists(p => math.abs(c.x - p.x) <= r && math.abs(c.y - p.y) <= r)
     case None                          => false

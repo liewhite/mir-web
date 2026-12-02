@@ -53,5 +53,5 @@ final class Friends(book: Book):
       .flatMap(w => Vector(list(w), Letter(w, ServerMsg.Notice(s"好友 $name $what。", Tone.System))))
 
 object Friends:
-  /** 好友名单最多几人 */
-  val Max = 50
+  /** 好友名单最多几人（social.tsv 的 friendsMax） */
+  def Max: Int = mir.tuning.Tuning.current.social(mir.tuning.SocialParams.friendsMax)

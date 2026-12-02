@@ -187,7 +187,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         EconomyParams.keyNames.toSet == oldEconomy.keySet,
         tsvValues(PaceParams.File) == oldPace,
         tsvValues(EconomyParams.File) == oldEconomy,
-        tsvValues(GrowthParams.File) == Map("expLinearFrom" -> 46),
+        tsvValues(GrowthParams.File) == Map("expLinearFrom" -> 46, "starterGold" -> 300),
         Pace.WalkMs == 600, Pace.RunMs == 600, Pace.HitAnimMs == 510, Pace.SpellAnimMs == 600, Pace.EarlyMs == 300,
         Pace.RushStepMs == 300, Pace.RushDizzyMs == 300, Pace.BackstepMs == 300, Pace.PushedPauseMs == 800, Pace.NpcRange == 6,
         Leveling.LinearFrom == 46, BlessOil.MaxCurse == 10, WeaponRefine.Price == 10000, WeaponRefine.MaxPoints == 20, WeaponRefine.TopOres == 5,

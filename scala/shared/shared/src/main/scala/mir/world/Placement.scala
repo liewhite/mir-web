@@ -4,6 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.{Pace, Rng}
+import mir.tuning.{Footing, Tuning, WorldParams}
 import scala.collection.mutable
 
 /**
@@ -18,7 +19,6 @@ final class Placement(w: World):
   private var stepFoot  = 0
 
   private def idx(c: Cell): Int = c.y * w.terrain.width + c.x
-  private val RandomSpotTries = 300
 
   /** 站在这格上的全部对象（先来的在前；玩家穿怪时会叠着几个）。范围类伤害用它。 */
   def occupants(c: Cell): List[Actor] =
@@ -61,11 +61,11 @@ final class Placement(w: World):
    * （哪些图不许见 mir.rules.RandomMove）。
    */
   def randomSpot(using rng: Rng): Either[String, Cell] =
-    Iterator.fill(RandomSpotTries)(Cell(rng.random(w.terrain.width), rng.random(w.terrain.height)))
+    Iterator.fill(Tuning.current.world(WorldParams.randomSpotTries))(Cell(rng.random(w.terrain.width), rng.random(w.terrain.height)))
       .find(canSettle).toRight("没找到落脚的地方")
 
   /** p 周围由近到远第一个能放的格（canSettle）。 */
-  def freeCellNear(p: Cell, radius: Int = 6): Option[Cell] =
+  def freeCellNear(p: Cell, radius: Int = Tuning.current.world(WorldParams.freeCellRadius)): Option[Cell] =
     (0 to radius).iterator.flatMap { r =>
       for
         dy <- (-r to r).iterator
@@ -111,7 +111,7 @@ final class Placement(w: World):
     math.max(300, math.min(anim, m.walkInterval))
 
   private def afterPlayerMove(p: Player, run: Boolean): Unit =
-    val cave = w.mapDef.id.value.startsWith("D")
+    val cave = Tuning.current.maps.footing(w.mapId) == Footing.Cave
     val pair = (run, cave) match
       case (true, true)   => Sounds.runCave
       case (true, false)  => Sounds.runGround

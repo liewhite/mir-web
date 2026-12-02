@@ -76,6 +76,7 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val rushImpactUnit    = int("rushImpactUnit", 1, 10_000)
   val rushCrashRollUnit = int("rushCrashRollUnit", 1, 10_000)
   val rushCrashPerStep  = int("rushCrashPerStep", 0, 10_000)
+  val rushPushTwoLevel  = int("rushPushTwoLevel", 0, 4)
 
   // ---------- 诱惑之光 ----------
   val tameLevelCap      = int("tameLevelCap", 4, 100)

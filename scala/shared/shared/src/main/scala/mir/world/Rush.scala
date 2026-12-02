@@ -12,7 +12,7 @@ import mir.rules.{Pace, Rng, SpellRules}
  * 照 ref/Mir176 PlayObject.Base.cs DoMotaebo（冲撞）和 BaseObject.CharPushed（被推）。
  *
  * - 面前有人：推得动（比自己等级低、过成功率，宝宝和守卫等打不得的、钉在地上的推不动）就推它一格、自己跟进一格，
- *   推不动就停下；3 级时先把再后面一格的也推开。最后被推的那个挨一下：推着它走的格数越少越疼。
+ *   推不动就停下；技能等级到 skills.tsv 的 rushPushTwoLevel（原版 3 级）起先把再后面一格的也推开。最后被推的那个挨一下：推着它走的格数越少越疼。
  * - 面前没人：一直往前冲，撞到别人就停；撞到墙停下，还剩冲劲时自己挨一下。
  * - 一步都没冲出去（推不动、贴墙）提示「冲撞力不够」。
  */
@@ -40,7 +40,7 @@ private[world] object Rush:
           case None                           => shoveAlong(i + 1, pushes, moved, victim)
           case Some(front) if !pushable(front) => (pushes, moved, victim)
           case Some(front) =>
-            if level >= 3 then w.occupant(p.cell.step(dir, 2)).filter(pushable).foreach(w.grid.pushBack(_, dir, 1))
+            if level >= SpellRules.rushPushTwoLevel then w.occupant(p.cell.step(dir, 2)).filter(pushable).foreach(w.grid.pushBack(_, dir, 1))
             if w.grid.pushBack(front, dir, 1) != 1 then (pushes, moved, Some(front))
             else shoveAlong(i + 1, pushes + 1, moved + (if w.grid.shove(p, dir) then 1 else 0), Some(front))
 

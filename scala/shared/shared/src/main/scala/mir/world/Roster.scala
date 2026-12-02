@@ -208,4 +208,4 @@ final class Roster(w: World):
 
 object Roster:
   /** 刷回宝宝时离主人最远找多少格的空格（25×25 格）；再找不到就叠在主人脚下（#1402）。 */
-  val PetSearchRadius = 12
+  def PetSearchRadius: Int = mir.tuning.Tuning.current.world(mir.tuning.WorldParams.petSearchRadius)

@@ -6,6 +6,7 @@ import mir.protocol.Anchor
 import mir.rules.{PetBody, Rng, SpellRules}
 import mir.data.{Behavior, Hiding, Retarget, ShiftWhen, Strike}
 import mir.terrain.{Path, Sight}
+import mir.tuning.{MonsterAiParams as Ai, Tuning}
 
 /**
  * 怪物每次思考做什么：按 Behavior 出招、藏身、附加本领、追人、闲逛。
@@ -13,6 +14,9 @@ import mir.terrain.{Path, Sight}
  */
 object MonsterAi:
   import Sounds.MonsterCry
+
+  /** 怪物行为表 monster-ai.tsv（#1577），每次现查 */
+  private def ai = Tuning.current.monsterAi
 
   /** 刚刷出来：按行为设好藏身状态、各项本领的初始状态。 */
   def init(w: World, m: Monster): Unit =
@@ -37,10 +41,10 @@ object MonsterAi:
       if m.dead then updateExtras(m)(deadTick(w, m, _))
       else if m.statuses.has(StatusKind.Seized) then
         // 被定住（诱惑之光、困魔咒）：站着不动不打
-        m.nextThink = w.now + 200
+        m.nextThink = w.now + ai(Ai.thinkSeizedMs)
         if m.action.kind != ActKind.Stand && w.now >= m.action.startedAt + m.action.duration then w.grid.setAction(m, ActKind.Stand, 0)
       else
-        m.nextThink = w.now + 100 + rng.random(100)
+        m.nextThink = w.now + ai(Ai.thinkBaseMs) + rng.random(ai(Ai.thinkJitterMs))
         if m.action.kind != ActKind.Stand && w.now >= m.action.startedAt + m.action.duration then w.grid.setAction(m, ActKind.Stand, 0)
         val b = m.behavior
         if updateCover(w, m, b) then
@@ -48,16 +52,16 @@ object MonsterAi:
           // 本领处理里放了动作（变身钻出、钻下）的，这回合不再出手走动
           if !m.dead && w.now >= m.busyUntil then
             b.strike match
-              case Strike.Explode if w.now - m.bornAt > 60_000 => explode(w, m)
+              case Strike.Explode if w.now - m.bornAt > ai(Ai.explodeAfterMs) => explode(w, m)
               case s: Strike.Spawn                           => spawnTick(w, m, s)
               case _                                         => hunt(w, m, b)
 
   /**
    * 宝宝离主人横或竖超过这么多格就瞬移回主人身后（ObjMon.pas MonsterObject.Run：
-   * abs(dx) > 20 or abs(dy) > 20 时 SpaceMove 到主人 GetBackPosition）。
+   * abs(dx) > 20 or abs(dy) > 20 时 SpaceMove 到主人 GetBackPosition；monster-ai.tsv 的 petLeash）。
    * 主人换图、同图传送时宝宝跟着走在 Roster.transfer 里。
    */
-  val PetLeash = 20
+  def PetLeash: Int = ai(Ai.petLeash)
 
   /** 离主人太远就瞬移回去，返回是否瞬移了（找不到空格就留原地，下回合再试）。 */
   private def recall(w: World, m: Monster, master: Actor): Boolean =
@@ -83,16 +87,16 @@ object MonsterAi:
 
   private def chase(w: World, m: Monster, b: Behavior, master: Option[Actor]): Unit =
     val kept = m.target.flatMap(w.actor).filter { t =>
-      !t.dead && w.isEnemy(m, t) && m.cell.chebyshev(t.cell) <= 14 && !t.statuses.has(StatusKind.Invisible)
+      !t.dead && w.isEnemy(m, t) && m.cell.chebyshev(t.cell) <= ai(Ai.keepTargetRange) && !t.statuses.has(StatusKind.Invisible)
     }
     // 没目标时每回合找；有目标时按 retarget 定时重找，找到更近的就换，没找到继续追原来的（原版 SearchTarget 只在找到时 SetTargetCreat）
     val seeks = !(b.passive && master.isEmpty)
     val found =
       if seeks && (kept.isEmpty || searchDue(w, m, b.retarget)) then
         m.lastSearch = w.now
-        val range = if m.isGuard then 6 else if master.isDefined then 8 else b.strike match
+        val range = if m.isGuard then ai(Ai.guardSearch) else if master.isDefined then ai(Ai.petSearch) else b.strike match
           case Strike.Area(r, _, _) => r
-          case _                    => 7
+          case _                    => ai(Ai.monsterSearch)
         w.hostility.nearestEnemy(m, range)
       else None
     val target = found.orElse(kept)
@@ -103,14 +107,14 @@ object MonsterAi:
       case None =>
         master match
           case Some(ms) =>
-            if m.cell.chebyshev(ms.cell) > 2 then
+            if m.cell.chebyshev(ms.cell) > ai(Ai.petFollowGap) then
               val pace = SpellRules.catchUpMs(m.defn.name).fold(m.walkInterval)(math.min(_, m.walkInterval))
               stepToward(w, m, ms.cell, pace)
           case None if m.isGuard || b.rooted => ()
           case None =>
             // 闲逛
-            if w.rngOf.random(100) < 4 && w.grid.move(m, Dir.fromCode(w.rngOf.random(8)), run = false) then
-              m.busyUntil = w.now + m.defn.walkSpeed + w.rngOf.random(1000)
+            if w.rngOf.random(100) < ai(Ai.wanderPercent) && w.grid.move(m, Dir.fromCode(w.rngOf.random(8)), run = false) then
+              m.busyUntil = w.now + m.defn.walkSpeed + w.rngOf.random(ai(Ai.wanderPauseJitterMs))
 
   /** 已有目标时该不该重找最近的敌人。 */
   private def searchDue(w: World, m: Monster, r: Retarget): Boolean = r match
@@ -125,7 +129,7 @@ object MonsterAi:
    */
   def struck(w: World, m: Monster, by: Actor): Unit =
     val current  = m.target.flatMap(w.actor).filter(!_.dead)
-    val switches = current.forall(t => m.cell.chebyshev(t.cell) == 1) || w.rngOf.random(6) == 0
+    val switches = current.forall(t => m.cell.chebyshev(t.cell) == 1) || w.rngOf.random(ai(Ai.struckSwitchOdds)) == 0
     if switches && w.isEnemy(m, by) then m.target = Some(by.id)
 
   // ---------------- 藏身 ----------------
@@ -136,21 +140,22 @@ object MonsterAi:
       w.hostility.nearestEnemy(m, r).filter(e => !strict || m.cell.chebyshev(e.cell) < r)
     (m.cover, b.hiding) match
       case (Cover.Stone, Hiding.Statue(wakeAll)) =>
-        near(2).foreach { _ =>
+        near(ai(Ai.statueWakeRange)).foreach { _ =>
           surface(w, m)
           if wakeAll then
-            w.monsters.filter(o => o.cover == Cover.Stone && o.cell.chebyshev(m.cell) <= 7 && o.behavior.hiding.isInstanceOf[Hiding.Statue])
+            val r = ai(Ai.statueWakeAllRange)
+            w.monsters.filter(o => o.cover == Cover.Stone && o.cell.chebyshev(m.cell) <= r && o.behavior.hiding.isInstanceOf[Hiding.Statue])
               .foreach(surface(w, _))
         }
         false
       case (Cover.Buried, h) =>
-        val tooSoon = h == Hiding.Centipede && w.now - m.coverAt < 10_000
+        val tooSoon = h == Hiding.Centipede && w.now - m.coverAt < ai(Ai.centipedeRestMs)
         if !tooSoon then
-          // 食人花、触龙神：距离 < 4 格钻出；僵尸：≤ 3 格
+          // 食人花、触龙神：距离 < 4 格钻出（食人花的写在怪物表）；僵尸：≤ 3 格
           val e = h match
             case Hiding.Burrow(comeOut, _) => near(comeOut, strict = true)
-            case Hiding.Centipede          => near(4, strict = true)
-            case _                         => near(3)
+            case Hiding.Centipede          => near(ai(Ai.centipedeOutRange), strict = true)
+            case _                         => near(ai(Ai.buriedOutRange))
           e.foreach { _ =>
             surface(w, m)
             if h == Hiding.Centipede then w.vitals.heal(m, m.maxHp): Unit
@@ -166,8 +171,8 @@ object MonsterAi:
             m.target = Some(e.id)
             true
       case (_, Hiding.Centipede) =>
-        if w.now - m.coverAt < 3000 then false
-        else if w.hostility.nearestEnemy(m, 5).isEmpty && w.now - m.coverAt > 10_000 then
+        if w.now - m.coverAt < ai(Ai.centipedeUpMinMs) then false
+        else if w.hostility.nearestEnemy(m, ai(Ai.centipedeHideRange)).isEmpty && w.now - m.coverAt > ai(Ai.centipedeHideAfterMs) then
           burrow(w, m)
           false
         else true
@@ -259,15 +264,17 @@ object MonsterAi:
       case Strike.Hold => true
       case Strike.Spit(poison) =>
         val dir = m.cell.dirTo(t.cell)
-        if d > 2 || m.cell.step(dir, d) != t.cell then false
+        val reach = ai(Ai.spitReach)
+        if d > reach || m.cell.step(dir, d) != t.cell then false
         else
           w.grid.face(m, dir)
           if ready(w, m) then
             swing(w, m, Some(t))
             val pw = power(w, m)
-            for k <- 1 to 2 do
+            for k <- 1 to reach do
               w.occupants(m.cell.step(dir, k)).foreach { a =>
-                if magical(w, m, a, pw, checkHit = true).connected && poison && !a.dead && rng.random(20) == 0 then poisonGreen(w, a, m, 30_000, 1)
+                if magical(w, m, a, pw, checkHit = true).connected && poison && !a.dead && rng.random(ai(Ai.spitPoisonOdds)) == 0 then
+                  poisonGreen(w, a, m, ai(Ai.spitPoisonMs), ai(Ai.spitPoisonPower))
               }
           true
       case Strike.Missile(range, fly, poison) =>
@@ -276,37 +283,38 @@ object MonsterAi:
         else
           if ready(w, m) then
             swing(w, m, Some(t))
-            val delay = d * 50 + 300
+            val delay = d * ai(Ai.missileDelayPerCellMs) + ai(Ai.missileDelayBaseMs)
             fly.foreach { f =>
               w.out.effect(f.lib, f.frameFrom(m.cell, t.cell), f.frames, 60, Anchor.OnActor(t.id),
                 from = Some(m.cell), blend = false, duration = Some(delay))
             }
             val pw = power(w, m)
             w.afterOn(t, delay) { t =>
-              if physical(w, m, t, pw, checkHit = false).connected && poison && !t.dead && rng.random(4) == 0 then
-                poisonGreen(w, t, m, 20_000, 3)
+              if physical(w, m, t, pw, checkHit = false).connected && poison && !t.dead && rng.random(ai(Ai.missilePoisonOdds)) == 0 then
+                poisonGreen(w, t, m, ai(Ai.missilePoisonMs), ai(Ai.missilePoisonPower))
             }
           true
       case Strike.Lightning =>
-        if d <= 2 && rng.random(3) == 0 && stepAway(w, m, t.cell) then true
-        else if d >= 6 then false
+        if d <= ai(Ai.lightningFleeRange) && rng.random(ai(Ai.lightningFleeOdds)) == 0 && stepAway(w, m, t.cell) then true
+        else if d >= ai(Ai.lightningReach) then false
         else
           if ready(w, m) then
             swing(w, m, Some(t))
             val dir = m.cell.dirTo(t.cell)
             val pw  = power(w, m)
-            (1 to 8).flatMap(k => w.occupants(m.cell.step(dir, k))).distinctBy(_.id).foreach(magical(w, m, _, pw): Unit)
+            (1 to ai(Ai.lightningLength)).flatMap(k => w.occupants(m.cell.step(dir, k))).distinctBy(_.id).foreach(magical(w, m, _, pw): Unit)
           true
       case Strike.Area(range, poison, mark) =>
         if d < range && ready(w, m) then
           swing(w, m, Some(t))
           val pw    = power(w, m)
-          val delay = if poison then 600 else 200
+          val delay = if poison then ai(Ai.areaPoisonDelayMs) else ai(Ai.areaDelayMs)
           w.actorsNow.filter(a => w.isEnemy(m, a) && m.cell.chebyshev(a.cell) < range).foreach { a =>
             mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(a.cell), blend = false))
             w.afterOn(a, delay) { a =>
-              if magical(w, m, a, pw).connected && poison && !a.dead && rng.random(4) == 0 then
-                if rng.random(3) != 0 then poisonGreen(w, a, m, 60_000, 3) else paralyze(w, a, 5000)
+              if magical(w, m, a, pw).connected && poison && !a.dead && rng.random(ai(Ai.areaPoisonOdds)) == 0 then
+                if rng.random(ai(Ai.areaParalyzeOdds)) != 0 then poisonGreen(w, a, m, ai(Ai.areaPoisonMs), ai(Ai.areaPoisonPower))
+                else paralyze(w, a, ai(Ai.areaParalyzeMs))
             }
           }
         true // 不动的怪：够不着就等人走近
@@ -319,7 +327,7 @@ object MonsterAi:
 
   /** 毒气：判命中的魔法一下，打到身上有 1/20 麻痹。 */
   private def gas(w: World, m: Monster, t: Actor, pw: Int): Unit =
-    if magical(w, m, t, pw, checkHit = true).connected && !t.dead && w.rngOf.random(20) == 0 then paralyze(w, t, 5000)
+    if magical(w, m, t, pw, checkHit = true).connected && !t.dead && w.rngOf.random(ai(Ai.gasParalyzeOdds)) == 0 then paralyze(w, t, ai(Ai.gasParalyzeMs))
 
   private def poisonGreen(w: World, t: Actor, m: Monster, ms: Int, pw: Int): Unit =
     w.conditions.poison(t, PoisonKind.Green, ms, pw, m.id)
@@ -343,10 +351,10 @@ object MonsterAi:
     m.minions.filterInPlace(id => w.actor(id).exists(!_.dead))
     if ready(w, m) then
       m.lastAttack = w.now
-      w.hostility.nearestEnemy(m, 9).filter(_ => m.minions.size < 15).foreach { t =>
+      w.hostility.nearestEnemy(m, ai(Ai.spawnSearch)).filter(_ => m.minions.size < ai(Ai.spawnMaxMinions)).foreach { t =>
         swing(w, m, None)
         w.catalog.monster(s.child).foreach { d =>
-          w.afterOn(m, 500) { m =>
+          w.afterOn(m, ai(Ai.spawnDelayMs)) { m =>
             val at = if s.below then m.cell.step(Dir.Down) else m.cell
             w.spawner.spawnMonster(d, None, at, 1).foreach { c =>
               c.target = Some(t.id)
@@ -381,26 +389,29 @@ object MonsterAi:
   def onDeath(w: World, m: Monster): Unit = updateExtras(m) {
     // 会复活的定好复活时间，尸体留到复活
     case r: ExtraState.Revive if r.left > 0 =>
-      val at = w.now + (w.rngOf.random(20) + 4) * 1000L
-      if m.removeAt < at + 1000 then m.removeAt = at + 1000
+      val at = w.now + (w.rngOf.random(ai(Ai.reviveDelayRandS)) + ai(Ai.reviveDelayMinS)) * 1000L
+      val keep = at + ai(Ai.reviveCorpseExtraMs)
+      if m.removeAt < keep then m.removeAt = keep
       r.copy(at = Some(at))
     case other => other
   }
 
-  /** 祖玛教主：每秒看一次血，比上次召唤时掉了一档（20%）就召 6~11 只祖玛怪；回满血档位复原。 */
+  /** 祖玛教主：每秒看一次血，比上次召唤时掉了一档（20%）就召 6~11 只祖玛怪；回满血档位复原（数在 monster-ai.tsv 的 zuma*）。 */
   private def summonZuma(w: World, m: Monster, z: ExtraState.SummonZuma): ExtraState =
-    if w.now - z.lastCheck < 1000 then z
+    if w.now - z.lastCheck < ai(Ai.zumaCheckMs) then z
     else
-      val hpLevel = m.hp * 5 / m.maxHp
-      val level   = if m.hp >= m.maxHp then 5 else z.level
+      val steps   = ai(Ai.zumaHpSteps)
+      val hpLevel = m.hp * steps / m.maxHp
+      val level   = if m.hp >= m.maxHp then steps else z.level
       if level > hpLevel && level > 0 && m.target.isDefined then
         m.minions.filterInPlace(id => w.actor(id).exists(!_.dead))
         val at = m.cell.step(m.dir)
-        val n  = w.rngOf.random(6) + 6
+        val n  = w.rngOf.random(ai(Ai.zumaBatchRand)) + ai(Ai.zumaBatchMin)
+        val kinds = Ai.zumaMinionNames(ai)
         (0 until n).foreach { _ =>
-          if m.minions.size < 30 then
-            val kind = Behavior.zumaMinions(w.rngOf.random(Behavior.zumaMinions.size))
-            w.catalog.monster(kind).flatMap(w.spawner.spawnMonster(_, None, at, 2)).foreach { c =>
+          if m.minions.size < ai(Ai.zumaMaxMinions) then
+            val kind = kinds(w.rngOf.random(kinds.size))
+            w.catalog.monster(kind).flatMap(w.spawner.spawnMonster(_, None, at, ai(Ai.zumaSpawnRadius))).foreach { c =>
               c.cover = Cover.Open
               c.target = m.target
               m.minions += c.id
@@ -411,34 +422,35 @@ object MonsterAi:
 
   /** 沃玛教主 CowKingMonster.Run：每 30 秒检查一次。被围住（8 格里 5 格走不了）就瞬移到目标身后，否则按血量狂暴。 */
   private def cowKing(w: World, m: Monster, c: ExtraState.CowKing): ExtraState =
-    if w.now - c.lastCheck < 30_000 then c
+    if w.now - c.lastCheck < ai(Ai.cowCheckMs) then c
     else
       val jumped = m.target.flatMap(w.actor).filter(!_.dead).exists { t =>
         val blocked = Dir.values.count(d => !w.canEnter(m.cell.step(d)))
-        blocked >= 5 && {
+        blocked >= ai(Ai.cowBlockedMin) && {
           val back = t.cell.step(t.dir.opposite)
-          val to   = if w.canEnter(back) then Some(back) else w.freeCellNear(t.cell, 3)
+          val to   = if w.canEnter(back) then Some(back) else w.freeCellNear(t.cell, ai(Ai.cowJumpRadius))
           to.foreach(w.grid.teleportActor(m, _))
           to.isDefined
         }
       }
       if jumped then c.copy(lastCheck = w.now)
       else
-        val level = 7 - m.hp / math.max(1, m.maxHp / 7)
+        val steps = ai(Ai.cowRageSteps)
+        val level = steps - m.hp / math.max(1, m.maxHp / steps)
         val (rage, rageAt) =
-          if level >= 2 && level != c.level then advanceRage(w, m, Rage.Ready, w.now)
+          if level >= ai(Ai.cowRageFromLevel) && level != c.level then advanceRage(w, m, Rage.Ready, w.now)
           else advanceRage(w, m, c.rage, c.rageAt)
         ExtraState.CowKing(level, rage, rageAt, w.now)
 
   /** 狂暴阶段往前走：准备 8 秒（几乎不出手）→ 狂暴 8 秒（攻速、移速变快；boss 平时已比 400 毫秒快的不减速）→ 平静（恢复平时速度）。 */
   private def advanceRage(w: World, m: Monster, rage: Rage, since: Millis): (Rage, Millis) = rage match
-    case Rage.Ready if w.now - since < 8000 =>
-      m.attackInterval = 10_000
+    case Rage.Ready if w.now - since < ai(Ai.rageReadyMs) =>
+      m.attackInterval = ai(Ai.rageReadyHitMs)
       (Rage.Ready, since)
     case Rage.Ready => advanceRage(w, m, Rage.Crazy, w.now)
-    case Rage.Crazy if w.now - since < 8000 =>
-      m.attackInterval = 500
-      m.walkInterval = math.min(400, m.baseWalkMs)
+    case Rage.Crazy if w.now - since < ai(Ai.rageCrazyMs) =>
+      m.attackInterval = ai(Ai.rageCrazyHitMs)
+      m.walkInterval = math.min(ai(Ai.rageCrazyWalkMs), m.baseWalkMs)
       (Rage.Crazy, since)
     case Rage.Crazy =>
       m.attackInterval = m.defn.attackSpeed
@@ -519,7 +531,7 @@ object MonsterAi:
   private def tryRevive(w: World, m: Monster, r: ExtraState.Revive): ExtraState =
     r.at.filter(at => r.left > 0 && w.now >= at) match
       case None                         => r
-      case Some(_) if !w.canEnter(m.cell) => r.copy(at = Some(w.now + 1000))
+      case Some(_) if !w.canEnter(m.cell) => r.copy(at = Some(w.now + ai(Ai.reviveRetryMs)))
       case Some(_) =>
         w.vitals.setMaxHp(m, math.max(1, m.maxHpNow >> 1))
         w.vitals.reviveMonster(m)
@@ -532,9 +544,9 @@ object MonsterAi:
   def stepToward(w: World, m: Monster, t: Cell, pace: Int): Unit =
     if w.grid.move(m, m.cell.dirTo(t), run = false) then m.busyUntil = w.now + pace
     else
-      Path.find(w.canEnter, m.cell, t, 200, adjacent = true).flatMap(_.headOption) match
+      Path.find(w.canEnter, m.cell, t, ai(Ai.pathMaxSteps), adjacent = true).flatMap(_.headOption) match
         case Some(d) if w.grid.move(m, d, run = false) => m.busyUntil = w.now + pace
-        case _                                    => m.busyUntil = w.now + 500
+        case _                                    => m.busyUntil = w.now + ai(Ai.stepFailPauseMs)
 
   def stepToward(w: World, m: Monster, t: Cell): Unit = stepToward(w, m, t, m.walkInterval)
 

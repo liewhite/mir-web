@@ -1,0 +1,31 @@
+package mir.tuning
+
+import mir.core.{Cell, MapId}
+import mir.data.Catalog
+
+/**
+ * 试炼房表 trial-room.tsv（#1577，#1572 第 5 批）：键值表（读法见 KeyValueSchema），房里的落点、打赢后多久送回、还剩多久提醒、房间多占多久。
+ * 各档的门票、奖励、限时在 trial.tsv；打完送回哪儿在地图表 maps.tsv 的「试炼出口」。
+ * 规则代码（mir.rules.TrialRules、mir.world.Trials）现查 `Tuning.current.trialRoom(TrialRoomParams.键)`，换表后下一个进房的人起生效。
+ */
+object TrialRoomParams extends KeyValueSchema("trial-room.tsv"):
+  val File: String = file
+
+  val entry       = cell("entry")
+  val foeAt       = cell("foeAt")
+  val leaveMs     = long("leaveMs", 0, 600_000)
+  val warnMs      = long("warnMs", 0, 3_600_000L)
+  val holdExtraMs = long("holdExtraMs", 0, 600_000)
+
+  def decode(s: Sheet): Either[List[String], Values] = decodeWith(s)(identity)
+
+  /** 落点在每间试炼房图内（能不能走由服务端换表时查地形） */
+  def check(v: Values, rooms: Seq[MapId], catalog: Catalog): List[String] =
+    for
+      room       <- rooms.toList
+      m          <- catalog.map(room).toList
+      (k, c)     <- landingCells(v)
+      if c.x >= m.width || c.y >= m.height
+    yield s"$file：$k ${c.x},${c.y} 超出试炼房 ${room.value}（${m.width}×${m.height}）"
+
+  def landingCells(v: Values): List[(String, Cell)] = List("entry" -> v(entry), "foeAt" -> v(foeAt))

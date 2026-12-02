@@ -40,7 +40,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "showHpOddsBase" -> 3, "turnUndeadLevelRoll" -> 2, "turnUndeadLevelLimit" -> 50, "turnUndeadBase" -> 15,
     "turnUndeadPerLevel" -> 7, "repelRoll" -> 20, "repelBase" -> 6, "repelPerLevel" -> 3, "repelExtraRoll" -> 2,
     "rushCooldownMs" -> 3000, "rushMinSteps" -> 2, "rushRoll" -> 20, "rushBase" -> 6, "rushPerLevel" -> 4,
-    "rushImpactUnit" -> 10, "rushCrashRollUnit" -> 10, "rushCrashPerStep" -> 3,
+    "rushImpactUnit" -> 10, "rushCrashRollUnit" -> 10, "rushCrashPerStep" -> 3, "rushPushTwoLevel" -> 3,
     "tameLevelCap" -> 4, "tameSeizeOdds" -> 2, "tameSeizeBase" -> 10, "tameSeizePerLevel" -> 5, "tameCrazyOdds" -> 3,
     "tameCrazyBase" -> 10, "tameCrazyRoll" -> 20, "tameHpUnit" -> 100, "tameRollMin" -> 2, "tameRollMul" -> 2, "tameKillOdds" -> 14,
     "shinsuCalmMs" -> 60_000, "skeletonWalkBaseMs" -> 1200, "skeletonWalkPerLevelMs" -> 250, "skeletonHitBaseMs" -> 3000,

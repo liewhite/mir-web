@@ -314,7 +314,7 @@ object Describe:
       Line("攻击模式（Ctrl+H 或左上角模式键切换，范围技能和宝宝也照它）：全体＝谁都打，含队友和自己的宝宝；和平＝只打怪；编组＝不打队友；善恶＝自己白名只打红名、自己红名只打非红名", Tint.Dim),
       Line(s"杀不是红名、不是灰名的玩家 PK 值 +${Pk.KillPoints}；在线每 $decayMin 分钟降 1", Tint.Dim),
       Line(s"先动手打清白的人名字变灰 ${Pk.FlagMs / 1000} 秒：别人还手、杀你都不算犯罪", Tint.Dim),
-      Line(s"PK 值 ${Pk.pointsFor(1)}+ 黄名，${Pk.pointsFor(2)}+ 红名：守卫见了就砍", Tint.Dim),
+      Line(s"PK 值 ${Pk.pointsFor(1)}+ 黄名，${Pk.pointsFor(Pk.RedLevel)}+ 红名：守卫见了就砍", Tint.Dim),
       Line(deathDropText, Tint.Dim)
     )
 

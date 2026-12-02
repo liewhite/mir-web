@@ -195,8 +195,8 @@ final case class Engaged(target: ActorId, at: Millis):
   def freshAt(now: Millis): Boolean = now - at <= Engaged.HoldMs
 
 object Engaged:
-  /** 停手多久就不算在打了：比最慢的出手间隔（攻击、施法）长一些，跑过去追的几步也算在打 */
-  val HoldMs: Long = 3000
+  /** 停手多久就不算在打了：比最慢的出手间隔（攻击、施法）长一些，跑过去追的几步也算在打（world.tsv 的 engagedHoldMs） */
+  def HoldMs: Long = mir.tuning.Tuning.current.world(mir.tuning.WorldParams.engagedHoldMs)
 
 /** 怪物（含守卫、宝宝）。 */
 final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKey], cell: Cell, dir: Dir, now: Millis)
@@ -278,8 +278,8 @@ final case class Grudge(by: ActorId, at: Millis):
   def freshAt(now: Millis): Boolean = now - at <= Grudge.Ms
 
 object Grudge:
-  /** 记多久：最后一次挨打后 30 秒（原版 LastHiter 过 30 秒清掉，BaseObject.Base.cs） */
-  val Ms: Long = 30_000
+  /** 记多久：最后一次挨打后 30 秒（原版 LastHiter 过 30 秒清掉，BaseObject.Base.cs；world.tsv 的 grudgeMs） */
+  def Ms: Long = mir.tuning.Tuning.current.world(mir.tuning.WorldParams.grudgeMs)
 
 /** NPC：商人、仓库。 */
 final class Npc(id: ActorId, val ref: MerchantRef, val defn: MerchantDef, now: Millis)

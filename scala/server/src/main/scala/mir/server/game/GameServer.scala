@@ -293,16 +293,21 @@ final class GameServer(
           AdminReply.Done(s"已换上数值表：$what$sent")
 
   /**
-   * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）要能走（#1532；表本身只对得上游戏数据，地形在这里查）。
-   * 只查和现在生效的不同的（新加、挪了的），免得在游戏线程上一次读一百多张图；内置表的落点由 TeleportTableSpec 对着地图文件查。
+   * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）、攻沙巴克的出发点和路点、试炼房的落点（#1577）要能走
+   * （#1532；表本身只对得上游戏数据，地形在这里查）。只查和现在生效的不同的（新加、挪了的），免得在游戏线程上一次读一百多张图；
+   * 内置表的落点由 GameServerSpec 对着地图文件查。
    */
   private def landingErrors(t: mir.tuning.Tables): List[String] =
+    import mir.tuning.{SiegeParams, TrialRoomParams}
     val sameTele = Tuning.current.teleports.rows.toSet
     val sameTown = Tuning.current.maps.rows.flatMap(r => r.town.map(r.map -> _)).toSet
     val tele = t.teleports.rows.filterNot(sameTele).toList.map(d => (s"${mir.tuning.TeleportTable.File}：「${d.group} · ${d.name}」的落点", d.map, d.at))
     val town = t.maps.rows.flatMap(r => r.town.map(r.map -> _)).filterNot(sameTown).toList
       .map((m, c) => (s"${mir.tuning.MapTable.File}：图「${m.value}」的「城」", m, c))
-    (tele ++ town).flatMap { (where, map, at) =>
+    val siege = SiegeParams.landings(t.siege, t.maps).filterNot(SiegeParams.landings(Tuning.current.siege, Tuning.current.maps).toSet)
+    val room  = TrialRoomParams.landingCells(t.trialRoom).filterNot(TrialRoomParams.landingCells(Tuning.current.trialRoom).toSet)
+      .flatMap((k, c) => mir.rules.TrialRules.rooms(catalog.data).map(r => (s"${TrialRoomParams.File}：$k", r, c)))
+    (tele ++ town ++ siege ++ room).flatMap { (where, map, at) =>
       maps.terrain(map) match
         case Left(e)                      => List(s"${where}查不到地形：$e")
         case Right(tr) if !tr.walkable(at) => List(s"$where (${at.x},${at.y}) 在图 ${map.value} 上不能走")

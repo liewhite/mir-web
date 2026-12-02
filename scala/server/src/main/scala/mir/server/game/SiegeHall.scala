@@ -59,7 +59,7 @@ final class SiegeHall(siege: Siege, maps: Maps):
 
   /** 人机的组：守方守外围岗位（叫回防时沿路进皇宫），攻方从城门外往皇宫冲；到了皇宫都守着正中。 */
   private def squads(bots: Banner, battle: Battle): Vector[SiegeSquad] =
-    val inPalace = BotOrder.Hold(SiegeRules.PalaceHeart, leash = 40)
+    val inPalace = BotOrder.Hold(SiegeRules.PalaceHeart, leash = SiegeRules.PalaceLeash)
     battle.recruits.groupBy(_.squad).toVector.sortBy(_._1).map { (key, rs) =>
       val members = rs.map(r => r.tier -> r.job)
       bots match

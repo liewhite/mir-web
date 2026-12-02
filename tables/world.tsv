@@ -1,0 +1,6 @@
+# 世界（#1577，#1572 数值全部配表）：视野、尸体和地上东西留多久、怪物归属和记仇多久、刷怪找落脚点、宝宝刷回找空格、回城复活回多少血蓝、怪掉金币的浮动。
+# 用在 mir/world/ 的 World、Spawner、Placement、Vitals、Roster、Entities、PlayerOps 和 mir/rules/LootClaim.scala；每个键用在哪写在「说明」列。
+# 怪掉的东西多久只给归属者捡在 rates.tsv 的 lootWardMs；刷怪点、刷新时间在 spawns.tsv。
+# 键由代码认，不能增删、改名；改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启（已经在地上的东西、已经倒下的尸体照原来的时刻消失）。
+# 「说明」「备注」两列只给人看：备注写原版值和出处；本服改过的写谁定的、哪天、哪个 issue（改值时把新决定补进去）。
+键	值	说明	备注

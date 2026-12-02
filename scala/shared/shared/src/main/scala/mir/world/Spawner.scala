@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.MonsterDef
 import mir.rules.Watch
-import mir.tuning.{SpawnDef, Tuning}
+import mir.tuning.{SpawnDef, Tuning, WorldParams}
 
 import scala.collection.immutable.VectorMap
 import scala.collection.mutable
@@ -27,14 +27,14 @@ final class Spawner(w: World, start: Millis):
       w.catalog.monster(g.monster).flatMap(spawnMonster(_, None, g.at, 0)).foreach(w.grid.face(_, g.direction))
     }
 
-  /** 到点的刷怪点补到满（一次最多补 40 只，大刷怪点分几批）。 */
+  /** 到点的刷怪点补到满（一次最多补 world.tsv 的 spawnBatch 只，大刷怪点分几批）。 */
   private[world] def run(): Unit = spots.foreach { (k, s) =>
     if due.get(k).exists(_ <= w.now) then
       w.catalog.monster(s.monster) match
         case None => due.remove(k): Unit
         case Some(d) =>
           val alive = livingOf(k).size
-          val born  = (alive until math.min(s.count, alive + 40)).flatMap(_ => refillOne(d, k, s))
+          val born  = (alive until math.min(s.count, alive + Tuning.current.world(WorldParams.spawnBatch))).flatMap(_ => refillOne(d, k, s))
           if Watch(s.monster) then born.foreach(m => w.out.chronicle(Chronicle.BossSpawned(m.defn.name, m.cell)))
           due(k) = w.now + intervalMs(s)
   }
@@ -107,14 +107,14 @@ final class Spawner(w: World, start: Millis):
   /** 在 at 周围 radius 格内找空格放一只怪（找不到就扩大范围找）。 */
   private[world] def spawnMonster(d: MonsterDef, spawn: Option[SpawnKey], at: Cell, radius: Int): Option[Monster] =
     val rng   = w.rngOf
-    val tries = Iterator.fill(20)(Cell(at.x + rng.random(radius * 2 + 1) - radius, at.y + rng.random(radius * 2 + 1) - radius))
-    tries.find(w.grid.canSettle).orElse(w.freeCellNear(at, math.max(3, radius))).map(place(d, spawn, _))
+    val tries = Iterator.fill(Tuning.current.world(WorldParams.spawnTries))(Cell(at.x + rng.random(radius * 2 + 1) - radius, at.y + rng.random(radius * 2 + 1) - radius))
+    tries.find(w.grid.canSettle).orElse(w.freeCellNear(at, math.max(Tuning.current.world(WorldParams.spawnMinRadius), radius))).map(place(d, spawn, _))
 
   /** 把一只怪放在 c 上，不看那格有没有人（调用方先挑好格；Roster 刷回宝宝放不下时叠在主人脚下，#1402）。 */
   private[world] def place(d: MonsterDef, spawn: Option[SpawnKey], c: Cell): Monster =
     val rng = w.rngOf
     val m   = Monster(w.newActorId(), d, spawn, c, Dir.fromCode(rng.random(8)), w.now)
-    m.nextThink = w.now + rng.random(2000)
+    m.nextThink = w.now + rng.random(Tuning.current.world(WorldParams.spawnThinkJitterMs))
     w.enter(m)
     MonsterAi.init(w, m)
     m

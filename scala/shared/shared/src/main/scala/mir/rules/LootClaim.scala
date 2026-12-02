@@ -12,8 +12,8 @@ final case class Claim(owner: ActorId, lastHit: Millis):
   def freshAt(now: Millis): Boolean = now - lastHit <= Claim.HoldMs
 
 object Claim:
-  /** 归属者停手多久就作废（原版 6 秒） */
-  val HoldMs: Long = 6000
+  /** 归属者停手多久就作废（原版 6 秒，world.tsv 的 claimHoldMs） */
+  def HoldMs: Long = mir.tuning.Tuning.current.world(mir.tuning.WorldParams.claimHoldMs)
 
   /** 被 by 打出血之后的归属：cur 是现在还算数的归属（作废的传 None）。 */
   def struck(cur: Option[Claim], by: ActorId, now: Millis): Claim = cur match

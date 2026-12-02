@@ -152,7 +152,7 @@ object GroupsSpec extends ZIOSpecDefault:
         GroupRules.share(Exp(1000), Vector(1)).isEmpty,
         GroupRules.share(Exp(1000), Vector(1, 3)).contains(Vector(Exp(325), Exp(975))),
         GroupRules.share(Exp(1000), Vector.fill(11)(10)).contains(Vector.fill(11)(Exp(200))),
-        GroupRules.Bonus(2) == 1.3, GroupRules.Bonus(11) == 2.2
+        GroupRules.bonus(2) == 1.3, GroupRules.bonus(11) == 2.2
       )
     }
   )
