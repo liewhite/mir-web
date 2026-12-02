@@ -264,6 +264,34 @@ object BotSpec extends ZIOSpecDefault:
       run(w, 1000)
       assertTrue(back.contains(p.id), focus.isEmpty)
     },
+    test("守着的人机追出警戒圈、放下目标时瞬移回站点，不慢慢走回去挨圈外的人白打（用户 12-03 #1593）") {
+      val w = world()
+      clearMonsters(w)
+      val post = Cell(50, 50)
+      val p = join(w, "法师", Cell(50 + testWatch.chase - 1, 50), Job.Wizard)
+      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+      val b = lone(w, GearTier.Woma, Job.Warrior, post)
+      w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
+      run(w, 8000)
+      val chased = focus(w, b).contains(p.id) && b.cell.chebyshev(post) > Guard
+      w.grid.teleportActor(p, Cell(50 + testWatch.chase + 3, 50))
+      run(w, 600)
+      assertTrue(chased, focus(w, b).isEmpty, b.cell.chebyshev(post) <= mir.rules.BotTactics.SpawnSpread)
+    },
+    test("宝宝在追打范围里打人机，主人躲多远都追（用户 12-03 #1593：不能躲在圈外放宝宝打）") {
+      val w = world()
+      clearMonsters(w)
+      val post = Cell(30, 50)
+      val p = join(w, "道长", Cell(30 + testWatch.chase + 10, 50), Job.Taoist)
+      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+      val b = lone(w, GearTier.Woma, Job.Warrior, post)
+      val pet = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, b.cell.step(Dir.Right), 0).get
+      pet.adopt(p)
+      p.pets += pet.id
+      w.vitals.strike(Some(pet), b, Blow(Defence.Pierce, 5)): Unit
+      run(w, 1000)
+      assertTrue(focus(w, b).contains(p.id))
+    },
     test("隐身骗不了人机（用户 12-02 #1561）：在人机身边隐身，人机照样盯着打；隐身打了它跑远也照样追") {
       val w = world()
       clearMonsters(w)

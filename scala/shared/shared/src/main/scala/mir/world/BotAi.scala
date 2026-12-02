@@ -82,7 +82,9 @@ object BotAi:
    * 选目标（三处共用，#1593；原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
    *  - 警戒：离警戒中心 guard 格内的玩家都打；
    *  - 仇恨：自己和身边 help 格内的人机（含它们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离警戒中心 guard + 施法距离以内就追着打；
-   *  - 目标出了上面的范围（离开警戒圈且不记仇，或跑出 guard + 施法距离）就放下：守着的回去、往前冲的接着走。
+   *  - 宝宝打我们（用户 12-03 #1593：不许主人躲在圈外放宝宝打）：那只宝宝在 guard + 施法距离以内，主人站多远都追；
+   *  - 目标出了上面的范围（离开警戒圈且不记仇，或跑出 guard + 施法距离）就放下：守着的放下时人在警戒圈外就瞬移回站点
+   *    （用户 12-03 #1593：慢慢走回去的几秒会被圈外的人白打），往前冲的接着走。
    * 先挑、换目标（BotTactics）：先残血再按职业；锁定后过了冷却、身边有更残的才换；身边一个能打的人都没有时打正在打我们的宝宝。
    */
   private def watch(w: World, me: Player, mind: BotMind, order: BotOrder): Option[Actor] =
@@ -93,9 +95,14 @@ object BotAi:
     val allies  = w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help => b: Player }.toVector
     val hitters = BotAi.hitters(w, (me +: allies).distinctBy(_.id))
     val grudge  = hitters.flatMap(w.justice.ownerOf).map(_.id).toSet
+    // 宝宝在追打范围里打我们的主人：不管主人站多远
+    val masters = hitters.collect { case m: Monster if at.chebyshev(m.cell) <= chase => m }.flatMap(w.justice.ownerOf).map(_.id).toSet
     def eligible(t: Actor): Boolean =
       val d = at.chebyshev(t.cell)
-      valid(w, me, t) && (d <= guard || (d <= chase && w.justice.ownerOf(t).exists(o => grudge(o.id))))
+      def avenged = t match
+        case q: Player => masters(q.id)
+        case _         => false
+      valid(w, me, t) && (d <= guard || (d <= chase && w.justice.ownerOf(t).exists(o => grudge(o.id))) || avenged)
     val people = w.players.filter(eligible).toVector
     val pets   = hitters.collect { case m: Monster if eligible(m) => m }
     def set(t: Actor): Option[Actor] =
@@ -111,9 +118,22 @@ object BotAi:
         switchTo.fold(Some(t))(set)
       case Some(t) => best(me, people).fold(Some(t))(set)
       case None    => best(me, people).orElse(pets.headOption).flatMap(set)
-    if picked.isEmpty then mind.focus = None
+    if picked.isEmpty then
+      if mind.focus.isDefined then order match
+        case BotOrder.Hold(post, _, _) if me.cell.chebyshev(post) > guard => recall(w, me, post)
+        case _                                                          => ()
+      mind.focus = None
     mind.ground = picked.map(_ => at)
     picked
+
+  /** 瞬移回站点附近（连宝宝；找不到空地就留在原地，下次放下目标再试） */
+  private def recall(w: World, p: Player, post: Cell): Unit =
+    w.freeCellNear(post, SpawnSpread).filter(allowed(w, _)).foreach { c =>
+      w.out.sound(p.cell, Sounds.spaceOut)
+      w.grid.teleportActor(p, c)
+      p.pets.flatMap(w.actor).foreach(pet => w.freeCellNear(c).foreach(w.grid.teleportActor(pet, _)))
+      w.out.sound(c, Sounds.spaceIn)
+    }
 
   private def lowHp(a: Actor): Boolean = a.hp * Percent.Whole < a.maxHp * SwitchLowHpPct
 
