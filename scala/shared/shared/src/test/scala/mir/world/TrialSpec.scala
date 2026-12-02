@@ -332,13 +332,11 @@ object TrialSpec extends ZIOSpecDefault:
       val lost = s.log.exists { case Chronicle.TrialEnded("甲", _, _, TrialResult.Lost, _) => true; case _ => false }
       assertTrue(lost, !s.where("甲").contains(room), foes(room).isEmpty, s.rooms.busy(room.now) == 0)
     },
-    test("死在房里不掉东西（#1578，地图表「死了不掉」）；把试炼房那格去掉就照死亡掉落表「人机」那行掉") {
-      // 死亡掉落表五类都改成 100%：不被地图表拦下就一定掉
-      val rows  = mir.model.KillerKind.values.map(k => s"${k.label}\t100\t100").mkString("\n")
-      val files = mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, s"凶手\t包裹%\t身上%\n$rows\n")
-      val noKeep = files.updated(mir.tuning.MapTable.File, files(mir.tuning.MapTable.File).linesIterator.map { l =>
-        if l.startsWith("SL") then l.split("\t", -1).updated(8, "").mkString("\t") else l
-      }.mkString("\n"))
+    test("死在房里不掉东西（#1578，死亡掉落表里试炼房写 0）；把试炼房那行去掉就照默认值掉") {
+      // 默认值改成 100%：试炼房那行不管用就一定掉
+      val death  = mir.tuning.Builtin.files(mir.tuning.DeathDropTable.File).replace("\n*\t\t*\t5\t2\t", "\n*\t\t*\t100\t100\t")
+      val files  = mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, death)
+      val noKeep = files.updated(mir.tuning.DeathDropTable.File, death.linesIterator.filterNot(_.startsWith("SL")).mkString("\n"))
       def dieInRoom(files: Map[String, String]) =
         mir.tuning.Tuning.withTables(mir.tuning.Tables.decode(files).toOption.get) {
           val s = Sim()

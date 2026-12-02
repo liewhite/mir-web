@@ -73,7 +73,7 @@ object Tables:
     SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, t.monsters, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ ItemTable.check(t.items, catalog) ++
       GearTierTable.check(t.gearTiers, t.items) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, t.items) ++ TrialTable.check(t.trials, t.items) ++
       SpawnTable.check(t.spawns, t.monsters, catalog) ++ DropTable.check(t.drops, t.spawns, t.monsters, t.items, catalog) ++
-      TeleportTable.check(t.teleports, catalog) ++ MapTable.check(t.maps, catalog)
+      TeleportTable.check(t.teleports, catalog) ++ MapTable.check(t.maps, catalog) ++ DeathDropTable.check(t.deathDrops, catalog)
 
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =

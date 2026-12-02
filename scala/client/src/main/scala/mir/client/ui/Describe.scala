@@ -318,14 +318,22 @@ object Describe:
       Line(deathDropText, Tint.Dim)
     )
 
-  /** 死了掉什么（死亡掉落表，#1573）：凶手各类掉法一样就一句话，不一样按掉法分组列 */
+  /**
+   * 死了掉什么（死亡掉落表，#1573、#1578）：先说没单写的图（凶手各类掉法一样就一句话，不一样按掉法分组），
+   * 再按掉法相同的单写地图分组列（如「试炼房、竞技场里：不掉东西」），最后是代码判的攻沙巴克。
+   */
   def deathDropText: String =
-    val groups = KillerKind.values.toList.groupBy(DeathDrop.slainBy).toList.sortBy((_, ks) => ks.map(_.ordinal).min)
-    val body = groups match
-      case List((d, _)) => s"死了（不管被谁杀）：${DeathDrop.summary(d)}"
-      case many         => many.map((d, ks) => s"被${ks.map(_.label).mkString("、")}杀死：${DeathDrop.summary(d)}").mkString("；")
-    val spared = ("竞技场里" :: DeathDrop.sparedTitles.map(t => s"${t}里")) :+ "攻沙巴克参战时"
-    s"$body；红名白名一样，金币不掉；${spared.mkString("、")}死了不掉"
+    val t = mir.tuning.Tuning.current.deathDrops
+    def byKiller(drop: KillerKind => DeathDrop, all: String): String =
+      KillerKind.values.toList.groupBy(drop).toList.sortBy((_, ks) => ks.map(_.ordinal).min) match
+        case List((d, _)) => s"$all${DeathDrop.summary(d)}"
+        case many         => many.map((d, ks) => s"被${ks.map(_.label).mkString("、")}杀死：${DeathDrop.summary(d)}").mkString("，")
+    val base    = byKiller(t.elsewhere, "死了（不管被谁杀）：")
+    val special = t.special.toList.groupBy(_._2).values.toList.map { maps =>
+      val names = maps.map(m => t.title(m._1)).distinct.sorted.mkString("、")
+      s"${names}里${byKiller(k => t(maps.head._1, k), "：")}"
+    }.sorted
+    (base :: "红名白名一样，金币不掉" :: special ::: List("攻沙巴克参战时死了不掉")).mkString("；")
 
   /** 锁定别的玩家时信息卡上的灰/黄/红名说明（清白的不写） */
   def pkStandingLine(s: PkStanding): Option[String] = s match

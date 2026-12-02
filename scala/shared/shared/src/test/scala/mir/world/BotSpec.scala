@@ -158,8 +158,8 @@ object BotSpec extends ZIOSpecDefault:
     },
     test("被人机杀是普通死亡：不涨谁的 PK 值，日志写人机；掉东西查死亡掉落表「人机」那行（#1573）") {
       // 「人机」那行改成 100%、其余 0：被人机杀死的东西全掉
-      val rows = KillerKind.values.map(x => s"${x.label}\t${if x == KillerKind.Bot then 100 else 0}\t${if x == KillerKind.Bot then 100 else 0}").mkString("\n")
-      val t    = mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, s"凶手\t包裹%\t身上%\n$rows\n")).toOption.get
+      val text = s"地图\t图名\t凶手\t包裹%\t身上%\n*\t\t*\t0\t0\n*\t\t${KillerKind.Bot.label}\t100\t100\n"
+      val t    = mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, text)).toOption.get
       mir.tuning.Tuning.withTables(t) {
         val w = world()
         clearMonsters(w)

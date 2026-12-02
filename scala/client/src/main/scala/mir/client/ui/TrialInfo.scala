@@ -36,10 +36,9 @@ object TrialInfo:
         )
     (lines, ticket.toOption.map(_.uids))
 
-  /** 死在房里掉不掉：试炼房在地图表写了「死了不掉」就不掉（#1578），否则照死亡掉落表「人机」那行 */
+  /** 死在房里（被人机打死）掉什么：查死亡掉落表（#1578 表里试炼房写的不掉）；各间写得不一样就都列出来 */
   private def deathText(catalog: Catalog): String =
     import mir.rules.DeathDrop
-    if TrialRules.rooms(catalog.data).forall(DeathDrop.sparedOn) then "不掉东西"
-    else s"照普通死亡（${DeathDrop.summary(DeathDrop.slainBy(mir.model.KillerKind.Bot))}）"
+    TrialRules.rooms(catalog.data).map(r => DeathDrop.summary(DeathDrop.slainBy(r, mir.model.KillerKind.Bot))).distinct.mkString("或")
 
   private def decimal(x: Double): String = BigDecimal(x).bigDecimal.stripTrailingZeros.toPlainString

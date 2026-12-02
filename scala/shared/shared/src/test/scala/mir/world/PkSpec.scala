@@ -192,9 +192,9 @@ object PkSpec extends ZIOSpecDefault:
         case _                => Left("不是对象")
       assertTrue(decayed, saved.pkPoints == 200, legacy.map(_.pkPoints) == Right(0))
     },
-    test("死亡掉落表（#1573）：内置表凶手五类都是包裹每件 5%、身上每件 2%（用户 12-02 定不管被谁打死都掉）") {
+    test("死亡掉落表（#1573、#1578）：内置表普通图上凶手五类都是包裹每件 5%、身上每件 2%（用户 12-02 定不管被谁打死都掉）") {
       assertTrue(
-        KillerKind.values.toList.map(DeathDrop.slainBy).distinct == List(DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200)),
+        KillerKind.values.toList.map(DeathDrop.slainBy(MapId("0"), _)).distinct == List(DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200)),
         List(500, 250, 5, 0).map(DeathDrop.percentText) == List("5", "2.5", "0.05", "0")
       )
     },
@@ -235,8 +235,8 @@ object PkSpec extends ZIOSpecDefault:
     test("死亡掉落表按凶手类别查（#1573）：别的玩家和他的宝宝算「玩家」，野怪「怪」，守卫「守卫」，自己的宝宝和没有来源算「自己」") {
       // 只让一类掉（包裹、身上 100%），其余都不掉：看每种死法查的是哪一行
       def onlyKind(k: KillerKind): mir.tuning.Tables =
-        val rows = KillerKind.values.map(x => s"${x.label}\t${if x == k then 100 else 0}\t${if x == k then 100 else 0}").mkString("\n")
-        mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, s"凶手\t包裹%\t身上%\n$rows\n")).toOption.get
+        val text = s"地图\t图名\t凶手\t包裹%\t身上%\n*\t\t*\t0\t0\n*\t\t${k.label}\t100\t100\n"
+        mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, text)).toOption.get
       /** 各种死法：名字 → 凶手类别、怎么死 */
       def deaths(s: Sim): List[(KillerKind, Player)] =
         val a   = join(s.w, "甲", Cell(30, 30))

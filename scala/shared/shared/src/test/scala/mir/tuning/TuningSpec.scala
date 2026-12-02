@@ -327,10 +327,10 @@ object TuningSpec extends ZIOSpecDefault:
       val edited = setRates(
         "struckRegenMs" -> "8000", "struckRegenPct" -> "50",
         "petCalmMs" -> "3000", "petCalmRegenMs" -> "1000", "petCalmRegenPct" -> "25", "startLevel" -> "5"
-      ).updated(DeathDropTable.File, good(DeathDropTable.File).replace("\n怪\t5\t2\t", "\n怪\t7\t2.5\t"))
+      ).updated(DeathDropTable.File, good(DeathDropTable.File) + "*\t\t怪\t7\t2.5\t\n")
       // 血上限 750：原版每跳 750/75+1 = 11
       def snapshot = (
-        DeathDrop.slainBy(KillerKind.Monster), Recovery.monster(750, Some(6000L)), Recovery.monster(750, Some(1000L)),
+        DeathDrop.slainBy(mir.core.MapId("0"), KillerKind.Monster), Recovery.monster(750, Some(6000L)), Recovery.monster(750, Some(1000L)),
         Recovery.pet(750, 4000L), StarterKit.level
       )
       val before = snapshot
@@ -506,22 +506,39 @@ object TuningSpec extends ZIOSpecDefault:
         GlobalRates.keyNames.toSet == good(GlobalRates.File).linesIterator.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.isBlank).map(_.takeWhile(_ != '\t')).toSet
       )
     },
-    test("死亡掉落表（#1573）：凶手五类各一行；不认识的类、重复、缺类、超范围、三位小数、列名不对都整份不要，错误一次列全") {
+    test("死亡掉落表（#1573、#1578）：地图 × 凶手，查的先后是 图+凶手 → 图+* → *+凶手 → 默认；内置表试炼房、竞技场不掉，别的图 5%/2%") {
       import mir.model.KillerKind
-      def death(edit: String => String) = errs(good.updated(DeathDropTable.File, edit(good(DeathDropTable.File))))
-      def dropLine(label: String)(t: String) = t.linesIterator.filterNot(_.startsWith(label + "\t")).mkString("\n")
-      val all = death(t => dropLine("守卫")(t) + "\n野兽\t5\t2\t\n怪\t5\t2\t\n")
+      import mir.core.MapId
+      val head = "地图\t图名\t凶手\t包裹%\t身上%\n"
+      def table(rows: String*) = Tables.decode(good.updated(DeathDropTable.File, head + rows.mkString("\n") + "\n")).map(_.deathDrops)
+      val t = table("*\t\t*\t5\t2", "*\t\t人机\t1\t1", "D601 D602\t\t*\t10\t3", "D601\t\t玩家 怪\t20\t4").toOption.get
+      val (d601, d602, bichi) = (MapId("D601"), MapId("D602"), MapId("0"))
+      val b = Tables.builtin.deathDrops
+      val rooms = mir.rules.TrialRules.rooms(catalog.data)
       assertTrue(
-        Tables.builtin.deathDrops.byKiller.keySet == KillerKind.values.toSet,
-        death(_ + "野兽\t5\t2\t\n").exists(_.contains("「凶手」是「野兽」，要是 玩家、怪、守卫、人机、自己 之一")),
-        death(_ + "怪\t5\t2\t\n").exists(_.contains("「凶手」怪 写了 2 行")),
-        death(dropLine("自己")).exists(_.contains("缺 自己")),
-        death(_.replace("\n人机\t5\t", "\n人机\t101\t")).exists(e => e.contains("「包裹%」：101") && e.contains("超出允许范围")),
-        death(_.replace("\n人机\t5\t2\t", "\n人机\t5\t2.125\t")).exists(_.contains("最多写两位小数")),
-        death(_.replace("身上%", "穿戴%")).exists(_.contains("列名要是")),
-        all.size == 3,
-        Tables.decode(good.updated(DeathDropTable.File, good(DeathDropTable.File).replace("\n人机\t5\t2\t", "\n人机\t0.05\t2.5\t")))
-          .map(_.deathDrops(KillerKind.Bot)) == Right(DeathDrop(bagPerTenThousand = 5, wornPerTenThousand = 250))
+        t(d601, KillerKind.Person) == DeathDrop(2000, 400), t(d601, KillerKind.Monster) == DeathDrop(2000, 400),
+        t(d601, KillerKind.Bot) == DeathDrop(1000, 300), t(d602, KillerKind.Person) == DeathDrop(1000, 300),
+        t(bichi, KillerKind.Bot) == DeathDrop(100, 100), t(bichi, KillerKind.Guard) == DeathDrop(500, 200),
+        rooms.size == 20, rooms.forall(r => KillerKind.values.forall(k => b(r, k) == DeathDrop(0, 0))),
+        KillerKind.values.forall(k => b(MapId("0137"), k) == DeathDrop(0, 0) && b(bichi, k) == DeathDrop(500, 200))
+      )
+    },
+    test("死亡掉落表（#1573、#1578）：没有默认值、同一格写两次、不认识的凶手、* 夹着别的、图名对不上、超范围、三位小数、列名不对都整份不要") {
+      val head = "地图\t图名\t凶手\t包裹%\t身上%\n"
+      def bad(rows: String*) = Tables.load(good.updated(DeathDropTable.File, head + rows.mkString("\n") + "\n"), catalog).left.getOrElse(Nil)
+      val dflt = "*\t\t*\t5\t2"
+      assertTrue(
+        bad("*\t\t人机\t5\t2").exists(_.contains("要有一行默认值")),
+        bad(dflt, dflt).exists(_.contains("地图 * × 凶手 * 写了 2 次")),
+        bad(dflt, "0\t\t玩家\t1\t1", "0 3\t\t怪 玩家\t1\t1").exists(_.contains("地图 0 × 凶手 玩家 写了 2 次")),
+        bad(dflt, "*\t\t野兽\t5\t2").exists(_.contains("「野兽」要是 * 或 玩家、怪、守卫、人机、自己")),
+        bad(dflt, "* 0\t\t*\t5\t2").exists(_.contains("* 要单独写")),
+        bad(dflt, "0137\t竞技\t*\t0\t0").exists(_.contains("地图 0137 叫「竞技场」")),
+        bad(dflt, "0137 3\t竞技场\t*\t0\t0").exists(_.contains("写了 1 个图名，地图有 2 张")),
+        bad(dflt, "NOPE\t\t*\t0\t0").exists(_.contains("游戏数据里没有地图「NOPE」")),
+        bad("*\t\t*\t101\t2").exists(e => e.contains("「包裹%」：101") && e.contains("超出允许范围")),
+        bad("*\t\t*\t5\t2.125").exists(_.contains("最多写两位小数")),
+        Tables.load(good.updated(DeathDropTable.File, good(DeathDropTable.File).replace("身上%", "穿戴%")), catalog).left.getOrElse(Nil).exists(_.contains("列名要是"))
       )
     },
     test("技能伤害比例表：列名不对、格子不是数、超范围、技能名不在游戏数据里都不要") {
@@ -696,17 +713,6 @@ object TuningSpec extends ZIOSpecDefault:
         bad(setMap("0137", "0137\t竞技场\t\t\t\t\t1,1\t")).exists(_.contains("试炼出口要正好一张图")),
         bad(setMap("0137", "0137\t竞技场\t\t\t\t\t\t乱写")).exists(_.contains("图鉴没有「乱写」这一栏")),
         bad(setMap("SY01", sy)).exists(_.contains("图鉴「圣域」这一栏一张图都没写"))
-      )
-    },
-    test("地图表「死了不掉」（#1578，用户 12-02 定试炼房不掉）：内置表正好是 20 间试炼房；只认「是」或空") {
-      val t     = Tables.builtin.maps
-      val rooms = mir.rules.TrialRules.rooms(catalog.data).toSet
-      def bad(edit: String => String) = Tables.load(mapsTsv(edit), catalog).left.getOrElse(Nil)
-      assertTrue(
-        rooms.size == 20, t.rows.filter(_.keepsGear).map(_.map).toSet == rooms,
-        rooms.forall(mir.rules.DeathDrop.sparedOn), !mir.rules.DeathDrop.sparedOn(mir.core.MapId("0137")),
-        mir.rules.DeathDrop.sparedTitles == List("试炼房"),
-        bad(setMap("0137", "0137\t竞技场\t\t\t\t\t\t\t不掉")).exists(_.contains("「死了不掉」：「不掉」要是「是」或空"))
       )
     },
     test("每座城一个点（#1545，用户 12-02 定）：传送菜单的城市行、新角色出生、回城都落在地图表「城」那一点，也是安全区中心") {
