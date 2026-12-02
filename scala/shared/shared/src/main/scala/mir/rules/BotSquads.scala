@@ -81,8 +81,6 @@ object BotTactics:
    * 远于 CastRange 就往前。
    */
   val KeepMin: Int = 4
-  /** 战士人机挨了贴身一刀后，有这么大机会（%）换到目标身边另一格再砍，逼玩家跟着转身走位（用户 12-01 #1519） */
-  val SidestepPct: Int = 30
   /** 没目标时离同组的人超过这么远就往回走 */
   val Regroup: Int = 6
   /** 治愈队友：血低于这个百分比 */

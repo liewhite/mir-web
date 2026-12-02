@@ -18,10 +18,12 @@ import mir.data.ItemKind
  *  - 一组共用一个目标（Squad.focus），只挑玩家：身边 AggroRange 格内的、或 Grudge.Ms（30 秒）内打过组里谁的（宝宝打的算它的主人；
  *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，用户 12-01 同意：以前看一眼就忘，现在 30 秒内都会找回打它的人）；
  *    先挑残血的，再按法师、带宝宝的道士、其他；
- *  - 锁定后不轻易换：目标跑远了接着追，被别人打也不换；只有目标死了、离开本图、进了安全区或隐身了才放下，
+ *  - 锁定后不轻易换：目标跑远了接着追，被别人打也不换；只有目标死了、离开本图、进了安全区才放下（隐身骗不了人机：原版隐身只骗怪，
+ *    用户 12-02 #1561 定人机照样看得见隐身的玩家；人机的骷髅神兽是怪，照原版看不见，MonsterAi），
  *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
  *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
- * 打法：战士贴身或刺杀位出刀、开烈火、身边两个以上敌人开半月、隔两三格直线时野蛮冲撞，挨了贴身一刀有时换到目标身边另一格再砍；
+ * 打法：战士不讲走位技巧（用户 12-02 #1561：人穿怪走，直接追着砍，烈火好了贴身砸；以前挨了刀会换格子，中毒、宝宝咬也算挨刀，
+ * 反倒让它少砍几刀，去掉了）：贴身或刺杀位出刀、开烈火、身边两个以上敌人开半月、隔两三格直线时野蛮冲撞；
  * 法师开魔法盾、和目标保持 KeepMin 格以上（贴身先放抗拒火环；同级、背靠墙或身后有人推不开的不放，放了一个都没推动下一下也不放，#1527）、扎堆放冰咆哮/爆裂火焰、目标脚下放火墙、平时雷电术；
  * 道士召神兽、给组里缺血的治愈、给组里的人加神圣战甲术和幽灵盾、给目标补红绿毒、平时灵魂火符，同样保持距离。
  * 走位（用户 12-01 #1519）：法师道士近于 KeepMin（含贴身）时退一步、一定回手一招再退，不连着退；往后退挑离目标远、身后还有路的格子（不钻墙角）；
@@ -40,10 +42,10 @@ object BotAi:
     !SafeZone.covers(w.mapId, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
 
   /**
-   * 这一次想事时看到的：focus 正在打的、struck 上次想事以来掉了血、burning 敌人的火墙烧着的格子、
+   * 这一次想事时看到的：focus 正在打的、burning 敌人的火墙烧着的格子、
    * mayDodge 这一下许不许躲（上一下躲过了就不许）。
    */
-  private final case class Sight(focus: Option[Actor], struck: Boolean, burning: Set[Cell], mayDodge: Boolean)
+  private final case class Sight(focus: Option[Actor], burning: Set[Cell], mayDodge: Boolean)
 
   def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
@@ -52,12 +54,11 @@ object BotAi:
       val focus = squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(t => Engaged(t.id, w.now))
-      // 躲闪（往后退、踩火挪开、换位）不连着来：躲过一下，下一下就出手。不然玩家一直贴身追、或者拿火墙把自己围起来，
+      // 躲闪（往后退、踩火挪开）不连着来：躲过一下，下一下就出手。不然玩家一直贴身追、或者拿火墙把自己围起来，
       // 人机就会只躲不打（#1519 用户 16:26 问到）
-      val sight = Sight(focus, p.hp < mind.lastHp, burning(w, p), mayDodge = !mind.dodged)
+      val sight = Sight(focus, burning(w, p), mayDodge = !mind.dodged)
       mind.dodged = false
       drink(w, p, mind)
-      mind.lastHp = p.hp
       if w.now >= p.busyUntil then
         // 战士在火上但站这儿就砍得到人：先砍（玩家拿火墙围住自己也得挨刀）
         val striking = p.job == Job.Warrior && focus.exists(t => canStrike(w, p, t))
@@ -85,12 +86,11 @@ object BotAi:
   // ---------------- 选目标（全组一起） ----------------
 
   /**
-   * 能当目标的：活着、在本图、不在安全区、没隐身的真人玩家或真人的宝宝，而且是我的敌人
-   * （攻沙巴克的人机只打对面带旗的，#1441，Look.hostile）。
+   * 能当目标的：活着、在本图、不在安全区的真人玩家或真人的宝宝，而且是我的敌人
+   * （攻沙巴克的人机只打对面带旗的，#1441，Look.hostile）。隐身的照样算（人机是人，原版隐身只骗怪，#1561）。
    */
   private def valid(w: World, me: Player, t: Actor): Boolean =
-    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && !t.statuses.has(StatusKind.Invisible) &&
-      w.justice.personOf(t).isDefined && w.isEnemy(me, t)
+    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && w.justice.personOf(t).isDefined && w.isEnemy(me, t)
 
   private def near(members: Vector[Player], a: Actor, r: Int): Boolean = members.exists(_.cell.chebyshev(a.cell) <= r)
 
@@ -182,8 +182,7 @@ object BotAi:
     case Some(t) =>
       val reach = reachOf(p)
       val d     = p.cell.chebyshev(t.cell)
-      if sight.struck && d == 1 && w.rngOf.random(100) < SidestepPct && dodge(mind, sight)(sidestep(w, p, t.cell, sight)) then ()
-      else if canStrike(w, p, t) then
+      if canStrike(w, p, t) then
         p.wideHitOn = foesAround(w, p) >= 2
         if !p.fireReady && d == 1 then cast(w, p, Skill.FireSword, None): Unit
         swing(w, p, t)
@@ -296,7 +295,7 @@ object BotAi:
       .orElse(Path.find(walkable(w, p), p.cell, to, PathNodes, adjacent = true))
     follow(w, p, path, run = p.cell.chebyshev(to) > 2, to)
 
-  private def approach(w: World, p: Player, to: Cell): Unit = approach(w, p, to, Sight(None, false, Set.empty, mayDodge = false))
+  private def approach(w: World, p: Player, to: Cell): Unit = approach(w, p, to, Sight(None, Set.empty, mayDodge = false))
 
   /**
    * 法师道士这一下没放出招：贴身就砍；远于 KeepMin，或者没蓝了（试炼房不能喝药，只能砍）就往前凑，不站着不还手。
@@ -355,12 +354,6 @@ object BotAi:
       .sortBy(d => sight.focus.fold(0)(t => if near then p.cell.step(d).chebyshev(t.cell) else -p.cell.step(d).chebyshev(t.cell)))
       .iterator
       .exists(d => w.grid.move(p, d, run = false))
-
-  /** 战士挨了贴身一刀：换到目标身边另一格（随机挑），换不了为 false */
-  private def sidestep(w: World, p: Player, target: Cell, sight: Sight): Boolean =
-    val ok = safe(w, p, sight)
-    val spots = Dir.values.toVector.filter(d => ok(p.cell.step(d)) && p.cell.step(d).chebyshev(target) == 1)
-    spots.nonEmpty && w.grid.move(p, spots(w.rngOf.random(spots.size)), run = false)
 
   /**
    * 没目标：组里第一个人按这组的打法走，其他人跟着第一个人。

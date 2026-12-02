@@ -241,33 +241,43 @@ object BotSpec extends ZIOSpecDefault:
       }
       assertTrue(first.contains(a.id), w.bots.squadOf(b).flatMap(_.focus).contains(a.id))
     },
-    test("挨打后 30 秒内都记着（#1542）：打了人机就隐身，30 秒内现身人机照样找回他；过了 30 秒现身就不认了") {
+    test("挨打后 30 秒内都记着（#1542）：人机丢了目标，30 秒内还会找回打过它的人；过了 30 秒就不认了") {
       val w   = world()
       clearMonsters(w)
       val p   = join(w, "道长", Cell(70, 70), Job.Taoist)
+      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
       val b   = lone(w, GearTier.Woma, Job.Warrior)
       val far = mir.rules.BotTactics.AggroRange + 3 // HelpRange 内、AggroRange 外：只有记了仇才会去打他
       def focus = w.bots.squadOf(b).flatMap(_.focus)
-      def hide(ms: Long) = w.conditions.addStatus(p, Status.Invisible, ms)
-      // 人机没目标时会走开：每次现身前把两人放回原处（离同组挪走的人机都远）
-      def reveal() =
-        p.statuses.remove(StatusKind.Invisible): Unit
+      // 让人机忘掉目标、两人放回原处、同组的再挪回地图另一角（追人时它们也跟来了），地盘设在原处（不然回地盘会走进 AggroRange），
+      // 看它下一次挑目标挑不挑得回来
+      def forget() =
+        w.bots.squadOf(b).foreach { s => s.focus = None; s.home = Some(Cell(70 + far, 70)) }
+        isolate(w, b)
         w.grid.teleportActor(b, Cell(70 + far, 70))
         w.grid.teleportActor(p, Cell(70, 70))
       w.grid.teleportActor(b, Cell(70 + far, 70))
       w.vitals.damage(b, 1, Some(p.id))
-      hide(60_000)
       run(w, 1000)
-      val hidden = focus
-      reveal()
+      forget()
       run(w, 1000)
       val back = focus
-      hide(60_000)
-      run(w, Grudge.Ms + 1000)
-      val lost = focus
-      reveal()
+      run(w, Grudge.Ms)
+      forget()
       run(w, 1000)
-      assertTrue(hidden.isEmpty, back.contains(p.id), lost.isEmpty, focus.isEmpty)
+      assertTrue(back.contains(p.id), focus.isEmpty)
+    },
+    test("隐身骗不了人机（用户 12-02 #1561）：在人机身边隐身，人机照样盯着打；隐身打了它跑远也照样追") {
+      val w = world()
+      clearMonsters(w)
+      val p = join(w, "道长", Cell(70, 70), Job.Taoist)
+      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+      val b = lone(w, GearTier.Woma, Job.Warrior)
+      w.grid.teleportActor(b, Cell(73, 70))
+      w.conditions.addStatus(p, Status.Invisible, 60_000)
+      run(w, 3000)
+      val hp = p.hp
+      assertTrue(p.statuses.has(StatusKind.Invisible), w.bots.squadOf(b).flatMap(_.focus).contains(p.id), hp < p.maxHp)
     },
     suite("打法加强（用户 12-01 #1519）")(
       test("药喝完了也不逃：两成血以下的法师人机照样放招打人") {
@@ -364,7 +374,7 @@ object BotSpec extends ZIOSpecDefault:
         run(w, 1000)
         assertTrue(b.cell != under)
       },
-      test("战士人机挨了贴身的刀，有时换到玩家身边另一格") {
+      test("战士人机挨刀、中毒都不挪格子，贴着一直砍（用户 12-02 #1561）") {
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50))
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
@@ -372,12 +382,14 @@ object BotSpec extends ZIOSpecDefault:
         val b = bots(w).head
         w.grid.teleportActor(b, Cell(51, 50))
         run(w, 2500)
+        val hp0 = p.hp
+        w.conditions.addStatus(b, Status.Poisoned(PoisonKind.Green, 5, w.now, Some(p.id)), 20_000): Unit
         val spots = (1 to 20).map { _ =>
           w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
           run(w, 500)
           b.cell
         }
-        assertTrue(spots.distinct.size >= 2, spots.forall(_.chebyshev(p.cell) <= 2))
+        assertTrue(spots.forall(_ == Cell(51, 50)), p.hp < hp0)
       }
     )
   )

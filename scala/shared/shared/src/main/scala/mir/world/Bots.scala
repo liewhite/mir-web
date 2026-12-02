@@ -247,7 +247,6 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
 final class BotMind(born: Millis):
   private[world] var nextThink: Millis = born
   private[world] var lastPotion: Millis = Millis.zero
-  private[world] var lastHp: Int = 0
   private[world] var dodged: Boolean = false
   /** 上一下放的抗拒火环一个都没推动（掷失败或没想到的推不动），这一下不再放（#1527） */
   private[world] var repelMissed: Boolean = false
