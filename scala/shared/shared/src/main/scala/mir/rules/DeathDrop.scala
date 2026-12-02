@@ -5,7 +5,7 @@ import mir.model.KillerKind
 /**
  * 死了身上东西怎么掉（#1543 起玩家、人机共用，Vitals.shed 照它撒在脚边）：身上每件独立按 wornPerTenThousand、
  * 包裹（含快捷栏）每件独立按 bagPerTenThousand 掉，都是万分之几；金币不掉。
- *  - 玩家死了：DeathDrop.slainBy（death-drop.tsv 按凶手类别一行，#1573）；竞技地图、攻沙巴克参战时不掉（Justice.died 判）；
+ *  - 玩家死了：DeathDrop.slainBy（death-drop.tsv 按凶手类别一行，#1573）；竞技地图、攻沙巴克参战时、地图表「死了不掉」的图（sparedOn，#1578）不掉（Justice.died 判）；
  *  - 人机死了：BotSquads.deathDrop（bots.tsv 各档身上的掉率，包裹不掉）。
  */
 final case class DeathDrop(bagPerTenThousand: Int, wornPerTenThousand: Int):
@@ -15,6 +15,12 @@ final case class DeathDrop(bagPerTenThousand: Int, wornPerTenThousand: Int):
 object DeathDrop:
   /** 玩家被这一类凶手杀死掉什么：每次都查现在生效的死亡掉落表（换表马上生效） */
   def slainBy(k: KillerKind): DeathDrop = mir.tuning.Tuning.current.deathDrops(k)
+
+  /** 玩家死在这张图上不掉东西（地图表「死了不掉」列，#1578） */
+  def sparedOn(m: mir.core.MapId): Boolean = mir.tuning.Tuning.current.maps.keepsGear(m)
+
+  /** 地图表里写了「死了不掉」的图名（去重、按表里先后，说明文字用） */
+  def sparedTitles: List[String] = mir.tuning.Tuning.current.maps.rows.filter(_.keepsGear).map(_.title).distinct.toList
 
   /** 给玩家看的一句：「包裹每件 5%、身上每件 2% 掉在地上」，都是 0 的为「不掉东西」 */
   def summary(d: DeathDrop): String =

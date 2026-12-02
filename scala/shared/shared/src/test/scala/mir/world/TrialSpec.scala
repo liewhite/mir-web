@@ -332,6 +332,30 @@ object TrialSpec extends ZIOSpecDefault:
       val lost = s.log.exists { case Chronicle.TrialEnded("甲", _, _, TrialResult.Lost, _) => true; case _ => false }
       assertTrue(lost, !s.where("甲").contains(room), foes(room).isEmpty, s.rooms.busy(room.now) == 0)
     },
+    test("死在房里不掉东西（#1578，地图表「死了不掉」）；把试炼房那格去掉就照死亡掉落表「人机」那行掉") {
+      // 死亡掉落表五类都改成 100%：不被地图表拦下就一定掉
+      val rows  = mir.model.KillerKind.values.map(k => s"${k.label}\t100\t100").mkString("\n")
+      val files = mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, s"凶手\t包裹%\t身上%\n$rows\n")
+      val noKeep = files.updated(mir.tuning.MapTable.File, files(mir.tuning.MapTable.File).linesIterator.map { l =>
+        if l.startsWith("SL") then l.split("\t", -1).updated(8, "").mkString("\t") else l
+      }.mkString("\n"))
+      def dieInRoom(files: Map[String, String]) =
+        mir.tuning.Tuning.withTables(mir.tuning.Tables.decode(files).toOption.get) {
+          val s = Sim()
+          val (me, room) = entered(s)
+          val before = (me.bag.flatten.size, me.worn.size)
+          room.vitals.damage(me, 100_000_000, foes(room).headOption.map(_.id))
+          s.run(200)
+          val lost = s.log.collect { case c: Chronicle.PlayerSlain if c.victim == "甲" => c.lost.size }.sum
+          (before, (me.bag.flatten.size, me.worn.size), lost)
+        }
+      val (kept0, kept1, keptLost) = dieInRoom(files)
+      val (_, shed1, shedLost)     = dieInRoom(noKeep)
+      assertTrue(
+        kept0._1 > 0, kept0._2 > 0, kept1 == kept0, keptLost == 0,
+        shed1 == (0, 0), shedLost == kept0._1 + kept0._2
+      )
+    },
     test("超时：没分出胜负就送回盟重，记超时；回城卷中途离开记认输") {
       val s = Sim()
       val (_, room) = entered(s)

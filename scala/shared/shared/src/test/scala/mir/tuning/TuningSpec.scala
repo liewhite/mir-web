@@ -698,6 +698,17 @@ object TuningSpec extends ZIOSpecDefault:
         bad(setMap("SY01", sy)).exists(_.contains("图鉴「圣域」这一栏一张图都没写"))
       )
     },
+    test("地图表「死了不掉」（#1578，用户 12-02 定试炼房不掉）：内置表正好是 20 间试炼房；只认「是」或空") {
+      val t     = Tables.builtin.maps
+      val rooms = mir.rules.TrialRules.rooms(catalog.data).toSet
+      def bad(edit: String => String) = Tables.load(mapsTsv(edit), catalog).left.getOrElse(Nil)
+      assertTrue(
+        rooms.size == 20, t.rows.filter(_.keepsGear).map(_.map).toSet == rooms,
+        rooms.forall(mir.rules.DeathDrop.sparedOn), !mir.rules.DeathDrop.sparedOn(mir.core.MapId("0137")),
+        mir.rules.DeathDrop.sparedTitles == List("试炼房"),
+        bad(setMap("0137", "0137\t竞技场\t\t\t\t\t\t\t不掉")).exists(_.contains("「死了不掉」：「不掉」要是「是」或空"))
+      )
+    },
     test("每座城一个点（#1545，用户 12-02 定）：传送菜单的城市行、新角色出生、回城都落在地图表「城」那一点，也是安全区中心") {
       val t     = Tables.builtin
       val towns = t.maps.rows.flatMap(r => r.town.map(r.map.value -> _)).toMap

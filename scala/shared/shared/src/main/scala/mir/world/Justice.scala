@@ -85,7 +85,7 @@ final class Justice(w: World):
    * 玩家 v 死了（Vitals.kill 调，killer 是最后一下的来源）：
    *  - 凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
    *  - 不管谁杀的、红不红名：按凶手类别（killerKind）查死亡掉落表掉东西（DeathDrop.slainBy，#1573；用户 12-02 定都按包裹 5%、身上 2%）。
-   * 竞技地图里、攻沙巴克参战时（#1441）都不算 PK、不掉东西。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
+   * 竞技地图里、攻沙巴克参战时（#1441）都不算 PK、不掉东西；地图表写了「死了不掉」的图（试炼房，#1578）不掉东西。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
   private[world] def died(v: Player, killer: Option[ActorId]): Unit =
     val by = killer.flatMap(w.actor)
@@ -106,7 +106,8 @@ final class Justice(w: World):
             w.out.notice(k, "[你受到正当规则保护。]", Tone.Good)
             DeathVerdict.SelfDefense
         }
-        (verdict, scatter(v, by))
+        // 地图表「死了不掉」的图（试炼房，#1578）：PK 照算，只是不掉东西
+        (verdict, if DeathDrop.sparedOn(w.mapId) then Vector.empty else scatter(v, by))
     w.out.chronicle(Chronicle.PlayerSlain(v.charName, v.level, v.cell, slayer(by), verdict, v.pkPoints, lost))
 
   /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */

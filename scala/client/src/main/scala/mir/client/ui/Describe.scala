@@ -324,7 +324,8 @@ object Describe:
     val body = groups match
       case List((d, _)) => s"死了（不管被谁杀）：${DeathDrop.summary(d)}"
       case many         => many.map((d, ks) => s"被${ks.map(_.label).mkString("、")}杀死：${DeathDrop.summary(d)}").mkString("；")
-    s"$body；红名白名一样，金币不掉；竞技场里、攻沙巴克参战时死了不掉"
+    val spared = ("竞技场里" :: DeathDrop.sparedTitles.map(t => s"${t}里")) :+ "攻沙巴克参战时"
+    s"$body；红名白名一样，金币不掉；${spared.mkString("、")}死了不掉"
 
   /** 锁定别的玩家时信息卡上的灰/黄/红名说明（清白的不写） */
   def pkStandingLine(s: PkStanding): Option[String] = s match

@@ -29,12 +29,14 @@ final case class MapRow(
     /** 试炼房打完送回这张图的这一格 */
     trialExit: Option[Cell],
     /** 怪物图鉴的栏目名（mir.rules.Bestiary.Shelves） */
-    shelf: Option[String]
+    shelf: Option[String],
+    /** 玩家死在这张图上不掉东西（不看死亡掉落表；#1578 试炼房） */
+    keepsGear: Boolean
 )
 
 /**
  * 地图表 maps.tsv（#1544，用户 12-01 定「地图属性进一张表」）：游戏数据里的每张图一行，按从比奇走过去的先后排。
- * 只放本服的地图规矩（安全区、攻沙巴克战场、试炼出口、图鉴栏目）；原版数据表带的标记（竞技 FIGHT、不能用药等）仍在 game.json 的 MapDef.flags。
+ * 只放本服的地图规矩（安全区、攻沙巴克战场、试炼出口、图鉴栏目、死了不掉）；原版数据表带的标记（竞技 FIGHT、不能用药等）仍在 game.json 的 MapDef.flags。
  * 攻沙巴克的城区、皇宫、试炼出口和出生的城各正好一张图，解码时就挑出来（siegeCity、siegePalace、trialExit、home），用的地方不用再判断有没有。
  */
 final case class MapTable(rows: Vector[MapRow], siegeCity: MapId, siegePalace: MapId, trialExitMap: MapId, trialExitAt: Cell, homeMap: MapId, homeAt: Cell):
@@ -43,6 +45,8 @@ final case class MapTable(rows: Vector[MapRow], siegeCity: MapId, siegePalace: M
   def safeArea(m: MapId): Option[SafeArea] = byMap.get(m).flatMap(_.safe)
   /** 这张图是城时的那一点（传送菜单的城市行落在这里） */
   def town(m: MapId): Option[Cell] = byMap.get(m).flatMap(_.town)
+  /** 玩家死在这张图上不掉东西（「死了不掉」列） */
+  def keepsGear(m: MapId): Boolean = byMap.get(m).exists(_.keepsGear)
   /** 攻沙巴克的两张图：参战的真人到了别的图就算出局 */
   def battlefield: Set[MapId] = Set(siegeCity, siegePalace)
   /** 图鉴这一栏的图，按表里的先后 */
@@ -58,9 +62,10 @@ object MapTable:
   private val SiegeCol  = "攻沙"
   private val TrialCol  = "试炼出口"
   private val ShelfCol  = "图鉴"
-  private val Columns   = Vector(MapCol, TitleCol, SafeCol, TownCol, HomeCol, SiegeCol, TrialCol, ShelfCol)
+  private val KeepCol   = "死了不掉"
+  private val Columns   = Vector(MapCol, TitleCol, SafeCol, TownCol, HomeCol, SiegeCol, TrialCol, ShelfCol, KeepCol)
   private val WholeText = "整张"
-  private val HomeText  = "是"
+  private val YesText   = "是"
   private val SiegeText = Map("城区" -> SiegeGround.City, "皇宫" -> SiegeGround.Palace)
   private val CellText  = "(0|[1-9][0-9]{0,3}),(0|[1-9][0-9]{0,3})".r
 
@@ -81,10 +86,11 @@ object MapTable:
   private def optCell(row: Sheet.Row, col: String): Either[String, Option[Cell]] =
     Option.when(row(col).nonEmpty)(cell(row, col, row(col))).fold(Right(None))(_.map(Some(_)))
 
-  private def home(row: Sheet.Row): Either[String, Boolean] = row(HomeCol) match
-    case ""       => Right(false)
-    case HomeText => Right(true)
-    case raw      => Left(s"$File 第 ${row.line} 行「$HomeCol」：「$raw」要是「$HomeText」或空")
+  /** 「是」或空的列（出生、死了不掉） */
+  private def yes(row: Sheet.Row, col: String): Either[String, Boolean] = row(col) match
+    case ""      => Right(false)
+    case YesText => Right(true)
+    case raw     => Left(s"$File 第 ${row.line} 行「$col」：「$raw」要是「$YesText」或空")
 
   private def siege(row: Sheet.Row): Either[String, Option[SiegeGround]] = row(SiegeCol) match
     case ""  => Right(None)
@@ -100,11 +106,12 @@ object MapTable:
       val cols = for
         town  <- optCell(row, TownCol)
         safe  <- safeArea(row, town)
-        born  <- home(row)
+        born  <- yes(row, HomeCol)
         _     <- Either.cond(!born || town.nonEmpty, (), s"$File 第 ${row.line} 行：「$HomeCol」的图要写「$TownCol」（出生在城的那一点）")
         side  <- siege(row)
         trial <- optCell(row, TrialCol)
-      yield (MapRow(MapId(row(MapCol)), row(TitleCol), safe, town, side, trial, Option.when(row(ShelfCol).nonEmpty)(row(ShelfCol))), born)
+        keep  <- yes(row, KeepCol)
+      yield (MapRow(MapId(row(MapCol)), row(TitleCol), safe, town, side, trial, Option.when(row(ShelfCol).nonEmpty)(row(ShelfCol)), keep), born)
       cols.fold(e => { r.fail(e); None }, d => Option.when(empty.isEmpty)(d))
     }
     val born = parsed.collect { case (row, true) => row }

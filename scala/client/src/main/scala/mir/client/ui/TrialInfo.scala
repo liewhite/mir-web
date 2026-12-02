@@ -31,9 +31,15 @@ object TrialInfo:
         List(Line(s"打赢必得：${t.prize.value}", Tint.Good)) ++ upgrade ++
         List(
           Line(s"限时 ${t.limitMs / 60_000} 分钟；房里只能喝魔法药（回血的药不许喝，人机也只带魔法药），回城卷可以随时认输离开", Tint.Dim),
-          Line(s"输了、超时、认输门票都不退；死在房里照普通死亡（${mir.rules.DeathDrop.summary(mir.rules.DeathDrop.slainBy(mir.model.KillerKind.Bot))}），点「回城复活」出来", Tint.Dim),
+          Line(s"输了、超时、认输门票都不退；死在房里${deathText(catalog)}，点「回城复活」出来", Tint.Dim),
           Line("下面选对手的职业：", Tint.Plain)
         )
     (lines, ticket.toOption.map(_.uids))
+
+  /** 死在房里掉不掉：试炼房在地图表写了「死了不掉」就不掉（#1578），否则照死亡掉落表「人机」那行 */
+  private def deathText(catalog: Catalog): String =
+    import mir.rules.DeathDrop
+    if TrialRules.rooms(catalog.data).forall(DeathDrop.sparedOn) then "不掉东西"
+    else s"照普通死亡（${DeathDrop.summary(DeathDrop.slainBy(mir.model.KillerKind.Bot))}）"
 
   private def decimal(x: Double): String = BigDecimal(x).bigDecimal.stripTrailingZeros.toPlainString
