@@ -8,3 +8,24 @@ rules/ItemSounds.scala	*	原版物品音效编号（素材里的声音文件号�
 *	re:\.code \* 2\b	8 方向换算成 16 方向（方向编号，不是数值）
 rules/DeathDrop.scala	*	万分之几和百分数的单位换算、掷骰（掉率本身在 death-drop.tsv、bots.tsv）
 *	re:\bCastFx\("	施法特效的图库、帧号、帧数、帧间隔（素材画面，照原版客户端）
+*	private def round(x: Double): Int = math.floor(x + 0.5).toInt	四舍五入的 0.5（JS Math.round 的写法）
+rules/SpellRules.scala	private def scaled(v: Int, k: Double): Int    = math.floor(v * k + 0.5).toInt	四舍五入的 0.5
+rules/Skill.scala	val v      = math.floor(d.spell / levels * (level + 1) + d.defSpell / levels * (level + 1) + 0.5).toInt	四舍五入的 0.5（技能共几级由 Skill.MaxLevel 算）
+rules/Skill.scala	re:extends Skill\(\d+, SkillUse\.	技能编号（数据表里的技能号，存档和通讯都按它认）
+rules/Skill.scala	val MaxLevel = 3	技能等级 0–3 是结构（存档、魔法盾表、技能说明都按 4 级），不是可调的数
+rules/SpellRules.scala	if rng.random(1_000_000) < math.round(tameChance(level, t) * 1_000_000).toInt then TameOutcome.Tamed	把概率换成百万分之几掷骰（精度，不是数值；概率本身在 skills.tsv、rates.tsv）
+rules/Rules.scala	re:\(limit: Int = 200_000\)	精确概率最多走多少路（技能说明的计算量上限，不影响玩法）
+rules/Rules.scala	private def addCapped(a: Span, b: Span): Span = Span(math.min(255, a.lo + b.lo), math.min(255, a.hi + b.hi))	属性存一个字节，封顶 255（原版数据格式）
+rules/Items.scala	private def up(s: Span, n: Int): Span = if n == 0 then s else s.copy(hi = math.min(255, s.hi + n))	属性存一个字节，封顶 255（原版 GetUpgradeStdItem）
+rules/Items.scala	private def weaponSpeed(v: Int): Int = if v <= 10 then -v else v - 10	原版物品表武器攻速的编码：≤10 减速、>10 加速（GameItemSystem.RealAttackSpeed）
+rules/Items.scala	re:^case \d+( \| \d+)* +=>	原版物品类型编号 StdMode（武器、项链、衣服男女等）
+rules/Items.scala	val PerPoint         = 1000	持久存成千分之一点（存档单位，改了旧存档的持久全错）
+rules/Items.scala	val PerUse           = 100	护身符、药粉一次 = 持久 100（存档单位，原版记法）
+world/Combat.scala	w.occupants(p.cell.step(dir, 2)).filter(w.harms(p, _)).foreach { t2 =>	刺杀打正前方第 2 格（格子位置）
+world/Combat.scala	List(1, 2, 6, 7, 3, 5, 4).foreach { k =>	半月弯刀打的方向（相对正前方转几个方向，方向编号）
+*	re:\* 1000L[),]	秒换算成毫秒（时长本身在表里）
+world/skills/Taoist.scala	re:\bfx\(\d+\)|[bB]urst = \d+|charmFly\(center, (burst|\d+), \d+, \d+\)	特效图库里的帧号、帧数、帧间隔（素材画面，照原版客户端）
+world/skills/Wizard.scala	re:\bfx\(\d+\)|Blast\(\d+, fx|Bolt\(fly = Some\(\d+\)	特效图库里的帧号（素材画面，照原版客户端）
+*	re:val delay = (fly\.fold\(100\)\(_ => )?80 \* p\.cell\.chebyshev	伤害落地等法术飞到：每格 80 毫秒（瞬发 100 毫秒），和飞行特效的画面同步，改了画面对不上
+world/skills/Wizard.scala	re:afterOn\(_, (100|200)\)	伤害落地等爆开特效（100/200 毫秒），和特效画面同步，改了画面对不上
+world/skills/Taoist.scala	List((-1, -2), (1, -2), (-2, -1), (2, -1), (-2, 1), (2, 1), (-1, 2), (1, 2)).foreach { (dx, dy) =>	困魔咒围住目标的 8 个格子（相对位置）

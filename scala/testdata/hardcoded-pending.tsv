@@ -33,24 +33,7 @@ rules/BotSquads.scala	val Regroup: Int = 6
 rules/GroupRules.scala	val MaxMembers = 11
 rules/GroupRules.scala	val ShareRange = 12
 rules/GroupRules.scala	val Bonus: Vector[Double] = Vector(1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2)
-rules/Items.scala	private def weaponSpeed(v: Int): Int = if v <= 10 then -v else v - 10
-rules/Items.scala	case 5 | 6 =>
-rules/Items.scala	case 19      => base.copy(magicAvoid = d.ac.hi, curse = d.mac.lo, luck = d.mac.hi)
-rules/Items.scala	case 20 | 24 => base.copy(hit = d.ac.hi, agility = d.mac.hi)
-rules/Items.scala	case 21      => base.copy(hpRegen = d.ac.hi, mpRegen = d.mac.hi, attackSpeed = d.ac.lo - d.mac.lo)
-rules/Items.scala	case 23      => base.copy(poisonAvoid = d.ac.hi, poisonRegen = d.mac.hi, attackSpeed = d.ac.lo - d.mac.lo)
-rules/Items.scala	case 0 | 3 | 4 | 25 | 31 => base // 消耗品：AC/MAC 是药效，不是属性
-rules/Items.scala	private def up(s: Span, n: Int): Span = if n == 0 then s else s.copy(hi = math.min(255, s.hi + n))
-rules/Items.scala	val Ticks  = 5
-rules/Items.scala	val TickMs = 400
-rules/Items.scala	val PerPoint         = 1000
-rules/Items.scala	val PerUse           = 100
-rules/Items.scala	rng.random(WeaponWearOdds * OrigMeanWear) < math.max(0, rng.random(5) + 2 - strength)
-rules/Items.scala	(0 until 5).map(r => math.max(0, r + 2 - strength)).sum / 5.0 / (WeaponWearOdds * OrigMeanWear)
-rules/Items.scala	private val OrigMeanWear = 4
 rules/Items.scala	def sell(d: ItemDef): Int = price(d) / 2
-rules/Items.scala	case 10 => Some(Sex.Male)
-rules/Items.scala	case 11 => Some(Sex.Female)
 rules/Leveling.scala	val LinearFrom = 46
 rules/LootClaim.scala	val HoldMs: Long = 6000
 rules/Mining.scala	val PickaxeShape = 19
@@ -115,7 +98,6 @@ rules/Repair.scala	private val DurableModes = Set(5, 6, 10, 11, 15, 19, 20, 21, 
 rules/Repair.scala	math.max(2, math.round(v - v / 2 / it.duraMax * missing(it))).toInt
 rules/Repair.scala	else math.round((base / 3).toDouble / it.duraMax * missing(it)).toInt
 rules/Repair.scala	val OilMaxRestore = 5_000
-rules/Rules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt
 rules/Rules.scala	val n7 = lv / 7
 rules/Rules.scala	val n6 = round(l / 6)
 rules/Rules.scala	maxHp = 14 + round((l / 6 + 2.5) * l),
@@ -126,27 +108,6 @@ rules/Rules.scala	maxMp = 13 + round((l / 5 + 2) * 2.2 * l),
 rules/Rules.scala	maxHp = 14 + round((l / 4 + 4.5 + l / 20) * l),
 rules/Rules.scala	maxMp = 11 + round(l * 3.5),
 rules/Rules.scala	dc = Span(math.max(lv / 5 - 1, 1), math.max(1, lv / 5)),
-rules/Rules.scala	private def addCapped(a: Span, b: Span): Span = Span(math.min(255, a.lo + b.lo), math.min(255, a.hi + b.hi))
-rules/Rules.scala	hit = 5, agility = if job == Job.Taoist then 18 else 15, hitInterval = 900, luck = 0, magicAvoid = 0,
-rules/Rules.scala	val HitIntervalBaseMs = 900
-rules/Rules.scala	val HitIntervalStepMs = 60
-rules/Rules.scala	val HitIntervalMinMs  = 300
-rules/Rules.scala	val HitSpeedMaxLevel  = 15
-rules/Rules.scala	val worn = if speedSum > 0 then speedSum / 2 else (speedSum - 1) / 2
-rules/Rules.scala	def luckOdds(luck: Int): Option[Int] = Option.when(luck != 0)(10 - math.min(9, math.abs(luck)))
-rules/Rules.scala	round(base / 4.0 * (level + 1)) + defPower.lo + rng.random(defPower.hi - defPower.lo)
-rules/Rules.scala	val d10 = n / 3.0
-rules/Rules.scala	round(d18 / 4 * (level + 1) + d10 + (defPower.lo + rng.random(defPower.hi - defPower.lo)))
-rules/Rules.scala	val IntervalMs        = 2000
-rules/Rules.scala	val MonsterIntervalMs = 6000
-rules/Rules.scala	def hpPerTick(s: Stats): Int = math.max(1, s.maxHp / 75) + s.hpRegen
-rules/Rules.scala	def mpPerTick(s: Stats): Int = math.max(1, s.maxMp / 75) + s.mpRegen
-rules/Rules.scala	val full = maxHp / 75 + 1
-rules/Rules.scala	val hp   = if sinceStruck.exists(_ < StruckSlowMs) then full * StruckHpPct / 100 else full
-rules/Rules.scala	if sinceCombat >= PetCalmMs then Tick(PetCalmIntervalMs, math.max(1, maxHp * PetCalmHpPct / 100), 0)
-rules/Rules.scala	else Tick(MonsterIntervalMs, maxHp / 75 + 1, 0)
-rules/Rules.scala	def of[A](limit: Int = 200_000)(f: Rng => A): Option[Map[A, Double]] =
-rules/Rules.scala	def chance(limit: Int = 200_000)(f: Rng => Boolean): Option[Double] = of(limit)(f).map(_.getOrElse(true, 0.0))
 rules/SiegeRules.scala	val GraceMs: Long = 3_000L
 rules/SiegeRules.scala	u >= 860 && u <= 1000 && v >= 270 && v <= 418
 rules/SiegeRules.scala	val AttackStart: Cell = Cell(675, 333)
@@ -160,105 +121,6 @@ rules/SiegeRules.scala	val PostLeash: Int = 12
 rules/SiegeRules.scala	val MarchReach: Int = 6
 rules/SiegeRules.scala	if s.size % 2 == 1 then s(s.size / 2).toDouble else (s(s.size / 2 - 1) + s(s.size / 2)) / 2.0
 rules/SiegeRules.scala	val idx  = math.max(1, math.min(GearTier.values.length, math.floor(avg + 0.5).toInt)) - 1
-rules/Skill.scala	case Healing        extends Skill(2, SkillUse.Spell, SkillAim.Friend)   // 治愈术
-rules/Skill.scala	case OneSword       extends Skill(3, SkillUse.Passive) // 基本剑术
-rules/Skill.scala	case SpiritSword    extends Skill(4, SkillUse.Passive) // 精神力战法
-rules/Skill.scala	case GreatFireBall  extends Skill(5, SkillUse.Spell)   // 大火球
-rules/Skill.scala	case Poisoning      extends Skill(6, SkillUse.Spell)   // 施毒术
-rules/Skill.scala	case PowerHit       extends Skill(7, SkillUse.Passive) // 攻杀剑术
-rules/Skill.scala	case Repel          extends Skill(8, SkillUse.Spell)   // 抗拒火环
-rules/Skill.scala	case HellFire       extends Skill(9, SkillUse.Spell)   // 地狱火
-rules/Skill.scala	case Lightning      extends Skill(10, SkillUse.Spell)  // 疾光电影
-rules/Skill.scala	case Thunder        extends Skill(11, SkillUse.Spell)  // 雷电术
-rules/Skill.scala	case LongHit        extends Skill(12, SkillUse.Passive) // 刺杀剑术
-rules/Skill.scala	case SoulFireBall   extends Skill(13, SkillUse.Spell)  // 灵魂火符
-rules/Skill.scala	case SoulShield     extends Skill(14, SkillUse.Spell, SkillAim.Friend)  // 幽灵盾
-rules/Skill.scala	case HolyArmor      extends Skill(15, SkillUse.Spell, SkillAim.Friend)  // 神圣战甲术
-rules/Skill.scala	case HolyCurtain    extends Skill(16, SkillUse.Spell, SkillAim.Ground)  // 困魔咒
-rules/Skill.scala	case SummonSkeleton extends Skill(17, SkillUse.Spell)  // 召唤骷髅
-rules/Skill.scala	case Invisible      extends Skill(18, SkillUse.Spell)  // 隐身术
-rules/Skill.scala	case GroupInvisible extends Skill(19, SkillUse.Spell)  // 集体隐身术
-rules/Skill.scala	case Tame           extends Skill(20, SkillUse.Spell)  // 诱惑之光
-rules/Skill.scala	case SpaceMove      extends Skill(21, SkillUse.Spell)  // 瞬息移动
-rules/Skill.scala	case FireWall       extends Skill(22, SkillUse.Spell, SkillAim.Ground)  // 火墙
-rules/Skill.scala	case FireBang       extends Skill(23, SkillUse.Spell)  // 爆裂火焰
-rules/Skill.scala	case ThunderStorm   extends Skill(24, SkillUse.Spell)  // 地狱雷光
-rules/Skill.scala	case WideHit        extends Skill(25, SkillUse.Toggle) // 半月弯刀
-rules/Skill.scala	case FireSword      extends Skill(26, SkillUse.Charge(SwordRules.FireCooldownMs)) // 烈火剑法
-rules/Skill.scala	case Rush           extends Skill(27, SkillUse.Act(SpellRules.RushCooldownMs))    // 野蛮冲撞
-rules/Skill.scala	case ShowHp         extends Skill(28, SkillUse.Spell)  // 心灵启示
-rules/Skill.scala	case GroupHealing   extends Skill(29, SkillUse.Spell, SkillAim.Friend)  // 群体治疗术
-rules/Skill.scala	case SummonShinsu   extends Skill(30, SkillUse.Spell)  // 召唤神兽
-rules/Skill.scala	case MagicShield    extends Skill(31, SkillUse.Spell)  // 魔法盾
-rules/Skill.scala	case TurnUndead     extends Skill(32, SkillUse.Spell)  // 圣言术
-rules/Skill.scala	case IceStorm       extends Skill(33, SkillUse.Spell)  // 冰咆哮
-rules/Skill.scala	val v = math.floor(d.spell / 4.0 * (level + 1) + d.defSpell / 4.0 * (level + 1) + 0.5).toInt
-rules/SpellRules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt
-rules/SpellRules.scala	val CastRange = 8
-rules/SpellRules.scala	val SpellIntervalMs = 800
-rules/SpellRules.scala	val ThunderStormRadius = 2
-rules/SpellRules.scala	val HellFireLength  = 5
-rules/SpellRules.scala	val LightningLength = 8
-rules/SpellRules.scala	val FireWallTickMs = 3000
-rules/SpellRules.scala	val DefenceRadius = 3
-rules/SpellRules.scala	val ShinsuCalmMs    = 60_000
-rules/SpellRules.scala	val TurnUndeadLevelLimit = 50
-rules/SpellRules.scala	Rules.luckyPower(Rules.skillPower(Rules.magicBase(d.power), level, d.defPower) + sc.lo * 2, (sc.hi - sc.lo) * 2 + 1, luck)
-rules/SpellRules.scala	val HealingDelayMs = 800
-rules/SpellRules.scala	val HealingPoolCap = 300
-rules/SpellRules.scala	val HealingPerTick = 5
-rules/SpellRules.scala	def healingTickMs(level: Int): Int = 600 - math.min(400, level * 10)
-rules/SpellRules.scala	Rules.skillPower(10, level, d.defPower) + (Rules.rpow(mc) >> 1)
-rules/SpellRules.scala	Rules.skillPower(15 + Rules.rpow(mc), level, d.defPower)
-rules/SpellRules.scala	Rules.luckyPower(Rules.skillPower13(60, level, d.defPower) + sc.lo * 10, sc.hi - sc.lo + 1, luck)
-rules/SpellRules.scala	def defenceUpAmount(targetLevel: Int): Int = targetLevel / 7 + 1
-rules/SpellRules.scala	Rules.skillPower13(30, level, d.defPower) + Rules.rpow(sc) * 3
-rules/SpellRules.scala	Rules.skillPower13(40, level, d.defPower) + Rules.rpow(sc) * 3
-rules/SpellRules.scala	val PoisonTickMs = 2000
-rules/SpellRules.scala	case PoisonKind.Green => PoisonDose(Rules.skillPower13(40, level, d.defPower) + roll * 2, roll / 2 + level + 1)
-rules/SpellRules.scala	case PoisonKind.Red   => PoisonDose(Rules.skillPower13(30, level, d.defPower) + roll * 2, 10 + level * 5 + roll / 2)
-rules/SpellRules.scala	def redPoisonDamage(damage: Int, pct: Int): Int = round(damage * (100 + pct) / 100.0)
-rules/SpellRules.scala	Rules.skillPower13(Rules.rpow(sc) * 2 + 30, level, d.defPower)
-rules/SpellRules.scala	rng.random(4) + (casterLevel - 1) > monsterLevel
-rules/SpellRules.scala	def spaceMoveWorks(level: Int)(using rng: Rng): Boolean = rng.random(11) < level * 2 + 4
-rules/SpellRules.scala	def showHpWorks(level: Int)(using rng: Rng): Boolean = rng.random(6) <= level + 3
-rules/SpellRules.scala	rng.random(2) + (casterLevel - 1) > monsterLevel &&
-rules/SpellRules.scala	rng.random(100) < level * 7 + 15 + (casterLevel - monsterLevel)
-rules/SpellRules.scala	Option.when(casterLevel > targetLevel && rng.random(20) < 6 + level * 3 + (casterLevel - targetLevel)) {
-rules/SpellRules.scala	1 + math.max(0, level - 1) + rng.random(2)
-rules/SpellRules.scala	val RushCooldownMs = 3000
-rules/SpellRules.scala	def rushSteps(level: Int): Int = math.max(2, level + 1)
-rules/SpellRules.scala	casterLevel > targetLevel && rng.random(20) < level * 4 + 6 + (casterLevel - targetLevel)
-rules/SpellRules.scala	rng.random((n + 1) * 10) + (n + 1) * 10
-rules/SpellRules.scala	rng.random(n * 10) + (n + 1) * 3
-rules/SpellRules.scala	val n0 = maxHp / 100
-rules/SpellRules.scala	if n0 <= 2 then 2 else n0 * 2
-rules/SpellRules.scala	if rng.random(1_000_000) < math.round(tameChance(level, t) * 1_000_000).toInt then TameOutcome.Tamed
-rules/SpellRules.scala	math.min(1.0, 1.0 / (4 - level) * 0.5 * (1.0 / 3) / tameRollSize(t.maxHp) * Rates.tame)
-rules/SpellRules.scala	if rng.random(4 - level) != 0 then TameOutcome.NoEffect
-rules/SpellRules.scala	else if rng.random(2) != 0 then TameOutcome.Seized(level * 5 + 10)
-rules/SpellRules.scala	else if rng.random(3) != 0 then TameOutcome.Crazy(rng.random(20) + 10)
-rules/SpellRules.scala	else if rng.random(14) == 0 then TameOutcome.Killed
-rules/SpellRules.scala	val would = incoming - math.max(1, mir.tuning.Percent.of(incoming, 100 - s.absorbPct))
-rules/SpellRules.scala	private def scaled(v: Int, k: Double): Int    = math.floor(v * k + 0.5).toInt
-rules/SpellRules.scala	def skeletonWalkMs(level: Int): Int = 1200 - level * 250
-rules/SpellRules.scala	def skeletonHitMs(level: Int): Int  = 3000 - level * 600
-rules/SpellRules.scala	def petWalkCap(level: Int): Int   = 1500 - level * 200
-rules/SpellRules.scala	def petAttackCap(level: Int): Int = 2000 - level * 200
-rules/SpellRules.scala	def shinsuWalkMs(level: Int): Int = 500 - level * 50
-rules/SpellRules.scala	def shinsuHitMs(level: Int): Int  = 1500 - level * 100
-rules/SwordRules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt
-rules/SwordRules.scala	def oneSwordHit(level: Int): Int = round(3.0 * level)
-rules/SwordRules.scala	def spiritSwordHit(level: Int): Int = round(8.0 / 3 * level)
-rules/SwordRules.scala	def powerHitEvery(level: Int): Int = 7 - level
-rules/SwordRules.scala	def powerHitPower(power: Int, level: Int): Int = power + 5 + level
-rules/SwordRules.scala	val LongHitMaxLevel = 3
-rules/SwordRules.scala	def longPower(power: Int, level: Int): Int = round(power / (LongHitMaxLevel + 2.0) * (level + 2))
-rules/SwordRules.scala	val WideHitMp = 3
-rules/SwordRules.scala	val SmartWideHitMin = 2
-rules/SwordRules.scala	def wideShare(level: Int): Double = (level + 1) / 4.0
-rules/SwordRules.scala	def firePower(power: Int, level: Int): Int = power + round(power / 100.0 * (4 + level * 4) * 10)
-rules/SwordRules.scala	val FireCooldownMs = 10_000
 rules/TradeRules.scala	val MaxItems = 10
 rules/TradeRules.scala	val KeepRange = 2
 rules/TradeRules.scala	val AskMs: Long = 30_000
@@ -311,15 +173,6 @@ world/Bots.scala	val sex  = if rng.random(2) == 0 then Sex.Male else Sex.Female
 world/Bots.scala	val p    = Bot(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now)
 world/Character.scala	val potions = List(item("金创药(小量)").map(_.copy(count = 4)), item("魔法药(小量)").map(_.copy(count = 2)))
 world/Character.scala	name = name, job = job, sex = sex, hair = 1, level = StarterKit.level, exp = Exp.zero, gold = Gold(300),
-world/Combat.scala	if s.level < 3 && p.level >= d.needLevel(s.level)
-world/Combat.scala	w.occupants(p.cell.step(dir, 2)).filter(w.harms(p, _)).foreach { t2 =>
-world/Combat.scala	List(1, 2, 6, 7, 3, 5, 4).foreach { k =>
-world/Combat.scala	List(Skill.OneSword, Skill.SpiritSword).filter(p.knows).foreach(s => train(w, p, s.id, rng.random(3) + 1))
-world/Combat.scala	if e == Effect.Cast then train(w, p, skillId, 1 + rng.random(3))
-world/Combat.scala	if trained then train(w, p, skillId, 1 + rng.random(3))
-world/Conditions.scala	a.statuses.extend(if magic then Status.MagicArmorUp(amount) else Status.ArmorUp(amount), w.now + secs * 1000L)
-world/Conditions.scala	addStatus(m, Status.Seized, secs * 1000L)
-world/Conditions.scala	addStatus(m, Status.Crazy, secs * 1000L)
 world/Entities.scala	amount.fold(span)(n => Span(span.lo, math.min(255, span.hi + n)))
 world/Entities.scala	val HoldMs: Long = 3000
 world/Entities.scala	val Ms: Long = 30_000
@@ -432,35 +285,3 @@ world/World.scala	val ViewRange = 14
 world/World.scala	val CorpseMs    = 10_000L
 world/World.scala	val ItemKeepMs  = 10 * 60_000L
 world/World.scala	val cell = (0 until 4).iterator.flatMap { r =>
-world/skills/SkillHandler.scala	val delay = 80 * p.cell.chebyshev(center)
-world/skills/Taoist.scala	override val castFx = fx(200)
-world/skills/Taoist.scala	override val castFx = fx(1790)
-world/skills/Taoist.scala	override val castFx = fx(600)
-world/skills/Taoist.scala	w.conditions.poison(t, kind, dose.secs * 1000L, dose.power, p.id)
-world/skills/Taoist.scala	val delay = 80 * p.cell.chebyshev(t.cell)
-world/skills/Taoist.scala	charmFly(center, burst, 16, 50)
-world/skills/Taoist.scala	val SoulFireBurst = 1360
-world/skills/Taoist.scala	val SoulShield = DefenceUp(magic = true, burst = 1320)
-world/skills/Taoist.scala	val HolyArmor  = DefenceUp(magic = false, burst = 1340)
-world/skills/Taoist.scala	override val castFx = fx(1380)
-world/skills/Taoist.scala	List((-1, -2), (1, -2), (-2, -1), (2, -1), (-2, 1), (2, 1), (-1, 2), (1, 2)).foreach { (dx, dy) =>
-world/skills/Taoist.scala	w.conditions.addField(Cell(aim.x + dx, aim.y + dy), FieldEffect.HolyCurtain, secs * 1000L)
-world/skills/Taoist.scala	val SummonSkeleton = Summon(Skill.SummonSkeleton, fx(1500))
-world/skills/Taoist.scala	w.conditions.addStatus(a, Status.Invisible, secs * 1000L)
-world/skills/Taoist.scala	override val castFx         = fx(1520)
-world/skills/Taoist.scala	charmFly(center, 1540, 10, 60)
-world/skills/Wizard.scala	val delay = fly.fold(100)(_ => 80 * p.cell.chebyshev(t.cell))
-world/skills/Wizard.scala	val GreatFireBall = Bolt(fly = Some(400), fx(400))
-world/skills/Wizard.scala	override val castFx = fx(920)
-world/skills/Wizard.scala	cells.flatMap(w.occupants).distinctBy(_.id).filter(w.harms(p, _)).foreach(w.afterOn(_, 100)(hitMagic(_, power)))
-world/skills/Wizard.scala	hit.foreach(w.afterOn(_, 200)(hitMagic(_, power)))
-world/skills/Wizard.scala	val FireBang = Blast(1660, fx(1650))
-world/skills/Wizard.scala	val IceStorm = Blast(3850, fx(3840))
-world/skills/Wizard.scala	override val castFx = fx(1680)
-world/skills/Wizard.scala	enemiesAround(p.cell, SpellRules.ThunderStormRadius).foreach(w.afterOn(_, 200)(hitMagic(_, power)))
-world/skills/Wizard.scala	override val castFx = fx(1620)
-world/skills/Wizard.scala	cells.filter(w.terrain.walkable).foreach(cell => w.conditions.addField(cell, FieldEffect.Fire(p.id, damage), secs * 1000L))
-world/skills/Wizard.scala	override val castFx = fx(900)
-world/skills/Wizard.scala	override val castFx = fx(1590)
-world/skills/Wizard.scala	w.conditions.addStatus(p, Status.Shielded(lv), SpellRules.shieldSecs(d, lv, mc) * 1000L)
-world/skills/Wizard.scala	override val castFx = fx(1560)

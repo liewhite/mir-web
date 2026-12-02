@@ -3,7 +3,8 @@ package mir.rules
 import mir.core.MonsterName
 import mir.data.{MonsterDef, SkillDef, Span}
 import mir.model.{MonsterKind, PetBreed, PoisonKind}
-import mir.tuning.{ShieldLevel, SummonGrowth, Tuning, Versus}
+import mir.tuning.{Percent, ShieldLevel, SummonGrowth, Tuning, Versus}
+import mir.tuning.SkillParams as K
 
 /** 一次下的毒：持续秒数和强度（绿毒是每跳掉的血，红毒是挨打加深的百分比）。 */
 final case class PoisonDose(secs: Int, power: Int)
@@ -32,26 +33,28 @@ final case class Summoning(level: Int, scMax: Int):
  */
 object SpellRules:
   private def round(x: Double): Int = math.floor(x + 0.5).toInt
+  /** 技能参数表 skills.tsv（#1574）：每次现查，换表马上生效 */
+  private def k = Tuning.current.skills
 
-  // ---------------- 范围与时间（配置默认值） ----------------
+  // ---------------- 范围与时间（数在 skills.tsv，原版值和出处写在表的备注列） ----------------
 
   /** 魔法锁定范围：目标格离自己超过这么多格放不出（MagicAttackRage） */
-  val CastRange = 8
+  def CastRange: Int = k(K.castRange)
   /** 放完一个魔法到能放下一个（毫秒），也是带冷却的魔法的最短冷却 */
-  val SpellIntervalMs = 800
+  def SpellIntervalMs: Int = k(K.spellIntervalMs)
   /** 爆裂火焰、冰咆哮：目标周围几格（FireBoomRage / SnowWindRange） */
-  val BlastRadius = 1
+  def BlastRadius: Int = k(K.blastRadius)
   /** 地狱雷光：自己周围几格（ElecBlizzardRange） */
-  val ThunderStormRadius = 2
+  def ThunderStormRadius: Int = k(K.thunderStormRadius)
   /** 地狱火、疾光电影打多远 */
-  val HellFireLength  = 5
-  val LightningLength = 8
+  def HellFireLength: Int  = k(K.hellFireLength)
+  def LightningLength: Int = k(K.lightningLength)
   /** 火墙每隔多久烧一次（FireBurnEvent.Run） */
-  val FireWallTickMs = 3000
+  def FireWallTickMs: Int = k(K.fireWallTickMs)
   /** 幽灵盾、神圣战甲术：目标周围几格的自己人（MagMakeDefenceArea 的 3） */
-  val DefenceRadius = 3
+  def DefenceRadius: Int = k(K.defenceRadius)
   /** 群体治疗术、集体隐身术、困魔咒：目标周围几格 */
-  val GroupRadius = 1
+  def GroupRadius: Int = k(K.groupRadius)
   /**
    * 诱惑之光收服的宝宝最多几只（数值表 rates.tsv 的 tamedMax，谁哪天定的写在表里）。
    * 只算诱惑来的，召唤的（isSummoned）不占名额；上线时多出来的去掉（Character），不满上限前不能再诱惑。
@@ -77,7 +80,7 @@ object SpellRules:
   def ShinsuPet: MonsterName     = petOf(PetBreed.Shinsu)
   def WhiteTigerPet: MonsterName = petOf(PetBreed.WhiteTiger)
   /** 大神兽连续多久没仗打变回小神兽（TElfWarriorMonster.Run 6 * 10 * 1000） */
-  val ShinsuCalmMs    = 60_000
+  def ShinsuCalmMs: Int = k(K.shinsuCalmMs)
   /** 召唤怪变身成的另一种形态（小神兽 ↔ 大神兽，原版 g_Config.sDragon1）；不变身的为 None */
   def otherForm(pet: MonsterName): Option[MonsterName] = Tuning.current.pets.otherForm(pet)
   /** 这个召唤技能这次召出哪个品种：按道士等级（如 48 级起召唤骷髅召出白虎） */
@@ -95,7 +98,7 @@ object SpellRules:
   /** 是不是召唤出来的宝宝（不占诱惑之光的名额） */
   def isSummoned(pet: MonsterName): Boolean = summonedAs(pet).isDefined
   /** 圣言术：怪物等级上限（MagTurnUndeadLevel） */
-  val TurnUndeadLevelLimit = 50
+  def TurnUndeadLevelLimit: Int = k(K.turnUndeadLevelLimit)
 
   // ---------------- 威力 ----------------
 
@@ -113,19 +116,20 @@ object SpellRules:
 
   /** 治愈术、群体治疗术回多少血：GetAttackPower(GetPower(MPow) + 道术下限×2, (上限 - 下限)×2 + 1)。 */
   def heal(d: SkillDef, level: Int, sc: Span, luck: Int)(using Rng): Int =
-    Rules.luckyPower(Rules.skillPower(Rules.magicBase(d.power), level, d.defPower) + sc.lo * 2, (sc.hi - sc.lo) * 2 + 1, luck)
+    val m = k(K.healScMul)
+    Rules.luckyPower(Rules.skillPower(Rules.magicBase(d.power), level, d.defPower) + sc.lo * m, (sc.hi - sc.lo) * m + 1, luck)
 
   /**
    * 治愈术、群体治疗术不是一下回满，而是进目标的「待回治疗量」慢慢回（ObjBase.pas RM_MAGHEALING 与回复节拍）：
    * 放出后 HealingDelayMs 落到目标身上，累计不超过 HealingPoolCap；每拍回 HealingPerTick 点，
    * 一拍的间隔看目标等级（healingTickMs）；目标血满或死了，没回完的作废。
    */
-  val HealingDelayMs = 800
-  val HealingPoolCap = 300
-  val HealingPerTick = 5
+  def HealingDelayMs: Int = k(K.healDelayMs)
+  def HealingPoolCap: Int = k(K.healPoolCap)
+  def HealingPerTick: Int = k(K.healPerTick)
 
-  /** 回复节拍：600 − min(400, 等级×10) 毫秒（20 级以上 200 毫秒）。 */
-  def healingTickMs(level: Int): Int = 600 - math.min(400, level * 10)
+  /** 回复节拍：600 − min(400, 等级×10) 毫秒（20 级以上 200 毫秒；数在 skills.tsv healTick*）。 */
+  def healingTickMs(level: Int): Int = k(K.healTickBaseMs) - math.min(k(K.healTickMaxCutMs), level * k(K.healTickPerLevelMs))
 
   /** 待回治疗量再加一份：加完不到上限就累加，到了就是上限。 */
   def addHealing(pool: Int, amount: Int): Int = if pool + amount < HealingPoolCap then pool + amount else HealingPoolCap
@@ -146,29 +150,29 @@ object SpellRules:
 
   /** 火墙烧多久：GetPower(10) + 魔法随机值/2。 */
   def fireWallSecs(d: SkillDef, level: Int, mc: Span)(using Rng): Int =
-    Rules.skillPower(10, level, d.defPower) + (Rules.rpow(mc) >> 1)
+    Rules.skillPower(k(K.fireWallBase), level, d.defPower) + (Rules.rpow(mc) >> 1)
 
   /** 魔法盾持续：GetPower(魔法随机值 + 15)。 */
   def shieldSecs(d: SkillDef, level: Int, mc: Span)(using Rng): Int =
-    Rules.skillPower(15 + Rules.rpow(mc), level, d.defPower)
+    Rules.skillPower(k(K.shieldBase) + Rules.rpow(mc), level, d.defPower)
 
   /** 幽灵盾、神圣战甲术持续：GetAttackPower(GetPower13(60) + 道术下限×10, 道术上限 - 下限 + 1)。 */
   def defenceUpSecs(d: SkillDef, level: Int, sc: Span, luck: Int)(using Rng): Int =
-    Rules.luckyPower(Rules.skillPower13(60, level, d.defPower) + sc.lo * 10, sc.hi - sc.lo + 1, luck)
+    Rules.luckyPower(Rules.skillPower13(k(K.defenceUpBase), level, d.defPower) + sc.lo * k(K.defenceUpScLoMul), sc.hi - sc.lo + 1, luck)
 
   /** 幽灵盾、神圣战甲术加多少（加在魔防/防御上限）：被加者等级/7 + 1（RecalcAbilitys）。 */
-  def defenceUpAmount(targetLevel: Int): Int = targetLevel / 7 + 1
+  def defenceUpAmount(targetLevel: Int): Int = targetLevel / k(K.defenceUpLevelDiv) + 1
 
   /** 隐身术、集体隐身术持续：GetPower13(30) + 道术随机值×3。 */
   def invisibleSecs(d: SkillDef, level: Int, sc: Span)(using Rng): Int =
-    Rules.skillPower13(30, level, d.defPower) + Rules.rpow(sc) * 3
+    Rules.skillPower13(k(K.invisibleBase), level, d.defPower) + Rules.rpow(sc) * k(K.invisibleScMul)
 
   /** 困魔咒困住多久：GetPower13(40) + 道术随机值×3。 */
   def holyCurtainSecs(d: SkillDef, level: Int, sc: Span)(using Rng): Int =
-    Rules.skillPower13(40, level, d.defPower) + Rules.rpow(sc) * 3
+    Rules.skillPower13(k(K.holyCurtainBase), level, d.defPower) + Rules.rpow(sc) * k(K.holyCurtainScMul)
 
   /** 绿毒每隔多久掉一次血（毫秒） */
-  val PoisonTickMs = 2000
+  def PoisonTickMs: Int = k(K.poisonTickMs)
 
   /**
    * 施毒术下一次毒（用户 11-24 在 #1212 定）：只掷一次道术随机值，持续时间和强度都由它和技能等级确定地算出，技能本身不随机。
@@ -178,52 +182,54 @@ object SpellRules:
    */
   def poisonDose(d: SkillDef, level: Int, sc: Span, kind: PoisonKind)(using Rng): PoisonDose =
     val roll = Rules.rpow(sc)
+    val secs = roll * k(K.poisonSecsScMul)
+    val half = roll / k(K.poisonRollDiv)
     kind match
-      case PoisonKind.Green => PoisonDose(Rules.skillPower13(40, level, d.defPower) + roll * 2, roll / 2 + level + 1)
-      case PoisonKind.Red   => PoisonDose(Rules.skillPower13(30, level, d.defPower) + roll * 2, 10 + level * 5 + roll / 2)
+      case PoisonKind.Green => PoisonDose(Rules.skillPower13(k(K.greenPoisonSecsBase), level, d.defPower) + secs, half + level + 1)
+      case PoisonKind.Red   => PoisonDose(Rules.skillPower13(k(K.redPoisonSecsBase), level, d.defPower) + secs, k(K.redPoisonPctBase) + level * k(K.redPoisonPctPerLevel) + half)
 
   /** 中红毒挨打的伤害：加深 pct%（四舍五入）。 */
-  def redPoisonDamage(damage: Int, pct: Int): Int = round(damage * (100 + pct) / 100.0)
+  def redPoisonDamage(damage: Int, pct: Int): Int = Percent.of(damage, Percent.Whole + pct)
 
   /** 心灵启示看穿多久：GetPower13(道术随机值×2 + 30)。 */
   def showHpSecs(d: SkillDef, level: Int, sc: Span)(using Rng): Int =
-    Rules.skillPower13(Rules.rpow(sc) * 2 + 30, level, d.defPower)
+    Rules.skillPower13(Rules.rpow(sc) * k(K.showHpSecsScMul) + k(K.showHpSecsBase), level, d.defPower)
 
   // ---------------- 成功率 ----------------
 
   /** 困魔咒能不能困住这只怪：Random(4) + (施法者等级 - 1) > 怪物等级。 */
   def holyCurtainCatches(casterLevel: Int, monsterLevel: Int)(using rng: Rng): Boolean =
-    rng.random(4) + (casterLevel - 1) > monsterLevel
+    rng.random(k(K.holyCurtainRoll)) + (casterLevel - 1) > monsterLevel
 
   /** 瞬息移动成功：Random(11) < 等级×2 + 4。 */
-  def spaceMoveWorks(level: Int)(using rng: Rng): Boolean = rng.random(11) < level * 2 + 4
+  def spaceMoveWorks(level: Int)(using rng: Rng): Boolean = rng.random(k(K.spaceMoveRoll)) < level * k(K.spaceMovePerLevel) + k(K.spaceMoveBase)
 
   /** 心灵启示成功：Random(6) <= 等级 + 3。 */
-  def showHpWorks(level: Int)(using rng: Rng): Boolean = rng.random(6) <= level + 3
+  def showHpWorks(level: Int)(using rng: Rng): Boolean = rng.random(k(K.showHpRoll)) <= level + k(K.showHpOddsBase)
 
   /** 圣言术把不死系直接打死：Random(2) + (施法者等级 - 1) > 怪物等级，怪物等级 < 50，再 Random(100) < 等级×7 + 15 + 等级差。 */
   def turnUndeadKills(casterLevel: Int, monsterLevel: Int, level: Int)(using rng: Rng): Boolean =
-    rng.random(2) + (casterLevel - 1) > monsterLevel &&
+    rng.random(k(K.turnUndeadLevelRoll)) + (casterLevel - 1) > monsterLevel &&
       monsterLevel < TurnUndeadLevelLimit &&
-      rng.random(100) < level * 7 + 15 + (casterLevel - monsterLevel)
+      rng.random(Percent.Whole) < level * k(K.turnUndeadPerLevel) + k(K.turnUndeadBase) + (casterLevel - monsterLevel)
 
   /** 抗拒火环推开一个比自己等级低的对象：成功时推几格，失败为 None（MagPushArround）。 */
   def repelPush(casterLevel: Int, targetLevel: Int, level: Int)(using rng: Rng): Option[Int] =
-    Option.when(casterLevel > targetLevel && rng.random(20) < 6 + level * 3 + (casterLevel - targetLevel)) {
-      1 + math.max(0, level - 1) + rng.random(2)
+    Option.when(casterLevel > targetLevel && rng.random(k(K.repelRoll)) < k(K.repelBase) + level * k(K.repelPerLevel) + (casterLevel - targetLevel)) {
+      1 + math.max(0, level - 1) + rng.random(k(K.repelExtraRoll))
     }
 
   // ---------------- 野蛮冲撞 ----------------
 
   /** 野蛮冲撞多久能放一次（DoMotaeboTick 的 3 秒） */
-  val RushCooldownMs = 3000
+  def RushCooldownMs: Int = k(K.rushCooldownMs)
 
   /** 一次最多冲几格：max(2, 技能等级 + 1)。 */
-  def rushSteps(level: Int): Int = math.max(2, level + 1)
+  def rushSteps(level: Int): Int = math.max(k(K.rushMinSteps), level + 1)
 
   /** 能不能把挡路的推开一格：比自己等级低，且 Random(20) < 技能等级×4 + 6 + 等级差（DoMotaeboCanMotaebo）。 */
   def rushPushes(casterLevel: Int, targetLevel: Int, level: Int)(using rng: Rng): Boolean =
-    casterLevel > targetLevel && rng.random(20) < level * 4 + 6 + (casterLevel - targetLevel)
+    casterLevel > targetLevel && rng.random(k(K.rushRoll)) < level * k(K.rushPerLevel) + k(K.rushBase) + (casterLevel - targetLevel)
 
   /**
    * 撞到的对象挨多少（扣防御前）：Random((n+1)×10) + (n+1)×10。
@@ -231,12 +237,13 @@ object SpellRules:
    */
   def rushImpact(level: Int, pushedSteps: Int)(using rng: Rng): Int =
     val n = math.max(0, level + 1 - pushedSteps)
-    rng.random((n + 1) * 10) + (n + 1) * 10
+    val u = k(K.rushImpactUnit)
+    rng.random((n + 1) * u) + (n + 1) * u
 
   /** 空冲撞墙、自己挨多少（扣防御前）：Random(n×10) + (n+1)×3，n = 技能等级 + 1。 */
   def rushCrash(level: Int)(using rng: Rng): Int =
     val n = level + 1
-    rng.random(n * 10) + (n + 1) * 3
+    rng.random(n * k(K.rushCrashRollUnit)) + (n + 1) * k(K.rushCrashPerStep)
 
   // ---------------- 诱惑之光 ----------------
 
@@ -294,8 +301,9 @@ object SpellRules:
 
   /** 原版收服那一关的 n：Random(n) == 0 才收服，n = 最大血量/100（≤2 取 2，否则翻倍）。 */
   private def tameRollSize(maxHp: Int): Int =
-    val n0 = maxHp / 100
-    if n0 <= 2 then 2 else n0 * 2
+    val n0  = maxHp / k(K.tameHpUnit)
+    val min = k(K.tameRollMin)
+    if n0 <= min then min else n0 * k(K.tameRollMul)
 
   /**
    * 诱惑一只怪（MagTamming，不可诱惑的情况已由 tameBlocker 挡掉）：
@@ -315,15 +323,15 @@ object SpellRules:
 
   /** 一次诱惑收服的概率（含倍率，最高 1）：各关相乘 × Rates.tame。一定不行的由 tameBlocker 挡。 */
   def tameChance(level: Int, t: TameTarget): Double =
-    math.min(1.0, 1.0 / (4 - level) * 0.5 * (1.0 / 3) / tameRollSize(t.maxHp) * Rates.tame)
+    math.min(1.0, 1.0 / (k(K.tameLevelCap) - level) * (1.0 / k(K.tameSeizeOdds)) * (1.0 / k(K.tameCrazyOdds)) / tameRollSize(t.maxHp) * Rates.tame)
 
   /** 原版 MagTamming 的流程（去掉等级那一关，#1414；技能说明用它算定住、发狂、打死的概率）。 */
   def tameOriginal(level: Int, t: TameTarget)(using rng: Rng): TameOutcome =
-    if rng.random(4 - level) != 0 then TameOutcome.NoEffect
-    else if rng.random(2) != 0 then TameOutcome.Seized(level * 5 + 10)
-    else if rng.random(3) != 0 then TameOutcome.Crazy(rng.random(20) + 10)
+    if rng.random(k(K.tameLevelCap) - level) != 0 then TameOutcome.NoEffect
+    else if rng.random(k(K.tameSeizeOdds)) != 0 then TameOutcome.Seized(level * k(K.tameSeizePerLevel) + k(K.tameSeizeBase))
+    else if rng.random(k(K.tameCrazyOdds)) != 0 then TameOutcome.Crazy(rng.random(k(K.tameCrazyRoll)) + k(K.tameCrazyBase))
     else if rng.random(tameRollSize(t.maxHp)) == 0 then TameOutcome.Tamed
-    else if rng.random(14) == 0 then TameOutcome.Killed
+    else if rng.random(k(K.tameKillOdds)) == 0 then TameOutcome.Killed
     else TameOutcome.NoEffect
 
   /**
@@ -339,7 +347,7 @@ object SpellRules:
   def shieldHit(level: Int, absorbedSoFar: Int, incoming: Int): ShieldHit =
     val s     = shield(level)
     val cap   = s.cap
-    val would = incoming - math.max(1, mir.tuning.Percent.of(incoming, 100 - s.absorbPct))
+    val would = incoming - math.max(1, Percent.of(incoming, Percent.Whole - s.absorbPct))
     val block = math.max(0, math.min(would, cap - absorbedSoFar))
     val total = absorbedSoFar + block
     ShieldHit(incoming - block, total, total >= cap)
@@ -370,17 +378,17 @@ object SpellRules:
   private def scaled(s: Span, k: Double): Span = Span(scaled(s.lo, k), scaled(s.hi, k))
 
   /** 召唤骷髅的走路、出手间隔（毫秒）：1200 - 技能等级×250（0 级 1200、3 级 450）、3000 - 技能等级×600（0 级 3000、3 级 1200）（WhiteSkeleton.cs RecalcAbilitys；出手 #1276）。 */
-  def skeletonWalkMs(level: Int): Int = 1200 - level * 250
-  def skeletonHitMs(level: Int): Int  = 3000 - level * 600
+  def skeletonWalkMs(level: Int): Int = k(K.skeletonWalkBaseMs) - level * k(K.skeletonWalkPerLevelMs)
+  def skeletonHitMs(level: Int): Int  = k(K.skeletonHitBaseMs) - level * k(K.skeletonHitPerLevelMs)
 
   /** 宝宝往主人身边赶时每格最多多少毫秒：只有召唤骷髅加快（Rates.petCatchUpMs，#1275），别的宝宝照自己的走路间隔。 */
   def catchUpMs(pet: MonsterName): Option[Int] =
     breedOf(pet).filter(_ == PetBreed.Skeleton).map(_ => Rates.petCatchUpMs)
 
   /** 收服后宝宝走路、出手间隔的上限（毫秒）：1500 - 等级×200、2000 - 等级×200。 */
-  def petWalkCap(level: Int): Int   = 1500 - level * 200
-  def petAttackCap(level: Int): Int = 2000 - level * 200
+  def petWalkCap(level: Int): Int   = k(K.petWalkCapBaseMs) - level * k(K.petWalkCapPerLevelMs)
+  def petAttackCap(level: Int): Int = k(K.petHitCapBaseMs) - level * k(K.petHitCapPerLevelMs)
 
   /** 神兽两种形态的走路、出手间隔（毫秒），level 是宝宝等级（召唤技能等级）：500 - 等级×50、1500 - 等级×100（ObjMon.pas ResetElfMon）。 */
-  def shinsuWalkMs(level: Int): Int = 500 - level * 50
-  def shinsuHitMs(level: Int): Int  = 1500 - level * 100
+  def shinsuWalkMs(level: Int): Int = k(K.shinsuWalkBaseMs) - level * k(K.shinsuWalkPerLevelMs)
+  def shinsuHitMs(level: Int): Int  = k(K.shinsuHitBaseMs) - level * k(K.shinsuHitPerLevelMs)

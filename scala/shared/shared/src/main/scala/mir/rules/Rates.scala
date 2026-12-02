@@ -42,6 +42,9 @@ object Rates:
   /** 同上，按给定的一份全局倍率算（RulesGoldenSpec 和冻结的对照值比时用当时的倍率） */
   def trainNeed(d: SkillDef, level: Int, g: mir.tuning.GlobalRates): Int = math.max(1, (d.train(level) + g.skillTrain - 1) / g.skillTrain)
 
+  /** 砍一刀（基本剑术、精神力战法）或放一次魔法涨几点熟练度：1 + 随机 trainRoll（表 skills.tsv，原版 Random(3) + 1）。 */
+  def trainGain(using rng: Rng): Int = 1 + rng.random(mir.tuning.Tuning.current.skills(mir.tuning.SkillParams.trainRoll))
+
   /** 职业白送的攻速档（表 jobs.tsv）。 */
   def jobHitSpeed(job: Job): Int = jobBonus(job).hitSpeed
 

@@ -2,6 +2,7 @@ package mir.rules
 
 import mir.data.Span
 import mir.model.Job
+import mir.tuning.{CombatParams, Percent, SkillParams, Tuning}
 import zio.json.*
 
 /**
@@ -84,6 +85,8 @@ final case class PassiveSkills(oneSword: Option[Int] = None, spiritSword: Option
 object Rules:
   /** JS 的 Math.round：四舍五入，.5 向正无穷。 */
   private def round(x: Double): Int = math.floor(x + 0.5).toInt
+  /** 战斗参数表 combat.tsv（#1574）：每次现查，换表马上生效 */
+  private def c = Tuning.current.combat
 
   /** 在区间里取一个值：lo + Random(|hi - lo| + 1)。 */
   def roll(r: Span)(using rng: Rng): Int = r.lo + rng.random(math.abs(r.hi - r.lo) + 1)
@@ -128,7 +131,7 @@ object Rules:
 
   /**
    * 汇总：等级属性 + 装备 + 被动技能，最后乘职业加成（职业加成表 jobs.tsv 的攻击防御魔防百分比，Rates.jobBonus）。
-   * 准确默认 5、敏捷默认 15（道士 +3）（PlayObject.RecalcHitSpeed）。
+   * 准确、各职业敏捷的底数在 combat.tsv（原版准确 5、敏捷 15、道士 +3，PlayObject.RecalcHitSpeed）。
    * 攻速：装备攻速合计 x，x>0 取 x/2，否则 (x-1)/2（向零取整），再加职业白送的档（同一张表），上限 15；
    * 攻击间隔 = 900 - 攻速×60，至少 300。
    */
@@ -140,7 +143,7 @@ object Rules:
     val base = levelAbility(job, level)
     val start = Stats(
       maxHp = base.maxHp, maxMp = base.maxMp, ac = base.ac, mac = base.mac, dc = base.dc, mc = base.mc, sc = base.sc,
-      hit = 5, agility = if job == Job.Taoist then 18 else 15, hitInterval = 900, luck = 0, magicAvoid = 0,
+      hit = c(CombatParams.baseHit), agility = baseAgility(job), hitInterval = HitIntervalBaseMs, luck = 0, magicAvoid = 0,
       poisonAvoid = 0, hpRegen = 0, mpRegen = 0
     )
     val worn = equips.foldLeft(start) { (s, e) =>
@@ -161,14 +164,20 @@ object Rules:
       hit = worn.hit + passiveHit, hitInterval = intervalOf(speedLevel(equips.iterator.map(_.attackSpeed).sum, bonus.hitSpeed))
     )
 
-  /** 没有攻速加成时两次普通攻击的间隔（毫秒）、每档攻速缩短的毫秒数、间隔下限、攻速档上限。 */
-  val HitIntervalBaseMs = 900
-  val HitIntervalStepMs = 60
-  val HitIntervalMinMs  = 300
-  val HitSpeedMaxLevel  = 15
+  /** 各职业敏捷的底数（combat.tsv） */
+  private def baseAgility(job: Job): Int = c(job match
+    case Job.Warrior => CombatParams.warriorAgility
+    case Job.Wizard  => CombatParams.wizardAgility
+    case Job.Taoist  => CombatParams.taoistAgility)
+
+  /** 没有攻速加成时两次普通攻击的间隔（毫秒）、每档攻速缩短的毫秒数、间隔下限、攻速档上限（combat.tsv）。 */
+  def HitIntervalBaseMs: Int = c(CombatParams.hitIntervalBaseMs)
+  def HitIntervalStepMs: Int = c(CombatParams.hitIntervalStepMs)
+  def HitIntervalMinMs: Int  = c(CombatParams.hitIntervalMinMs)
+  def HitSpeedMaxLevel: Int  = c(CombatParams.hitSpeedMaxLevel)
 
   /**
-   * 全身装备攻速合计 + 职业 → 攻速档：x>0 取 x/2，否则 (x-1)/2（向零取整）（PlayObject.RecalcHitSpeed），
+   * 全身装备攻速合计 + 职业 → 攻速档：合计 ÷ 2 向下取整（原版 PlayObject.RecalcHitSpeed 写成 x>0 取 x/2、否则 (x-1)/2，结果相同；2 在 combat.tsv hitSpeedDiv），
    * 加上职业白送的档（本服战士，#1349），上限 15。
    */
   def hitSpeedLevel(speedSum: Int, job: Job): Int = speedLevel(speedSum, Rates.jobHitSpeed(job))
@@ -178,16 +187,18 @@ object Rules:
 
   /** 装备攻速合计 + 白送的档 → 攻速档 */
   private def speedLevel(speedSum: Int, extra: Int): Int =
-    val worn = if speedSum > 0 then speedSum / 2 else (speedSum - 1) / 2
+    val worn = Math.floorDiv(speedSum, c(CombatParams.hitSpeedDiv))
     math.min(HitSpeedMaxLevel, worn + extra)
 
   private def intervalOf(level: Int): Int = math.max(HitIntervalMinMs, HitIntervalBaseMs - level * HitIntervalStepMs)
 
   /**
-   * 幸运/诅咒触发的机会是「N 次里 1 次」，N = 10 - min(9, |幸运|)；幸运为 0 时不触发（None）。
+   * 幸运/诅咒触发的机会是「N 次里 1 次」，N = 10 - min(9, |幸运|)（10 在 combat.tsv luckOddsBase）；幸运为 0 时不触发（None）。
    * 幸运触发：这一刀直接打出攻击上限；诅咒（幸运为负）触发：只打出攻击下限。
    */
-  def luckOdds(luck: Int): Option[Int] = Option.when(luck != 0)(10 - math.min(9, math.abs(luck)))
+  def luckOdds(luck: Int): Option[Int] =
+    val base = c(CombatParams.luckOddsBase)
+    Option.when(luck != 0)(base - math.min(base - 1, math.abs(luck)))
 
   /**
    * 带幸运的威力（BaseObject.GetAttackPower）：base + Random(spread + 1)，再按幸运/诅咒改成最大值 base + spread / 最小值 base。
@@ -219,15 +230,15 @@ object Rules:
    */
   def hitChance(h: Int, a: Int): Double = if a <= 0 then 1.0 else math.min(1.0, (h + 1).toDouble / a)
 
-  /** 技能威力（MagicManager.GetPower）：按技能等级放大的基础威力 + 默认威力随机部分。 */
+  /** 技能威力（MagicManager.GetPower）：按技能等级放大的基础威力（基础 ÷ 技能共几级 × (等级+1)）+ 默认威力随机部分。 */
   def skillPower(base: Int, level: Int, defPower: Span)(using rng: Rng): Int =
-    round(base / 4.0 * (level + 1)) + defPower.lo + rng.random(defPower.hi - defPower.lo)
+    round(base / (Skill.MaxLevel + 1).toDouble * (level + 1)) + defPower.lo + rng.random(defPower.hi - defPower.lo)
 
-  /** MagicManager.GetPower13 */
+  /** MagicManager.GetPower13：n ÷ 3 固定（3 在 skills.tsv power13FixedDiv），其余按技能等级放大 */
   def skillPower13(n: Int, level: Int, defPower: Span)(using rng: Rng): Int =
-    val d10 = n / 3.0
+    val d10 = n / Tuning.current.skills(SkillParams.power13FixedDiv).toDouble
     val d18 = n - d10
-    round(d18 / 4 * (level + 1) + d10 + (defPower.lo + rng.random(defPower.hi - defPower.lo)))
+    round(d18 / (Skill.MaxLevel + 1) * (level + 1) + d10 + (defPower.lo + rng.random(defPower.hi - defPower.lo)))
 
   /** MagicManager.MPow */
   def magicBase(power: Span)(using rng: Rng): Int = power.lo + rng.random(power.hi - power.lo)
@@ -241,6 +252,7 @@ object Rules:
 /**
  * 自然回复：每隔 intervalMs 回一次血和蓝。中绿毒期间不回，毒消失后从头计时（原版绿毒每掉一次血就把回血计时清零，
  * ObjBase.pas 2729–2736，#1214）。
+ * 间隔和「上限/75」的 75 在数值表 combat.tsv（#1574）。
  * - 玩家：每 IntervalMs 回 max(1, 上限/75) + 装备的体力/魔法恢复（原版 1.76 是每 6 秒回 上限/75+1、
  *   蓝每 16 秒回 上限/18+1，这里沿用早期单机版加快后的规则）。
  * - 怪物和战斗中的宝宝：照原版每 MonsterIntervalMs 回 上限/75+1（ObjBase.pas 2276–2320），没有蓝。
@@ -254,20 +266,23 @@ object Recovery:
   /** 一次自然回复：隔多久、回多少血和蓝 */
   final case class Tick(intervalMs: Int, hp: Int, mp: Int)
 
-  val IntervalMs        = 2000
-  val MonsterIntervalMs = 6000
-  def hpPerTick(s: Stats): Int = math.max(1, s.maxHp / 75) + s.hpRegen
-  def mpPerTick(s: Stats): Int = math.max(1, s.maxMp / 75) + s.mpRegen
+  private def c = Tuning.current.combat
+  /** 回复的间隔、每次回上限的几分之一（combat.tsv） */
+  def IntervalMs: Int        = c(CombatParams.playerRegenMs)
+  def MonsterIntervalMs: Int = c(CombatParams.monsterRegenMs)
+  private def share(max: Int): Int = max / c(CombatParams.regenDiv)
+  def hpPerTick(s: Stats): Int = math.max(1, share(s.maxHp)) + s.hpRegen
+  def mpPerTick(s: Stats): Int = math.max(1, share(s.maxMp)) + s.mpRegen
   def player(s: Stats): Tick   = Tick(IntervalMs, hpPerTick(s), mpPerTick(s))
 
-  private def t = mir.tuning.Tuning.current.rates
+  private def t = Tuning.current.rates
   def StruckSlowMs: Int = t.struckRegenMs
   def StruckHpPct: Int  = t.struckRegenPct
 
   /** sinceStruck：野怪离上次挨打过了多少毫秒（没挨打过、宝宝为 None） */
   def monster(maxHp: Int, sinceStruck: Option[Long]): Tick =
-    val full = maxHp / 75 + 1
-    val hp   = if sinceStruck.exists(_ < StruckSlowMs) then full * StruckHpPct / 100 else full
+    val full = share(maxHp) + 1
+    val hp   = if sinceStruck.exists(_ < StruckSlowMs) then full * StruckHpPct / Percent.Whole else full
     Tick(MonsterIntervalMs, hp, 0)
 
   def PetCalmMs: Int         = t.petCalmMs
@@ -276,8 +291,8 @@ object Recovery:
 
   /** sinceCombat：宝宝离上次挨打或出手过了多少毫秒（取近的那个） */
   def pet(maxHp: Int, sinceCombat: Long): Tick =
-    if sinceCombat >= PetCalmMs then Tick(PetCalmIntervalMs, math.max(1, maxHp * PetCalmHpPct / 100), 0)
-    else Tick(MonsterIntervalMs, maxHp / 75 + 1, 0)
+    if sinceCombat >= PetCalmMs then Tick(PetCalmIntervalMs, math.max(1, maxHp * PetCalmHpPct / Percent.Whole), 0)
+    else Tick(MonsterIntervalMs, share(maxHp) + 1, 0)
 
 /**
  * 精确概率：把一个用 Rng 的计算的每一种随机取值都走一遍，得出每种结果的概率（技能说明用，#1165）。

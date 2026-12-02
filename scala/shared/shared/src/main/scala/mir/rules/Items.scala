@@ -89,10 +89,10 @@ object Wear:
     else if dressSex(d).exists(_ != sex) then Some("性别不符")
     else None
 
-/** 喝药：普通药分 Ticks 跳、每隔 TickMs 毫秒回一跳，每跳回 总量/Ticks（向上取整）；太阳水类（instant）一次回完。 */
+/** 喝药：普通药分 Ticks 跳、每隔 TickMs 毫秒回一跳，每跳回 总量/Ticks（向上取整）；太阳水类（instant）一次回完。两个数在 combat.tsv（#1574）。 */
 object PotionRules:
-  val Ticks  = 5
-  val TickMs = 400
+  def Ticks: Int  = mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.potionTicks)
+  def TickMs: Int = mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.potionTickMs)
   def perTick(total: Int): Int = math.ceil(total / Ticks.toDouble).toInt
 
 /**
@@ -107,17 +107,22 @@ object Durability:
   val PerUse           = 100
 
   /**
-   * 这一刀武器磨不磨。原版每刀磨 max(0, Random(5)+2−强度) 点（强度 0 时平均 4），本服磨损比原版轻（平均每刀 1/WeaponWearOdds 点，现为 1/3），
+   * 这一刀武器磨不磨。原版每刀磨 max(0, Random(5)+2−强度) 点（强度 0 时平均 4；5、2 在 combat.tsv wearRoll*），本服磨损比原版轻（平均每刀 1/WeaponWearOdds 点，现为 1/3），
    * 强度（#1191 极品武器）按同样的比例减：磨损机会 = 1/3 × 原版这一刀的磨损点数 ÷ 4。
    */
   def weaponWears(strength: Int)(using rng: Rng): Boolean =
-    rng.random(WeaponWearOdds * OrigMeanWear) < math.max(0, rng.random(5) + 2 - strength)
+    rng.random(WeaponWearOdds * origMeanWear) < origWear(rng.random(wearRollSize), strength)
 
   /** 上面那个机会的精确值（说明用）。 */
   def weaponWearChance(strength: Int): Double =
-    (0 until 5).map(r => math.max(0, r + 2 - strength)).sum / 5.0 / (WeaponWearOdds * OrigMeanWear)
+    (0 until wearRollSize).map(origWear(_, strength)).sum / wearRollSize.toDouble / (WeaponWearOdds * origMeanWear)
 
-  private val OrigMeanWear = 4
+  private def wearRollSize: Int = mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.wearRollSize)
+  /** 原版这一刀磨几点：随机数 r 取到 0～wearRollSize−1 时 max(0, r + 底数 − 强度) */
+  private def origWear(r: Int, strength: Int): Int =
+    math.max(0, r + mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.wearRollBase) - strength)
+  /** 原版强度 0 时平均每刀磨几点（表解码时保证是整数） */
+  private def origMeanWear: Int = (0 until wearRollSize).map(origWear(_, 0)).sum / wearRollSize
 
   def shown(raw: Int): Int    = math.ceil(raw / PerPoint.toDouble).toInt
   def usesLeft(raw: Int): Int = math.ceil(raw / PerUse.toDouble).toInt

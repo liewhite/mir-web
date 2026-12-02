@@ -34,7 +34,7 @@ object Combat:
       i   <- Some(p.skills.indexWhere(_.id == id)).filter(_ >= 0)
       s    = p.skills(i)
       d   <- w.catalog.skill(id)
-      if s.level < 3 && p.level >= d.needLevel(s.level)
+      if s.level < Skill.MaxLevel && p.level >= d.needLevel(s.level)
     do
       val trained = s.train + amount
       if trained >= Rates.trainNeed(d, s.level) then
@@ -146,7 +146,7 @@ object Combat:
       train(w, p, Skill.WideHit.id, 1)
     // 练剑术、攻杀计数（PlayObject.Attack.cs:360、943）
     if target.exists(w.canAttack(p, _)) then
-      List(Skill.OneSword, Skill.SpiritSword).filter(p.knows).foreach(s => train(w, p, s.id, rng.random(3) + 1))
+      List(Skill.OneSword, Skill.SpiritSword).filter(p.knows).foreach(s => train(w, p, s.id, Rates.trainGain))
     val hasWeapon = p.worn.contains(EquipSlot.Weapon)
     p.skill(Skill.PowerHit.id).filter(_ => hasWeapon).foreach { ph =>
       if style == HitStyle.Power then train(w, p, Skill.PowerHit.id, 1)
@@ -197,12 +197,12 @@ object Combat:
                     w.grid.setAction(p, ActKind.Spell, Pace.SpellAnimMs, spellEffect = Some(d.effect))
                     p.busyFor(w.now, Pace.SpellAnimMs)
                     p.spellUntil = (if p.spellUntil > w.now then p.spellUntil else w.now) + Pace.SpellIntervalMs
-                    if e == Effect.Cast then train(w, p, skillId, 1 + rng.random(3))
+                    if e == Effect.Cast then train(w, p, skillId, Rates.trainGain)
                     if !handler.keepsInvisible then reveal(w, p)
                     Outcome.Done
                   case Effect.Acted(trained) =>
                     paid()
-                    if trained then train(w, p, skillId, 1 + rng.random(3))
+                    if trained then train(w, p, skillId, Rates.trainGain)
                     reveal(w, p)
                     Outcome.Done
                   case Effect.Instant =>

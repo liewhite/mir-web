@@ -29,14 +29,16 @@ final case class Tables(
     monsters: MonsterTable,
     items: ItemTable,
     maps: MapTable,
-    deathDrops: DeathDropTable
+    deathDrops: DeathDropTable,
+    skills: SkillParams.Values,
+    combat: CombatParams.Values
 )
 
 object Tables:
   /** 一份表必须正好是这些文件 */
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, PetTable.File, ShieldTable.File,
     RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, BotOutfitTable.File, TrialTable.File, DropTable.File, SpawnTable.File, TeleportTable.File,
-    MonsterTable.File, ItemTable.File, MapTable.File, DeathDropTable.File)
+    MonsterTable.File, ItemTable.File, MapTable.File, DeathDropTable.File, SkillParams.File, CombatParams.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -60,13 +62,15 @@ object Tables:
     val items   = table(ItemTable.File, ItemTable.decode)
     val maps    = table(MapTable.File, MapTable.decode)
     val death   = table(DeathDropTable.File, DeathDropTable.decode)
+    val skills  = table(SkillParams.File, SkillParams.decode)
+    val combat  = table(CombatParams.File, CombatParams.decode)
     // 传送菜单的城市行落在地图表的城上：地图表解不开时只报地图表的错
     val tele    = maps.fold(_ => Left(Nil), m => table(TeleportTable.File, TeleportTable.decode(_, m)))
-    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps, death).flatMap(_.left.getOrElse(Nil))
+    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps, death, skills, combat).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
-      for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; d <- drops; sp <- spawns; tp <- tele; ms <- mons; it <- items; mp <- maps; dd <- death
-      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it, mp, dd)
+      for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; d <- drops; sp <- spawns; tp <- tele; ms <- mons; it <- items; mp <- maps; dd <- death; sk <- skills; cb <- combat
+      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it, mp, dd, sk, cb)
 
   /** 和游戏数据对一遍（表里写的技能名、地图在 game.json 里有，地图表每张图正好一行，商人卖的东西在物品表里有），怪名在怪物表里有、物品名在物品表里有，爆率表和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
@@ -120,6 +124,8 @@ object Tuning:
 
 /** 百分比：v × pct%，四舍五入（和原来代码里的 floor(v × 倍数 + 0.5) 一样，但用整数算，没有小数尾差）；100% 原样。 */
 object Percent:
+  /** 百分之百（百分比的单位） */
+  val Whole = 100
   def of(v: Int, pct: Int): Int =
     if pct == 100 then v else Math.floorDiv(v.toLong * pct * 2 + 100, 200L).toInt
 
