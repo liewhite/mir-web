@@ -80,7 +80,7 @@ object Describe:
     case ScrollEffect.Bless  =>
       List(
         s"给手上拿着的武器加 1 点幸运，最多加到 +${BlessOil.maxLuck}；手上没武器用不了",
-        s"武器现在 ${blessLadder}（k = 武器攻击上下限之差 ÷ 5，最少按 1 算）",
+        s"武器现在 ${blessLadder}（k = 武器攻击上下限之差 ÷ ${BlessOil.stepWidth}，最少按 1 算）",
         s"每瓶有 1/${BlessOil.curseOdds} 机会反被诅咒：武器幸运 −1，没有幸运就加 1 点诅咒；有诅咒时下一瓶先去掉诅咒",
         "幸运让普攻、攻击魔法、灵魂火符、治愈术更常打出上限（见属性面板）"
       )

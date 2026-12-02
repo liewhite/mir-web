@@ -16,10 +16,12 @@ final class Quarry(w: World):
   private val veins = mutable.HashMap.empty[Cell, Mining.Vein]
   /** 挖空、包裹满的提示上次发给这个人的时刻（自动一直挖时不刷屏） */
   private val hinted = mutable.HashMap.empty[ActorId, Millis]
-  private val HintGapMs = 10_000L
+  /** 同一个人隔多久才再提示一次（表 economy.tsv 的 mineHintGapMs） */
+  private def HintGapMs: Long = mir.tuning.Tuning.current.economy(mir.tuning.EconomyParams.mineHintGapMs)
 
   /** 碎石飞溅在锄头落下那一帧（原版 HumActor.pas：重击第 5 帧） */
-  private val ChipDelayMs = Pace.HitAnimMs * 5 / 6
+  private def ChipDelayMs: Int = Pace.HitAnimMs * 5 / 6
+  /** 敲石头的音效编号 */
   private val StrikeStone = 91
 
   /** 这一下是挖矿：手上是还有持久的鹤嘴锄、朝着的格子是挡路的地形（墙、矿壁）。 */

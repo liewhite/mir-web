@@ -21,9 +21,13 @@ import mir.model.{ItemBonus, ItemInstance, Job}
  * 原版成功率里另有武器幸运、人物幸运两项，本服按 0 算（#1320 起武器有了祝福油加的幸运，这里仍不算）。
  */
 object WeaponRefine:
-  val Price     = 10000
-  val MaxPoints = 20
-  val TopOres   = 5
+  private def econ = mir.tuning.Tuning.current.economy
+  import mir.tuning.EconomyParams as K
+
+  /** 价钱、附加上限、取几块矿、首饰点数和持久变化的数在经济表 economy.tsv 的 refine*（#1576），每次现查 */
+  def Price: Int     = econ(K.refinePrice)
+  def MaxPoints: Int = econ(K.refineMaxPoints)
+  def TopOres: Int   = econ(K.refineTopOres)
   /** 首饰点数每点加几个百分点（点数最多算 11；表 rates.tsv） */
   def jewelPct: Int = mir.tuning.Tuning.current.rates.refineJewelPct
   /** 成功率最高多少 %（表 rates.tsv） */
@@ -64,18 +68,18 @@ object WeaponRefine:
       case 24 | 26                => s.lo + s.hi + 1
       case _                      => 0
 
-  /** 最高的 ÷5 + 第二的 ÷3 */
+  /** 最高的 ÷refineJewelTopDiv（原版 5）+ 第二的 ÷refineJewelSecondDiv（原版 3） */
   private def topTwo(xs: Vector[Int]): Int =
     val s = xs.sorted(using Ordering[Int].reverse)
-    s.headOption.getOrElse(0) / 5 + s.lift(1).getOrElse(0) / 3
+    s.headOption.getOrElse(0) / econ(K.refineJewelTopDiv) + s.lift(1).getOrElse(0) / econ(K.refineJewelSecondDiv)
 
   /** 没有黑铁矿石为 None。 */
   def recipe(m: Materials): Option[Recipe] =
     Option.when(m.ores.nonEmpty) {
-      val top   = m.ores.map(o => round(o.dura / 1000.0)).sorted(using Ordering[Int].reverse).take(TopOres)
+      val top   = m.ores.map(o => round(o.dura / Durability.PerPoint.toDouble)).sorted(using Ordering[Int].reverse).take(TopOres)
       val n     = top.size
       val score = (pick: ItemEffects => Span) => topTwo(m.jewels.map((it, d) => weight(d, it, pick)))
-      Recipe(score(_.dc), score(_.mc), score(_.sc), round(n + n * (top.sum.toDouble / n) / 5.0))
+      Recipe(score(_.dc), score(_.mc), score(_.sc), round(n + n * (top.sum.toDouble / n) / econ(K.refinePurityDiv).toDouble))
     }
 
   /** 这次往哪项升、成功的百分率。 */
@@ -100,7 +104,7 @@ object WeaponRefine:
     val best   = Aspect.values.map(pointsOf(r, _)).max
     val tied   = Aspect.values.filter(pointsOf(r, _) == best).toList
     val aspect = if tied.contains(mainAspect(job)) then mainAspect(job) else tied.maxBy(_.ordinal)
-    val n      = math.min(11, pointsOf(r, aspect))
+    val n      = math.min(econ(K.refineJewelPointsCap), pointsOf(r, aspect))
     Attempt(aspect, math.min(maxChance, levelChance(points(weapon) + 1) + n * jewelPct))
 
   /** 武器已有的攻击+魔法+道术附加 */
@@ -112,9 +116,10 @@ object WeaponRefine:
 
   /** 不能升级的原因（客户端确认前和服务端执行时同一套）。 */
   def refusal(weapon: Option[ItemInstance], gold: Int, m: Materials): Option[String] =
+    val price = Price
     if weapon.isEmpty then Some("手上没有武器：要升级哪把就先拿在手上")
     else if m.ores.isEmpty then Some("包裹里没有黑铁矿石")
-    else if gold < Price then Some(s"金币不够，升级一次要 $Price 金币")
+    else if gold < price then Some(s"金币不够，升级一次要 $price 金币")
     else None
 
   /** 结果 */
@@ -125,20 +130,28 @@ object WeaponRefine:
     case Broken
 
   /** 掷成败：0 失败，1 成功。 */
-  private def roll(a: Attempt)(using rng: Rng): Int = if rng.random(100) < a.chance then 1 else 0
+  private def roll(a: Attempt)(using rng: Rng): Int = if rng.random(mir.tuning.Percent.Whole) < a.chance then 1 else 0
 
-  /** 持久上限怎么变（原始单位，Word 封顶 65535）：纯度低扣、高加。 */
+  /**
+   * 持久上限怎么变（原始单位，Word 封顶 65535）：纯度低扣、高加（原版 GetBackupgWeapon；几档纯度、扣加几点在 economy.tsv 的 refineCut*、refineRisk*、
+   * refineKeepPurity、refineGain*）。
+   */
   def duraMaxAfter(duraMax: Int, purity: Int)(using rng: Rng): Int =
-    if purity <= 8 then (if duraMax > 3000 then duraMax - 3000 else duraMax >> 1)
-    else if purity <= 15 then (if rng.random(purity) < 6 && duraMax > 1000 then duraMax - 1000 else duraMax)
-    else if purity <= 17 then duraMax
+    val e = econ
+    def pts(k: K.Key[Int]): Int = e(k) * Durability.PerPoint
+    val cut  = pts(K.refineCutPoints)
+    val risk = pts(K.refineRiskCutPoints)
+    if purity <= e(K.refineCutPurity) then (if duraMax > cut then duraMax - cut else duraMax >> 1)
+    else if purity <= e(K.refineRiskPurity) then (if rng.random(purity) < e(K.refineRiskOdds) && duraMax > risk then duraMax - risk else duraMax)
+    else if purity <= e(K.refineKeepPurity) then duraMax
     else
-      val add = rng.random(purity - 18) match
-        case n if n >= 8 => 4000
-        case n if n >= 5 => 2000
-        case n if n >= 1 => 1000
-        case _           => 0
-      math.min(65535, duraMax + add)
+      val gains = List(K.refineGain3At -> K.refineGain3Points, K.refineGain2At -> K.refineGain2Points, K.refineGain1At -> K.refineGain1Points)
+      val n     = rng.random(purity - e(K.refineKeepPurity) - 1)
+      val add   = gains.collectFirst { case (at, p) if n >= e(at) => pts(p) }.getOrElse(0)
+      math.min(WordMax, duraMax + add)
+
+  /** 原版持久存两个字节（Word）的上限 */
+  private val WordMax = 65535
 
   /** 升级一次：先定持久，再定成败。 */
   def refine(weapon: ItemInstance, r: Recipe, job: Job)(using Rng): Result =
@@ -164,6 +177,6 @@ object WeaponRefine:
 
   def forecast(weapon: ItemInstance, r: Recipe, job: Job): Forecast =
     val a  = attempt(r, job, weapon)
-    val raised = if capped(weapon) then Map.empty[Int, Double] else Map(1 -> a.chance / 100.0)
+    val raised = if capped(weapon) then Map.empty[Int, Double] else Map(1 -> a.chance / mir.tuning.Percent.Whole.toDouble)
     val dura = Odds.of()(rng => duraMaxAfter(weapon.duraMax, r.purity)(using rng) - weapon.duraMax).getOrElse(Map.empty)
     Forecast(a, capped(weapon), raised, 1 - raised.values.sum, dura)

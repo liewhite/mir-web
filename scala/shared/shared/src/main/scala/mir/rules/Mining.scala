@@ -15,48 +15,56 @@ import mir.data.{ItemDef, ItemKind}
  *   铜/铁/银/金矿不进包裹，当场按商店收购价（Pricing.sell，表价一半，不看纯度）换成金币，包裹满了照样换。哪种矿怎么处理看 Ore.haul。
  */
 object Mining:
+  private def econ = mir.tuning.Tuning.current.economy
+  import mir.tuning.EconomyParams as K
+
   /** 鹤嘴锄：武器外观 Shape 19 */
   val PickaxeShape = 19
-  val VeinMax      = 200
-  val RefillMax    = 80
-  val RefillMs     = 10 * 60_000L
+  /** 矿脉、补充、磨损、出哪种矿、纯度的数在经济表 economy.tsv 的 mine*（#1576），每次现查 */
+  def VeinMax: Int   = econ(K.mineVeinMax)
+  def RefillMax: Int = econ(K.mineRefillMax)
+  def RefillMs: Long = econ(K.mineRefillMs)
   /** 有矿的矿壁每挖一下 1/chipOdds 的机会出一块矿石（表 rates.tsv） */
   def chipOdds: Int = mir.tuning.Tuning.current.rates.mineOdds
 
   def isPickaxe(d: ItemDef): Boolean = ItemKind.slots(d.kind).contains(mir.model.EquipSlot.Weapon) && d.shape == PickaxeShape
 
   /** 敲下碎石时武器磨多少（原始持久单位，1000 = 显示的 1 点） */
-  def wear()(using rng: Rng): Int = rng.random(15) + 5
+  def wear()(using rng: Rng): Int = rng.random(econ(K.mineWearRoll)) + econ(K.mineWearBase)
 
   /** 挖到的矿石怎么处理（#1559）：Keep 进包裹；Cash 不进包裹，当场按商店收购价换成金币 */
   enum Haul:
     case Keep, Cash
 
-  /** 几种矿石（数据表里的名字）和 MakeMine 里 Random(120) 落在哪段出哪种：其余（0、57–119）出铜矿；haul 见 Haul（用户 12-02 定只留黑铁，#1559） */
-  enum Ore(val item: ItemName, val from: Int, val to: Int, val haul: Haul):
-    case Gold      extends Ore(ItemName("金矿"), 1, 2, Haul.Cash)
-    case Silver    extends Ore(ItemName("银矿"), 3, 20, Haul.Cash)
-    case Iron      extends Ore(ItemName("铁矿"), 21, 45, Haul.Cash)
-    case BlackIron extends Ore(ItemName("黑铁矿石"), 46, 56, Haul.Keep)
-    case Copper    extends Ore(ItemName("铜矿"), -1, -1, Haul.Cash)
+  /**
+   * 几种矿石（数据表里的名字）和 MakeMine 里 Random(mineOreRoll) 落在哪段出哪种（band：economy.tsv 里这种矿的段起、段止两个键）：
+   * 不在任何段里的出铜矿（band 为 None）；haul 见 Haul（用户 12-02 定只留黑铁，#1559）
+   */
+  enum Ore(val item: ItemName, band: Option[(K.Key[Int], K.Key[Int])], val haul: Haul):
+    case Gold      extends Ore(ItemName("金矿"), Some((K.mineGoldFrom, K.mineGoldTo)), Haul.Cash)
+    case Silver    extends Ore(ItemName("银矿"), Some((K.mineSilverFrom, K.mineSilverTo)), Haul.Cash)
+    case Iron      extends Ore(ItemName("铁矿"), Some((K.mineIronFrom, K.mineIronTo)), Haul.Cash)
+    case BlackIron extends Ore(ItemName("黑铁矿石"), Some((K.mineBlackIronFrom, K.mineBlackIronTo)), Haul.Keep)
+    case Copper    extends Ore(ItemName("铜矿"), None, Haul.Cash)
+
+    /** 掷出 n 时是不是这种矿 */
+    def covers(n: Int): Boolean = band.exists((from, to) => n >= econ(from) && n <= econ(to))
 
   /** 进包裹的矿石（界面说明用） */
   def kept: List[Ore] = Ore.values.toList.filter(_.haul == Haul.Keep)
 
-  val OreRoll = 120
-
   /** 出哪种矿石 */
   def ore()(using rng: Rng): Ore =
-    val n = rng.random(OreRoll)
-    Ore.values.find(o => n >= o.from && n <= o.to).getOrElse(Ore.Copper)
+    val n = rng.random(econ(K.mineOreRoll))
+    Ore.values.find(_.covers(n)).getOrElse(Ore.Copper)
 
-  /** 矿石的纯度（存在持久里，原始单位；显示 ÷1000）：Random(13000)+3000，1/20 机会再加 Random(10000)。 */
+  /** 矿石的纯度（存在持久里，原始单位；显示 ÷1000）：原版 Random(13000)+3000，1/20 机会再加 Random(10000)（数在 economy.tsv 的 minePurity*）。 */
   def purity()(using rng: Rng): Int =
-    val base = rng.random(13000) + 3000
-    if rng.random(20) == 0 then base + rng.random(10000) else base
+    val base = rng.random(econ(K.minePurityRoll)) + econ(K.minePurityBase)
+    if rng.random(econ(K.minePurityBonusOdds)) == 0 then base + rng.random(econ(K.minePurityBonusRoll)) else base
 
   /** 显示的纯度（原版 Round(Dura/1000)，银行家舍入） */
-  def shownPurity(dura: Int): Int = math.rint(dura / 1000.0).toInt
+  def shownPurity(dura: Int): Int = math.rint(dura / Durability.PerPoint.toDouble).toInt
 
   /** 一条矿脉：还能挖几下、挖空后补成多少、上次补满的时刻。 */
   final case class Vein(left: Int, refill: Int, refilledAt: Long)

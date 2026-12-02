@@ -9,9 +9,9 @@ final case class Progress(level: Int, exp: Exp)
 object Leveling:
   /**
    * 本服不设等级上限（用户 11-26 在 #1335 定）：这一级及以上，每升一级要的经验都和这一级一样（46 → 47 原版表里是 4.8 亿），
-   * 之后线性升级、经验条长度不再变；原版表里 47 → 48 的 10 亿也不用。
+   * 之后线性升级、经验条长度不再变；原版表里 47 → 48 的 10 亿也不用。数在成长表 growth.tsv 的 expLinearFrom（#1576），换表时核对原版经验表里有 1 到这一级。
    */
-  val LinearFrom = 46
+  def LinearFrom: Int = mir.tuning.Tuning.current.growth(mir.tuning.GrowthParams.expLinearFrom)
 
   /** 从 level 升到下一级要的经验：原版经验表（Catalog.expToNext），LinearFrom 级起都按 LinearFrom 级那档。 */
   def expToNext(catalog: Catalog, level: Int): Exp =

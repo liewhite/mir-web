@@ -10,7 +10,7 @@ import mir.model.{ItemBonus, ItemInstance}
  * - 先有 1/curseOdds 机会武器被诅咒：武器上有祝福来的幸运就减 1，否则诅咒 +1（诅咒最多 MaxCurse 点，原版）。
  * - 没被诅咒时：武器有诅咒就先去掉 1 点（必成，原版）；没有诅咒就往上加 1 点幸运，机会查 bless-oil.tsv 现在几点那一行（odds），
  *   表里标了乘武器档的再乘 max(1, k)；表的最后一行加到的那一级就是上限（maxLuck）。
- *   k = 武器物品表攻击上限减下限 ÷ 5（向下取整）：攻击区间越宽的好武器越难加。
+ *   k = 武器物品表攻击上限减下限 ÷ 5（economy.tsv 的 blessStepWidth，向下取整）：攻击区间越宽的好武器越难加。
  * - 这里的幸运、诅咒只算祝福油加上去的部分（ItemBonus.Weapon.luck/curse），物品表自带的幸运另算、不占上限（原版同）。
  * - 原版杀人扣幸运、武器 1/5 机会被诅咒不做（用户 11-26 #1320 定暂时不做）。
  */
@@ -20,8 +20,9 @@ object BlessOil:
   def curseOdds: Int = mir.tuning.Tuning.current.rates.blessCurseOdds
   /** 祝福幸运上限（表 bless-oil.tsv 的行数） */
   def maxLuck: Int = table.maxLuck
-  /** 诅咒上限（原版） */
-  val MaxCurse = 10
+  private def econ = mir.tuning.Tuning.current.economy
+  /** 诅咒上限（原版 10；表 economy.tsv 的 blessMaxCurse） */
+  def MaxCurse: Int = econ(mir.tuning.EconomyParams.blessMaxCurse)
 
   /** outOf 次里中 hits 次 */
   final case class Chance(hits: Int, outOf: Int):
@@ -37,8 +38,11 @@ object BlessOil:
     /** 这次没加上 */
     case NoEffect
 
-  /** k：武器物品表攻击上限减下限 ÷ 5 */
-  def steps(d: ItemDef): Int = math.abs(d.dc.hi - d.dc.lo) / 5
+  /** 算武器档 k 时攻击上下限之差除以几（原版 5；表 economy.tsv 的 blessStepWidth） */
+  def stepWidth: Int = econ(mir.tuning.EconomyParams.blessStepWidth)
+
+  /** k：武器物品表攻击上限减下限 ÷ stepWidth */
+  def steps(d: ItemDef): Int = math.abs(d.dc.hi - d.dc.lo) / stepWidth
 
   /** 祝福幸运从 luck 加到 luck + 1 的机会（表 bless-oil.tsv）；已到上限为 None。 */
   def odds(luck: Int, k: Int): Option[Chance] =

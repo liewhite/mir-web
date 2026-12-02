@@ -83,11 +83,19 @@ object Sheet:
    * label 是类别在表里的写法；按 keys 的顺序返回每类用 cell 读出的值；错误记进 r。
    */
   private[tuning] def rowPerKey[K, A](s: Sheet, file: String, column: String, keys: Seq[K], label: K => String, r: Reader)(cell: Row => A): Map[K, A] =
+    rowPerKeyOf(s, file, column, _(column), keys, label, r)(cell)
+
+  /**
+   * 同 rowPerKey，但一行的类别由 text 从几个格子拼出（如「职业」「项」两列拼成「战士血」）；column 是报错时说的列名。
+   */
+  private[tuning] def rowPerKeyOf[K, A](s: Sheet, file: String, column: String, text: Row => String, keys: Seq[K], label: K => String, r: Reader)(
+      cell: Row => A
+  ): Map[K, A] =
     val byLabel = keys.map(k => label(k) -> k).toMap
     val keyed = s.rows.flatMap { row =>
-      byLabel.get(row(column)) match
+      byLabel.get(text(row)) match
         case None =>
-          r.fail(s"$file 第 ${row.line} 行：「$column」是「${row(column)}」，要是 ${keys.map(label).mkString("、")} 之一")
+          r.fail(s"$file 第 ${row.line} 行：「$column」是「${text(row)}」，要是 ${keys.map(label).mkString("、")} 之一")
           None
         case Some(k) => Some(k -> row)
     }

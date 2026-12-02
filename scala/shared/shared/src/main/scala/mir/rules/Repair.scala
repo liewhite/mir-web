@@ -14,10 +14,13 @@ import mir.model.{ItemInstance, RepairKind}
  * 极品附加原版会抬高「值多少」（GetUserItemPrice 的 btValue 合计），本服商店收购价也不看附加，这里同样不算。
  */
 object Repair:
-  /** 特殊修理价钱是普通的几倍 */
-  val SpecialPriceRate = 3
+  private def econ = mir.tuning.Tuning.current.economy
+  import mir.tuning.EconomyParams as K
+
+  /** 特殊修理价钱是普通的几倍（表 economy.tsv，#1576） */
+  def SpecialPriceRate: Int = econ(K.repairSpecialPriceRate)
   /** 普通修理：持久上限减 缺的持久 ÷ 这个数 */
-  val MaxLossDivisor = 30
+  def MaxLossDivisor: Int = econ(K.repairMaxLossDivisor)
 
   /**
    * 带持久、能修的种类：武器、衣服、头盔、项链、戒指、手镯、勋章类（ref/Mir176 merchant_services 的 durable），
@@ -51,7 +54,7 @@ object Repair:
     else if d.dura <= 0 || it.duraMax <= 0 then price
     else
       val v = math.round(price.toDouble / d.dura * it.duraMax).toDouble
-      math.max(2, math.round(v - v / 2 / it.duraMax * missing(it))).toInt
+      math.max(econ(K.repairWorthMin).toLong, math.round(v - v / econ(K.repairWornWorthDiv) / it.duraMax * missing(it))).toInt
 
   /** 修一次要多少金币（持久满的为 0）。 */
   def cost(kind: RepairKind, d: ItemDef, it: ItemInstance): Int =
@@ -59,7 +62,7 @@ object Repair:
     else
       val base = worth(d, it).toLong * priceRate(kind)
       if it.duraMax <= 0 then base.toInt
-      else math.round((base / 3).toDouble / it.duraMax * missing(it)).toInt
+      else math.round((base / econ(K.repairCostDiv)).toDouble / it.duraMax * missing(it)).toInt
 
   /** 修好后的样子。 */
   def repaired(kind: RepairKind, it: ItemInstance): ItemInstance =
@@ -72,9 +75,9 @@ object Repair:
   def maxLoss(kind: RepairKind, it: ItemInstance): Int = it.duraMax - repaired(kind, it).duraMax
 
   /**
-   * 修复油单次最多补多少持久（千分之一点，即 5 点）：原版 RepairWeapon 的 _MIN(5000, …)。
+   * 修复油单次最多补多少持久（千分之一点；表 economy.tsv 写点数，原版 RepairWeapon 的 _MIN(5000, …) 即 5 点）。
    */
-  val OilMaxRestore = 5_000
+  def OilMaxRestore: Int = econ(K.repairOilMaxPoints) * Durability.PerPoint
 
   /**
    * 用油修手上的武器（#1412，原版 ObjPlay.pas RepairWeapon / SuperRepairWeapon，物品表 StdMode 3 Shape 9/10）：

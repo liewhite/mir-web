@@ -91,41 +91,23 @@ object Rules:
   /** 在区间里取一个值：lo + Random(|hi - lo| + 1)。 */
   def roll(r: Span)(using rng: Rng): Int = r.lo + rng.random(math.abs(r.hi - r.lo) + 1)
 
+  /**
+   * 各职业 lv 级的血蓝攻防（原版 1.76 的成长公式；曲线的数在 level-vitals.tsv、level-stats.tsv，#1576，每次现查）。
+   */
   def levelAbility(job: Job, lv: Int): LevelAbility =
-    val l  = lv.toDouble
-    val n7 = lv / 7
-    job match
-      case Job.Taoist =>
-        val n6 = round(l / 6)
-        LevelAbility(
-          maxHp = 14 + round((l / 6 + 2.5) * l),
-          maxMp = 13 + round((l / 8) * 2.2 * l),
-          dc = Span(math.max(n7 - 1, 0), math.max(1, n7)),
-          mc = Span.zero,
-          sc = Span(math.max(n7 - 1, 0), math.max(1, n7)),
-          ac = Span.zero,
-          mac = Span(n6 / 2, n6 + 1)
-        )
-      case Job.Wizard =>
-        LevelAbility(
-          maxHp = 14 + round((l / 15 + 1.8) * l),
-          maxMp = 13 + round((l / 5 + 2) * 2.2 * l),
-          dc = Span(math.max(n7 - 1, 0), math.max(1, n7)),
-          mc = Span(math.max(n7 - 1, 0), math.max(1, n7)),
-          sc = Span.zero,
-          ac = Span.zero,
-          mac = Span.zero
-        )
-      case Job.Warrior =>
-        LevelAbility(
-          maxHp = 14 + round((l / 4 + 4.5 + l / 20) * l),
-          maxMp = 11 + round(l * 3.5),
-          dc = Span(math.max(lv / 5 - 1, 1), math.max(1, lv / 5)),
-          mc = Span.zero,
-          sc = Span.zero,
-          ac = Span(0, n7),
-          mac = Span.zero
-        )
+    val t = Tuning.current
+    import mir.tuning.LevelVitals.Kind
+    import mir.tuning.LevelStats.{Bound, Stat}
+    def span(st: Stat): Span = Span(t.levelStats.at(job, st, Bound.Lo, lv), t.levelStats.at(job, st, Bound.Hi, lv))
+    LevelAbility(
+      maxHp = t.levelVitals(job, Kind.Hp).at(lv),
+      maxMp = t.levelVitals(job, Kind.Mp).at(lv),
+      dc = span(Stat.Dc),
+      mc = span(Stat.Mc),
+      sc = span(Stat.Sc),
+      ac = span(Stat.Ac),
+      mac = span(Stat.Mac)
+    )
 
   private def addCapped(a: Span, b: Span): Span = Span(math.min(255, a.lo + b.lo), math.min(255, a.hi + b.hi))
 

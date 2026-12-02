@@ -71,7 +71,7 @@ object World:
   /** 视野：玩家能看到身边多少格以内（切比雪夫距离） */
   val ViewRange = 14
   /** 指令到早了也算数的余量（网络抖动），毫秒；客户端也按它排动作，数值和缘由见 Pace.EarlyMs */
-  val Slack = mir.rules.Pace.EarlyMs
+  def Slack: Int = mir.rules.Pace.EarlyMs
   val CorpseMs    = 10_000L
   val ItemKeepMs  = 10 * 60_000L
 

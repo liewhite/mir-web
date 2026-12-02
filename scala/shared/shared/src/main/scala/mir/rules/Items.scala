@@ -157,8 +157,9 @@ object Pricing:
   /** 表价（一份） */
   def price(d: ItemDef): Int = d.price
   def buy(d: ItemDef): Int  = price(d)
-  /** 一份的卖价 */
-  def sell(d: ItemDef): Int = price(d) / 2
+  /** 一份的卖价：表价 × economy.tsv 的 sellPct%（原版一半，向下取整） */
+  def sell(d: ItemDef): Int =
+    (price(d).toLong * mir.tuning.Tuning.current.economy(mir.tuning.EconomyParams.sellPct) / mir.tuning.Percent.Whole).toInt
   /** 卖 n 个（按次叠的是 n 次）得多少 */
   def sell(d: ItemDef, n: Int): Int = (sell(d).toLong * n / Charges.perPiece(d)).toInt
   /** 界面上写单价：「每个 250」，按次叠的写「每 300 次 250」 */

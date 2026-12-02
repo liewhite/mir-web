@@ -407,5 +407,5 @@ object Controller:
     Dir.values.find(d => d.dx == fx && d.dy == fy).getOrElse(Dir.Down)
 
   /** 离 NPC 几格就能对话（服务端允许 Pace.NpcRange 格，走近一点更像原版） */
-  val TalkRange: Int = math.min(3, Pace.NpcRange)
+  def TalkRange: Int = math.min(3, Pace.NpcRange)
   val PathNodes   = 3000

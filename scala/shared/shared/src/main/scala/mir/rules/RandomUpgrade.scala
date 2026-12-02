@@ -2,80 +2,77 @@ package mir.rules
 
 import mir.data.ItemDef
 import mir.model.{ItemBonus, ItemInstance}
+import mir.tuning.{EconomyParams, Tuning}
+import mir.tuning.RandomUpgradeTable.{Item, Part}
 
 /**
  * 极品（#1191）：怪物爆出的装备照原版 1.76 随机加属性，不另加倍率（用户 11-24 定）。
  * 原版 WorldServer.MonGen.cs:467：每件爆物 1/MonOdds 的机会进入随机升级；GameItemSystem.cs RandomUpgradeItem
- * 再按部位逐项掷骰（UpgradeRandomWeapon/Dress/Necklace/…）。每项是「1/odds 的机会加 1+档」，档数由 tier 掷出：
+ * 再按部位逐项掷骰（UpgradeRandomWeapon/Dress/Necklace/…）。每项是「机会中了就加 (档 + 起) ÷ 除数 × 每档」，档数由 tier 掷出：
  * 连续掷 Random(ran)==0 最多 count 次，成功几次就几档，所以越高越难。持久另掷，只加持久不算极品（原版也不计数）。
+ * 各部位每项的数在极品表 random-upgrade.tsv，总机会、攻速加减、持久封顶在 economy.tsv（#1576），每次现查；这里只定部位和掷的先后（照原版）。
  */
 object RandomUpgrade:
-  /** 原版 Config.MonRandomAddValue */
-  val MonOdds = 10
+  private def econ = Tuning.current.economy
+
+  /** 原版 Config.MonRandomAddValue（表 economy.tsv 的 upgradeMonOdds） */
+  def MonOdds: Int = econ(EconomyParams.upgradeMonOdds)
 
   /** 原版 GetUpgrade(count, ran)。 */
   private def tier(count: Int, ran: Int)(using rng: Rng): Int =
     Iterator.continually(rng.random(ran) == 0).take(count).takeWhile(identity).size
 
-  /** 「tier(count, ran) 掷档，1/odds 的机会生效」的一项；value 把档数换成加的值（0 表示不加）。 */
-  private final case class Roll(count: Int, ran: Int, odds: Int, value: Int => Int = 1 + _):
-    def apply()(using rng: Rng): Int =
-      val t = tier(count, ran)
-      if rng.random(odds) == 0 then value(t) else 0
+  /** 掷一项：先掷档，再掷机会；中了加 (档 + 起) ÷ 除数 × 每档（持久的每档是点数，换成千分之一点），没中 0。表里没写的项不掷。 */
+  private def roll(part: Part, item: Item)(using rng: Rng): Int =
+    Tuning.current.randomUpgrade(part, item).fold(0) { r =>
+      val t    = tier(r.count, r.ran)
+      val unit = item match
+        case Item.Dura => Durability.PerPoint
+        case _         => 1
+      if rng.random(r.den) < r.num then (t + r.from) / r.div * r.step * unit else 0
+    }
 
-  /** 加持久：tier(count, ran) 掷档，Random(den) < num 时加 (1+档)×step（千分之一点），封顶 65000。 */
-  private final case class DuraRoll(count: Int, ran: Int, num: Int, den: Int, step: Int):
-    def apply()(using rng: Rng): Int =
-      val t = tier(count, ran)
-      if rng.random(den) < num then (1 + t) * step else 0
-
-  /** 防具类各部位的表：AC、MAC、DC、MC、SC 五项（None 不掷）和持久。 */
-  private final case class GearTable(ac: Option[Roll], mac: Option[Roll], dc: Roll, mc: Roll, sc: Roll, dura: DuraRoll):
-    def apply()(using Rng): (ItemBonus, Int) =
-      val g = ItemBonus.Gear(ac.fold(0)(_()), mac.fold(0)(_()), dc(), mc(), sc())
-      (g, dura())
-
-  private def r(count: Int, ran: Int, odds: Int) = Roll(count, ran, odds)
-
-  // 各部位的数据照 GameItemSystem.cs UpgradeRandom*，顺序与原版一致
-  private val dress      = GearTable(Some(r(6, 15, 30)), Some(r(6, 15, 30)), r(6, 20, 40), r(6, 20, 40), r(6, 20, 40), DuraRoll(6, 10, 6, 8, 2000))
-  private val necklace   = GearTable(Some(r(6, 30, 60)), Some(r(6, 30, 60)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 15, 20, 1000))
-  private val necklace19 = GearTable(Some(r(6, 20, 40)), Some(r(6, 20, 40)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 10, 3, 4, 1000))
-  private val bracelet   = GearTable(Some(r(6, 20, 20)), Some(r(6, 20, 20)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 15, 20, 1000))
-  private val ring       = GearTable(None, None, r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 3, 4, 1000))
-  private val ring23     = GearTable(Some(r(6, 20, 40)), Some(r(6, 20, 40)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 3, 4, 1000))
-  private val helmet     = GearTable(Some(r(6, 20, 40)), Some(r(6, 20, 30)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 3, 4, 1000))
+  /** 防具类：防御、魔防、攻击、魔法、道术、持久（原版的先后） */
+  private def gear(part: Part)(using Rng): (ItemBonus, Int) =
+    val ac  = roll(part, Item.Ac)
+    val mac = roll(part, Item.Mac)
+    val dc  = roll(part, Item.Dc)
+    val mc  = roll(part, Item.Mc)
+    val sc  = roll(part, Item.Sc)
+    (ItemBonus.Gear(ac, mac, dc, mc, sc), roll(part, Item.Dura))
 
   /**
-   * 武器（UpgradeRandomWeapon）。攻速：档数 t，(1+t)/3 > 0 才加，2/3 的机会是减速、1/3 是加速。
+   * 武器（UpgradeRandomWeapon）。攻速掷中时 1/upgradeSpeedUpOdds 的机会是加速、其余是减速。
    * 原版把攻速存成 Desc[6]（≤10 减速、>10 加速），这里直接存真实值。
    */
   private def weapon()(using rng: Rng): (ItemBonus, Int) =
-    val dc    = r(12, 15, 15)()
-    val speed = Roll(12, 15, 20, t => (1 + t) / 3)() match
+    val dc    = roll(Part.Weapon, Item.Dc)
+    val speed = roll(Part.Weapon, Item.Speed) match
       case 0 => 0
-      case n => if rng.random(3) != 0 then -n else n
-    val mc       = r(12, 15, 15)()
-    val sc       = r(12, 15, 15)()
-    val hit      = Roll(12, 15, 24, t => 1 + t / 2)()
-    val dura     = DuraRoll(12, 12, 2, 3, 2000)()
-    val strength = Roll(12, 15, 10, t => 1 + t / 2)()
+      case n => if rng.random(econ(EconomyParams.upgradeSpeedUpOdds)) != 0 then -n else n
+    val mc       = roll(Part.Weapon, Item.Mc)
+    val sc       = roll(Part.Weapon, Item.Sc)
+    val hit      = roll(Part.Weapon, Item.Hit)
+    val dura     = roll(Part.Weapon, Item.Dura)
+    val strength = roll(Part.Weapon, Item.Strength)
     (ItemBonus.Weapon(dc, mc, sc, hit, speed, strength), dura)
+
+  /** 原版物品类型（StdMode）→ 部位 */
+  private def partOf(d: ItemDef): Option[Part] = d.mode match
+    case 5 | 6        => Some(Part.Weapon)
+    case 10 | 11      => Some(Part.Dress)
+    case 19           => Some(Part.Necklace19)
+    case 20 | 21 | 24 => Some(Part.Necklace)
+    case 26           => Some(Part.Bracelet)
+    case 22           => Some(Part.Ring)
+    case 23           => Some(Part.Ring23)
+    case 15           => Some(Part.Helmet)
+    case _            => None
 
   /** 这件物品按部位掷一次随机升级：附加属性（全 0 为 None）和加的持久。不是装备的返回 None。 */
   def roll(d: ItemDef)(using Rng): Option[(Option[ItemBonus], Int)] =
-    val table: Option[() => (ItemBonus, Int)] = d.mode match
-      case 5 | 6        => Some(() => weapon())
-      case 10 | 11      => Some(() => dress())
-      case 19           => Some(() => necklace19())
-      case 20 | 21 | 24 => Some(() => necklace())
-      case 26           => Some(() => bracelet())
-      case 22           => Some(() => ring())
-      case 23           => Some(() => ring23())
-      case 15           => Some(() => helmet())
-      case _            => None
-    table.map { t =>
-      val (b, dura) = t()
+    partOf(d).map { p =>
+      val (b, dura) = if p == Part.Weapon then weapon() else gear(p)
       (Option.when(!isEmpty(b))(b), dura)
     }
 
@@ -83,17 +80,18 @@ object RandomUpgrade:
     case w: ItemBonus.Weapon => w == ItemBonus.Weapon()
     case g: ItemBonus.Gear   => g == ItemBonus.Gear()
 
-  /** 原版持久上限 65000（千分之一点）。 */
-  private val DuraCap = 65000
+  /** 持久上限封顶（原版 65000 千分之一点；表 economy.tsv 写点数） */
+  private def duraCap: Int = econ(EconomyParams.upgradeDuraCapPoints) * Durability.PerPoint
 
   /** 怪物爆出的一件物品：1/MonOdds 的机会随机升级（MonGen.cs:467）。 */
   def monsterDrop(it: ItemInstance, d: ItemDef)(using rng: Rng): ItemInstance =
     if rng.random(MonOdds) != 0 then it
     else
       roll(d).fold(it) { (bonus, dura) =>
+        val cap = duraCap
         it.copy(
           bonus = bonus,
-          duraMax = math.min(DuraCap, it.duraMax + dura),
-          dura = math.min(DuraCap, it.dura + dura)
+          duraMax = math.min(cap, it.duraMax + dura),
+          dura = math.min(cap, it.dura + dura)
         )
       }

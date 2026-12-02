@@ -33,7 +33,13 @@ final case class Tables(
     skills: SkillParams.Values,
     combat: CombatParams.Values,
     botTactics: BotParams.Values,
-    auto: AutoParams.Values
+    auto: AutoParams.Values,
+    pace: PaceParams.Values,
+    economy: EconomyParams.Values,
+    growth: GrowthParams.Values,
+    randomUpgrade: RandomUpgradeTable,
+    levelVitals: LevelVitals,
+    levelStats: LevelStats
 )
 
 object Tables:
@@ -41,7 +47,8 @@ object Tables:
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, PetTable.File, ShieldTable.File,
     RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, BotOutfitTable.File, TrialTable.File, DropTable.File, SpawnTable.File, TeleportTable.File,
     MonsterTable.File, ItemTable.File, MapTable.File, DeathDropTable.File, SkillParams.File, CombatParams.File,
-    BotParams.File, AutoParams.File)
+    BotParams.File, AutoParams.File, PaceParams.File, EconomyParams.File, GrowthParams.File, RandomUpgradeTable.File, LevelVitals.File,
+    LevelStats.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -69,20 +76,28 @@ object Tables:
     val combat  = table(CombatParams.File, CombatParams.decode)
     val tactics = table(BotParams.File, BotParams.decode)
     val auto    = table(AutoParams.File, AutoParams.decode)
+    val pace    = table(PaceParams.File, PaceParams.decode)
+    val econ    = table(EconomyParams.File, EconomyParams.decode)
+    val growth  = table(GrowthParams.File, GrowthParams.decode)
+    val upgrade = table(RandomUpgradeTable.File, RandomUpgradeTable.decode)
+    val vitals  = table(LevelVitals.File, LevelVitals.decode)
+    val stats   = table(LevelStats.File, LevelStats.decode)
     // 传送菜单的城市行落在地图表的城上：地图表解不开时只报地图表的错
     val tele    = maps.fold(_ => Left(Nil), m => table(TeleportTable.File, TeleportTable.decode(_, m)))
-    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps, death, skills, combat, tactics, auto).flatMap(_.left.getOrElse(Nil))
+    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps, death, skills, combat, tactics, auto, pace, econ, growth, upgrade, vitals, stats).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
       for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; d <- drops; sp <- spawns; tp <- tele; ms <- mons; it <- items; mp <- maps; dd <- death; sk <- skills; cb <- combat; bt <- tactics; au <- auto
-      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it, mp, dd, sk, cb, bt, au)
+        pc <- pace; ec <- econ; gr <- growth; up <- upgrade; lv <- vitals; ls <- stats
+      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it, mp, dd, sk, cb, bt, au, pc, ec, gr, up, lv, ls)
 
   /** 和游戏数据对一遍（表里写的技能名、地图在 game.json 里有，地图表每张图正好一行，商人卖的东西在物品表里有），怪名在怪物表里有、物品名在物品表里有，爆率表和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =
     SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, t.monsters, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ ItemTable.check(t.items, catalog) ++
       GearTierTable.check(t.gearTiers, t.items) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, t.items) ++ TrialTable.check(t.trials, t.items) ++
       SpawnTable.check(t.spawns, t.monsters, catalog) ++ DropTable.check(t.drops, t.spawns, t.monsters, t.items, catalog) ++
-      TeleportTable.check(t.teleports, catalog) ++ MapTable.check(t.maps, catalog) ++ DeathDropTable.check(t.deathDrops, catalog)
+      TeleportTable.check(t.teleports, catalog) ++ MapTable.check(t.maps, catalog) ++ DeathDropTable.check(t.deathDrops, catalog) ++
+      GrowthParams.check(t.growth, catalog)
 
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =
