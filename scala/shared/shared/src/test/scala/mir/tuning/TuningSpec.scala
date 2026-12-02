@@ -5,7 +5,8 @@ import mir.core.MonsterName
 import mir.model.{MonsterRank, PetBreed}
 import mir.core.ItemName
 import mir.model.GearTier
-import mir.rules.{BlessOil, DeathDrop, GearTiers, Mining, Purchase, Rates, SpellRules, WeaponRefine}
+import mir.rules.{DeathDrops, BlessOil, GearTiers, Mining, Purchase, Rates, SpellRules, WeaponRefine}
+import mir.model.DeathDrop
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -19,8 +20,10 @@ object TuningSpec extends ZIOSpecDefault:
   private def errs(files: Map[String, String]): List[String] = Tables.decode(files).left.getOrElse(Nil)
   private def rates(edit: String => String) = good.updated(GlobalRates.File, edit(good(GlobalRates.File)))
   /** 把全局倍率表里这些键的值改掉（不管表里现在是多少） */
-  private def setRates(kv: (String, String)*) =
-    rates(_.split("\n", -1).map { line =>
+  private def setRates(kv: (String, String)*) = setIn(good, GlobalRates.File)(kv*)
+  /** 把键值表 file 里这些键的值改掉（不管表里现在是多少），在 files 上改 */
+  private def setIn(files: Map[String, String], file: String)(kv: (String, String)*): Map[String, String] =
+    files.updated(file, files(file).split("\n", -1).map { line =>
       val cells = line.split("\t", -1)
       kv.find((k, _) => cells.head == k).fold(line)((k, v) => (Array(k, v) ++ cells.drop(2)).mkString("\t"))
     }.mkString("\n"))
@@ -73,7 +76,7 @@ object TuningSpec extends ZIOSpecDefault:
         reload == TablePatch.OverCurrent(Map(SpellVsTable.File -> both.files(SpellVsTable.File))),
         back.files.keySet == Set(GlobalRates.File, SpellVsTable.File),
         Tables.patched(builtin, enter).map(_.files) == Right(dearer.files),
-        Tables.patched(builtin, enter).map(_.rates.exp) == Right(777),
+        Tables.patched(builtin, enter).map(_.rates(GlobalRates.exp)) == Right(777),
         Tables.patched(dearer, reload).map(_.files) == Right(both.files),
         Tables.patched(both, back).exists(_ eq builtin),
         reconnect.map(_.files) == Right(dearer.files),
@@ -84,17 +87,23 @@ object TuningSpec extends ZIOSpecDefault:
       )
     },
     // 迁移时确认和原来的代码常量一样（行为零变化）；以后改表里的数，这里跟着改，算一次确认
-    test("全局倍率是表里写的那些") {
+    test("全局倍率是表里写的那些；#1584 按玩法搬走的键在新表里还是原来的数") {
+      val t = Tables.builtin
+      import GlobalRates as G
       assertTrue(
-        Tables.builtin.rates == GlobalRates(
-          exp = 100, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300,
-          tamedMax = 6, summonsEach = 2, tameMaxHp = 2000,
-          refineJewelPct = 2, refineMaxChance = 95, blessCurseOdds = 100, mineOdds = 2, maxPerBuy = 999,
-          struckRegenMs = 5000, struckRegenPct = 20,
-          petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10,
-          siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
-          randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L, weaponWearOdds = 3, weaponWearPerHit = 1
-        )
+        GlobalRates.keyNames.toSet == Set("exp", "tame", "maxDropsPerKill", "lootWardMs", "petCatchUpMs", "tamedMax", "summonsEach", "tameMaxHp",
+          "randomScrollAnywhere", "pocketStorageCalmMs"),
+        t.rates(G.exp) == 100, t.rates(G.tame) == 5, t.rates(G.maxDropsPerKill) == 10, t.rates(G.lootWardMs) == 60_000L, t.rates(G.petCatchUpMs) == 300,
+        t.rates(G.tamedMax) == 6, t.rates(G.summonsEach) == 2, t.rates(G.tameMaxHp) == 2000, t.rates(G.randomScrollAnywhere), t.rates(G.pocketStorageCalmMs) == 10_000L,
+        // 搬走的：原 rates.tsv 的数
+        t.skills(SkillParams.skillTrain) == 100,
+        t.economy(EconomyParams.refineJewelPct) == 2, t.economy(EconomyParams.refineMaxChancePct) == 95, t.economy(EconomyParams.blessCurseOdds) == 100,
+        t.economy(EconomyParams.mineOdds) == 2, t.economy(EconomyParams.maxPerBuy) == 999,
+        t.combat(CombatParams.struckRegenMs) == 5000, t.combat(CombatParams.struckRegenPct) == 20, t.combat(CombatParams.petCalmMs) == 5000,
+        t.combat(CombatParams.petCalmRegenMs) == 2000, t.combat(CombatParams.petCalmRegenPct) == 10,
+        t.combat(CombatParams.weaponWearOdds) == 3, t.combat(CombatParams.weaponWearPerHitMilli) == 1,
+        t.growth(GrowthParams.startLevel) == 10,
+        t.siege(SiegeParams.durationMs) == 1_800_000L, t.siege(SiegeParams.holdMs) == 60_000L, t.siege(SiegeParams.botsPerPerson) == 2
       )
     },
     test("人机：和迁移前的 BotSquads.tiers、SiegeRules.BaseWeights、攻沙巴克时长一样（#1479；大厅组数、重刷、门口保护区 #1536 删了）") {
@@ -122,7 +131,7 @@ object TuningSpec extends ZIOSpecDefault:
       )
     },
     test("宝宝品种（#1539）：和搬表前代码里写死的一样（骷髅、神兽 ↔ 神兽1、48 级起召唤骷髅召出白虎并占骷髅的名额）") {
-      import mir.rules.Skill
+      import mir.model.Skill
       import mir.data.{Extra, ShiftWhen}
       val t = Tables.builtin.pets
       def m(s: String) = MonsterName(s)
@@ -320,17 +329,17 @@ object TuningSpec extends ZIOSpecDefault:
         snapshot == before
       )
     },
-    test("换全局倍率里的回血、初始等级、死亡掉落表后规则立刻读新值，换回来复原（#1478、#1573）") {
+    test("换回血、初始等级、死亡掉落表后规则立刻读新值，换回来复原（#1478、#1573）") {
       import mir.rules.Recovery
       import mir.model.KillerKind
       import mir.world.StarterKit
-      val edited = setRates(
+      val edited = setIn(setIn(good, CombatParams.File)(
         "struckRegenMs" -> "8000", "struckRegenPct" -> "50",
-        "petCalmMs" -> "3000", "petCalmRegenMs" -> "1000", "petCalmRegenPct" -> "25", "startLevel" -> "5"
-      ).updated(DeathDropTable.File, good(DeathDropTable.File) + "*\t\t怪\t7\t2.5\t\n")
+        "petCalmMs" -> "3000", "petCalmRegenMs" -> "1000", "petCalmRegenPct" -> "25"
+      ), GrowthParams.File)("startLevel" -> "5").updated(DeathDropTable.File, good(DeathDropTable.File) + "*\t\t怪\t7\t2.5\t\n")
       // 血上限 750：原版每跳 750/75+1 = 11
       def snapshot = (
-        DeathDrop.slainBy(mir.core.MapId("0"), KillerKind.Monster), Recovery.monster(750, Some(6000L)), Recovery.monster(750, Some(1000L)),
+        DeathDrops.slainBy(mir.core.MapId("0"), KillerKind.Monster), Recovery.monster(750, Some(6000L)), Recovery.monster(750, Some(1000L)),
         Recovery.pet(750, 4000L), StarterKit.level
       )
       val before = snapshot
@@ -339,9 +348,9 @@ object TuningSpec extends ZIOSpecDefault:
         before == (DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200), Recovery.Tick(6000, 11, 0), Recovery.Tick(6000, 2, 0), Recovery.Tick(6000, 11, 0), 10),
         during == (DeathDrop(bagPerTenThousand = 700, wornPerTenThousand = 250), Recovery.Tick(6000, 5, 0), Recovery.Tick(6000, 5, 0), Recovery.Tick(1000, 187, 0), 5),
         snapshot == before,
-        errs(setRate("struckRegenPct", "101")).exists(_.contains("101 超出允许范围 0～100")),
-        errs(setRate("startLevel", "0")).exists(_.contains("0 超出允许范围 1～60")),
-        errs(rates(_.split("\n").filterNot(_.startsWith("petCalmMs\t")).mkString("\n"))).contains("rates.tsv：缺键 petCalmMs")
+        errs(setIn(good, CombatParams.File)("struckRegenPct" -> "101")).exists(_.contains("101 超出允许范围 0～100")),
+        errs(setIn(good, GrowthParams.File)("startLevel" -> "0")).exists(_.contains("0 超出允许范围 1～60")),
+        errs(good.updated(CombatParams.File, good(CombatParams.File).split("\n").filterNot(_.startsWith("petCalmMs\t")).mkString("\n"))).contains("combat.tsv：缺键 petCalmMs")
       )
     },
     test("技能伤害比例：雷电术、疾光电影打不死 150%，地狱雷光不死 100%、其余 10%，没写的 100%") {
@@ -494,7 +503,7 @@ object TuningSpec extends ZIOSpecDefault:
       val dup     = errs(rates(_ + "tame\t30\n"))
       val notNum  = errs(setRate("tame", "二十"))
       val tooBig  = errs(setRate("tame", "5000"))
-      val both    = errs(setRates("tame" -> "x", "skillTrain" -> "0"))
+      val both    = errs(setRates("tame" -> "x", "exp" -> "0"))
       assertTrue(
         missing.exists(_.contains("缺键 exp")),
         unknown.exists(_.contains("不认识的键「expp」")),
@@ -613,13 +622,13 @@ object TuningSpec extends ZIOSpecDefault:
         far.exists(m => m.contains("「每件装备掉率%」：101") && m.contains("超出允许范围")), // JVM 印 101.0、JS 印 101
         zero == List("bots.tsv：「攻沙巴克比例」不能全是 0"),
         cols.exists(_.contains("列名要是")),
-        errs(setRate("siegeBotsPerPerson", "0")).exists(_.contains("0 超出允许范围 1～10"))
+        errs(setIn(good, SiegeParams.File)("botsPerPerson" -> "0")).exists(_.contains("0 超出允许范围 1～10"))
       )
     },
     test("换人机表和攻沙巴克的数后规则立刻读新值，换回来复原（#1479）") {
       import mir.core.Exp
       import mir.rules.{BotSquads, SiegeRules}
-      val withRates = setRates("siegeDurationMs" -> "600000", "siegeHoldMs" -> "30000", "siegeBotsPerPerson" -> "3")
+      val withRates = setIn(good, SiegeParams.File)("durationMs" -> "600000", "holdMs" -> "30000", "botsPerPerson" -> "3")
       val edited = withRates.updated(BotTable.File, withRates(BotTable.File).replace("沃玛\t4\t35\t200000\t5\t", "沃玛\t0\t30\t100000\t7.5\t"))
       def snapshot = (
         BotSquads.tierOf(GearTier.Woma),

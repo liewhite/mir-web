@@ -23,19 +23,19 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
 
   /** 搬表前 BotSquads、BotTactics、BotAi、Bots 里写死的数（键 → 值） */
   private val oldBot = Map(
-    "thinkMs" -> 300, "thinkJitterMs" -> 100, "aggroRange" -> 10, "helpRange" -> 15, "switchCooldownMs" -> 10_000,
-    "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "potionGapMs" -> 1500,
-    "regroup" -> 6, "homeLeash" -> 8, "wanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
-    "runBeyond" -> 2, "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "pathNodes" -> 2000, "spawnSpread" -> 6
+    "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "aggroRange" -> 10, "helpRange" -> 15, "switchCooldownMs" -> 10_000,
+    "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
+    "regroup" -> 6, "homeLeash" -> 8, "botWanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
+    "runBeyond" -> 2, "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6
   )
   /** 搬表前 AutoRules 里写死的数 */
   private val oldAuto = Map(
     "castRetryMs" -> 3000, "healBelowPct" -> 70, "healRetryExtraMs" -> 400, "reHideAfterMs" -> 5000, "huntRadius" -> 8,
     "randomQuietMs" -> 3000, "fleeGapMs" -> 3000, "randomRetryMs" -> 60_000, "barrageRetryMs" -> 10_000, "poisonRetryMs" -> 1000,
-    "potionGapMs" -> 1500, "rescueGapMs" -> 1000,
+    "autoPotionGapMs" -> 1500, "rescueGapMs" -> 1000,
     // #1582 从 Pilot 搬进来的
     "manualQuietMs" -> 1000, "echoMs" -> 1500, "flightEchoMs" -> 3000, "lookEveryMs" -> 200, "castEchoLagMs" -> 200,
-    "huntTries" -> 3, "pathNodes" -> 3000, "lootRadius" -> 6, "fightBackRange" -> 3
+    "huntTries" -> 3, "autoPathNodes" -> 3000, "lootRadius" -> 6, "fightBackRange" -> 3
   )
 
   /** #1580 加进 bot-tactics.tsv 的非数字键（挑目标先后、带的物品），在 NamesParamsSpec 比对 */

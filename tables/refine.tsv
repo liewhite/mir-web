@@ -1,6 +1,6 @@
 # 武器店升级武器的基础成功率（#1452）：纵轴这次要升到第几级（从 1 起连续写，比最后一行更高的级别按最后一行），横轴基础成功率。
 # 等级 = 武器已有的攻击 + 魔法 + 道术附加合计（打怪爆的极品附加也算），每次成功只 +1，失败武器碎掉。
-# 实际成功率 = 这里的基础% + 首饰点数 × rates.tsv 的 refineJewelPct（首饰点数最多算 11），再封顶 rates.tsv 的 refineMaxChance。
+# 实际成功率 = 这里的基础% + 首饰点数 × economy.tsv 的 refineJewelPct（首饰点数最多算 11），再封顶 economy.tsv 的 refineMaxChancePct。
 # 附加到 20 点不论成败都碎、每次 10000 金币，照原版，数在 economy.tsv（refineMaxPoints、refinePrice）。
 # 改后照 deploy/jvm/tables.sh 重载即生效，不用重启；铁匠的升级确认框按新表算。
 升到第几级	基础成功率%	备注

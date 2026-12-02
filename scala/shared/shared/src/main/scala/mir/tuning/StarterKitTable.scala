@@ -32,8 +32,10 @@ final case class StarterKitTable(rows: Vector[StarterRow]):
       mine.collect { case StarterRow(_, _, _, StarterSpot.Belt, item, n) => item -> n }
     )
 
-object StarterKitTable:
+object StarterKitTable extends TableOf[StarterKitTable]:
   val File = "starter-kit.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.starterKit, t.items)
   private val JobCol   = "职业"
   private val SexCol   = "性别"
   private val SpotCol  = "放在"
@@ -93,7 +95,7 @@ object StarterKitTable:
             case StarterSpot.Worn(slot) =>
               val sexes = row.sex.fold(Sex.values.toList)(List(_))
               Option.unless(ItemKind.slots(d.kind).contains(slot))(s"$where 穿不到「${slot.label}」上").toList ++
-                sexes.filterNot(x => mir.rules.dressSex(d).forall(_ == x)).map(x => s"$where ${x.label}的穿不了")
+                sexes.filterNot(x => mir.data.dressSex(d).forall(_ == x)).map(x => s"$where ${x.label}的穿不了")
             case StarterSpot.Belt =>
               Option.unless(ItemKind.beltable(d.kind))(s"$where 不能放快捷栏（只放药品和卷轴）").toList
     }

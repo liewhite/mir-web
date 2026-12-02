@@ -2,6 +2,7 @@ package mir.rules
 
 import mir.tuning.{Percent, Tuning}
 import mir.tuning.SkillParams as K
+import mir.model.Skill
 
 /**
  * 战士剑术（和道士精神力战法）的数值：出处 ref/Mir176 PlayObject.Attack.cs、PlayObject.RecalcHitSpeed。
@@ -47,7 +48,7 @@ object SwordRules:
   def wideShare(level: Int): Double = (level + 1) / (Skill.MaxLevel + 1).toDouble
 
   /** 烈火剑法那一刀的威力：多加 (40 + 等级×40)%（HitDouble 的 ×(1 + (4 + 等级×4)/10)）。 */
-  def firePower(power: Int, level: Int): Int = power + round(power / Percent.Whole.toDouble * (k(K.firePctBase) + level * k(K.firePctPerLevel)))
+  def firePower(power: Int, level: Int): Int = power + round(power / Percent.Whole.toDouble * (k(K.fireBasePct) + level * k(K.firePerLevelPct)))
 
   /** 烈火剑法放完后多久才能再蓄力（毫秒）。 */
   def FireCooldownMs: Int = k(K.fireCooldownMs)

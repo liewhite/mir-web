@@ -39,7 +39,7 @@ object TrialInfo:
 
   /** 房里许喝哪些药（trial-room.tsv 的 drugs）；long 时把为什么、人机带什么药也写上 */
   def drugsText(long: Boolean): String =
-    import mir.rules.DrugRule
+    import mir.data.DrugRule
     val rule = Tuning.current.trialRoom(TrialRoomParams.drugs)
     val more = rule match
       case DrugRule.Any      => ""
@@ -60,7 +60,8 @@ object TrialInfo:
 
   /** 死在房里（被人机打死）掉什么：查死亡掉落表（#1578 表里试炼房写的不掉）；各间写得不一样就都列出来 */
   private def deathText(catalog: Catalog): String =
-    import mir.rules.DeathDrop
-    TrialRules.rooms(catalog.data).map(r => DeathDrop.summary(DeathDrop.slainBy(r, mir.model.KillerKind.Bot))).distinct.mkString("或")
+    import mir.rules.DeathDrops
+    import mir.model.DeathDrop
+    TrialRules.rooms(catalog.data).map(r => DeathDrop.summary(DeathDrops.slainBy(r, mir.model.KillerKind.Bot))).distinct.mkString("或")
 
   private def decimal(x: Double): String = BigDecimal(x).bigDecimal.stripTrailingZeros.toPlainString

@@ -1,7 +1,7 @@
 package mir.world
 
 import mir.data.Catalog
-import mir.rules.{Skill, SkillUse}
+import mir.model.{Skill, SkillUse}
 import mir.testkit.TestFiles
 import mir.world.skills.{CastFx, SkillHandlers}
 import zio.test.*

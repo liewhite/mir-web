@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Durability, PetBody, PoisonDose, Rng, Skill, SkillUse, SpellRules, Summoning, SwordRules}
+import mir.rules.{Durability, PetBody, PoisonDose, Rng, SpellRules, Summoning, SwordRules}
+import mir.model.{Skill, SkillUse}
 import mir.data.Strike
 import mir.terrain.Terrain
 import mir.rules.SpellRules.{TameKind, TameOutcome, TameTarget}
@@ -1151,9 +1152,10 @@ object SpellSpec extends ZIOSpecDefault:
         assertTrue(p.cell == Cell(30, 30), p.mp == 100_000, s.notices.contains("这张地图不能瞬息移动"))
       },
       test("随机传送卷：带 NORANDOMMOVE 的图本服照样能飞、扣一张；数值表关掉时照原版不能用、不扣卷（#1481）") {
-        import mir.tuning.{Tables, Tuning}
+        import mir.tuning.{GlobalRates, Tables, Tuning}
         def useScroll(anywhere: Boolean): (Boolean, Int, Boolean) =
-          val t = Tables.builtin.copy(rates = Tables.builtin.rates.copy(randomScrollAnywhere = anywhere))
+          val f = Tables.builtin.files(GlobalRates.File)
+          val t = Tables.decode(Tables.builtin.files.updated(GlobalRates.File, f.replace("randomScrollAnywhere\t1\t", s"randomScrollAnywhere\t${if anywhere then 1 else 0}\t"))).toOption.get
           Tuning.withTables(t) {
             val m = testMap.copy(flags = Set(MapFlag.NoRandomMove))
             val s = Sim(World(catalog, m, Terrain.open(60, 60), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0)))
@@ -1168,7 +1170,7 @@ object SpellSpec extends ZIOSpecDefault:
           }
         val (flew, leftOn, _)        = useScroll(anywhere = true)
         val (moved, leftOff, barred) = useScroll(anywhere = false)
-        assertTrue(Tables.builtin.rates.randomScrollAnywhere, flew, leftOn == 1, !moved, leftOff == 2, barred)
+        assertTrue(Tables.builtin.rates(GlobalRates.randomScrollAnywhere), flew, leftOn == 1, !moved, leftOff == 2, barred)
       }
     ),
     suite("智能半月（#1273）")(

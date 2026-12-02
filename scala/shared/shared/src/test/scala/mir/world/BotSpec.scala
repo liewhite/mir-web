@@ -3,7 +3,10 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{BotSquads, DeathDrop, Pk, Rng, Skill, Ward}
+import mir.rules.DeathDrops.wornDrops
+import mir.rules.{BotSquads, Pk, Rng, Ward}
+import mir.model.DeathDrop
+import mir.model.Skill
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*

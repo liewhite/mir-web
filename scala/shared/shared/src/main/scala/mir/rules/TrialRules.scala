@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.*
-import mir.data.{GameData, ItemDef, ItemKind, MapFlag}
+import mir.data.{GameData, ItemDef, ItemKind, dressSex}
 import mir.model.{GearTier, ItemInstance, Job, Sex}
 import mir.tuning.{TrialRoomParams, TrialTier, Tuning}
 
@@ -80,7 +80,7 @@ object TrialRules:
     s"$name 在试炼房（${tier.label}档）成功通过试炼，获得了 ${prizes.map(_.value).mkString("、")}！"
 
   /** 全部试炼房：游戏数据里标了 TRIAL 的图，按编号排 */
-  def rooms(d: GameData): Vector[MapId] = d.maps.filter(_.has(MapFlag.Trial)).map(_.id).sortBy(_.value).toVector
+  def rooms(d: GameData): Vector[MapId] = d.trialRooms
 
   private def k[A](key: TrialRoomParams.Key[A]): A = Tuning.current.trialRoom(key)
 

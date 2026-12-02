@@ -69,7 +69,7 @@ object LeftoverParamsSpec extends ZIOSpecDefault:
           Map(EconomyParams.File -> setKeys(EconomyParams.File, "tradeOpenRange" -> "2", "refineShopModes" -> "5 6")(EconomyParams.File)) ++
           Map(AutoParams.File -> setKeys(AutoParams.File, "lootRadius" -> "4")(AutoParams.File)) ++
           Map(MonsterAiParams.File -> setKeys(MonsterAiParams.File, "struckMinMs" -> "150")(MonsterAiParams.File)) ++
-          Map(GlobalRates.File -> setKeys(GlobalRates.File, "weaponWearPerHit" -> "2")(GlobalRates.File))
+          Map(CombatParams.File -> setKeys(CombatParams.File, "weaponWearPerHitMilli" -> "2")(CombatParams.File))
       ).fold(e => throw new AssertionError(e.mkString("\n")), identity)
       def snapshot = (SwordRules.WideHitTurns, SpellRules.flyMs(3), TradeRules.OpenRange, Tuning.current.economy(EconomyParams.refineShopModes),
         AutoRules.LootRadius, MonsterAi.StruckMinMs, Durability.WeaponWearPerHit)

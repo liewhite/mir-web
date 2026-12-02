@@ -34,8 +34,10 @@ final case class MonsterTable(rows: Map[MonsterName, MonsterRow]):
   private lazy val flags: Map[MonsterFlag, Set[MonsterName]] = MonsterFlag.values.map(f => f -> named(_.flags(f))).toMap
   private def named(p: MonsterRow => Boolean): Set[MonsterName] = rows.collect { case (m, r) if p(r) => m }.toSet
 
-object MonsterTable:
+object MonsterTable extends TableOf[MonsterTable]:
   val File = "monsters.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.monsters, catalog)
   private val Yes = "是"
 
   /** 一个整数列：列名、允许范围 */

@@ -9,7 +9,7 @@ import mir.core.Millis
  * 服务端拒绝和客户端提示都用这里。
  */
 object PocketStorage:
-  def calmMs: Long = mir.tuning.Tuning.current.rates.pocketStorageCalmMs
+  def calmMs: Long = mir.tuning.Tuning.current.rates(mir.tuning.GlobalRates.pocketStorageCalmMs)
 
   /** 上次打架在 brawlAt，此刻还要等多少毫秒；能用为空 */
   def waitMs(brawlAt: Option[Millis], now: Millis): Option[Long] =

@@ -54,8 +54,10 @@ final case class DropTable(monsters: Map[MonsterName, MonsterDrops], titles: Set
   /** 这只怪在这张图上被打死时要掷的行；表里没有就是空 */
   def on(m: MonsterName, map: MapId): List[DropLine] = monsters.get(m).fold(Nil)(_.on(map))
 
-object DropTable:
+object DropTable extends TableOf[DropTable]:
   val File = "drops.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.drops, t.spawns, t.monsters, t.items, catalog)
   private val MonsterCol = "怪名"
   private val MapCol     = "地图"
   private val TitleCol   = "图名"

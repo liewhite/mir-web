@@ -8,8 +8,6 @@ package mir.tuning
  * （已经定好的复活时刻、已经召出的小怪不回改）。「几分之一」的键写分母：4 = 1/4 的机会。
  */
 object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
-  val File: String = file
-
   // ---------- 思考与找目标 ----------
   val thinkBaseMs        = long("thinkBaseMs", 10, 10_000)
   val thinkJitterMs      = int("thinkJitterMs", 1, 10_000)
@@ -21,7 +19,7 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
   val petLeash           = int("petLeash", 1, 100)
   val petFollowGap       = int("petFollowGap", 0, 100)
   val struckSwitchOdds   = int("struckSwitchOdds", 1, 1_000)
-  val wanderPercent      = int("wanderPercent", 0, 100)
+  val wanderPct      = int("wanderPct", 0, 100)
   val wanderPauseJitterMs = int("wanderPauseJitterMs", 1, 60_000)
   val pathMaxSteps       = int("pathMaxSteps", 1, 10_000)
   val stepFailPauseMs    = long("stepFailPauseMs", 0, 10_000)
@@ -54,10 +52,10 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
   val missilePoisonOdds    = int("missilePoisonOdds", 1, 1_000)
   val missilePoisonMs      = int("missilePoisonMs", 0, 600_000)
   val missilePoisonPower   = int("missilePoisonPower", 0, 1_000)
-  val lightningFleeRange   = int("lightningFleeRange", 0, 20)
-  val lightningFleeOdds    = int("lightningFleeOdds", 1, 1_000)
-  val lightningReach       = int("lightningReach", 1, 20)
-  val lightningLength      = int("lightningLength", 1, 20)
+  val boltFleeRange   = int("boltFleeRange", 0, 20)
+  val boltFleeOdds    = int("boltFleeOdds", 1, 1_000)
+  val boltReach       = int("boltReach", 1, 20)
+  val boltLength      = int("boltLength", 1, 20)
   val areaDelayMs          = int("areaDelayMs", 0, 10_000)
   val areaPoisonDelayMs    = int("areaPoisonDelayMs", 0, 10_000)
   val areaPoisonOdds       = int("areaPoisonOdds", 1, 1_000)
@@ -67,9 +65,9 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
   val areaParalyzeMs       = int("areaParalyzeMs", 0, 600_000)
   val gasParalyzeOdds      = int("gasParalyzeOdds", 1, 1_000)
   val gasParalyzeMs        = int("gasParalyzeMs", 0, 600_000)
-  val spawnSearch          = int("spawnSearch", 1, 100)
-  val spawnMaxMinions      = int("spawnMaxMinions", 0, 1_000)
-  val spawnDelayMs         = long("spawnDelayMs", 0, 10_000)
+  val minionSearch          = int("minionSearch", 1, 100)
+  val minionMax      = int("minionMax", 0, 1_000)
+  val minionDelayMs         = long("minionDelayMs", 0, 10_000)
 
   // ---------- 僵尸复活 ----------
   val reviveOdds       = int("reviveOdds", 1, 1_000)
@@ -102,7 +100,8 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
   val rageCrazyHitMs   = int("rageCrazyHitMs", 1, 600_000)
   val rageCrazyWalkMs  = int("rageCrazyWalkMs", 1, 600_000)
 
-  def decode(s: Sheet): Either[List[String], Values] = decodeWith(s)(identity)
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.monsterAi, t.monsters)
 
   /** 召的小怪要在怪物表里有 */
   def check(v: Values, monsters: MonsterTable): List[String] =

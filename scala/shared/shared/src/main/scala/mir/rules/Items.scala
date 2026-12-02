@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.ItemUid
-import mir.data.{ItemDef, ItemKind, Requirement, Span}
+import mir.data.{ItemDef, ItemKind, Requirement, Span, dressSex}
 import mir.model.*
 
 /**
@@ -97,14 +97,14 @@ object PotionRules:
 
 /**
  * 持久：存的是千分之一点（界面显示 存值/PerPoint 向上取整）。
- * 武器每次砍到目标有 1/WeaponWearOdds（数值表 rates.tsv 的 weaponWearOdds，#1535）的机会掉 WeaponWearPerHit；其他装备不掉持久。持久为 0 的装备不加任何属性。
+ * 武器每次砍到目标有 1/WeaponWearOdds（数值表 combat.tsv 的 weaponWearOdds，#1535）的机会掉 WeaponWearPerHit；其他装备不掉持久。持久为 0 的装备不加任何属性。
  * 物品表里护身符、药粉的持久是一份的次数×PerUse（身上的按次叠，数量就是次数，见 Charges）。
  */
 object Durability:
   val PerPoint         = 1000
-  def WeaponWearOdds: Int = mir.tuning.Tuning.current.rates.weaponWearOdds
-  /** 磨一次掉多少（千分之一点；rates.tsv 的 weaponWearPerHit，#1582） */
-  def WeaponWearPerHit: Int = mir.tuning.Tuning.current.rates.weaponWearPerHit
+  def WeaponWearOdds: Int = mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.weaponWearOdds)
+  /** 磨一次掉多少（千分之一点；combat.tsv 的 weaponWearPerHitMilli，#1582） */
+  def WeaponWearPerHit: Int = mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.weaponWearPerHitMilli)
   val PerUse           = 100
 
   /**
@@ -167,9 +167,3 @@ object Pricing:
   def sellUnit(d: ItemDef): String = Charges.perPiece(d) match
     case 1 => s"每个 ${sell(d)}"
     case k => s"每 $k 次 ${sell(d)}"
-
-/** 男装/女装：StdMode 10 男、11 女，其余不限。 */
-def dressSex(d: ItemDef): Option[Sex] = d.mode match
-  case 10 => Some(Sex.Male)
-  case 11 => Some(Sex.Female)
-  case _  => None

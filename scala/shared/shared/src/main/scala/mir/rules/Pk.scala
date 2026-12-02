@@ -10,7 +10,7 @@ import zio.json.JsonCodec
  *  - Clean：清白；
  *  - Brawler：灰名，刚动手打了清白的人（原版 PKFlag，FlagMs 内），被他打的人还手不算犯罪，杀了他不涨 PK 值；
  *  - Yellow：黄名，PK 值 100–199；
- *  - Red：红名，PK 值 ≥ 200：守卫见了就砍（死了掉不掉东西和红不红名无关，见 DeathDrop.slainBy）。
+ *  - Red：红名，PK 值 ≥ 200：守卫见了就砍（死了掉不掉东西和红不红名无关，见 DeathDrops.slainBy）。
  * 红名压过灰名，灰名压过黄名（原版 PKLevel < 2 时灰名才显示）。
  */
 enum PkStanding:

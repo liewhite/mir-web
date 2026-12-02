@@ -3,7 +3,7 @@ package mir.tuning
 import mir.core.MonsterName
 import mir.data.Catalog
 import mir.model.PetBreed
-import mir.rules.Skill
+import mir.model.Skill
 
 /**
  * 宝宝一项属性（血、攻击、防御魔防）的成长（千分数，免得算出 1.5400000001 这种尾数）：
@@ -60,8 +60,10 @@ final case class PetTable(rows: Map[PetBreed, PetRow]):
   def summonFor(skill: Skill, casterLevel: Int): PetBreed =
     rows.toList.filter((_, r) => r.skill == skill && r.fromLevel <= casterLevel).maxBy(_._2.fromLevel)._1
 
-object PetTable:
+object PetTable extends TableOf[PetTable]:
   val File = "pets.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.pets, t.monsters, catalog)
   private val BreedCol   = "宝宝"
   private val MonsterCol = "怪名"
   private val ShiftCol   = "变身成"

@@ -8,7 +8,8 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Claim, Durability, Pace, Rng, Skill, SpellRules, SwordRules}
+import mir.rules.{Claim, Durability, Pace, Rng, SpellRules, SwordRules}
+import mir.model.Skill
 import zio.json.*
 import zio.test.*
 

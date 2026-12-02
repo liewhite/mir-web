@@ -20,9 +20,9 @@ rules/SpellRules.scala	private def round(x: Double): Int = math.floor(x + 0.5).t
 rules/Rules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt	四舍五入的 0.5（JS Math.round 的写法）
 rules/SwordRules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt	四舍五入的 0.5（JS Math.round 的写法）
 rules/SpellRules.scala	private def scaled(v: Int, k: Double): Int    = math.floor(v * k + 0.5).toInt	四舍五入的 0.5
-rules/Skill.scala	val v      = math.floor(d.spell / levels * (level + 1) + d.defSpell / levels * (level + 1) + 0.5).toInt	四舍五入的 0.5（技能共几级由 Skill.MaxLevel 算）
-rules/Skill.scala	re:extends Skill\(\d+, SkillUse\.	技能编号（数据表里的技能号，存档和通讯都按它认）
-rules/Skill.scala	val MaxLevel = 3	技能等级 0–3 是结构（存档、魔法盾表、技能说明都按 4 级），不是可调的数
+rules/SkillCost.scala	val v      = math.floor(d.spell / levels * (level + 1) + d.defSpell / levels * (level + 1) + 0.5).toInt	四舍五入的 0.5（技能共几级由 Skill.MaxLevel 算）
+model/Skill.scala	re:extends Skill\(\d+, SkillUse\.	技能编号（数据表里的技能号，存档和通讯都按它认）
+model/Skill.scala	val MaxLevel = 3	技能等级 0–3 是结构（存档、魔法盾表、技能说明都按 4 级），不是可调的数
 rules/SpellRules.scala	if rng.random(1_000_000) < math.round(tameChance(level, t) * 1_000_000).toInt then TameOutcome.Tamed	把概率换成百万分之几掷骰（精度，不是数值；概率本身在 skills.tsv、rates.tsv）
 rules/Rules.scala	re:\(limit: Int = 200_000\)	精确概率最多走多少路（技能说明的计算量上限，不影响玩法）
 rules/Rules.scala	private def addCapped(a: Span, b: Span): Span = Span(math.min(255, a.lo + b.lo), math.min(255, a.hi + b.hi))	属性存一个字节，封顶 255（原版数据格式）
@@ -37,10 +37,10 @@ rules/SiegeRules.scala	if s.size % 2 == 1 then s(s.size / 2).toDouble else (s(s.
 rules/SiegeRules.scala	val idx  = math.max(1, math.min(GearTier.values.length, math.floor(avg + 0.5).toInt)) - 1	四舍五入的 0.5、档位从 1 数换成下标（沃玛 = 1 … 终极 = 5 是档位编号）
 rules/TrialRules.scala	val extra = Option.when(rng.random(1000) < t.upgradePerMille)(upgradeChoices(tier, foe, sex, item)).filter(_.nonEmpty).map(cs => cs(rng.random(cs.size)))	千分之几的单位（机会本身在 trial.tsv 的高一档装备掉率）
 rules/GroupRules.scala	b.lift(n - 2).getOrElse(b.last)	social.tsv 的 groupExpBonus 从 2 人写起：人数换成下标
-rules/DeathDrop.scala	def bagDrops(using rng: Rng): Boolean  = bagPerTenThousand > 0 && rng.random(10_000) < bagPerTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
-rules/DeathDrop.scala	def wornDrops(using rng: Rng): Boolean = wornPerTenThousand > 0 && rng.random(10_000) < wornPerTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
-rules/DeathDrop.scala	val frac = f"${perTenThousand % 100}%02d".reverse.dropWhile(_ == '0').reverse	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
-rules/DeathDrop.scala	if frac.isEmpty then s"${perTenThousand / 100}" else s"${perTenThousand / 100}.$frac"	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+rules/DeathDrops.scala	def bagDrops(using rng: Rng): Boolean = d.bagPerTenThousand > 0 && rng.random(10_000) < d.bagPerTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+rules/DeathDrops.scala	def wornDrops(using rng: Rng): Boolean = d.wornPerTenThousand > 0 && rng.random(10_000) < d.wornPerTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+model/DeathDrop.scala	val frac = f"${perTenThousand % 100}%02d".reverse.dropWhile(_ == '0').reverse	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+model/DeathDrop.scala	if frac.isEmpty then s"${perTenThousand / 100}" else s"${perTenThousand / 100}.$frac"	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
 rules/ItemSounds.scala	case 0 | 31       => 108	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
 rules/ItemSounds.scala	case 5 | 6        => 111	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
 rules/ItemSounds.scala	case 10 | 11      => 112	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
@@ -61,7 +61,7 @@ world/Quarry.scala	private val StrikeStone = 91	原版音效编号（敲石头�
 world/Spawner.scala	private def intervalMs(s: SpawnDef): Long = s.minutes * 60_000L	分钟换算成毫秒（刷新分钟在 spawns.tsv）
 world/MonsterAi.scala	val at = w.now + (w.rngOf.random(ai(Ai.reviveDelayRandS)) + ai(Ai.reviveDelayMinS)) * 1000L	秒换算成毫秒（复活秒数在 monster-ai.tsv）
 world/Entities.scala	amount.fold(span)(n => Span(span.lo, math.min(255, span.hi + n)))	属性存一个字节，封顶 255（原版数据格式）
-world/MonsterAi.scala	if w.rngOf.random(100) < ai(Ai.wanderPercent) && w.grid.move(m, Dir.fromCode(w.rngOf.random(8)), run = false) then	百分数的单位、随便挑 8 个方向之一（方向编号；机会本身在 monster-ai.tsv 的 wanderPercent）
+world/MonsterAi.scala	if w.rngOf.random(100) < ai(Ai.wanderPct) && w.grid.move(m, Dir.fromCode(w.rngOf.random(8)), run = false) then	百分数的单位、随便挑 8 个方向之一（方向编号；机会本身在 monster-ai.tsv 的 wanderPct）
 world/Spawner.scala	val m   = Monster(w.newActorId(), d, spawn, c, Dir.fromCode(rng.random(8)), w.now)	刷出时随便朝 8 个方向之一（方向编号）
 world/MonsterAi.scala	attackFx(w, m, t, info.fold(6)(_.frames), info.fold(100)(_.frameTime))	出招特效的帧数、帧间隔：动作表（素材）缺了时的兜底（纯画面；出招占多久在 monster-ai.tsv 的 actionFallbackMs）
 world/MonsterAi.scala	def show(m: Monster): Unit = w.out.effect(f.lib, f.base + dir * 10, n, ft, Anchor.OnActor(m.id))	特效图库里每个方向 10 帧（素材画面，照原版客户端）

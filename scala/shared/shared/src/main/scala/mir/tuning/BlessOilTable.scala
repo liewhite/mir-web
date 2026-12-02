@@ -18,7 +18,7 @@ final case class BlessOilTable(steps: Vector[BlessStep]):
   /** 从 luck 加到 luck + 1 的那一档；已到上限为 None */
   def apply(luck: Int): Option[BlessStep] = steps.lift(math.max(0, luck))
 
-object BlessOilTable:
+object BlessOilTable extends TableOf[BlessOilTable]:
   val File = "bless-oil.tsv"
   private val LuckCol   = "现在幸运"
   private val OddsCol   = "几瓶中1次"

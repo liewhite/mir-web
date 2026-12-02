@@ -2,7 +2,7 @@
 # 矿壁敲下碎石时掷 Random(economy.tsv 的 mineOreRoll)，按表里的先后找落在哪行的「掷骰从～掷骰到」（含两端）；都不在就出「其余」那行（两格都空着，正好一行）。
 # 矿石：物品名，要在 items.tsv 里有。各段不能重叠，不能超出掷骰范围（0～mineOreRoll−1）。
 # 挖到后：进包裹（包裹满了不出）；换金币（不进包裹，当场按商店收购价换成金币，不看纯度，包裹满了照样换）。
-# 纯度、矿脉、出矿机会在 economy.tsv 的 mine*、rates.tsv 的 mineOdds。武器店升级收的矿石是 economy.tsv 的 refineOre。
+# 纯度、矿脉、出矿机会在 economy.tsv 的 mine*。武器店升级收的矿石是 economy.tsv 的 refineOre。
 # 改完照 deploy/jvm/tables.sh 重载即生效，不用重启：之后挖到的按新表。线上换表不许删改已有物品名（存档只记名字）。
 # 「说明」「备注」两列只给人看：本服改过的写谁定的、哪天、哪个 issue。
 矿石	掷骰从	掷骰到	挖到后	说明	备注

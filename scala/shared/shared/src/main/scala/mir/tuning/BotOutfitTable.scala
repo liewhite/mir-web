@@ -32,8 +32,10 @@ final case class BotOutfitTable(rows: Map[(GearTier, Job), BotOutfit]):
   /** 解码时已保证每档每职业都有 */
   def apply(t: GearTier, j: Job): BotOutfit = rows((t, j))
 
-object BotOutfitTable:
+object BotOutfitTable extends TableOf[BotOutfitTable]:
   val File = "bot-outfits.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.botOutfits, t.gearTiers, t.items)
   private val TierCol = "档位"
   private val JobCol  = "职业"
   val Columns: Vector[String] = Vector(TierCol, JobCol) ++ OutfitPiece.values.map(_.column)
@@ -69,7 +71,7 @@ object BotOutfitTable:
       err <- items.item(name) match
         case None => List(s"$File：物品表 ${ItemTable.File} 里没有物品「${name.value}」")
         case Some(d) =>
-          val fits = piece.slots.forall(ItemKind.slots(d.kind).contains) && piece.sex.forall(sex => mir.rules.dressSex(d).forall(_ == sex))
+          val fits = piece.slots.forall(ItemKind.slots(d.kind).contains) && piece.sex.forall(sex => mir.data.dressSex(d).forall(_ == sex))
           val tooHigh = gear(name).filter(_.ordinal > tier.ordinal)
           Option.unless(fits)(s"$where 穿不到这个位置").toList ++ tooHigh.map(g => s"$where 是${g.label}档，高过这一档")
     yield err

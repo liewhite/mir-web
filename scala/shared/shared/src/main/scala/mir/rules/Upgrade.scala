@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.ItemName
-import mir.data.{ItemDef, ItemKind, Span}
+import mir.data.{ItemDef, ItemKind, Span, dressSex}
 import mir.model.*
 
 /**

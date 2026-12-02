@@ -8,120 +8,88 @@ import scala.collection.mutable.ListBuffer
  * 本服的数值表（#1452，用户 11-30 定「机制 + 表」）：公式和行为留在代码里，代码按标签查表；表是叠在原版 1.76 数据（game.json）上的调整层。
  * 表的原文在仓库 `tables/` 下（一张表一个 .tsv），编译时嵌进程序当默认值（Builtin）；线上服务端可以不重启换一份（mir176ctl tables，见 deploy/jvm/tables.sh），
  * 换的时候先整份解码、校验，有一处不对就整份不要、接着用旧的。客户端从服务端只拿和自己不同的那几张表的原文（ServerMsg.Tables(TablePatch)，#1529），并上后整份解码，说明和面板跟着变。
- * 加一张表：写一个解码器（照 GlobalRates / SpellVsTable / JobTable），在 Tables 里加一个字段、在 FileNames 和 Tables.decode 里接上，tables/ 下放文件。
+ * 有哪些表登记在 Tables.Registry（#1584）：加一张表只要写它的 TableDef、在 Registry 加一行、tables/ 下放文件；取值用 `t(那张表的 object)`，
+ * 下面同名的取值方法只是常用表的简写。
  */
-final case class Tables(
-    files: Map[String, String],
-    rates: GlobalRates,
-    spellVs: SpellVsTable,
-    jobs: JobTable,
-    pets: PetTable,
-    shield: ShieldTable,
-    refine: RefineTable,
-    blessOil: BlessOilTable,
-    gearTiers: GearTierTable,
-    bots: BotTable,
-    botOutfits: BotOutfitTable,
-    trials: TrialTable,
-    drops: DropTable,
-    spawns: SpawnTable,
-    teleports: TeleportTable,
-    monsters: MonsterTable,
-    items: ItemTable,
-    maps: MapTable,
-    deathDrops: DeathDropTable,
-    skills: SkillParams.Values,
-    combat: CombatParams.Values,
-    botTactics: BotParams.Values,
-    auto: AutoParams.Values,
-    pace: PaceParams.Values,
-    economy: EconomyParams.Values,
-    growth: GrowthParams.Values,
-    randomUpgrade: RandomUpgradeTable,
-    levelVitals: LevelVitals,
-    levelStats: LevelStats,
-    pk: PkParams.Values,
-    social: SocialParams.Values,
-    siege: SiegeParams.Values,
-    trialRoom: TrialRoomParams.Values,
-    monsterAi: MonsterAiParams.Values,
-    world: WorldParams.Values,
-    starterKit: StarterKitTable,
-    mineOres: MineOreTable,
-    bestiary: BestiaryTable
-)
+final class Tables private (val files: Map[String, String], values: Map[String, Any]):
+  /** 某张表解出来的东西 */
+  def apply(d: TableDef): d.Out = values(d.File).asInstanceOf[d.Out]
+
+  /** 换掉某张表解出来的东西（测试里改一处用；原文 files 不变） */
+  def updated(d: TableDef)(v: d.Out): Tables = new Tables(files, values.updated(d.File, v))
+
+  def rates: GlobalRates.Values              = this(GlobalRates)
+  def spellVs: SpellVsTable                  = this(SpellVsTable)
+  def jobs: JobTable                         = this(JobTable)
+  def pets: PetTable                         = this(PetTable)
+  def shield: ShieldTable                    = this(ShieldTable)
+  def refine: RefineTable                    = this(RefineTable)
+  def blessOil: BlessOilTable                = this(BlessOilTable)
+  def gearTiers: GearTierTable               = this(GearTierTable)
+  def bots: BotTable                         = this(BotTable)
+  def botOutfits: BotOutfitTable             = this(BotOutfitTable)
+  def trials: TrialTable                     = this(TrialTable)
+  def drops: DropTable                       = this(DropTable)
+  def spawns: SpawnTable                     = this(SpawnTable)
+  def teleports: TeleportTable               = this(TeleportTable)
+  def monsters: MonsterTable                 = this(MonsterTable)
+  def items: ItemTable                       = this(ItemTable)
+  def maps: MapTable                         = this(MapTable)
+  def deathDrops: DeathDropTable             = this(DeathDropTable)
+  def skills: SkillParams.Values             = this(SkillParams)
+  def combat: CombatParams.Values            = this(CombatParams)
+  def botTactics: BotParams.Values           = this(BotParams)
+  def auto: AutoParams.Values                = this(AutoParams)
+  def pace: PaceParams.Values                = this(PaceParams)
+  def economy: EconomyParams.Values          = this(EconomyParams)
+  def growth: GrowthParams.Values            = this(GrowthParams)
+  def randomUpgrade: RandomUpgradeTable      = this(RandomUpgradeTable)
+  def levelVitals: LevelVitals               = this(LevelVitals)
+  def levelStats: LevelStats                 = this(LevelStats)
+  def pk: PkParams.Values                    = this(PkParams)
+  def social: SocialParams.Values            = this(SocialParams)
+  def siege: SiegeParams.Values              = this(SiegeParams)
+  def trialRoom: TrialRoomParams.Values      = this(TrialRoomParams)
+  def monsterAi: MonsterAiParams.Values      = this(MonsterAiParams)
+  def world: WorldParams.Values              = this(WorldParams)
+  def starterKit: StarterKitTable            = this(StarterKitTable)
+  def mineOres: MineOreTable                 = this(MineOreTable)
+  def bestiary: BestiaryTable                = this(BestiaryTable)
 
 object Tables:
+  /**
+   * 全部的表（#1584 登记式）。解码按这个顺序：要用别的表才解得开的排在它后面（传送菜单在地图表后面）；
+   * 解好整份后按这个顺序各自 verify（和别的表、游戏数据对）。
+   */
+  val Registry: List[TableDef] = List(
+    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, RefineTable, BlessOilTable, GearTierTable, BotTable, BotOutfitTable,
+    TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
+    BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, RandomUpgradeTable, LevelVitals, LevelStats, PkParams, SocialParams,
+    SiegeParams, TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable
+  )
+  require(Registry.map(_.File).distinct.size == Registry.size, "Tables.Registry 里有两张表同名")
+
   /** 一份表必须正好是这些文件 */
-  val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, PetTable.File, ShieldTable.File,
-    RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, BotOutfitTable.File, TrialTable.File, DropTable.File, SpawnTable.File, TeleportTable.File,
-    MonsterTable.File, ItemTable.File, MapTable.File, DeathDropTable.File, SkillParams.File, CombatParams.File,
-    BotParams.File, AutoParams.File, PaceParams.File, EconomyParams.File, GrowthParams.File, RandomUpgradeTable.File, LevelVitals.File,
-    LevelStats.File, PkParams.File, SocialParams.File, SiegeParams.File, TrialRoomParams.File, MonsterAiParams.File, WorldParams.File,
-    StarterKitTable.File, MineOreTable.File, BestiaryTable.File)
+  val FileNames: Set[String] = Registry.map(_.File).toSet
+
+  /** 解码时已经解好的表（登记顺序里排在前面、自己解得开的） */
+  final class Earlier private[Tables] (got: Map[String, Any]):
+    def apply(d: TableDef): Option[d.Out] = got.get(d.File).map(_.asInstanceOf[d.Out])
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
     val extra = files.keySet.diff(FileNames).toList.sorted.map(f => s"不认识的表 $f（文件名写错了？）")
-    def table[A](f: String, dec: Sheet => Either[List[String], A]): Either[List[String], A] =
-      files.get(f).toRight(List(s"缺表 $f")).flatMap(Sheet.parse(f, _)).flatMap(dec)
-    val rates   = table(GlobalRates.File, GlobalRates.decode)
-    val spellVs = table(SpellVsTable.File, SpellVsTable.decode)
-    val jobs    = table(JobTable.File, JobTable.decode)
-    val pets    = table(PetTable.File, PetTable.decode)
-    val shield  = table(ShieldTable.File, ShieldTable.decode)
-    val refine  = table(RefineTable.File, RefineTable.decode)
-    val oil     = table(BlessOilTable.File, BlessOilTable.decode)
-    val gear    = table(GearTierTable.File, GearTierTable.decode)
-    val bots    = table(BotTable.File, BotTable.decode)
-    val outfits = table(BotOutfitTable.File, BotOutfitTable.decode)
-    val trials  = table(TrialTable.File, TrialTable.decode)
-    val drops   = table(DropTable.File, DropTable.decode)
-    val spawns  = table(SpawnTable.File, SpawnTable.decode)
-    val mons    = table(MonsterTable.File, MonsterTable.decode)
-    val items   = table(ItemTable.File, ItemTable.decode)
-    val maps    = table(MapTable.File, MapTable.decode)
-    val death   = table(DeathDropTable.File, DeathDropTable.decode)
-    val skills  = table(SkillParams.File, SkillParams.decode)
-    val combat  = table(CombatParams.File, CombatParams.decode)
-    val tactics = table(BotParams.File, BotParams.decode)
-    val auto    = table(AutoParams.File, AutoParams.decode)
-    val pace    = table(PaceParams.File, PaceParams.decode)
-    val econ    = table(EconomyParams.File, EconomyParams.decode)
-    val growth  = table(GrowthParams.File, GrowthParams.decode)
-    val upgrade = table(RandomUpgradeTable.File, RandomUpgradeTable.decode)
-    val vitals  = table(LevelVitals.File, LevelVitals.decode)
-    val stats   = table(LevelStats.File, LevelStats.decode)
-    val pk      = table(PkParams.File, PkParams.decode)
-    val social  = table(SocialParams.File, SocialParams.decode)
-    val siege   = table(SiegeParams.File, SiegeParams.decode)
-    val room    = table(TrialRoomParams.File, TrialRoomParams.decode)
-    val ai      = table(MonsterAiParams.File, MonsterAiParams.decode)
-    val world   = table(WorldParams.File, WorldParams.decode)
-    val kit     = table(StarterKitTable.File, StarterKitTable.decode)
-    val ores    = table(MineOreTable.File, MineOreTable.decode)
-    val shelves = table(BestiaryTable.File, BestiaryTable.decode)
-    // 传送菜单的城市行落在地图表的城上：地图表解不开时只报地图表的错
-    val tele    = maps.fold(_ => Left(Nil), m => table(TeleportTable.File, TeleportTable.decode(_, m)))
-    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps, death, skills, combat, tactics, auto, pace, econ, growth, upgrade, vitals, stats,
-      pk, social, siege, room, ai, world, kit, ores, shelves).flatMap(_.left.getOrElse(Nil))
-    if errs.nonEmpty then Left(errs)
-    else
-      for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; d <- drops; sp <- spawns; tp <- tele; ms <- mons; it <- items; mp <- maps; dd <- death; sk <- skills; cb <- combat; bt <- tactics; au <- auto
-        pc <- pace; ec <- econ; gr <- growth; up <- upgrade; lv <- vitals; ls <- stats
-        pkv <- pk; so <- social; sg <- siege; rm <- room; ma <- ai; wd <- world; kt <- kit; mo <- ores; bs <- shelves
-      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it, mp, dd, sk, cb, bt, au, pc, ec, gr, up, lv, ls, pkv, so, sg, rm, ma, wd, kt, mo, bs)
+    val (errs, got) = Registry.foldLeft((Vector.empty[String], Map.empty[String, Any])) { case ((errs, got), d) =>
+      val one = files.get(d.File).toRight(List(s"缺表 ${d.File}")).flatMap(Sheet.parse(d.File, _)).flatMap(d.read(_, Earlier(got)))
+      one.fold(e => (errs ++ e, got), v => (errs, got.updated(d.File, v)))
+    }
+    if extra.nonEmpty || errs.nonEmpty then Left(extra ++ errs)
+    else if got.size != Registry.size then
+      Left(Registry.filterNot(d => got.contains(d.File)).map(d => s"${d.File}：解不开（它要的表没解好）"))
+    else Right(new Tables(files, got))
 
-  /** 和游戏数据对一遍（表里写的技能名、地图在 game.json 里有，地图表每张图正好一行，商人卖的东西在物品表里有），怪名在怪物表里有、物品名在物品表里有，爆率表和刷怪表互相对得上；空表示没问题。 */
-  def check(t: Tables, catalog: Catalog): List[String] =
-    SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, t.monsters, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ ItemTable.check(t.items, catalog) ++
-      GearTierTable.check(t.gearTiers, t.items) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, t.items) ++ TrialTable.check(t.trials, t.items) ++
-      SpawnTable.check(t.spawns, t.monsters, catalog) ++ DropTable.check(t.drops, t.spawns, t.monsters, t.items, catalog) ++
-      TeleportTable.check(t.teleports, catalog) ++ MapTable.check(t.maps, t.bestiary, catalog) ++ DeathDropTable.check(t.deathDrops, t.maps, catalog) ++
-      GrowthParams.check(t.growth, catalog) ++ SiegeParams.check(t.siege, t.maps, catalog) ++
-      TrialRoomParams.check(t.trialRoom, mir.rules.TrialRules.rooms(catalog.data), catalog) ++ MonsterAiParams.check(t.monsterAi, t.monsters) ++
-      StarterKitTable.check(t.starterKit, t.items) ++ MineOreTable.check(t.mineOres, t.economy, t.items) ++ EconomyParams.check(t.economy, t.items) ++
-      BotParams.check(t.botTactics, t.items)
+  /** 和游戏数据、别的表对一遍（技能名、地图在 game.json 里有，怪名、物品名在怪物表、物品表里有，爆率表和刷怪表对得上……）；空表示没问题。 */
+  def check(t: Tables, catalog: Catalog): List[String] = Registry.flatMap(_.verify(t, catalog))
 
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =
@@ -131,7 +99,8 @@ object Tables:
 
   /**
    * 页面收到差量（#1529）后该用的表：并上之后和现在的一样就原样返回（免得重连一次清一次说明、图鉴缓存），和内置的一样就用内置那份，
-   * 否则整份解码；解不开（版本对不上）返回错误，页面接着用手上这份（伤害、掉落照样以服务端为准，只影响说明文字）。
+   * 否则整份解码。解不开说明服务端的表是新版程序才认的（页面是旧版）：返回错误，页面接着用手上这份并提示玩家刷新——
+   * 伤害、掉落照样以服务端为准，但页面上的说明、预测（走跑节奏、挂机）用的还是旧数。
    */
   def patched(current: Tables, patch: TablePatch): Either[List[String], Tables] =
     val files = patch.applyTo(builtin.files, current.files)

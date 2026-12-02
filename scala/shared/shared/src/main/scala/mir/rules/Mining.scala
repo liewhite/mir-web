@@ -9,7 +9,7 @@ import mir.tuning.{MineOre, Tuning}
  * - 每个矿壁格有一条矿脉，第一次挖时定下还剩几下能挖（Random(VeinMax)），每挖一下少一下；
  *   挖空了，离上次补满过了 RefillMs 再挖就补成这一格固定的补充量（Random(RefillMax)，这一下不出东西）。
  * - 有剩的时候每挖一下：1/chipOdds 敲下碎石（武器磨 Random(15)+5 点持久），敲下就出一块矿石。
- * 本服加快：原版敲下 1/4、敲下时再 1/12 出矿（每下 1/48），这里每下 1/chipOdds 出矿（表 rates.tsv 的 mineOdds，谁哪天定的写在表里）；
+ * 本服加快：原版敲下 1/4、敲下时再 1/12 出矿（每下 1/48），这里每下 1/chipOdds 出矿（表 economy.tsv 的 mineOdds，谁哪天定的写在表里）；
  *   出哪种矿、纯度、矿脉仍照原版。
  * 本服改（用户 12-02 定，#1559「挖矿只留黑铁，其他自动变现成金币」）：只有黑铁矿石进包裹（包裹满了不出）；
  *   铜/铁/银/金矿不进包裹，当场按商店收购价（Pricing.sell，表价一半，不看纯度）换成金币，包裹满了照样换。
@@ -25,13 +25,13 @@ object Mining:
   def VeinMax: Int   = econ(K.mineVeinMax)
   def RefillMax: Int = econ(K.mineRefillMax)
   def RefillMs: Long = econ(K.mineRefillMs)
-  /** 有矿的矿壁每挖一下 1/chipOdds 的机会出一块矿石（表 rates.tsv） */
-  def chipOdds: Int = mir.tuning.Tuning.current.rates.mineOdds
+  /** 有矿的矿壁每挖一下 1/chipOdds 的机会出一块矿石（表 economy.tsv） */
+  def chipOdds: Int = mir.tuning.Tuning.current.economy(mir.tuning.EconomyParams.mineOdds)
 
   def isPickaxe(d: ItemDef): Boolean = ItemKind.slots(d.kind).contains(mir.model.EquipSlot.Weapon) && d.shape == PickaxeShape
 
   /** 敲下碎石时武器磨多少（原始持久单位，1000 = 显示的 1 点） */
-  def wear()(using rng: Rng): Int = rng.random(econ(K.mineWearRoll)) + econ(K.mineWearBase)
+  def wear()(using rng: Rng): Int = rng.random(econ(K.mineWearRollMilli)) + econ(K.mineWearBaseMilli)
 
   /** 进包裹的矿石（界面说明用） */
   def kept: List[MineOre] = Tuning.current.mineOres.kept.toList
@@ -43,8 +43,8 @@ object Mining:
 
   /** 矿石的纯度（存在持久里，原始单位；显示 ÷1000）：原版 Random(13000)+3000，1/20 机会再加 Random(10000)（数在 economy.tsv 的 minePurity*）。 */
   def purity()(using rng: Rng): Int =
-    val base = rng.random(econ(K.minePurityRoll)) + econ(K.minePurityBase)
-    if rng.random(econ(K.minePurityBonusOdds)) == 0 then base + rng.random(econ(K.minePurityBonusRoll)) else base
+    val base = rng.random(econ(K.minePurityRollMilli)) + econ(K.minePurityBaseMilli)
+    if rng.random(econ(K.minePurityBonusOdds)) == 0 then base + rng.random(econ(K.minePurityBonusRollMilli)) else base
 
   /** 显示的纯度（原版 Round(Dura/1000)，银行家舍入） */
   def shownPurity(dura: Int): Int = math.rint(dura / Durability.PerPoint.toDouble).toInt

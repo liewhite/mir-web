@@ -8,7 +8,7 @@ final case class ShieldTable(levels: Vector[ShieldLevel]):
   /** 某技能等级的数值；表外的等级按 0 级（解码保证 0–3 级都有） */
   def apply(level: Int): ShieldLevel = levels.lift(level).getOrElse(levels(0))
 
-object ShieldTable:
+object ShieldTable extends TableOf[ShieldTable]:
   val File = "magic-shield.tsv"
   val Levels: Range = 0 to 3
   private val LevelCol  = "技能等级"

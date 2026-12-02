@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.{Look, Tone}
 import mir.model.KillerKind
-import mir.rules.{DeathDrop, Pk, SafeZone}
+import mir.rules.{DeathDrops, Pk, SafeZone}
 
 /**
  * PK（#1225，规则在 mir.rules.Pk / SafeZone，照原版 M2Server）：谁能打谁（玩家之间、玩家和别人的宝宝）、
@@ -84,7 +84,7 @@ final class Justice(w: World):
   /**
    * 玩家 v 死了（Vitals.kill 调，killer 是最后一下的来源）：
    *  - 凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
-   *  - 不管谁杀的、红不红名：按地图 × 凶手类别（killerKind）查死亡掉落表掉东西（DeathDrop.slainBy，#1573、#1578；试炼房、竞技场表里写的不掉）。
+   *  - 不管谁杀的、红不红名：按地图 × 凶手类别（killerKind）查死亡掉落表掉东西（DeathDrops.slainBy，#1573、#1578；试炼房、竞技场表里写的不掉）。
    * 竞技地图里不算 PK（掉不掉照表）；攻沙巴克参战时（#1441）不算 PK、不掉东西。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
   private[world] def died(v: Player, killer: Option[ActorId]): Unit =
@@ -169,7 +169,7 @@ final class Justice(w: World):
 
   /** 照死亡掉落表把东西撒在 v 脚边（Vitals.shed，没有掉落保护），告诉死者掉了什么。返回掉了的东西。 */
   private def scatter(v: Player, by: Option[Actor]): Vector[ItemName] =
-    val lost = w.vitals.shed(v, DeathDrop.slainBy(w.mapId, killerKind(v, by)), ward = None)
+    val lost = w.vitals.shed(v, DeathDrops.slainBy(w.mapId, killerKind(v, by)), ward = None)
     if lost.nonEmpty then
       val names = lost.map(_.name.value).mkString("、")
       val cause = slayer(by) match

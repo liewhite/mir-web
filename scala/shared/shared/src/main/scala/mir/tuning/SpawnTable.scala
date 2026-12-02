@@ -17,8 +17,10 @@ final case class SpawnTable(rows: Vector[SpawnDef], titles: Set[(MapId, String)]
   /** 这张图的刷怪点（按表里的先后） */
   def on(map: MapId): Vector[SpawnDef] = byMap.getOrElse(map, Vector.empty)
 
-object SpawnTable:
+object SpawnTable extends TableOf[SpawnTable]:
   val File = "spawns.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.spawns, t.monsters, catalog)
   private val MapCol     = "地图"
   private val TitleCol   = "图名"
   private val MonsterCol = "怪名"

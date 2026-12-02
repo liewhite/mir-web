@@ -19,8 +19,10 @@ final case class TrialTable(rows: Map[GearTier, TrialTier]):
   /** 解码时已保证五档都有 */
   def apply(t: GearTier): TrialTier = rows(t)
 
-object TrialTable:
+object TrialTable extends TableOf[TrialTable]:
   val File = "trial.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.trials, t.items)
   private val TierCol    = "档位"
   private val FeeCol     = "门票金币"
   private val PiecesCol  = "门票装备件数"

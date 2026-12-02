@@ -14,8 +14,10 @@ final case class ItemTable(all: Vector[ItemDef]):
   def item(n: ItemName): Option[ItemDef] = byName.get(n)
   def names: Set[ItemName]                = byName.keySet
 
-object ItemTable:
+object ItemTable extends TableOf[ItemTable]:
   val File = "items.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.items, catalog)
 
   /** 一个整数列：列名、允许范围、空着算不算 0 */
   private enum Num(val column: String, val lo: Int, val hi: Int, val blankIsZero: Boolean):

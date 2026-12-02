@@ -7,8 +7,6 @@ package mir.tuning
  * `Tuning.current.world(WorldParams.键)`，换表后马上生效（已经在地上的东西、已经倒下的尸体照原来的时刻消失）。
  */
 object WorldParams extends KeyValueSchema("world.tsv"):
-  val File: String = file
-
   val viewRange        = int("viewRange", 1, 30)
   val corpseMs         = long("corpseMs", 0, 3_600_000L)
   val itemKeepMs       = long("itemKeepMs", 1_000, 86_400_000L)
@@ -23,9 +21,8 @@ object WorldParams extends KeyValueSchema("world.tsv"):
   val spawnThinkJitterMs = int("spawnThinkJitterMs", 1, 60_000)
   val randomSpotTries  = int("randomSpotTries", 1, 100_000)
   val freeCellRadius   = int("freeCellRadius", 0, 100)
-  val petSearchRadius  = int("petSearchRadius", 0, 100)
-  val reviveHpDiv      = int("reviveHpDiv", 1, 100)
-  val reviveMpDiv      = int("reviveMpDiv", 1, 100)
+  val petPlaceRadius  = int("petPlaceRadius", 0, 100)
+  val townReviveHpDiv      = int("townReviveHpDiv", 1, 100)
+  val townReviveMpDiv      = int("townReviveMpDiv", 1, 100)
   val goldDropBaseDiv  = int("goldDropBaseDiv", 1, 100)
 
-  def decode(s: Sheet): Either[List[String], Values] = decodeWith(s)(identity)

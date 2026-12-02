@@ -65,13 +65,13 @@ object TableGuardsSpec extends ZIOSpecDefault:
     },
     test("极品表每个部位每项都要写一行，不掷的写「不掷」、数字格空着") {
       val skipped = Tables.builtin.randomUpgrade
-      val noRow   = errs(setLine(RandomUpgradeTable.File, "戒指22\t防御", ""))
-      val filled  = errs(setLine(RandomUpgradeTable.File, "戒指22\t魔防", "戒指22\t魔防\t不掷\t20\t\t\t\t\t\t"))
-      val rolled  = Tables.decode(setLine(RandomUpgradeTable.File, "戒指22\t防御", "戒指22\t防御\t6\t20\t1\t40\t1\t1\t1\t")).toOption.get.randomUpgrade
+      val noRow   = errs(setLine(RandomUpgradeTable.File, "戒指(22)\t防御", ""))
+      val filled  = errs(setLine(RandomUpgradeTable.File, "戒指(22)\t魔防", "戒指(22)\t魔防\t不掷\t20\t\t\t\t\t\t"))
+      val rolled  = Tables.decode(setLine(RandomUpgradeTable.File, "戒指(22)\t防御", "戒指(22)\t防御\t6\t20\t1\t40\t1\t1\t1\t")).toOption.get.randomUpgrade
       import RandomUpgradeTable.{Item, Part}
       assertTrue(
         skipped(Part.Ring, Item.Ac).isEmpty, skipped(Part.Ring, Item.Mac).isEmpty, skipped(Part.Ring23, Item.Ac).isDefined,
-        noRow.exists(_.contains("戒指22缺 防御")),
+        noRow.exists(_.contains("戒指(22)缺 防御")),
         filled.exists(_.contains("「掷几次」写了「不掷」，每次1/几要空着")),
         rolled(Part.Ring, Item.Ac).isDefined
       )

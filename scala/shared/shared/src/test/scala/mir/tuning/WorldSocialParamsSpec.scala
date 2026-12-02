@@ -45,7 +45,9 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     "friendsMax" -> "50", "whisperMaxChars" -> "100", "sayMaxChars" -> "100"
   )
   private val oldSiege = Map(
-    "graceMs" -> "3000", "cityUFrom" -> "860", "cityUTo" -> "1000", "cityVFrom" -> "270", "cityVTo" -> "418",
+    "graceMs" -> "3000",
+    // #1584：从 rates.tsv 搬来（数没变）；城区斜方块范围 cityUFrom～cityVTo 从没用上，删了
+    "durationMs" -> "1800000", "holdMs" -> "60000", "botsPerPerson" -> "2",
     "attackStart" -> "675,333", "defendStart" -> "12,13", "palaceHeart" -> "12,14",
     "approach" -> "669,327 662,320 647,299 636,280", "posts" -> "662,320 647,299 636,280",
     "postLeash" -> "12", "marchReach" -> "6", "palaceLeash" -> "40"
@@ -54,16 +56,16 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
   private val oldRoom = Map("entry" -> "11,22", "foeAt" -> "19,14", "leaveMs" -> "30000", "warnMs" -> "60000", "holdExtraMs" -> "30000")
   private val oldAi = Map(
     "thinkBaseMs" -> "100", "thinkJitterMs" -> "100", "thinkSeizedMs" -> "200", "keepTargetRange" -> "14", "monsterSearch" -> "7",
-    "guardSearch" -> "6", "petSearch" -> "8", "petLeash" -> "20", "petFollowGap" -> "2", "struckSwitchOdds" -> "6", "wanderPercent" -> "4",
+    "guardSearch" -> "6", "petSearch" -> "8", "petLeash" -> "20", "petFollowGap" -> "2", "struckSwitchOdds" -> "6", "wanderPct" -> "4",
     "wanderPauseJitterMs" -> "1000", "pathMaxSteps" -> "200", "stepFailPauseMs" -> "500",
     "statueWakeRange" -> "2", "statueWakeAllRange" -> "7", "buriedOutRange" -> "3", "centipedeOutRange" -> "4", "centipedeRestMs" -> "10000",
     "centipedeUpMinMs" -> "3000", "centipedeHideRange" -> "5", "centipedeHideAfterMs" -> "10000",
     "explodeAfterMs" -> "60000", "spitReach" -> "2", "spitPoisonOdds" -> "20", "spitPoisonMs" -> "30000", "spitPoisonPower" -> "1",
     "missileDelayBaseMs" -> "300", "missileDelayPerCellMs" -> "50", "missilePoisonOdds" -> "4", "missilePoisonMs" -> "20000",
-    "missilePoisonPower" -> "3", "lightningFleeRange" -> "2", "lightningFleeOdds" -> "3", "lightningReach" -> "6", "lightningLength" -> "8",
+    "missilePoisonPower" -> "3", "boltFleeRange" -> "2", "boltFleeOdds" -> "3", "boltReach" -> "6", "boltLength" -> "8",
     "areaDelayMs" -> "200", "areaPoisonDelayMs" -> "600", "areaPoisonOdds" -> "4", "areaParalyzeOdds" -> "3", "areaPoisonMs" -> "60000",
     "areaPoisonPower" -> "3", "areaParalyzeMs" -> "5000", "gasParalyzeOdds" -> "20", "gasParalyzeMs" -> "5000",
-    "spawnSearch" -> "9", "spawnMaxMinions" -> "15", "spawnDelayMs" -> "500",
+    "minionSearch" -> "9", "minionMax" -> "15", "minionDelayMs" -> "500",
     "reviveOdds" -> "3", "reviveMaxTimes" -> "3", "reviveDelayMinS" -> "4", "reviveDelayRandS" -> "20", "reviveCorpseExtraMs" -> "1000",
     "reviveRetryMs" -> "1000", "reviveExpFactor" -> "0.5",
     "zumaCheckMs" -> "1000", "zumaHpSteps" -> "5", "zumaBatchMin" -> "6", "zumaBatchRand" -> "6", "zumaMaxMinions" -> "30",
@@ -77,7 +79,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     "viewRange" -> "14", "corpseMs" -> "10000", "itemKeepMs" -> "600000", "dropSearchRadius" -> "3", "claimHoldMs" -> "6000",
     "engagedHoldMs" -> "3000", "engageMeleeReach" -> "3", "grudgeMs" -> "30000", "spawnBatch" -> "40", "spawnTries" -> "20",
     "spawnMinRadius" -> "3", "spawnThinkJitterMs" -> "2000", "randomSpotTries" -> "300", "freeCellRadius" -> "6",
-    "petSearchRadius" -> "12", "reviveHpDiv" -> "3", "reviveMpDiv" -> "3", "goldDropBaseDiv" -> "2"
+    "petPlaceRadius" -> "12", "townReviveHpDiv" -> "3", "townReviveMpDiv" -> "3", "goldDropBaseDiv" -> "2"
   )
 
   // ---------- 搬表前的原写法 ----------
@@ -89,10 +91,6 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
       val total = math.round(exp.value * oldBonus.lift(n).getOrElse(oldBonus.last)).toDouble
       levels.map(lv => Exp(math.round(total / sum * lv)))
     }
-  private def oldInCity(c: Cell): Boolean =
-    val u = c.x + c.y
-    val v = c.x - c.y
-    u >= 860 && u <= 1000 && v >= 270 && v <= 418
   private def oldStanding(points: Int, brawler: Boolean): PkStanding =
     val level = points / 100
     if level >= 2 then PkStanding.Red else if brawler then PkStanding.Brawler else if level == 1 then PkStanding.Yellow else PkStanding.Clean
@@ -124,15 +122,14 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
         Tables.check(Tables.builtin, catalog) == Nil
       )
     },
-    test("规则读到的和搬表前一样：PK 身份、安全区、分经验、沙巴克城区和坐标、试炼房、各种时长") {
+    test("规则读到的和搬表前一样：PK 身份、安全区、分经验、沙巴克坐标、试炼房、各种时长") {
       val standings = for p <- 0 to 1200; b <- List(false, true) yield Pk.standing(p, b) == oldStanding(p, b)
       val shares = for
         n   <- 1 to 15
         exp <- List(0L, 1L, 77L, 1234L, 999_999L)
       yield GroupRules.share(Exp(exp), Vector.tabulate(n)(i => 10 + i * 3)) == oldShare(Exp(exp), Vector.tabulate(n)(i => 10 + i * 3))
-      val city = for x <- 550 to 720; y <- 200 to 420 yield SiegeRules.inCity(Cell(x, y)) == oldInCity(Cell(x, y))
       assertTrue(
-        standings.forall(identity), shares.forall(identity), city.forall(identity), city.size > 30_000,
+        standings.forall(identity), shares.forall(identity),
         Pk.KillPoints == 100, Pk.DecayMs == 120_000L, Pk.FlagMs == 60_000L, Pk.ArrivalGraceMs == 3_000L, Pk.pointsFor(2) == 200,
         Pk.isRed(199) == false, Pk.isRed(200), SafeZone.Radius == 10, Pk.DefaultAttackMode == AttackMode.Peace,
         GroupRules.MaxMembers == 11, GroupRules.ShareRange == 12, (2 to 30).map(GroupRules.bonus) == (2 to 30).map(n => oldBonus.lift(n).getOrElse(oldBonus.last)),
@@ -199,7 +196,6 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     },
     test("坏表整份不要；表里写的名字对不上游戏数据也不要") {
       val postOff  = errs(setKeys(SiegeParams.File, "posts" -> "1,1"))
-      val uBackward = errs(setKeys(SiegeParams.File, "cityUFrom" -> "1001"))
       val badCell  = errs(setKeys(TrialRoomParams.File, "entry" -> "11, 22"))
       val badMode  = errs(setKeys(PkParams.File, "defaultAttackMode" -> "红名"))
       val noBonus  = errs(setKeys(SocialParams.File, "groupExpBonus" -> ""))
@@ -216,7 +212,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
       val outside  = checkErrs(setKeys(SiegeParams.File, "defendStart" -> "9999,13"))
       val roomOut  = checkErrs(setKeys(TrialRoomParams.File, "foeAt" -> "999,14"))
       assertTrue(
-        postOff.exists(_.contains("岗位 1,1 不在路点")), uBackward.exists(_.contains("cityUFrom")), badCell.exists(_.contains("不是坐标")),
+        postOff.exists(_.contains("岗位 1,1 不在路点")), badCell.exists(_.contains("不是坐标")),
         badMode.exists(_.contains("「红名」要是 全体、和平、编组、善恶 之一")), noBonus.exists(_.contains("至少要写 1 个")),
         dupZuma.exists(_.contains("楔蛾 写了不止一次")), twoSword.exists(_.contains("「武器」写了 2 件")), bigBelt.exists(_.contains("快捷栏写了 7 格")),
         wornCnt.exists(_.contains("数量空着")), badFoot.exists(_.contains("「沙地」")),

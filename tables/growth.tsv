@@ -1,4 +1,4 @@
-# 成长（#1576，#1572 数值全部配表）：升级要的经验、新角色带的金币（#1577）。新角色带的物品在 starter-kit.tsv。各职业每级的血蓝攻防在 level-vitals.tsv、level-stats.tsv，打怪经验倍数、新角色等级在 rates.tsv。
+# 成长（#1576，#1572 数值全部配表）：升级要的经验、新角色带的金币（#1577）。新角色带的物品在 starter-kit.tsv。各职业每级的血蓝攻防在 level-vitals.tsv、level-stats.tsv，新角色的等级是这里的 startLevel，打怪经验倍数在 rates.tsv。
 # 键由代码认，不能增删、改名；改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启。
 # 「说明」「备注」两列只给人看：备注写原版值和出处；本服改过的写谁定的、哪天、哪个 issue（改值时把新决定补进去）。
 键	值	说明	备注

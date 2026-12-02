@@ -5,7 +5,8 @@ import mir.data.{ItemDef, ItemKind, MerchantService, ScrollEffect}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, WorldParams}
-import mir.rules.{Charges, DrugRule, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, Skill, SkillAim, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
+import mir.rules.{Drugs, Charges, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
+import mir.model.{Skill, SkillAim}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -217,7 +218,7 @@ object PlayerOps:
       (place, it) <- carriedOrWhy(p, uid)
       d          <- defOf(w, it)
       r          <- d.kind match
-        case k: ItemKind.Potion if !DrugRule.of(w.mapDef).permits(k) => Left(DrugRule.of(w.mapDef).refusal)
+        case k: ItemKind.Potion if !Drugs.at(w.mapDef).permits(k) => Left(Drugs.at(w.mapDef).refusal)
         case ItemKind.Potion(hp, mp, instant) =>
           consumeOne(w, p, uid)
           ItemSounds.use(d).foreach(w.out.selfSound(p, _))

@@ -14,7 +14,7 @@ import mir.model.{ItemBonus, ItemInstance, Job}
  *   点数最高的一项就是这次往哪项升（Attempt）。并列时（含不带首饰）本服改为：并列里有升级人职业的主属性就升它（战士攻击、法师魔法、道士道术），
  *   否则道术 > 魔法 > 攻击。原版本意是三项都一样时随机选（n1C:=Random(3)），但后判的盖前面的，实际总是道术（用户 11-25 定修掉）。
  * - 成功率（本服改，数值和谁哪天定的在数值表）：按这次要升到第几级查 refine.tsv 的基础成功率，
- *   再加首饰点数 × rates.tsv 的 refineJewelPct（点数最多算 11），封顶 refineMaxChance。等级 = 武器已有的攻击+魔法+道术附加合计（打怪爆的极品附加也算）。
+ *   再加首饰点数 × economy.tsv 的 refineJewelPct（点数最多算 11），封顶 refineMaxChancePct。等级 = 武器已有的攻击+魔法+道术附加合计（打怪爆的极品附加也算）。
  *   每次成功只加 1（原版成功率 > 63% 时有小机会一次 +2/+3，会跳过难的级别，去掉）。
  *   失败武器碎掉（原版）。等级到了 MaxPoints，不论成败都碎（原版）。
  * - 原版升道术时成功率用的是魔法点数（GetBackupgWeapon 里 n90:=_MIN(11,btMc)），本服改用道术点数（用户 11-25 定）。
@@ -28,10 +28,10 @@ object WeaponRefine:
   def Price: Int     = econ(K.refinePrice)
   def MaxPoints: Int = econ(K.refineMaxPoints)
   def TopOres: Int   = econ(K.refineTopOres)
-  /** 首饰点数每点加几个百分点（点数最多算 11；表 rates.tsv） */
-  def jewelPct: Int = mir.tuning.Tuning.current.rates.refineJewelPct
-  /** 成功率最高多少 %（表 rates.tsv） */
-  def maxChance: Int = mir.tuning.Tuning.current.rates.refineMaxChance
+  /** 首饰点数每点加几个百分点（点数最多算 11；表 economy.tsv） */
+  def jewelPct: Int = mir.tuning.Tuning.current.economy(mir.tuning.EconomyParams.refineJewelPct)
+  /** 成功率最高多少 %（表 economy.tsv） */
+  def maxChance: Int = mir.tuning.Tuning.current.economy(mir.tuning.EconomyParams.refineMaxChancePct)
   /** 收的矿石（原版黑铁矿石；表 economy.tsv 的 refineOre，#1580） */
   def BlackIron: ItemName = ItemName(econ(K.refineOre))
 

@@ -10,7 +10,7 @@ import mir.model.Job
 final case class LevelVitals(rows: Map[(Job, LevelVitals.Kind), LevelVitals.Curve]):
   def apply(job: Job, k: LevelVitals.Kind): LevelVitals.Curve = rows((job, k))
 
-object LevelVitals:
+object LevelVitals extends TableOf[LevelVitals]:
   val File = "level-vitals.tsv"
 
   enum Kind(val label: String):
@@ -58,7 +58,7 @@ object LevelVitals:
 final case class LevelStats(rows: Map[(Job, LevelStats.Stat, LevelStats.Bound), LevelStats.Curve]):
   def at(job: Job, stat: LevelStats.Stat, bound: LevelStats.Bound, level: Int): Int = rows((job, stat, bound)).at(level)
 
-object LevelStats:
+object LevelStats extends TableOf[LevelStats]:
   val File = "level-stats.tsv"
 
   enum Stat(val label: String):

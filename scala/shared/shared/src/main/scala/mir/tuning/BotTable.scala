@@ -30,7 +30,7 @@ final case class BotTable(rows: Map[GearTier, BotTier]):
   /** 解码时已保证五档都有 */
   def apply(t: GearTier): BotTier = rows(t)
 
-object BotTable:
+object BotTable extends TableOf[BotTable]:
   val File = "bots.tsv"
   private val TierCol   = "档位"
   private val SiegeCol  = "攻沙巴克比例"

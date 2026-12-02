@@ -43,7 +43,7 @@ final class Roster(w: World):
     carried.statuses.foreach(t => p.statuses.put(t.status, t.until))
     p.statuses.until(StatusKind.Paralyzed).foreach(p.busyUntil = _)
     // 不许喝的药（试炼房只许蓝药，#1515、#1562）：没回完的也不接着回
-    val drugs = mir.rules.DrugRule.of(w.mapDef)
+    val drugs = mir.rules.Drugs.at(w.mapDef)
     p.potions = carried.potions.filter(c => drugs.permits(c.hpPerTick, c.mpPerTick))
     p.trial = carried.trial.orElse(data.trial) // 换图带着走的、掉线时留在存档里的（#1516）
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
@@ -206,4 +206,4 @@ final class Roster(w: World):
 
 object Roster:
   /** 刷回宝宝时离主人最远找多少格的空格（25×25 格）；再找不到就叠在主人脚下（#1402）。 */
-  def PetSearchRadius: Int = mir.tuning.Tuning.current.world(mir.tuning.WorldParams.petSearchRadius)
+  def PetSearchRadius: Int = mir.tuning.Tuning.current.world(mir.tuning.WorldParams.petPlaceRadius)

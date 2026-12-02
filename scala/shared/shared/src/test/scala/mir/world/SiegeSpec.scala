@@ -173,9 +173,9 @@ object SiegeSpec extends ZIOSpecDefault:
       run(w, 100)
       val during = onMap
       val saved  = w.snapshot(p.id).get.pets.map(_.kind.value).sorted
-      p.skills += LearnedSkill(mir.rules.Skill.Tame.id, 3, 0, None)
+      p.skills += LearnedSkill(mir.model.Skill.Tame.id, 3, 0, None)
       val hen  = w.spawner.spawnMonster(catalog.monster(MonsterName("鸡")).get, None, Cell(22, 20), 0).get
-      val tame = Combat.cast(w, p, mir.rules.Skill.Tame.id, SpellTarget(hen.cell, Some(hen)))
+      val tame = Combat.cast(w, p, mir.model.Skill.Tame.id, SpellTarget(hen.cell, Some(hen)))
       f.of = Map.empty
       run(w, 100)
       assertTrue(

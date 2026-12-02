@@ -5,6 +5,7 @@ import mir.model.{Job, PoisonKind}
 import mir.rules.*
 import mir.testkit.TestFiles
 import zio.test.*
+import mir.model.Skill
 
 /**
  * 技能参数表 skills.tsv、战斗参数表 combat.tsv（#1574）：内置的数和搬表前代码里写死的一样；
@@ -35,23 +36,25 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "healScMul" -> 2, "healDelayMs" -> 800, "healPoolCap" -> 300, "healPerTick" -> 5, "healTickBaseMs" -> 600,
     "healTickPerLevelMs" -> 10, "healTickMaxCutMs" -> 400,
     "poisonTickMs" -> 2000, "poisonSecsScMul" -> 2, "poisonRollDiv" -> 2, "greenPoisonSecsBase" -> 40, "redPoisonSecsBase" -> 30,
-    "redPoisonPctBase" -> 10, "redPoisonPctPerLevel" -> 5,
+    "redPoisonBasePct" -> 10, "redPoisonPerLevelPct" -> 5,
     "holyCurtainRoll" -> 4, "spaceMoveRoll" -> 11, "spaceMoveBase" -> 4, "spaceMovePerLevel" -> 2, "showHpRoll" -> 6,
-    "showHpOddsBase" -> 3, "turnUndeadLevelRoll" -> 2, "turnUndeadLevelLimit" -> 50, "turnUndeadBase" -> 15,
-    "turnUndeadPerLevel" -> 7, "repelRoll" -> 20, "repelBase" -> 6, "repelPerLevel" -> 3, "repelExtraRoll" -> 2,
+    "showHpOddsBase" -> 3, "turnUndeadLevelRoll" -> 2, "turnUndeadLevelLimit" -> 50, "turnUndeadBasePct" -> 15,
+    "turnUndeadPerLevelPct" -> 7, "repelRoll" -> 20, "repelBase" -> 6, "repelPerLevel" -> 3, "repelExtraRoll" -> 2,
     "rushCooldownMs" -> 3000, "rushMinSteps" -> 2, "rushRoll" -> 20, "rushBase" -> 6, "rushPerLevel" -> 4,
     "rushImpactUnit" -> 10, "rushCrashRollUnit" -> 10, "rushCrashPerStep" -> 3, "rushPushTwoLevel" -> 3,
-    "tameLevelCap" -> 4, "tameSeizeOdds" -> 2, "tameSeizeBase" -> 10, "tameSeizePerLevel" -> 5, "tameCrazyOdds" -> 3,
+    "tameHitRollBase" -> 4, "tameSeizeOdds" -> 2, "tameSeizeBase" -> 10, "tameSeizePerLevel" -> 5, "tameCrazyOdds" -> 3,
     "tameCrazyBase" -> 10, "tameCrazyRoll" -> 20, "tameHpUnit" -> 100, "tameRollMin" -> 2, "tameRollMul" -> 2, "tameKillOdds" -> 14,
     "shinsuCalmMs" -> 60_000, "skeletonWalkBaseMs" -> 1200, "skeletonWalkPerLevelMs" -> 250, "skeletonHitBaseMs" -> 3000,
     "skeletonHitPerLevelMs" -> 600, "petWalkCapBaseMs" -> 1500, "petWalkCapPerLevelMs" -> 200, "petHitCapBaseMs" -> 2000,
     "petHitCapPerLevelMs" -> 200, "shinsuWalkBaseMs" -> 500, "shinsuWalkPerLevelMs" -> 50, "shinsuHitBaseMs" -> 1500,
     "shinsuHitPerLevelMs" -> 100,
     "oneSwordHitPerLevel" -> 3, "spiritSwordHitNum" -> 8, "spiritSwordHitDen" -> 3, "powerHitEveryBase" -> 7, "powerHitBonus" -> 5,
-    "longHitLevelOffset" -> 2, "wideHitMp" -> 3, "smartWideHitMin" -> 2, "firePctBase" -> 40, "firePctPerLevel" -> 40,
+    "longHitLevelOffset" -> 2, "wideHitMp" -> 3, "smartWideHitMin" -> 2, "fireBasePct" -> 40, "firePerLevelPct" -> 40,
     "fireCooldownMs" -> 10_000, "trainRoll" -> 3,
     // #1582 搬进来的：法术伤害落地时刻（每格 80、瞬发 100、爆开 200）、火墙时长里魔法随机值除以几（原写法 >> 1）
-    "flyMsPerCell" -> 80, "strikeDelayMs" -> 100, "burstDelayMs" -> 200, "fireWallMcDiv" -> 2
+    "flyMsPerCell" -> 80, "strikeDelayMs" -> 100, "burstDelayMs" -> 200, "fireWallMcDiv" -> 2,
+    // #1584 从 rates.tsv 搬来（数没变）
+    "skillTrain" -> 100
   )
   /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)） */
   private val oldSkillLists = Map("wideHitTurns" -> "1 2 6 7 3 5 4")
@@ -59,7 +62,10 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "baseHit" -> 5, "warriorAgility" -> 15, "wizardAgility" -> 15, "taoistAgility" -> 18, "hitIntervalBaseMs" -> 900,
     "hitIntervalStepMs" -> 60, "hitIntervalMinMs" -> 300, "hitSpeedMaxLevel" -> 15, "hitSpeedDiv" -> 2, "luckOddsBase" -> 10,
     "playerRegenMs" -> 2000, "monsterRegenMs" -> 6000, "regenDiv" -> 75, "potionTicks" -> 5, "potionTickMs" -> 400,
-    "wearRollSize" -> 5, "wearRollBase" -> 2
+    "wearRollSize" -> 5, "wearRollBase" -> 2,
+    // #1584 从 rates.tsv 搬来（数没变）
+    "struckRegenMs" -> 5000, "struckRegenPct" -> 20, "petCalmMs" -> 5000, "petCalmRegenMs" -> 2000, "petCalmRegenPct" -> 10,
+    "weaponWearOdds" -> 3, "weaponWearPerHitMilli" -> 1
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */
@@ -114,14 +120,14 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
         (0 to 120).forall(l => SpellRules.healingTickMs(l) == 600 - math.min(400, l * 10)),
         (0 to 100).forall(l => SpellRules.defenceUpAmount(l) == l / 7 + 1),
         (0 to 6_000 by 7).forall(hp => levels.forall(l => SpellRules.tameChance(l, SpellRules.TameTarget(hp, SpellRules.TameKind.Ordinary)) == oldTame(l, hp))),
-        skillDefs.forall(d => levels.forall(l => Skill.manaCost(d, l) == oldMana(d, l))),
+        skillDefs.forall(d => levels.forall(l => SkillCost.mana(d, l) == oldMana(d, l))),
         (1 to 50_000 by 13).forall(hp => Recovery.monster(hp, None) == oldRegenMon(hp)),
         levels.forall(l =>
           SpellRules.skeletonWalkMs(l) == 1200 - l * 250 && SpellRules.skeletonHitMs(l) == 3000 - l * 600 &&
             SpellRules.petWalkCap(l) == 1500 - l * 200 && SpellRules.petAttackCap(l) == 2000 - l * 200 &&
             SpellRules.shinsuWalkMs(l) == 500 - l * 50 && SpellRules.shinsuHitMs(l) == 1500 - l * 100 && SpellRules.rushSteps(l) == math.max(2, l + 1)),
-        Skill.FireSword.cooldownMs(skillDefs.head) == Some(10_000),
-        Skill.Rush.cooldownMs(skillDefs.head) == Some(3000),
+        SkillCost.cooldownMs(Skill.FireSword, skillDefs.head) == Some(10_000),
+        SkillCost.cooldownMs(Skill.Rush, skillDefs.head) == Some(3000),
         PotionRules.Ticks == 5 && PotionRules.TickMs == 400,
         Recovery.IntervalMs == 2000
       )
@@ -190,7 +196,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
       ).toOption.get
       def snapshot = (
         SpellRules.CastRange,
-        Skill.FireSword.cooldownMs(skillDefs.head),
+        SkillCost.cooldownMs(Skill.FireSword, skillDefs.head),
         SpellRules.tameOriginal(0, SpellRules.TameTarget(100, SpellRules.TameKind.Ordinary))(using Rng.sequence(0, 1)),
         Rates.trainGain(using Rng.highest),
         Rules.computeStats(Job.Taoist, 30, Nil, PassiveSkills()).hit,
@@ -211,13 +217,13 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
       def drop(k: String)(t: String) = t.split("\n", -1).filterNot(_.startsWith(k + "\t")).mkString("\n")
       val missing = errs(good.updated(SkillParams.File, drop("castRange")(good(SkillParams.File))))
       val unknown = errs(good.updated(SkillParams.File, good(SkillParams.File) + "castRang\t8\t\t\n"))
-      val range   = errs(setKeys(SkillParams.File, "tameLevelCap" -> "3"))
+      val range   = errs(setKeys(SkillParams.File, "tameHitRollBase" -> "3"))
       val wear    = errs(setKeys(CombatParams.File, "wearRollSize" -> "4"))
       val combat  = errs(good.updated(CombatParams.File, drop("regenDiv")(good(CombatParams.File))))
       assertTrue(
         missing.exists(_.contains("skills.tsv：缺键 castRange")),
         unknown.exists(_.contains("不认识的键「castRang」")),
-        range.exists(e => e.contains("tameLevelCap") || e.contains("超出允许范围")),
+        range.exists(e => e.contains("tameHitRollBase") || e.contains("超出允许范围")),
         wear.exists(_.contains("原版平均磨损点数")),
         combat.exists(_.contains("combat.tsv：缺键 regenDiv"))
       )

@@ -3,7 +3,8 @@ package mir.tuning
 import mir.core.{ItemName, ItemUid}
 import mir.data.{Catalog, MapDef, MapFlag, MerchantService}
 import mir.model.{GearTier, ItemInstance, Job, RepairKind}
-import mir.rules.{Bestiary, BotSquads, BotTactics, DrugRule, Mining, RandomMove, Repair, SpellRules, TamedBan, WeaponRefine}
+import mir.rules.{Drugs, Bestiary, BotSquads, BotTactics, Mining, RandomMove, Repair, SpellRules, TamedBan, WeaponRefine}
+import mir.data.DrugRule
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -43,7 +44,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
   private val OldOres = List(("金矿", Some((1, 2)), MineHaul.Cash), ("银矿", Some((3, 20)), MineHaul.Cash), ("铁矿", Some((21, 45)), MineHaul.Cash),
     ("黑铁矿石", Some((46, 56)), MineHaul.Keep), ("铜矿", None, MineHaul.Cash))
   private val OldShelves = List("沃玛寺庙", "石墓（猪洞）", "祖玛寺庙", "赤月", "封魔殿", "尸魔洞", "骨魔洞", "牛魔寺庙", "魔龙", "幻境", "圣域",
-    "暗殿·不归路", "暗之教主").map(_ -> Bestiary.MonsterPick.All) :+ ("封魔谷" -> Bestiary.MonsterPick.Bosses)
+    "暗殿·不归路", "暗之教主").map(_ -> mir.model.MonsterPick.All) :+ ("封魔谷" -> mir.model.MonsterPick.Bosses)
 
   private def oldDrug(m: MapDef): DrugRule =
     if !m.has(MapFlag.NoDrug) then DrugRule.Any else if m.has(MapFlag.Trial) then DrugRule.ManaOnly else DrugRule.Banned
@@ -105,7 +106,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
       })
       assertTrue(
         maps.exists(_.has(MapFlag.Trial)), maps.filter(_.has(MapFlag.Trial)).forall(_.has(MapFlag.NoDrug)),
-        maps.forall(m => DrugRule.of(m) == oldDrug(m)),
+        maps.forall(m => Drugs.at(m) == oldDrug(m)),
         maps.forall(m => List(true, false).forall(a => RandomMove.scrollRefusal(m, a) == oldScroll(m, a))),
         maps.forall(m => RandomMove.spaceMoveRefusal(m) == oldSpace(m)),
         maps.forall(m => List(true, false).forall(s => SpellRules.tamedBan(s, m) == oldTamedBan(s, m))),
@@ -133,7 +134,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
           Map(BestiaryTable.File -> setLine(BestiaryTable.File, "封魔谷\t", "封魔谷\t全部")(BestiaryTable.File))
       )
       def snapshot = (
-        DrugRule.of(trial), RandomMove.scrollRefusal(trial, false), SpellRules.tamedBan(true, trial),
+        Drugs.at(trial), RandomMove.scrollRefusal(trial, false), SpellRules.tamedBan(true, trial),
         WeaponRefine.BlackIron.value, Repair.offered(shop),
         BotSquads.supplies(BotSquads.tierOf(GearTier.Woma), Job.Warrior).head._1.value,
         BotTactics.preyRank(BotTactics.TargetOrder, true, Job.Warrior, false),
@@ -143,10 +144,10 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
         before == (DrugRule.ManaOnly, Some(RandomMove.TrialRefusal), Some(TamedBan.Siege), "黑铁矿石", List(RepairKind.Normal, RepairKind.Special),
-          "强效金创药", Vector(false, true, true), List("黑铁矿石"), Bestiary.MonsterPick.Bosses),
+          "强效金创药", Vector(false, true, true), List("黑铁矿石"), mir.model.MonsterPick.Bosses),
         during._1 == DrugRule.Any, during._2 == None, during._3 == None, during._4 == "铁矿",
         during._5 == (if shop.itemModes.contains(5) then List(RepairKind.Normal) else Nil),
-        during._6 == "金创药(中量)", during._7 == Vector(false), during._8 == Nil, during._9 == Bestiary.MonsterPick.All,
+        during._6 == "金创药(中量)", during._7 == Vector(false), during._8 == Nil, during._9 == mir.model.MonsterPick.All,
         Tables.check(edited, catalog) == Nil,
         snapshot == before
       )

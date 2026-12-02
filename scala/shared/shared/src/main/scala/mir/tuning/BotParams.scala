@@ -19,10 +19,8 @@ enum BotPrey(val label: String):
  * （技能等级只管换表后新刷出的人机）。
  */
 object BotParams extends KeyValueSchema("bot-tactics.tsv"):
-  val File: String = file
-
-  val thinkMs          = int("thinkMs", 50, 10_000)
-  val thinkJitterMs    = int("thinkJitterMs", 1, 10_000)
+  val botThinkMs          = int("botThinkMs", 50, 10_000)
+  val botThinkJitterMs    = int("botThinkJitterMs", 1, 10_000)
   val aggroRange       = int("aggroRange", 0, 50)
   val helpRange        = int("helpRange", 0, 50)
   val switchCooldownMs = long("switchCooldownMs", 0, 600_000)
@@ -31,10 +29,10 @@ object BotParams extends KeyValueSchema("bot-tactics.tsv"):
   val potionHpPct      = int("potionHpPct", 0, 100)
   val urgentHpPct      = int("urgentHpPct", 0, 100)
   val manaPct          = int("manaPct", 0, 100)
-  val potionGapMs      = long("potionGapMs", 0, 60_000)
+  val botPotionGapMs      = long("botPotionGapMs", 0, 60_000)
   val regroup          = int("regroup", 1, 50)
   val homeLeash        = int("homeLeash", 0, 50)
-  val wanderPct        = int("wanderPct", 0, 100)
+  val botWanderPct        = int("botWanderPct", 0, 100)
   val skillLevel       = int("skillLevel", 0, 3)
   val wideHitFoes      = int("wideHitFoes", 1, 8)
   val rushMinDist      = int("rushMinDist", 2, 20)
@@ -43,7 +41,7 @@ object BotParams extends KeyValueSchema("bot-tactics.tsv"):
   val marchKeepUp      = int("marchKeepUp", 1, 50)
   val waypointReach    = int("waypointReach", 0, 50)
   val stuckWaitMs      = int("stuckWaitMs", 0, 10_000)
-  val pathNodes        = int("pathNodes", 100, 100_000)
+  val botPathNodes        = int("botPathNodes", 100, 100_000)
   val spawnSpread      = int("spawnSpread", 0, 30)
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
 
@@ -73,7 +71,6 @@ object BotParams extends KeyValueSchema("bot-tactics.tsv"):
         case _                          => Nil
     }
 
-  def decode(s: Sheet): Either[List[String], Values] =
-    decodeWith(s)(identity).flatMap { v =>
-      Either.cond(v(rushMinDist) <= v(rushMaxDist), v, List(s"$file：rushMinDist（${v(rushMinDist)}）不能大于 rushMaxDist（${v(rushMaxDist)}）"))
-    }
+  ascending(rushMinDist, rushMaxDist)
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.botTactics, t.items)

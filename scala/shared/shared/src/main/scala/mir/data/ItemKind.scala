@@ -80,3 +80,9 @@ enum Requirement(val label: String):
   case Sc(value: Int)    extends Requirement("道术上限")
 
   def value: Int
+
+/** 男装/女装：StdMode 10 男、11 女，其余不限。 */
+def dressSex(d: ItemDef): Option[Sex] = d.mode match
+  case 10 => Some(Sex.Male)
+  case 11 => Some(Sex.Female)
+  case _  => None

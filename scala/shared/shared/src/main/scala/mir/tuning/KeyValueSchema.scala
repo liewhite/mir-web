@@ -4,22 +4,33 @@ import scala.collection.mutable.ListBuffer
 
 /**
  * 键值表（一行一个参数：「键」「值」两列，另加说明、备注列；如 rates.tsv）的通用读法（#1573）。
- * 表的解码器（通常是那张表结果类型的伴生对象）继承它，在对象体里用 int / ints / intSeq / long / flag / decimal / decimals / cell / cells / word / names / choice / choices
+ * 一张键值表是一个 object 继承它，在对象体里用 int / ints / intSeq / long / flag / decimal / decimals / cell / cells / word / names / choice / choices
  * （#1577 起值不只是数：小数、坐标、名字、名单、代码枚举之一；#1580 加一个名字、一串整数、一串枚举）逐个声明键的名字、类型和允许范围，
- * 再用 decodeWith 读：列名不对、键重复、不认识的键、缺键、值不合法一次列全，都对才用 build 拼出结果。
+ * 几个键合起来才有意义的约束用 constraint / ascending 声明（#1584）。
+ * 读的时候列名不对、键重复、不认识的键、缺键、值不合法一次列全；都对再查约束，约束也一次列全。
  * 键由代码认、不能增删：少一行整份不要（免得删错一行某个数悄悄变回原版）。
  *
- * 规则代码不缓存解出来的值，每次用到都从 Tuning.current 取（换表后马上生效）。
+ * 规则代码不缓存解出来的值，每次用到都从 Tuning.current 取（换表后马上生效），写法是 `Tuning.current.skills(SkillParams.键)`。
  */
-abstract class KeyValueSchema(val file: String):
+abstract class KeyValueSchema(val file: String) extends TableDef:
+  type Out = Values
+  final def File: String = file
+
   /** 一个键：名字和怎么从那一行读出 A（带范围检查）。只能由声明它的那张表用（路径相关类型）。 */
   final class Key[A] private[KeyValueSchema] (val name: String, private[KeyValueSchema] val read: Sheet.Row => Either[String, A])
 
   /** 解出来的全部值，按键取 */
-  final class Values private[KeyValueSchema] (got: Map[String, Any]):
+  final class Values private[KeyValueSchema] (private val got: Map[String, Any]):
     def apply[A](k: Key[A]): A = got(k.name).asInstanceOf[A]
+    /** 同一张表、每个键的值都一样才相等（测试比两份表时用） */
+    override def equals(o: Any): Boolean = o match
+      case v: KeyValueSchema#Values => (v.schema eq KeyValueSchema.this) && v.got == got
+      case _                        => false
+    override def hashCode: Int = got.hashCode
+    private def schema: KeyValueSchema = KeyValueSchema.this
 
   private val declared = ListBuffer.empty[Key[?]]
+  private val rules    = ListBuffer.empty[Values => Option[String]]
 
   /** 声明过的全部键名（按声明顺序） */
   final def keyNames: List[String] = declared.map(_.name).toList
@@ -111,8 +122,21 @@ abstract class KeyValueSchema(val file: String):
       val got = parts.map(each)
       got.collectFirst { case Left(e) => e }.toLeft(got.collect { case Right(a) => a })
 
-  /** 整份读：都对才 build。 */
-  protected final def decodeWith[A](s: Sheet)(build: Values => A): Either[List[String], A] =
+  /**
+   * 几个键合起来的约束：ok 为假时报 why（why 能拿到解出来的值，把实际的数写进去）。
+   * 例：`constraint(v => v(earlyMs) < v(walkMs))(v => s"earlyMs（${v(earlyMs)}）要小于 walkMs（${v(walkMs)}）")`。
+   */
+  protected final def constraint(ok: Values => Boolean)(why: Values => String): Unit =
+    rules += (v => Option.when(!ok(v))(s"$file：${why(v)}"))
+
+  /** 这些整数键从小到大（可以相等），如纯度门槛、加持久的档 */
+  protected final def ascending(keys: Key[Int]*): Unit =
+    constraint(v => keys.map(v(_)).sliding(2).forall { case Seq(a, b) => a <= b; case _ => true })(v =>
+      s"要 ${keys.map(_.name).mkString(" ≤ ")}（现在是 ${keys.map(v(_)).mkString("、")}）"
+    )
+
+  /** 整份读：每个键读得出来，再查约束 */
+  final def decode(s: Sheet): Either[List[String], Values] =
     import KeyValueSchema.{KeyCol, ValueCol}
     val r = Reader()
     if s.dataColumns != Vector(KeyCol, ValueCol) then
@@ -126,7 +150,13 @@ abstract class KeyValueSchema(val file: String):
         case None      => r.fail(s"$file：缺键 ${k.name}"); None
         case Some(row) => k.read(row).fold(e => { r.fail(e); None }, v => Some(k.name -> v))
     }
-    r.result(build(Values(got.toMap)))
+    r.result(Values(got.toMap)).flatMap { v =>
+      rules.toList.flatMap(_(v)) match
+        case Nil  => Right(v)
+        case errs => Left(errs)
+    }
+
+  final def read(s: Sheet, earlier: Tables.Earlier): Either[List[String], Values] = decode(s)
 
 object KeyValueSchema:
   val KeyCol   = "键"

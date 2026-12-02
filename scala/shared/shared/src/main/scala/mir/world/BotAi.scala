@@ -2,11 +2,13 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{BotSquads, BotTactics, DrugRule, Rng, SafeZone, Skill, SpellRules}
+import mir.rules.{Drugs, BotSquads, BotTactics, Rng, SafeZone, SpellRules}
+import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach}
 import mir.tuning.Percent
 import mir.world.skills.Amulets
 import mir.data.ItemKind
+import mir.rules.SkillCost
 
 /**
  * 中心思想（用户 12-01 16:42 #1519）：打伤害，不因为自己的血量改变打法（残血不逃、不缩）。自己的血只用来决定喝不喝药。
@@ -117,7 +119,7 @@ object BotAi:
 
   /** 包裹里第一瓶合要求、这张图许喝的药 */
   private def potion(w: World, p: Player)(want: ItemKind.Potion => Boolean): Option[ItemUid] =
-    val drugs = DrugRule.of(w.mapDef)
+    val drugs = Drugs.at(w.mapDef)
     p.bag.iterator.flatten.find { it =>
       w.catalog.item(it.name).map(_.kind).exists {
         case k: ItemKind.Potion => drugs.permits(k) && want(k)
@@ -243,7 +245,7 @@ object BotAi:
   /** 蓝不够放本职业的攻击技能了（法师冰咆哮、道士灵魂火符）；战士或没学这招的算没蓝 */
   private def outOfMana(w: World, p: Player): Boolean =
     val main = if p.job == Job.Taoist then Skill.SoulFireBall else Skill.IceStorm
-    p.skills.find(_.id == main.id).flatMap(l => w.catalog.skill(main.id).map(Skill.manaCost(_, l.level))).forall(p.mp < _)
+    p.skills.find(_.id == main.id).flatMap(l => w.catalog.skill(main.id).map(SkillCost.mana(_, l.level))).forall(p.mp < _)
 
   /** 沿路走一步；路的前两步同方向且 run 时跑两格。走不了就转过去等一下。 */
   private def follow(w: World, p: Player, path: Option[List[Dir]], run: Boolean, to: Cell): Unit =

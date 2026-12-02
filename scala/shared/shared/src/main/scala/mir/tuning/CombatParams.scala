@@ -1,13 +1,11 @@
 package mir.tuning
 
 /**
- * 战斗参数表 combat.tsv（#1574）：键值表（读法见 KeyValueSchema），人物的准确敏捷底数、攻速和攻击间隔、幸运、自然回复、喝药节奏、武器磨损的原版点数。
+ * 战斗参数表 combat.tsv（#1574）：键值表（读法见 KeyValueSchema），人物的准确敏捷底数、攻速和攻击间隔、幸运、自然回复、喝药节奏、武器磨损的原版点数；#1584 起本服改过的野怪挨打回血打折、宝宝脱战回血、武器磨损机会也在这里。
  * 公式的形状在 mir.rules.Rules / Recovery / PotionRules / Durability 里（每个键用在哪写在表的「说明」列）。
  * 规则代码用 `Tuning.current.combat(CombatParams.键)` 现查，换表后马上生效。
  */
 object CombatParams extends KeyValueSchema("combat.tsv"):
-  val File: String = file
-
   val baseHit           = int("baseHit", 0, 1_000)
   val warriorAgility    = int("warriorAgility", 0, 1_000)
   val wizardAgility     = int("wizardAgility", 0, 1_000)
@@ -23,13 +21,28 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   val regenDiv          = int("regenDiv", 1, 10_000)
   val potionTicks       = int("potionTicks", 1, 100)
   val potionTickMs      = int("potionTickMs", 0, 60_000)
+  // ---------- 本服改过的回血（#1584 从 rates.tsv 搬来） ----------
+  /** 野怪挨打后这么多毫秒内自然回血打折 */
+  val struckRegenMs     = int("struckRegenMs", 0, 600_000)
+  /** 野怪挨打后打折期间，每跳只回原来的百分之几 */
+  val struckRegenPct    = int("struckRegenPct", 0, 100)
+  /** 宝宝这么多毫秒内没挨打也没出手算脱离战斗 */
+  val petCalmMs         = int("petCalmMs", 0, 600_000)
+  /** 脱离战斗的宝宝每隔多少毫秒回一次血 */
+  val petCalmRegenMs    = int("petCalmRegenMs", 500, 600_000)
+  /** 脱离战斗的宝宝每次回血上限的百分之几 */
+  val petCalmRegenPct   = int("petCalmRegenPct", 1, 100)
+
+  // ---------- 武器磨损 ----------
   val wearRollSize      = int("wearRollSize", 1, 1_000)
   val wearRollBase      = int("wearRollBase", 0, 1_000)
+  /** 本服改过（#1584 从 rates.tsv 搬来）：强度 0 的武器每砍中一刀 1/这个数 的机会磨损（#1535） */
+  val weaponWearOdds    = int("weaponWearOdds", 1, 1_000_000)
+  /** 武器磨损一次掉多少持久（千分之一点，存档单位） */
+  val weaponWearPerHitMilli = int("weaponWearPerHitMilli", 0, 65_535)
 
-  def decode(s: Sheet): Either[List[String], Values] =
-    decodeWith(s)(identity).flatMap { v =>
-      // 原版每刀磨损点数 Random(大小) + 底数 的平均要是整数（本服按「1/weaponWearOdds × 原版这刀的点数 ÷ 平均」判磨不磨，见 Durability）
-      val size = v(wearRollSize)
-      val sum  = (0 until size).map(_ + v(wearRollBase)).sum
-      Either.cond(sum % size == 0 && sum > 0, v, List(s"$file：wearRollSize、wearRollBase 算出的原版平均磨损点数（${sum}/${size}）要是正整数"))
-    }
+  // 原版每刀磨损点数 Random(大小) + 底数 的平均要是整数（本服按「1/weaponWearOdds × 原版这刀的点数 ÷ 平均」判磨不磨，见 Durability）
+  constraint { v =>
+    val sum = (0 until v(wearRollSize)).map(_ + v(wearRollBase)).sum
+    sum % v(wearRollSize) == 0 && sum > 0
+  }(v => s"wearRollSize、wearRollBase 算出的原版平均磨损点数（${(0 until v(wearRollSize)).map(_ + v(wearRollBase)).sum}/${v(wearRollSize)}）要是正整数")

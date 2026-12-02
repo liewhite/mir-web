@@ -4,10 +4,12 @@ import mir.core.{MonsterName, SkillId}
 import mir.data.{Catalog, SkillDef}
 import mir.model.{LearnedSkill, PetBreed, PoisonKind}
 import mir.protocol.SelfStats
-import mir.rules.{Odds, Rates, Rng, Skill, SkillUse, SpellRules, SwordRules}
+import mir.rules.{Odds, Rates, Rng, SpellRules, SwordRules}
+import mir.model.{Skill, SkillUse}
 import mir.tuning.{StatGrowth, SummonGrowth, Tuning, Versus}
 
 import scala.collection.mutable
+import mir.rules.SkillCost
 
 /**
  * 技能说明（#1165）：每级的具体数值。所有数都由 shared 的规则函数现算（SpellRules、SwordRules、Skill），
@@ -81,13 +83,13 @@ object SkillInfo:
     // 主动技能各级耗魔法不同时放进各级对照，这里只写当前级
     val perLevelMana = skill.map(_.use) match
       case Some(SkillUse.Passive) | Some(SkillUse.Toggle) => None
-      case _ => Some(Levels.map(l => Skill.manaCost(d, l))).filter(_.distinct.size > 1)
+      case _ => Some(Levels.map(l => SkillCost.mana(d, l))).filter(_.distinct.size > 1)
     val cost = skill.map(_.use) match
       case Some(SkillUse.Passive) => note("被动技能：学会就一直生效，不用放")
       case Some(SkillUse.Toggle)  => note("开关技能：按一下开、再按一下关，开关不耗魔法")
       case _ =>
-        val cd = skill.flatMap(_.cooldownMs(d)).fold("")(ms => s"，放完 ${sec(ms)}后才能再放")
-        say(s"耗魔法 ${Skill.manaCost(d, lv)}$cd")
+        val cd = skill.flatMap(SkillCost.cooldownMs(_, d)).fold("")(ms => s"，放完 ${sec(ms)}后才能再放")
+        say(s"耗魔法 ${SkillCost.mana(d, lv)}$cd")
     val now = skill.fold(List(note("这个技能还没做，放不出来")))(k.effect(_, lv))
     val headline = skill.flatMap(k.headline)
     val table =

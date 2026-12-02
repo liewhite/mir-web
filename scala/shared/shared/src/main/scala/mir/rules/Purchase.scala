@@ -9,8 +9,8 @@ import mir.model.ItemInstance
  * 能买几个 = 一次上限、金币够几个、身上放得下几个 三者取小；服务端照这个校验，超了就拒绝（不擅自少买）。
  */
 object Purchase:
-  /** 一次最多买几个（表 rates.tsv 的 maxPerBuy） */
-  def maxPerBuy: Int = mir.tuning.Tuning.current.rates.maxPerBuy
+  /** 一次最多买几个（表 economy.tsv 的 maxPerBuy） */
+  def maxPerBuy: Int = mir.tuning.Tuning.current.economy(mir.tuning.EconomyParams.maxPerBuy)
 
   /** 买 n 个一共多少金币（Long：贵东西乘数量会超 Int） */
   def cost(d: ItemDef, n: Int): Long = Pricing.buy(d).toLong * n

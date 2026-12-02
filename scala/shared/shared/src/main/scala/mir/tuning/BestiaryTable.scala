@@ -1,6 +1,6 @@
 package mir.tuning
 
-import mir.rules.Bestiary.MonsterPick
+import mir.model.MonsterPick
 
 /** 怪物图鉴的一栏（bestiary.tsv 的一行）：栏目名、列哪些怪 */
 final case class BestiaryShelf(line: Int, label: String, pick: MonsterPick)
@@ -12,7 +12,7 @@ final case class BestiaryShelf(line: Int, label: String, pick: MonsterPick)
 final case class BestiaryTable(shelves: Vector[BestiaryShelf]):
   def labels: Vector[String] = shelves.map(_.label)
 
-object BestiaryTable:
+object BestiaryTable extends TableOf[BestiaryTable]:
   val File = "bestiary.tsv"
   private val ShelfCol = "栏目"
   private val PickCol  = "列哪些怪"

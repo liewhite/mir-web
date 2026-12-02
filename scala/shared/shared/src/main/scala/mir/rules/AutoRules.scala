@@ -2,6 +2,7 @@ package mir.rules
 
 import mir.data.ItemKind
 import mir.tuning.{AutoParams, Tuning}
+import mir.model.Skill
 
 /**
  * 自动功能（设置里的开关，#1483 起由客户端 mir.auto.Pilot 执行）的门槛和间隔。设置窗的说明文字也从这里取，改了说明跟着变。
@@ -58,7 +59,7 @@ object AutoRules:
   val DefaultBarrage: List[Skill] = List(Skill.SoulFireBall, Skill.Thunder, Skill.GreatFireBall, Skill.FireBall)
 
   /** 自动喝普通药（红药档、蓝药）两次之间至少隔多久 */
-  def PotionGapMs: Int = k(AutoParams.potionGapMs)
+  def PotionGapMs: Int = k(AutoParams.autoPotionGapMs)
 
   /** 自动喝救急药两次之间至少隔多久（和普通药分开计，刚喝完红药血又掉到救急线也能马上喝） */
   def RescueGapMs: Int = k(AutoParams.rescueGapMs)
@@ -82,7 +83,7 @@ object AutoRules:
   def HuntTries: Int = k(AutoParams.huntTries)
 
   /** 自动打怪、捡东西找路最多算多少格 */
-  def PathNodes: Int = k(AutoParams.pathNodes)
+  def PathNodes: Int = k(AutoParams.autoPathNodes)
 
   /** 自动捡东西捡多远以内的（格） */
   def LootRadius: Int = k(AutoParams.lootRadius)

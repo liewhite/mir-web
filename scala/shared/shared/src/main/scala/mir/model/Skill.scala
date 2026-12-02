@@ -1,7 +1,6 @@
-package mir.rules
+package mir.model
 
 import mir.core.SkillId
-import mir.data.SkillDef
 
 /** 一个技能怎么用：决定占不占技能环、耗不耗魔法、冷却怎么算。 */
 enum SkillUse:
@@ -9,10 +8,10 @@ enum SkillUse:
   case Passive
   /** 开关：放一下开、再放一下关，开关本身不耗魔法（半月弯刀） */
   case Toggle
-  /** 蓄力：不进施法动作，下一刀生效；蓄好后 cooldownMs() 内不能再蓄（烈火剑法）。冷却在技能参数表，每次现查 */
-  case Charge(cooldownMs: () => Int)
-  /** 人物自己做一个动作（野蛮冲撞），cooldownMs() 一次。冷却在技能参数表，每次现查 */
-  case Act(cooldownMs: () => Int)
+  /** 蓄力：不进施法动作，下一刀生效；蓄好后要等一阵才能再蓄（烈火剑法）。冷却按技能查 skills.tsv（mir.rules.SkillCost.cooldownMs） */
+  case Charge
+  /** 人物自己做一个动作（野蛮冲撞），放一次要等一阵。冷却按技能查 skills.tsv（mir.rules.SkillCost.cooldownMs） */
+  case Act
   /** 进施法动作的魔法，冷却按技能表 */
   case Spell
 
@@ -35,7 +34,7 @@ enum Reagent:
 
 /**
  * 做好了的技能（名字代替数据表里的编号）。每个技能的数值（威力、耗蓝、熟练度）仍在数据表 SkillDef，
- * 施放效果在 mir.world.skills 里按技能注册（加一个技能：这里加一项，再写它的处理器并在 SkillHandlers 注册）。
+ * 耗蓝和冷却怎么算在 mir.rules.SkillCost，施放效果在 mir.world.skills 里按技能注册（加一个技能：这里加一项，再写它的处理器并在 SkillHandlers 注册）。
  */
 enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy):
   case FireBall       extends Skill(1, SkillUse.Spell)   // 火球术
@@ -63,8 +62,8 @@ enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy)
   case FireBang       extends Skill(23, SkillUse.Spell)  // 爆裂火焰
   case ThunderStorm   extends Skill(24, SkillUse.Spell)  // 地狱雷光
   case WideHit        extends Skill(25, SkillUse.Toggle) // 半月弯刀
-  case FireSword      extends Skill(26, SkillUse.Charge(() => SwordRules.FireCooldownMs)) // 烈火剑法
-  case Rush           extends Skill(27, SkillUse.Act(() => SpellRules.RushCooldownMs))    // 野蛮冲撞
+  case FireSword      extends Skill(26, SkillUse.Charge) // 烈火剑法
+  case Rush           extends Skill(27, SkillUse.Act)    // 野蛮冲撞
   case ShowHp         extends Skill(28, SkillUse.Spell)  // 心灵启示
   case GroupHealing   extends Skill(29, SkillUse.Spell, SkillAim.Friend)  // 群体治疗术
   case SummonShinsu   extends Skill(30, SkillUse.Spell)  // 召唤神兽
@@ -92,13 +91,6 @@ enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy)
     case SkillUse.Passive | SkillUse.Toggle => false
     case _                                  => true
 
-  /** 放成功后同一个技能多久才能再放（毫秒）；None 不用等。魔法按表里的间隔，至少一个施法动作。 */
-  def cooldownMs(d: SkillDef): Option[Int] = use match
-    case SkillUse.Passive | SkillUse.Toggle => None
-    case SkillUse.Charge(ms)                => Some(ms())
-    case SkillUse.Act(ms)                   => Some(ms())
-    case SkillUse.Spell                     => Option.when(d.delay > 0)(math.max(SpellRules.SpellIntervalMs, d.delay))
-
 object Skill:
   /** 技能最高等级（等级 0–3，原版 TrainLv）：存档、魔法盾表、技能说明都按这 4 级，是结构不是可调的数 */
   val MaxLevel = 3
@@ -110,9 +102,3 @@ object Skill:
 
   /** 被动技能：学会就生效，不占技能环和快捷键。 */
   def isPassive(id: SkillId): Boolean = of(id).exists(_.passive)
-
-  /** 魔法耗蓝：spell/4×(等级+1) + defSpell/4×(等级+1)（4 = 技能共几级），取整为 0 时用 spell。 */
-  def manaCost(d: SkillDef, level: Int): Int =
-    val levels = (MaxLevel + 1).toDouble
-    val v      = math.floor(d.spell / levels * (level + 1) + d.defSpell / levels * (level + 1) + 0.5).toInt
-    if v == 0 then d.spell else v

@@ -3,7 +3,9 @@ package mir.client.ui
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, KillerKind, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{DeathDrop, Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear, dressSex}
+import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
+import mir.data.dressSex
+import mir.model.DeathDrop
 
 /**
  * 把物品、属性、技能讲成可量化的说明（用户 #1165：所有效果给精确数值）。纯函数，只出文字。

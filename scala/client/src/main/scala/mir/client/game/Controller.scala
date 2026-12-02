@@ -4,7 +4,8 @@ import mir.core.*
 import mir.auto.{Hand, Order, Pilot}
 import mir.protocol.{ActorView, GameCmd, GroundView, Look, Tone}
 import mir.model.LearnedSkill
-import mir.rules.{Pace, Skill, SkillAim, SkillUse}
+import mir.rules.Pace
+import mir.model.{Skill, SkillAim, SkillUse}
 import mir.terrain.{MeleeReach, Path, Reach}
 
 /** 玩家想做的事：输入只改意图，每帧在自己空闲时推进一步。 */

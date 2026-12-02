@@ -104,11 +104,11 @@ object CharacterData:
     )
 
 /**
- * 新角色的起点（#1310：初始等级在数值表 rates.tsv 的 startLevel，穿一身基础装）。
+ * 新角色的起点（#1310：初始等级在数值表 growth.tsv 的 startLevel，穿一身基础装）。
  * 带什么在 starter-kit.tsv（#1577；装备都是 1.76 数据表里 10 级能穿的普通货，按职业挑，衣服按性别），金币在 growth.tsv 的 starterGold。
  */
 object StarterKit:
-  def level: Int = mir.tuning.Tuning.current.rates.startLevel
+  def level: Int = mir.tuning.Tuning.current.growth(mir.tuning.GrowthParams.startLevel)
   def gold: Int  = mir.tuning.Tuning.current.growth(mir.tuning.GrowthParams.starterGold)
 
   /** 这个职业这种性别的新角色带的（穿的、快捷栏的） */

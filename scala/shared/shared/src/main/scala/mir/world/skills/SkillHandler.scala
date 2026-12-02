@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.{ItemKind, SkillDef}
 import mir.model.*
 import mir.protocol.{Anchor, Look, RefuseKind, Tone}
-import mir.rules.{Rng, Skill, SpellRules}
+import mir.rules.{Rng, SpellRules}
+import mir.model.Skill
 import mir.world.*
 
 /** 技能本身做了什么。 */

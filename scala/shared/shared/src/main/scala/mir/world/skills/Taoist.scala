@@ -2,7 +2,8 @@ package mir.world.skills
 
 import mir.core.*
 import mir.protocol.{Anchor, Tone}
-import mir.rules.{Skill, SpellRules}
+import mir.rules.SpellRules
+import mir.model.Skill
 import mir.rules.Rng
 import mir.world.*
 import mir.world.Sounds.SpellPhase

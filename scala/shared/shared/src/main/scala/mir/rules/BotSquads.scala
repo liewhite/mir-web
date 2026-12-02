@@ -3,6 +3,8 @@ package mir.rules
 import mir.core.ItemName
 import mir.model.{EquipSlot, GearTier, Job, Sex}
 import mir.tuning.{BotParams, BotTier, Tuning}
+import mir.model.DeathDrop
+import mir.model.Skill
 
 /**
  * 人机（#1440，用户 11-29 定，原版没有）：战法道三人一组、穿本职业整套装备、主动打玩家、会放技能、互相配合。
@@ -68,8 +70,8 @@ object BotTactics:
   def k[A](key: BotParams.Key[A]): A = Tuning.current.botTactics(key)
 
   /** 反应延迟：每次想下一步至少隔这么久（毫秒），再加 0～ThinkJitterMs−1 的随机 */
-  def ThinkMs: Int       = k(BotParams.thinkMs)
-  def ThinkJitterMs: Int = k(BotParams.thinkJitterMs)
+  def ThinkMs: Int       = k(BotParams.botThinkMs)
+  def ThinkJitterMs: Int = k(BotParams.botThinkJitterMs)
   /** 主动找玩家的范围（格，切比雪夫）；同组有人锁定了谁，组里的人不管多远都去 */
   def AggroRange: Int = k(BotParams.aggroRange)
   /** 挨打后来帮忙：同组在这么远内的都改打那个人 */
@@ -84,11 +86,11 @@ object BotTactics:
   def UrgentHpPct: Int = k(BotParams.urgentHpPct)
   def ManaPct: Int     = k(BotParams.manaPct)
   /** 两次喝药至少隔多久（同玩家自动喝药） */
-  def PotionGapMs: Long = k(BotParams.potionGapMs)
+  def PotionGapMs: Long = k(BotParams.botPotionGapMs)
   /** 没目标时离同组的人超过这么远就往回走 */
   def Regroup: Int = k(BotParams.regroup)
   /** 没目标闲逛时每次想事情有这么多 % 的机会随便走一步 */
-  def WanderPct: Int = k(BotParams.wanderPct)
+  def WanderPct: Int = k(BotParams.botWanderPct)
   /** 战士身边能打到的敌人有这么多个起就开半月 */
   def WideHitFoes: Int = k(BotParams.wideHitFoes)
   /** 战士和目标隔这么多格（含两端）、在一条直线上时放野蛮冲撞 */
@@ -103,7 +105,7 @@ object BotTactics:
   /** 路被挡住走不动时转过去等这么久（毫秒）再想 */
   def StuckWaitMs: Int = k(BotParams.stuckWaitMs)
   /** 找路最多搜这么多格（防止大图上找路太费） */
-  def PathNodes: Int = k(BotParams.pathNodes)
+  def PathNodes: Int = k(BotParams.botPathNodes)
   /** 刷出时在刷点这么多格内找空地 */
   def SpawnSpread: Int = k(BotParams.spawnSpread)
   /** 挑目标的先后（对得上前一条的先挑，都一样按远近；#1580） */

@@ -20,8 +20,16 @@ final case class TeleportTable(rows: Vector[TeleportDef], titles: Set[(MapId, St
   /** 落在这张图上的目的地 */
   def on(map: MapId): Vector[TeleportDef] = rows.filter(_.map == map)
 
-object TeleportTable:
+object TeleportTable extends TableDef:
+  type Out = TeleportTable
   val File = "teleports.tsv"
+
+  /** 城市行落在地图表的城上：地图表解不开时只报地图表的错 */
+  def read(s: Sheet, earlier: Tables.Earlier): Either[List[String], TeleportTable] =
+    earlier(MapTable).toRight(Nil).flatMap(decode(s, _))
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.teleports, catalog)
+
   private val GroupCol  = "分组"
   private val NameCol   = "名字"
   private val MapCol    = "地图"

@@ -6,7 +6,8 @@ import mir.core.*
 import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode, Pilot}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
 import mir.data.Span
-import mir.rules.{Rates, Skill, SpellRules}
+import mir.rules.{Rates, SpellRules}
+import mir.rules.SkillCost
 
 /**
  * 常驻的 HUD：原版 800×251 底栏（照 FState.pas DBottom），
@@ -401,7 +402,7 @@ final class Board(ui: ClassicUi):
             g.circle(cx, cy, sr, "rgba(0,0,0,.6)")
             val t = if cd < 10000 then f"${cd / 1000.0}%.1f" else (cd / 1000).toString
             g.text(t, cx - g.width(t) / 2, cy - 6, "#fff", bold = true)
-          else if m.stats.mp.value < Skill.manaCost(d, ls.level) then g.circle(cx, cy, sr, "rgba(0,0,80,.45)")
+          else if m.stats.mp.value < SkillCost.mana(d, ls.level) then g.circle(cx, cy, sr, "rgba(0,0,80,.45)")
           g.text(s"F$k", r.x - 2, r.y - 4, "#ff0", bold = true)
           ui.area(r)
           ui.button(Button(r, () => ui.ctl.castSkill(ls.id), onHold = Some(() =>

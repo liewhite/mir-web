@@ -5,6 +5,7 @@ import mir.data.{MonsterDef, SkillDef, Span}
 import mir.model.{MonsterKind, PetBreed, PoisonKind}
 import mir.tuning.{Percent, ShieldLevel, SummonGrowth, Tuning, Versus}
 import mir.tuning.SkillParams as K
+import mir.model.Skill
 
 /** 一次下的毒：持续秒数和强度（绿毒是每跳掉的血，红毒是挨打加深的百分比）。 */
 final case class PoisonDose(secs: Int, power: Int)
@@ -73,7 +74,7 @@ object SpellRules:
    * 只算诱惑来的，召唤的（isSummoned）不占名额；上线时多出来的去掉（Character），不满上限前不能再诱惑。
    * 能收哪些怪见 TameMaxHp。
    */
-  def TamedMax: Int = Tuning.current.rates.tamedMax
+  def TamedMax: Int = Tuning.current.rates(mir.tuning.GlobalRates.tamedMax)
   /**
    * 诱惑来的宝宝不许带的场合（#1441 攻沙巴克参战、#1515 试炼房）：在这里不能放诱惑之光，带着的诱惑宝宝寄存在身上（召唤的照带）。
    * 许不许在 siege.tsv、trial-room.tsv 的 tamedPets（#1580）；None = 这里许带。
@@ -90,7 +91,7 @@ object SpellRules:
    * 召唤宝宝每个名额最多几只（数值表 rates.tsv 的 summonsEach；谁占谁的名额见 pets.tsv）。
    * 已经召出更多的不收走，只是不满上限前不能再召。
    */
-  def SummonsEach: Int = Tuning.current.rates.summonsEach
+  def SummonsEach: Int = Tuning.current.rates(mir.tuning.GlobalRates.summonsEach)
 
   // 召唤品种（12-01 #1539 起按宝宝表 pets.tsv 查）：召出哪种怪、另一种形态、召唤技能、名额、几级起召出。
   // 白虎（用户 11-26 #1336）：原版没有召唤白虎，外观是 1.80 客户端 Mon23 的白虎（Appr 222），贴身物理攻击；
@@ -213,7 +214,7 @@ object SpellRules:
     val half = roll / k(K.poisonRollDiv)
     kind match
       case PoisonKind.Green => PoisonDose(Rules.skillPower13(k(K.greenPoisonSecsBase), level, d.defPower) + secs, half + level + 1)
-      case PoisonKind.Red   => PoisonDose(Rules.skillPower13(k(K.redPoisonSecsBase), level, d.defPower) + secs, k(K.redPoisonPctBase) + level * k(K.redPoisonPctPerLevel) + half)
+      case PoisonKind.Red   => PoisonDose(Rules.skillPower13(k(K.redPoisonSecsBase), level, d.defPower) + secs, k(K.redPoisonBasePct) + level * k(K.redPoisonPerLevelPct) + half)
 
   /** 中红毒挨打的伤害：加深 pct%（四舍五入）。 */
   def redPoisonDamage(damage: Int, pct: Int): Int = Percent.of(damage, Percent.Whole + pct)
@@ -238,7 +239,7 @@ object SpellRules:
   def turnUndeadKills(casterLevel: Int, monsterLevel: Int, level: Int)(using rng: Rng): Boolean =
     rng.random(k(K.turnUndeadLevelRoll)) + (casterLevel - 1) > monsterLevel &&
       monsterLevel < TurnUndeadLevelLimit &&
-      rng.random(Percent.Whole) < level * k(K.turnUndeadPerLevel) + k(K.turnUndeadBase) + (casterLevel - monsterLevel)
+      rng.random(Percent.Whole) < level * k(K.turnUndeadPerLevelPct) + k(K.turnUndeadBasePct) + (casterLevel - monsterLevel)
 
   /** 抗拒火环推开一个比自己等级低的对象：成功时推几格，失败为 None（MagPushArround）。 */
   def repelPush(casterLevel: Int, targetLevel: Int, level: Int)(using rng: Rng): Option[Int] =
@@ -282,7 +283,7 @@ object SpellRules:
    * 原版按等级挡（MagTammingLevel 50 级、不超过施法者 2 级、不死系不行），用户 11-28 在 #1414 改定：只看血量（不死系也行），
    * 不看怪物和施法者等级；数值表 monsters.tsv「不能诱惑」的怪仍不行（12-01 #1536 起 boss 不另挡）。
    */
-  def TameMaxHp: Int = Tuning.current.rates.tameMaxHp
+  def TameMaxHp: Int = Tuning.current.rates(mir.tuning.GlobalRates.tameMaxHp)
 
   /**
    * 诱惑之光不收的怪：数值表 monsters.tsv 「不能诱惑」写了「是」的（#1535；按名字精确认，变体单写，#1539）。
@@ -361,11 +362,11 @@ object SpellRules:
 
   /** 一次诱惑收服的概率（含倍率，最高 1）：各关相乘 × Rates.tame。一定不行的由 tameBlocker 挡。 */
   def tameChance(level: Int, t: TameTarget): Double =
-    math.min(1.0, 1.0 / (k(K.tameLevelCap) - level) * (1.0 / k(K.tameSeizeOdds)) * (1.0 / k(K.tameCrazyOdds)) / tameRollSize(t.maxHp) * Rates.tame)
+    math.min(1.0, 1.0 / (k(K.tameHitRollBase) - level) * (1.0 / k(K.tameSeizeOdds)) * (1.0 / k(K.tameCrazyOdds)) / tameRollSize(t.maxHp) * Rates.tame)
 
   /** 原版 MagTamming 的流程（去掉等级那一关，#1414；技能说明用它算定住、发狂、打死的概率）。 */
   def tameOriginal(level: Int, t: TameTarget)(using rng: Rng): TameOutcome =
-    if rng.random(k(K.tameLevelCap) - level) != 0 then TameOutcome.NoEffect
+    if rng.random(k(K.tameHitRollBase) - level) != 0 then TameOutcome.NoEffect
     else if rng.random(k(K.tameSeizeOdds)) != 0 then TameOutcome.Seized(level * k(K.tameSeizePerLevel) + k(K.tameSeizeBase))
     else if rng.random(k(K.tameCrazyOdds)) != 0 then TameOutcome.Crazy(rng.random(k(K.tameCrazyRoll)) + k(K.tameCrazyBase))
     else if rng.random(tameRollSize(t.maxHp)) == 0 then TameOutcome.Tamed

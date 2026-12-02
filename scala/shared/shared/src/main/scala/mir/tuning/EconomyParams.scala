@@ -2,15 +2,16 @@ package mir.tuning
 
 /**
  * 经济与物品参数表 economy.tsv（#1576，#1572 第 4 批）：键值表（读法见 KeyValueSchema），商店收购价、NPC 修理和修复油、武器店升级、
- * 祝福油、挖矿、玩家交易、怪物爆出极品的总机会。公式的形状在 mir.rules 的 Pricing、Repair、WeaponRefine、BlessOil、Mining、TradeRules、
+ * 祝福油、挖矿、玩家交易、怪物爆出极品的总机会（#1584 起本服改过的批量买、武器升级首饰加成和封顶、祝福油反被诅咒、挖矿出矿机会也在这里）。
+ * 单位写在键名上：…Points 是界面上的点数，…Milli 是千分之一点（存档单位）。公式的形状在 mir.rules 的 Pricing、Repair、WeaponRefine、BlessOil、Mining、TradeRules、
  * RandomUpgrade 里（每个键用在哪写在表的「说明」列），各部位极品怎么掷在 random-upgrade.tsv。
  * 规则代码现查 `Tuning.current.economy(EconomyParams.键)`，换表后马上生效（已经在场的矿脉、已经爆出的装备不回改）。
  */
 object EconomyParams extends KeyValueSchema("economy.tsv"):
-  val File: String = file
-
   // ---------- 买卖 ----------
   val sellPct = int("sellPct", 0, 100)
+  /** 本服改过（#1584 从 rates.tsv 搬来）：商店一次最多买几个 */
+  val maxPerBuy = int("maxPerBuy", 1, 100_000)
 
   // ---------- 修理 ----------
   val repairSpecialPriceRate = int("repairSpecialPriceRate", 1, 100)
@@ -31,6 +32,10 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val refineCutFloorDiv    = int("refineCutFloorDiv", 1, 100)
   val refineTopOres        = int("refineTopOres", 1, 100)
   val refineJewelPointsCap = int("refineJewelPointsCap", 0, 255)
+  /** 本服改过（#1584 从 rates.tsv 搬来）：首饰点数每点加几个百分点（基础成功率在 refine.tsv） */
+  val refineJewelPct       = int("refineJewelPct", 0, 100)
+  /** 本服改过（#1584 从 rates.tsv 搬来，原名 refineMaxChance）：成功率最高多少 % */
+  val refineMaxChancePct   = int("refineMaxChancePct", 0, 100)
   val refineJewelTopDiv    = int("refineJewelTopDiv", 1, 100)
   val refineJewelSecondDiv = int("refineJewelSecondDiv", 1, 100)
   val refinePurityDiv      = int("refinePurityDiv", 1, 100)
@@ -48,20 +53,24 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val refineGain3Points    = int("refineGain3Points", 0, 65)
 
   // ---------- 祝福油 ----------
+  /** 本服改过（#1584 从 rates.tsv 搬来）：每瓶先有 1/这个数 的机会反被诅咒 */
+  val blessCurseOdds = int("blessCurseOdds", 1, 1_000_000)
   val blessMaxCurse  = int("blessMaxCurse", 0, 100)
   val blessStepWidth = int("blessStepWidth", 1, 1_000)
 
   // ---------- 挖矿 ----------
+  /** 本服改过（#1584 从 rates.tsv 搬来）：有矿的矿壁每挖一下 1/这个数 的机会出一块矿石 */
+  val mineOdds            = int("mineOdds", 1, 10_000)
   val mineVeinMax         = int("mineVeinMax", 1, 100_000)
   val mineRefillMax       = int("mineRefillMax", 1, 100_000)
   val mineRefillMs        = long("mineRefillMs", 0, 86_400_000L)
-  val mineWearRoll        = int("mineWearRoll", 1, 100_000)
-  val mineWearBase        = int("mineWearBase", 0, 100_000)
+  val mineWearRollMilli        = int("mineWearRollMilli", 1, 100_000)
+  val mineWearBaseMilli        = int("mineWearBaseMilli", 0, 100_000)
   val mineOreRoll         = int("mineOreRoll", 1, 100_000)
-  val minePurityRoll      = int("minePurityRoll", 1, 60_000)
-  val minePurityBase      = int("minePurityBase", 0, 60_000)
+  val minePurityRollMilli      = int("minePurityRollMilli", 1, 60_000)
+  val minePurityBaseMilli      = int("minePurityBaseMilli", 0, 60_000)
   val minePurityBonusOdds = int("minePurityBonusOdds", 1, 100_000)
-  val minePurityBonusRoll = int("minePurityBonusRoll", 1, 60_000)
+  val minePurityBonusRollMilli = int("minePurityBonusRollMilli", 1, 60_000)
   val mineHintGapMs       = long("mineHintGapMs", 0, 600_000)
 
   // ---------- 交易 ----------
@@ -76,17 +85,11 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val upgradeSpeedUpOdds = int("upgradeSpeedUpOdds", 1, 1_000)
   val upgradeDuraCapPoints = int("upgradeDuraCapPoints", 1, 65)
 
-  def decode(s: Sheet): Either[List[String], Values] =
-    decodeWith(s)(identity).flatMap { v =>
-      val purity = Option.when(!(v(refineCutPurity) <= v(refineRiskPurity) && v(refineRiskPurity) <= v(refineKeepPurity)))(
-        s"$file：纯度门槛要 refineCutPurity ≤ refineRiskPurity ≤ refineKeepPurity"
-      )
-      val gains = Option.when(!(v(refineGain1At) <= v(refineGain2At) && v(refineGain2At) <= v(refineGain3At)))(
-        s"$file：加持久的档要 refineGain1At ≤ refineGain2At ≤ refineGain3At"
-      )
-      val errs = purity.toList ++ gains
-      Either.cond(errs.isEmpty, v, errs)
-    }
+  // 纯度门槛、加持久的档从低到高
+  ascending(refineCutPurity, refineRiskPurity, refineKeepPurity)
+  ascending(refineGain1At, refineGain2At, refineGain3At)
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.economy, t.items)
 
   /** 武器店升级收的矿石在物品表里有（矿石各段和 mineOreRoll 对不对得上在 MineOreTable.check） */
   def check(v: Values, items: ItemTable): List[String] =

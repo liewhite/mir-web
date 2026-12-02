@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.{MerchantDef, MonsterDef, MonsterLook, Span}
 import mir.model.*
 import mir.protocol.{ActionView, FieldView, GroundThing, GroundView, Look, PetView}
-import mir.rules.{Claim, PetBody, Pk, PkStanding, Skill, Stats, Summoning, Ward}
+import mir.rules.{Claim, PetBody, Pk, PkStanding, Stats, Summoning, Ward}
+import mir.model.Skill
 import mir.data.Behavior
 
 import scala.collection.mutable

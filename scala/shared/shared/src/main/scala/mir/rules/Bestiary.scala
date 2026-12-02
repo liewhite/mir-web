@@ -3,7 +3,7 @@ package mir.rules
 import mir.core.{Cell, Exp, MapId, MonsterName}
 import mir.data.{Behavior, Catalog, ItemDef, ItemKind, MapDef, MonsterDef, Span}
 import mir.tuning.SpawnDef
-import mir.model.{GearTier, MonsterRank}
+import mir.model.{GearTier, MonsterPick, MonsterRank}
 
 /**
  * 怪物图鉴（#1384，用户 11-27 定）：沃玛寺庙及更高级地图里的每种怪，身板、刷在哪、多久刷、掉什么装备和书。
@@ -11,12 +11,6 @@ import mir.model.{GearTier, MonsterRank}
  * 改了倍率或数据表图鉴自动跟着变，不另抄数字。客户端 ui.BestiaryWindow 只负责画。
  */
 object Bestiary:
-  /** 一栏列哪些怪 */
-  enum MonsterPick:
-    case All
-    /** 只列 boss（城外野地里只有 boss 够格，如封魔谷的千年树妖） */
-    case Bosses
-
   /** 图鉴的一栏：哪些图归这一栏写在地图表 tables/maps.tsv 的「图鉴」列（#1544），按表里的先后 */
   final case class Shelf(label: String, monsters: MonsterPick = MonsterPick.All):
     def maps: List[MapId] = mir.tuning.Tuning.current.maps.shelf(label)

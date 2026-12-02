@@ -2,7 +2,7 @@
 # 列：职业（战士、法师、道士，「*」= 都给）；性别（男、女，「*」= 都给）；放在（装备位：武器、衣服、头盔、项链、左手镯、右手镯、左戒指、右戒指、腰带、靴子、勋章；或「快捷栏」）；
 #   物品（要在 items.tsv 里有）；数量（只有快捷栏写，同名的叠成一格；穿的空着）。
 # 同一职业性别一个装备位最多一件；穿的要穿得上那个位置（衣服分男女）；快捷栏最多 6 格、只放药品和卷轴，按行的先后占格。
-# 新角色的金币在 growth.tsv 的 starterGold，等级在 rates.tsv 的 startLevel，攻击模式在 pk.tsv 的 defaultAttackMode。
+# 新角色的金币在 growth.tsv 的 starterGold，等级在 growth.tsv 的 startLevel，攻击模式在 pk.tsv 的 defaultAttackMode。
 # 改完照 deploy/jvm/tables.sh 重载即生效，不用重启：之后新建的角色按新的带，已有角色不变。
 # 「说明」「备注」两列只给人看：本服改过的写谁定的、哪天、哪个 issue。
 职业	性别	放在	物品	数量	说明	备注

@@ -87,9 +87,8 @@ object RulesGoldenSpec extends ZIOSpecDefault:
       case Requirement.Sc(_)    => "sc"
     Json.Obj("stat" -> Json.Str(stat), "value" -> Json.Num(r.value))
 
-  /** 算对照值时的全局倍率（公式对照用；本服现在的在数值表里，可以不同） */
-  private lazy val goldenRates = mir.tuning.Tables.builtin.rates.copy(
-    skillTrain = golden.rates.skillTrain)
+  /** 算对照值时的熟练度除数（公式对照用；本服现在的在数值表 skills.tsv 里，可以不同） */
+  private lazy val goldenRates = golden.rates.skillTrain
 
   /** 算对照值时的职业倍率（只有战士的攻防魔防和攻速；本服现在的在 jobs.tsv） */
   private def goldenJob(j: Job): mir.tuning.JobBonus = j match

@@ -21,7 +21,7 @@ object JobBonus:
 final case class JobTable(rows: Map[Job, JobBonus]):
   def apply(job: Job): JobBonus = rows.getOrElse(job, JobBonus.Plain)
 
-object JobTable:
+object JobTable extends TableOf[JobTable]:
   val File = "jobs.tsv"
   private val JobCol   = "职业"
   private val BodyCol  = "攻击防御魔防"

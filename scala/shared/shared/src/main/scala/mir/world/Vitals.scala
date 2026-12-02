@@ -3,7 +3,10 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Charges, Claim, DeathDrop, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, Skill, SpellRules, Summoning, Ward, Watch}
+import mir.rules.DeathDrops.{bagDrops, wornDrops}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, SpellRules, Summoning, Ward, Watch}
+import mir.model.DeathDrop
+import mir.model.Skill
 import mir.data.ItemKind
 import mir.tuning.{Tuning, WorldParams}
 
@@ -240,8 +243,8 @@ final class Vitals(w: World):
   /** 死了的玩家回城复活：血蓝回三分之一（world.tsv 的 reviveHpDiv、reviveMpDiv）。 */
   private[world] def revivePlayer(p: Player): Unit =
     p.dead = false
-    p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.reviveHpDiv))
-    p.mp = p.stats.maxMp / Tuning.current.world(WorldParams.reviveMpDiv)
+    p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.townReviveHpDiv))
+    p.mp = p.stats.maxMp / Tuning.current.world(WorldParams.townReviveMpDiv)
     w.grid.setAction(p, ActKind.Stand, 0)
     w.roster.transfer(p, CharacterData.start)
 
@@ -353,7 +356,7 @@ final class Vitals(w: World):
     p.hp = hp.value
     p.mp = mp.value
     recalc(p)
-    if p.hp <= 0 then p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.reviveHpDiv))
+    if p.hp <= 0 then p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.townReviveHpDiv))
 
   /** 喝下的普通药：分几跳慢慢回（PotionRules），到点的跳都补上。 */
   private[world] def drinkPotions(p: Player): Unit =

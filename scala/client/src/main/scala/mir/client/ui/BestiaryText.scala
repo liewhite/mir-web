@@ -48,7 +48,7 @@ object BestiaryText:
     val foot = List(
       Option.when(rare.nonEmpty)(Line(s"另有 ${rare.size} 件一万只以上才出一件，不列", Tint.Dim)),
       Option.when(shown.exists(spread))(Line("同种怪在这一栏几张图上的爆率不一样，所以是个范围", Tint.Dim)),
-      Option.when(shown.nonEmpty)(Line(s"按本服爆率表，已算每只最多 ${mir.tuning.Tuning.current.rates.maxDropsPerKill} 件", Tint.Dim))
+      Option.when(shown.nonEmpty)(Line(s"按本服爆率表，已算每只最多 ${mir.rules.Rates.maxDropsPerKill} 件", Tint.Dim))
     ).flatten
     head :: body ++ foot
 
@@ -80,7 +80,7 @@ object BestiaryText:
     case Strike.Spit(poison)         => s"朝前方 ${ai(Ai.spitReach)} 格喷（魔法）" + (if poison then "，可能中绿毒" else "")
     case Strike.Hold                 => "不出手"
     case Strike.Missile(r, _, poison) => s"远程 $r 格（物理）" + (if poison then "，可能中绿毒" else "")
-    case Strike.Lightning            => s"放 ${ai(Ai.lightningLength)} 格电光（魔法），一条线上都挨打"
+    case Strike.Lightning            => s"放 ${ai(Ai.boltLength)} 格电光（魔法），一条线上都挨打"
     case Strike.Area(r, poison, _)   => s"打周围 ${r - 1} 格内所有人（魔法）" + (if poison then "，可能中毒、麻痹" else "")
     case Strike.Explode              => "贴身自爆"
     case Strike.Warp                 => "瞬移过去砍"

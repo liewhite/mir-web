@@ -21,7 +21,7 @@ object RandomMove:
     if trialBars(m) then Some(TrialRefusal)
     else Option.when(m.has(MapFlag.NoRandomMove) && !anywhere)("这张地图不能随机传送")
 
-  def scrollRefusal(m: MapDef): Option[String] = scrollRefusal(m, mir.tuning.Tuning.current.rates.randomScrollAnywhere)
+  def scrollRefusal(m: MapDef): Option[String] = scrollRefusal(m, mir.tuning.Tuning.current.rates(mir.tuning.GlobalRates.randomScrollAnywhere))
 
   /** 瞬息移动 */
   def spaceMoveRefusal(m: MapDef): Option[String] =

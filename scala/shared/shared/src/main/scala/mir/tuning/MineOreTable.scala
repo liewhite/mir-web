@@ -25,8 +25,10 @@ final case class MineOreTable(rows: Vector[MineOre]):
   def kept: Vector[MineOre] = rows.filter(_.haul == MineHaul.Keep)
   def of(item: ItemName): Option[MineOre] = rows.find(_.item == item)
 
-object MineOreTable:
+object MineOreTable extends TableOf[MineOreTable]:
   val File = "mine-ores.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.mineOres, t.economy, t.items)
   private val OreCol  = "矿石"
   private val FromCol = "掷骰从"
   private val ToCol   = "掷骰到"

@@ -38,11 +38,11 @@ object Pace:
     case ActKind.Spell                  => Some(SpellAnimMs)
     case _                              => None
 
-  /** 野蛮冲撞每冲一格的时长（原版跑步半圈）、冲完的晕眩（原版 g_dwDizzyDelayTime） */
-  def RushStepMs: Int  = p(K.rushStepMs)
+  /** 野蛮冲撞每冲一格的时长（原版跑步半圈：跑一次 ÷ rushStepDiv，跟着跑步快慢走）、冲完的晕眩（原版 g_dwDizzyDelayTime） */
+  def RushStepMs: Int  = RunMs / p(K.rushStepDiv)
   def RushDizzyMs: Int = p(K.rushDizzyMs)
-  /** 被推后退一格的时长（原版倒放走路、跳帧，约走路的一半）；怪被推后多歇的时间（CharPushed 的 WalkTick + 800） */
-  def BackstepMs: Int    = p(K.backstepMs)
+  /** 被推后退一格的时长（原版倒放走路、跳帧，约走路的一半：走一步 ÷ backstepDiv，跟着走路快慢走）；怪被推后多歇的时间（CharPushed 的 WalkTick + 800） */
+  def BackstepMs: Int    = WalkMs / p(K.backstepDiv)
   def PushedPauseMs: Int = p(K.pushedPauseMs)
   /** 离 NPC 几格以内能对话、买卖 */
   def NpcRange: Int = p(K.npcRange)

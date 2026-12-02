@@ -8,8 +8,6 @@ import mir.model.AttackMode
  * （已经灰名的人照原来的时刻恢复，已有角色的攻击模式不变）。
  */
 object PkParams extends KeyValueSchema("pk.tsv"):
-  val File: String = file
-
   val killPoints        = int("killPoints", 0, 100_000)
   val pointsPerLevel    = int("pointsPerLevel", 1, 100_000)
   val redLevel          = int("redLevel", 1, 1_000)
@@ -19,4 +17,3 @@ object PkParams extends KeyValueSchema("pk.tsv"):
   val safeRadius        = int("safeRadius", 0, 100)
   val defaultAttackMode = choice("defaultAttackMode", AttackMode.values.toSeq, _.short)
 
-  def decode(s: Sheet): Either[List[String], Values] = decodeWith(s)(identity)

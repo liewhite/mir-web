@@ -8,8 +8,10 @@ import mir.model.GearTier
 final case class GearTierTable(tiers: Map[ItemName, GearTier]):
   def apply(n: ItemName): Option[GearTier] = tiers.get(n)
 
-object GearTierTable:
+object GearTierTable extends TableOf[GearTierTable]:
   val File = "gear-tiers.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.gearTiers, t.items)
   private val NameCol = "装备"
   private val TierCol = "档位"
 

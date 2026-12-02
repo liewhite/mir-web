@@ -2,12 +2,10 @@ package mir.tuning
 
 /**
  * 技能参数表 skills.tsv（#1574）：键值表（读法见 KeyValueSchema），技能公式里的系数、每级数值、冷却、范围、概率、时长。
- * 公式的形状在 mir.rules.SpellRules / SwordRules / Skill 里（每个键用在哪写在表的「说明」列），这里只认键、类型和允许范围。
+ * 公式的形状在 mir.rules.SpellRules / SwordRules / SkillCost 里（每个键用在哪写在表的「说明」列），这里只认键、类型和允许范围。
  * 规则代码用 `Tuning.current.skills(SkillParams.键)` 现查，换表后马上生效。
  */
 object SkillParams extends KeyValueSchema("skills.tsv"):
-  val File: String = file
-
   // ---------- 魔法通用 ----------
   val castRange          = int("castRange", 1, 30)
   val spellIntervalMs    = int("spellIntervalMs", 100, 10_000)
@@ -53,8 +51,8 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val poisonRollDiv       = int("poisonRollDiv", 1, 100)
   val greenPoisonSecsBase = int("greenPoisonSecsBase", 0, 1_000)
   val redPoisonSecsBase   = int("redPoisonSecsBase", 0, 1_000)
-  val redPoisonPctBase    = int("redPoisonPctBase", 0, 1_000)
-  val redPoisonPctPerLevel = int("redPoisonPctPerLevel", 0, 1_000)
+  val redPoisonBasePct    = int("redPoisonBasePct", 0, 1_000)
+  val redPoisonPerLevelPct = int("redPoisonPerLevelPct", 0, 1_000)
 
   // ---------- 成功率 ----------
   val holyCurtainRoll      = int("holyCurtainRoll", 1, 1_000)
@@ -65,8 +63,8 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val showHpOddsBase       = int("showHpOddsBase", 0, 1_000)
   val turnUndeadLevelRoll  = int("turnUndeadLevelRoll", 1, 1_000)
   val turnUndeadLevelLimit = int("turnUndeadLevelLimit", 1, 1_000)
-  val turnUndeadBase       = int("turnUndeadBase", 0, 100)
-  val turnUndeadPerLevel   = int("turnUndeadPerLevel", 0, 100)
+  val turnUndeadBasePct       = int("turnUndeadBasePct", 0, 100)
+  val turnUndeadPerLevelPct   = int("turnUndeadPerLevelPct", 0, 100)
   val repelRoll            = int("repelRoll", 1, 1_000)
   val repelBase            = int("repelBase", 0, 1_000)
   val repelPerLevel        = int("repelPerLevel", 0, 1_000)
@@ -84,7 +82,7 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val rushPushTwoLevel  = int("rushPushTwoLevel", 0, 4)
 
   // ---------- 诱惑之光 ----------
-  val tameLevelCap      = int("tameLevelCap", 4, 100)
+  val tameHitRollBase      = int("tameHitRollBase", 4, 100)
   val tameSeizeOdds     = int("tameSeizeOdds", 1, 1_000)
   val tameSeizeBase     = int("tameSeizeBase", 0, 3_600)
   val tameSeizePerLevel = int("tameSeizePerLevel", 0, 3_600)
@@ -121,15 +119,12 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val wideHitMp           = int("wideHitMp", 0, 1_000)
   val smartWideHitMin     = int("smartWideHitMin", 1, 8)
   val wideHitTurns        = intSeq("wideHitTurns", 1, 7, 1)
-  val firePctBase         = int("firePctBase", 0, 1_000)
-  val firePctPerLevel     = int("firePctPerLevel", 0, 1_000)
+  val fireBasePct         = int("fireBasePct", 0, 1_000)
+  val firePerLevelPct     = int("firePerLevelPct", 0, 1_000)
   val fireCooldownMs      = int("fireCooldownMs", 0, 600_000)
   val trainRoll           = int("trainRoll", 1, 1_000)
-
-  def decode(s: Sheet): Either[List[String], Values] =
-    decodeWith(s)(identity).flatMap(v => check(v) match
-      case Nil  => Right(v)
-      case errs => Left(errs))
+  /** 本服改过（#1584 从 rates.tsv 搬来）：技能每级要的熟练度除以这个数（向上取整、至少 1） */
+  val skillTrain          = int("skillTrain", 1, 10_000)
 
   /** 「底数 − 等级 × 每级」的走路、出手间隔：宝宝最高到技能最高等级（召唤、诱惑的宝宝等级就是技能等级） */
   private val paces = List(
@@ -142,13 +137,12 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
    * 几个键合起来才有意义的约束（#1581）：宝宝最高等级时的间隔要大于 0（不然宝宝每一步都能走、能打）；
    * 治愈术回复节拍 = 底数 − min(最多减, 等级 × 每级)，底数要大于最多减（节拍要大于 0）。
    */
-  private def check(v: Values): List[String] =
-    val top = mir.rules.Skill.MaxLevel
-    val pace = paces.flatMap { (base, per) =>
-      val at = v(base) - top * v(per)
-      Option.when(at <= 0)(s"$file：${base.name} − $top 级 × ${per.name} = $at 毫秒，宝宝 $top 级时间隔要大于 0")
-    }
-    val heal = Option.when(v(healTickBaseMs) <= v(healTickMaxCutMs))(
-      s"$file：healTickBaseMs（${v(healTickBaseMs)}）要大于 healTickMaxCutMs（${v(healTickMaxCutMs)}），不然回复节拍会到 0"
+  private val top = mir.model.Skill.MaxLevel
+  paces.foreach { (base, per) =>
+    constraint(v => v(base) - top * v(per) > 0)(v =>
+      s"${base.name} − $top 级 × ${per.name} = ${v(base) - top * v(per)} 毫秒，宝宝 $top 级时间隔要大于 0"
     )
-    pace ++ heal
+  }
+  constraint(v => v(healTickBaseMs) > v(healTickMaxCutMs))(v =>
+    s"healTickBaseMs（${v(healTickBaseMs)}）要大于 healTickMaxCutMs（${v(healTickMaxCutMs)}），不然回复节拍会到 0"
+  )

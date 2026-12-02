@@ -5,25 +5,34 @@ package mir.tuning
  * 每个部位的每一项怎么掷（原版 GameItemSystem.cs UpgradeRandom*）：
  * 先掷档：连续掷「每次 1/几」最多「掷几次」次，中几次就几档；再掷「机会分子/机会分母」，中了加 (档 + 加值起) ÷ 加值除数（向下取整）× 每档。
  * 部位、项的先后由代码定（mir.rules.RandomUpgrade：掷骰的先后照原版），这里每个部位要写的项见 Part.items，每项正好一行；
- * 不掷的项（如戒指 22 的防御魔防）「掷几次」写「不掷」、其余数字格空着（#1581 起显式写，不再靠漏写一行表示不掷）。
+ * 不掷的项（如戒指(22) 的防御魔防）「掷几次」写「不掷」、其余数字格空着（#1581 起显式写，不再靠漏写一行表示不掷）。
  */
-object RandomUpgradeTable:
+object RandomUpgradeTable extends TableOf[RandomUpgradeTable]:
   val File = "random-upgrade.tsv"
 
-  /** 部位（哪些原版物品类型算哪个部位在 mir.rules.RandomUpgrade） */
-  enum Part(val label: String, val items: List[Item]):
-    case Weapon     extends Part("武器", List(Item.Dc, Item.Speed, Item.Mc, Item.Sc, Item.Hit, Item.Dura, Item.Strength))
-    case Dress      extends Part("衣服", Part.gear)
-    case Necklace19 extends Part("项链19", Part.gear)
-    case Necklace   extends Part("项链", Part.gear)
-    case Bracelet   extends Part("手镯", Part.gear)
-    case Ring       extends Part("戒指22", Part.gear)
-    case Ring23     extends Part("戒指23", Part.gear)
-    case Helmet     extends Part("头盔", Part.gear)
+  /**
+   * 部位：哪些原版物品类型（StdMode，物品表「原版类型」列）算这个部位、掷哪几项（照原版 UpgradeRandom* 的分法）。
+   * 表里「部位」写 label：名字加类型号，如「项链(20,21,24)」（#1584：原来写「项链」「项链19」看不出包含哪些类型）。
+   */
+  enum Part(name: String, val modes: List[Int], val items: List[Item]):
+    case Weapon     extends Part("武器", List(5, 6), List(Item.Dc, Item.Speed, Item.Mc, Item.Sc, Item.Hit, Item.Dura, Item.Strength))
+    case Dress      extends Part("衣服", List(10, 11), Part.gear)
+    case Necklace19 extends Part("项链", List(19), Part.gear)
+    case Necklace   extends Part("项链", List(20, 21, 24), Part.gear)
+    case Bracelet   extends Part("手镯", List(26), Part.gear)
+    case Ring       extends Part("戒指", List(22), Part.gear)
+    case Ring23     extends Part("戒指", List(23), Part.gear)
+    case Helmet     extends Part("头盔", List(15), Part.gear)
+
+    /** 表里「部位」的写法 */
+    def label: String = s"$name(${modes.mkString(",")})"
 
   object Part:
     /** 防具类的项（掷的先后照原版） */
     private def gear: List[Item] = List(Item.Ac, Item.Mac, Item.Dc, Item.Mc, Item.Sc, Item.Dura)
+
+    /** 这种原版物品类型算哪个部位；不是能出极品的装备为 None */
+    def ofMode(mode: Int): Option[Part] = values.find(_.modes.contains(mode))
 
   enum Item(val label: String):
     case Ac       extends Item("防御")

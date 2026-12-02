@@ -330,7 +330,9 @@ final case class GameData(
     monsterActions: Map[String, MonsterActionTable],
     /** 画法、外观 → 用哪张动作表（原版 GetRaceByPM，tools/monact.json） */
     monsterActs: MonsterActs
-)
+):
+  /** 全部试炼房：标了 TRIAL 的图，按编号排 */
+  def trialRooms: Vector[MapId] = maps.filter(_.has(MapFlag.Trial)).map(_.id).sortBy(_.value).toVector
 
 object GameData:
   given JsonCodec[GameData] = DeriveJsonCodec.gen

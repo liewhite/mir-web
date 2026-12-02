@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{BlessOil, DrugRule, Rng, TrialRules}
+import mir.rules.{Drugs, BlessOil, Rng, TrialRules}
+import mir.data.DrugRule
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.tuning.{Sheet, Tables, TrialTable, Tuning}
@@ -243,7 +244,7 @@ object TrialSpec extends ZIOSpecDefault:
       val blue: ItemKind.Potion = ItemKind.Potion(0, 30, false)
       val sun: ItemKind.Potion = ItemKind.Potion(30, 40, true)
       assertTrue(
-        DrugRule.of(town) == DrugRule.Any, DrugRule.of(room) == DrugRule.ManaOnly, DrugRule.of(noDrug) == DrugRule.Banned,
+        Drugs.at(town) == DrugRule.Any, Drugs.at(room) == DrugRule.ManaOnly, Drugs.at(noDrug) == DrugRule.Banned,
         List(red, blue, sun).map(k => DrugRule.ManaOnly.permits(k)) == List(false, true, false),
         List(red, blue, sun).forall(k => DrugRule.Any.permits(k)), !List(red, blue, sun).exists(k => DrugRule.Banned.permits(k))
       )
@@ -286,7 +287,7 @@ object TrialSpec extends ZIOSpecDefault:
       val c = s.cmd(me, GameCmd.Cast(SkillId(21), None, me.cell))
       s.run(2000)
       assertTrue(
-        Tables.builtin.rates.randomScrollAnywhere,
+        Tables.builtin.rates(mir.tuning.GlobalRates.randomScrollAnywhere),
         refusal(r).contains(mir.rules.RandomMove.TrialRefusal),
         me.bag.flatten.exists(_.uid == scroll.uid),
         s.where(me.charName).contains(room),

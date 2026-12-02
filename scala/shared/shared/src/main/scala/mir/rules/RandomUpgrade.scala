@@ -57,17 +57,8 @@ object RandomUpgrade:
     val strength = roll(Part.Weapon, Item.Strength)
     (ItemBonus.Weapon(dc, mc, sc, hit, speed, strength), dura)
 
-  /** 原版物品类型（StdMode）→ 部位 */
-  private def partOf(d: ItemDef): Option[Part] = d.mode match
-    case 5 | 6        => Some(Part.Weapon)
-    case 10 | 11      => Some(Part.Dress)
-    case 19           => Some(Part.Necklace19)
-    case 20 | 21 | 24 => Some(Part.Necklace)
-    case 26           => Some(Part.Bracelet)
-    case 22           => Some(Part.Ring)
-    case 23           => Some(Part.Ring23)
-    case 15           => Some(Part.Helmet)
-    case _            => None
+  /** 原版物品类型（StdMode）→ 部位（哪些类型算哪个部位写在 RandomUpgradeTable.Part） */
+  private def partOf(d: ItemDef): Option[Part] = Part.ofMode(d.mode)
 
   /** 这件物品按部位掷一次随机升级：附加属性（全 0 为 None）和加的持久。不是装备的返回 None。 */
   def roll(d: ItemDef)(using Rng): Option[(Option[ItemBonus], Int)] =

@@ -3,7 +3,8 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.data.ItemKind
-import mir.rules.{BotSquads, BotTactics, DrugRule, Rates, Rng, Skill, SpellRules, TrialRules, Ward}
+import mir.rules.{Drugs, BotSquads, BotTactics, Rates, Rng, SpellRules, TrialRules, Ward}
+import mir.model.Skill
 
 import scala.collection.mutable
 
@@ -200,7 +201,7 @@ final class Bots(w: World):
     p.level = s.level
     BotSquads.outfit(slot.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
     // 这张图不许喝的药不带（试炼房只带蓝药，#1515、#1562）
-    val drugs = DrugRule.of(w.mapDef)
+    val drugs = Drugs.at(w.mapDef)
     def allowed(name: ItemName): Boolean = w.catalog.item(name).forall(_.kind match
       case k: ItemKind.Potion => drugs.permits(k)
       case _                  => true)

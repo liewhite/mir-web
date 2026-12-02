@@ -57,8 +57,10 @@ final case class MapTable(rows: Vector[MapRow], siegeCity: MapId, siegePalace: M
   /** 图鉴这一栏的图，按表里的先后 */
   def shelf(label: String): List[MapId] = rows.iterator.filter(_.shelf.contains(label)).map(_.map).toList
 
-object MapTable:
+object MapTable extends TableOf[MapTable]:
   val File = "maps.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.maps, t.bestiary, catalog)
   private val MapCol    = "编号"
   private val TitleCol  = "图名"
   private val SafeCol   = "安全区"

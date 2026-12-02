@@ -10,8 +10,6 @@ import mir.data.Catalog
  * 规则代码（mir.rules.TrialRules、mir.world.Trials）现查 `Tuning.current.trialRoom(TrialRoomParams.键)`，换表后下一个进房的人起生效。
  */
 object TrialRoomParams extends KeyValueSchema("trial-room.tsv"):
-  val File: String = file
-
   val entry       = cell("entry")
   val foeAt       = cell("foeAt")
   val leaveMs     = long("leaveMs", 0, 600_000)
@@ -22,9 +20,10 @@ object TrialRoomParams extends KeyValueSchema("trial-room.tsv"):
   /** 房里许不许随机传送（#1580，原写在代码里：不许，#1560） */
   val randomMove  = flag("randomMove")
   /** 房里许喝哪些药（#1580，原写在代码里：只能喝魔法药，#1562） */
-  val drugs       = choice("drugs", mir.rules.DrugRule.values.toSeq, _.label)
+  val drugs       = choice("drugs", mir.data.DrugRule.values.toSeq, _.label)
 
-  def decode(s: Sheet): Either[List[String], Values] = decodeWith(s)(identity)
+
+  override def verify(t: Tables, catalog: Catalog): List[String] = check(t.trialRoom, catalog.data.trialRooms, catalog)
 
   /** 落点在每间试炼房图内（能不能走由服务端换表时查地形） */
   def check(v: Values, rooms: Seq[MapId], catalog: Catalog): List[String] =

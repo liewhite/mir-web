@@ -4,9 +4,12 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{AutoRules, DrugRule, GearTiers, PotionTier, Reagent, Room, Skill, SpellRules, Upgrade}
+import mir.rules.{Drugs, AutoRules, GearTiers, PotionTier, Room, SpellRules, Upgrade}
+import mir.data.DrugRule
+import mir.model.{Reagent, Skill}
 import mir.view.ViewState
 import mir.terrain.{MeleeReach, Path, Reach}
+import mir.rules.SkillCost
 
 /** 挂机这一刻要发的指令：客户端照着发和手动操作同一条 GameCmd，服务端照常校验执行。 */
 enum Order:
@@ -194,7 +197,7 @@ object Pilot:
    * 普通药每 PotionGapMs 最多一次，救急药另计（RescueGapMs）。这张图不许喝的药不喝（试炼房只许蓝药，#1515、#1562）。
    */
   private def potions(s: Sight, t: Turn): Turn =
-    val drugs = s.view.map.flatMap(s.catalog.map).fold(DrugRule.Any)(DrugRule.of)
+    val drugs = s.view.map.flatMap(s.catalog.map).fold(DrugRule.Any)(Drugs.at)
     s.view.stats.fold(t) { st =>
       val set  = s.view.settings
       val have = carried(s).collect { case (uid, _, k: ItemKind.Potion) if drugs.permits(k) => uid -> k }
@@ -494,7 +497,7 @@ object Pilot:
     (s.view.skills.find(_.id == skill.id), s.catalog.skill(skill.id)) match
       case (Some(known), Some(d)) =>
         val mp = s.view.stats.fold(0)(_.mp.value)
-        if mp < Skill.manaCost(d, known.level) then Left("魔法值不够")
+        if mp < SkillCost.mana(d, known.level) then Left("魔法值不够")
         // 没护符就不发：服务端反正拒，发了只会白占出手、卡住亲手走路（#1511）
         else if !hasReagent(s.view, s.catalog, skill) then Left(lacking(skill))
         else Right(s.spellReady && !s.view.cooldowns.get(skill.id).exists(_ > s.now))

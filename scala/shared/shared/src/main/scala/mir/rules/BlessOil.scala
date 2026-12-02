@@ -6,7 +6,7 @@ import mir.model.{ItemBonus, ItemInstance}
 /**
  * 祝福油（#1320）：给手上拿着的武器加幸运，用一瓶消耗一瓶；手上没武器用不了、不消耗。
  * 照原版 ObjPlay.pas TPlayObject.WeaptonMakeLuck 和 ObjBase.pas MakeWeaponUnlock，概率本服放宽过（数值和谁哪天定的在数值表：
- * 每个幸运点加 1 点的机会在 bless-oil.tsv，反被诅咒的机会是 rates.tsv 的 blessCurseOdds）：
+ * 每个幸运点加 1 点的机会在 bless-oil.tsv，反被诅咒的机会是 economy.tsv 的 blessCurseOdds）：
  * - 先有 1/curseOdds 机会武器被诅咒：武器上有祝福来的幸运就减 1，否则诅咒 +1（诅咒最多 MaxCurse 点，原版）。
  * - 没被诅咒时：武器有诅咒就先去掉 1 点（必成，原版）；没有诅咒就往上加 1 点幸运，机会查 bless-oil.tsv 现在几点那一行（odds），
  *   表里标了乘武器档的再乘 max(1, k)；表的最后一行加到的那一级就是上限（maxLuck）。
@@ -16,8 +16,8 @@ import mir.model.{ItemBonus, ItemInstance}
  */
 object BlessOil:
   private def table = mir.tuning.Tuning.current.blessOil
-  /** 每次用油先有 1/curseOdds 机会武器被诅咒（表 rates.tsv） */
-  def curseOdds: Int = mir.tuning.Tuning.current.rates.blessCurseOdds
+  /** 每次用油先有 1/curseOdds 机会武器被诅咒（表 economy.tsv） */
+  def curseOdds: Int = mir.tuning.Tuning.current.economy(mir.tuning.EconomyParams.blessCurseOdds)
   /** 祝福幸运上限（表 bless-oil.tsv 的行数） */
   def maxLuck: Int = table.maxLuck
   private def econ = mir.tuning.Tuning.current.economy

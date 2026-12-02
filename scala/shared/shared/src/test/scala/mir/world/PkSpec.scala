@@ -4,7 +4,9 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{DeathDrop, Pk, PkStanding, Rng, SafeZone, Skill}
+import mir.rules.{DeathDrops, Pk, PkStanding, Rng, SafeZone}
+import mir.model.DeathDrop
+import mir.model.Skill
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.json.*
@@ -194,7 +196,7 @@ object PkSpec extends ZIOSpecDefault:
     },
     test("死亡掉落表（#1573、#1578）：内置表普通图上凶手五类都是包裹每件 5%、身上每件 2%（用户 12-02 定不管被谁打死都掉）") {
       assertTrue(
-        KillerKind.values.toList.map(DeathDrop.slainBy(MapId("0"), _)).distinct == List(DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200)),
+        KillerKind.values.toList.map(DeathDrops.slainBy(MapId("0"), _)).distinct == List(DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200)),
         List(500, 250, 5, 0).map(DeathDrop.percentText) == List("5", "2.5", "0.05", "0")
       )
     },

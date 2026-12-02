@@ -3,7 +3,7 @@ package mir.tuning
 import mir.core.MapId
 import mir.data.Catalog
 import mir.model.KillerKind
-import mir.rules.DeathDrop
+import mir.model.DeathDrop
 
 /**
  * 死亡掉落表 death-drop.tsv（#1573；#1578 用户 12-02 定改成「地图 × 凶手」、带一个默认值）：玩家死了身上东西掉多少。
@@ -31,8 +31,10 @@ final case class DeathDropTable(
   def special: Map[MapId, Map[Option[KillerKind], DeathDrop]] =
     rules.toList.collect { case ((Some(m), k), d) => (m, k, d) }.groupBy(_._1).view.mapValues(_.map(x => x._2 -> x._3).toMap).toMap
 
-object DeathDropTable:
+object DeathDropTable extends TableOf[DeathDropTable]:
   val File = "death-drop.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.deathDrops, t.maps, catalog)
   private val MapCol    = "地图"
   private val TitleCol  = "图名"
   private val KillerCol = "凶手"

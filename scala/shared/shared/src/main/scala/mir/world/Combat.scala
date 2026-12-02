@@ -3,8 +3,10 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.{Anchor, RefuseKind, Tone}
-import mir.rules.{Durability, Pace, Rates, Rng, Rules, Skill, SwordRules}
+import mir.rules.{Durability, Pace, Rates, Rng, Rules, SwordRules}
+import mir.model.Skill
 import mir.world.skills.{Effect, SkillHandlers, SpellCtx}
+import mir.rules.SkillCost
 
 /** 一个操作的结果：做了；在忙（冷却、上个动作没做完，不用提示）；不行（告诉玩家原因，kind 分缺东西和别的）。 */
 enum Outcome:
@@ -177,7 +179,7 @@ object Combat:
             else if w.now + slack < p.busyUntil || w.now + slack < p.spellUntil || p.cooldown.get(skillId).exists(_ > w.now + slack) then
               Outcome.Busy
             else
-              val cost = Skill.manaCost(d, s.level)
+              val cost = SkillCost.mana(d, s.level)
               if p.mp < cost then Outcome.Refused("魔法值不够", RefuseKind.Shortage)
               else
                 val t = tgt.actor.filter(a => !a.dead && w.actor(a.id).contains(a))
@@ -185,7 +187,7 @@ object Combat:
                 val handler = SkillHandlers.of(skill)
                 def paid(): Unit =
                   if skill.costsMana then w.vitals.spendMp(p, cost)
-                  skill.cooldownMs(d).foreach { ms =>
+                  SkillCost.cooldownMs(skill, d).foreach { ms =>
                     val from = p.cooldown.get(skillId).filter(_ > w.now).getOrElse(w.now)
                     p.cooldown(skillId) = from + ms
                   }

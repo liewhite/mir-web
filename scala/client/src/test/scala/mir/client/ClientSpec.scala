@@ -364,11 +364,11 @@ object ClientSpec extends ZIOSpecDefault:
       r.deliver()
       def lastCast = r.sent.collect { case c: GameCmd.Cast => c }.lastOption
       r.ctl.tapActor(pet.id)
-      r.ctl.castSkill(mir.rules.Skill.Healing.id)
+      r.ctl.castSkill(mir.model.Skill.Healing.id)
       val onPet = lastCast
       r.ctl.attack()
       val afterAttack = r.client.locked
-      r.ctl.castSkill(mir.rules.Skill.Healing.id)
+      r.ctl.castSkill(mir.model.Skill.Healing.id)
       val onSelf = lastCast
       assertTrue(
         onPet.exists(c => c.target.contains(pet.id) && r.client.actor(pet.id).exists(_.cell == c.cell)),
@@ -435,8 +435,8 @@ object ClientSpec extends ZIOSpecDefault:
       val b = WorldAccess.spawn(r.world, catalog.monster(MonsterName("鸡")).get, Cell(10, 14)).get
       r.deliver()
       def lastCast = r.sent.collect { case c: GameCmd.Cast => c }.last
-      val thunder  = mir.rules.Skill.Thunder.id
-      val fireWall = mir.rules.Skill.FireWall.id
+      val thunder  = mir.model.Skill.Thunder.id
+      val fireWall = mir.model.Skill.FireWall.id
       r.ctl.castSkill(thunder, Aim.Mouse(Pointing(Cell(15, 15), None)))
       val nothing = lastCast
       r.ctl.castSkill(thunder, Aim.Mouse(Pointing(Cell(10, 14), Some(b.id))))
@@ -1040,6 +1040,27 @@ object ClientSpec extends ZIOSpecDefault:
       drop(5, "屠龙")
       assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)"))
     },
+    test("服务端换的数值表页面解不开（页面旧了）：接着用手上的表，提示刷新；和手上一样的不提示（#1584）") {
+      var notes = Vector.empty[(String, Tone)]
+      val c = GameClient(catalog, ClientEnv(() => 0.0, _ => Future.never, (_, _, _) => ()))
+      c.ui = new UiEvents:
+        export UiEvents.Ignore.{notice as _, *}
+        def notice(text: String, tone: Tone): Unit = notes :+= (text -> tone)
+      def got(m: ServerMsg) = c.receive(LinkEvent.Received(m))
+      val rates = mir.tuning.GlobalRates.File
+      val before = mir.tuning.Tuning.withTables(mir.tuning.Tables.builtin) {
+        // 旧页面不认识的新键：整份解不开
+        got(ServerMsg.Tables(mir.tuning.TablePatch.OverBuiltin(Map(rates -> (mir.tuning.Builtin.files(rates) + "newKey\t1\t\t\n")))))
+        val kept = mir.tuning.Tuning.current eq mir.tuning.Tables.builtin
+        val warned = notes
+        notes = Vector.empty
+        // 和手上一样的（服务端用的就是内置表）：不换、不提示（换成别的表会改到全局，这里不试）
+        got(ServerMsg.Tables(mir.tuning.TablePatch.OverBuiltin(Map.empty)))
+        (kept, warned, notes)
+      }
+      val (kept, warned, quiet) = before
+      assertTrue(kept, warned.size == 1, warned.head._1.contains("请刷新页面"), warned.head._2 == Tone.Bad, quiet.isEmpty)
+    },
     test("boss 进入视野在聊天栏红字提示一次（#1323）：写方向和坐标，宝宝、普通怪、死的不提示，进图后重新算，地图没下完不提示") {
       var notes = Vector.empty[(String, Tone)]
       val c = GameClient(catalog, ClientEnv(() => 0.0, _ => Future.never, (_, _, _) => ()))
@@ -1163,7 +1184,7 @@ object ClientSpec extends ZIOSpecDefault:
       ).flatten
       val before = snapshot
       val fs0 = Builtin.files
-      val fs1 = kv(kv(kv(kv(fs0, "skills.tsv", "healTickMaxCutMs", "300"), "monster-ai.tsv", "spitReach", "3"), "monster-ai.tsv", "lightningLength", "7"), "monster-ai.tsv", "zumaHpSteps", "4")
+      val fs1 = kv(kv(kv(kv(fs0, "skills.tsv", "healTickMaxCutMs", "300"), "monster-ai.tsv", "spitReach", "3"), "monster-ai.tsv", "boltLength", "7"), "monster-ai.tsv", "zumaHpSteps", "4")
       val fs2 = kv(kv(kv(kv(fs1, "monster-ai.tsv", "reviveHpDiv", "3"), "social.tsv", "groupShareRange", "15"), "combat.tsv", "hitSpeedDiv", "3"), "trial-room.tsv", "drugs", "不能用药")
       val fs3 = kv(kv(kv(fs2, "social.tsv", "sayMaxChars", "60"), "social.tsv", "whisperMaxChars", "80"), "skills.tsv", "tameRollMin", "4")
       val fs4 = cell(cell(fs3, "trial.tsv", "档位", "终极", "必掉", "祝福油"), "monsters.tsv", "怪名", "触龙神", "不能诱惑", "")

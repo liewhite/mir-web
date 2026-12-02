@@ -34,8 +34,10 @@ final case class SpellVsTable(pct: Map[String, Map[Versus, Int]]):
   def specials(skill: String): List[(Versus, Int)] =
     Versus.values.toList.flatMap(v => Option(percent(skill, v)).filter(_ != 100).map(v -> _))
 
-object SpellVsTable:
+object SpellVsTable extends TableOf[SpellVsTable]:
   val File = "spell-vs.tsv"
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.spellVs, catalog)
   private val SkillCol = "技能"
 
   def decode(s: Sheet): Either[List[String], SpellVsTable] =
@@ -63,6 +65,6 @@ object SpellVsTable:
     }
 
   /** 打中时走 SpellCtx.hitMagic、认这张表的技能 */
-  val Aware: Set[mir.rules.Skill] =
-    import mir.rules.Skill.*
+  val Aware: Set[mir.model.Skill] =
+    import mir.model.Skill.*
     Set(FireBall, GreatFireBall, Thunder, HellFire, Lightning, FireBang, IceStorm, ThunderStorm, SoulFireBall)

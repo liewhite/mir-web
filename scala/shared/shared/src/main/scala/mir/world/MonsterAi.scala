@@ -123,7 +123,7 @@ object MonsterAi:
           case None if m.isGuard || b.rooted => ()
           case None =>
             // 闲逛
-            if w.rngOf.random(100) < ai(Ai.wanderPercent) && w.grid.move(m, Dir.fromCode(w.rngOf.random(8)), run = false) then
+            if w.rngOf.random(100) < ai(Ai.wanderPct) && w.grid.move(m, Dir.fromCode(w.rngOf.random(8)), run = false) then
               m.busyUntil = w.now + m.defn.walkSpeed + w.rngOf.random(ai(Ai.wanderPauseJitterMs))
 
   /** 已有目标时该不该重找最近的敌人。 */
@@ -305,14 +305,14 @@ object MonsterAi:
             }
           true
       case Strike.Lightning =>
-        if d <= ai(Ai.lightningFleeRange) && rng.random(ai(Ai.lightningFleeOdds)) == 0 && stepAway(w, m, t.cell) then true
-        else if d >= ai(Ai.lightningReach) then false
+        if d <= ai(Ai.boltFleeRange) && rng.random(ai(Ai.boltFleeOdds)) == 0 && stepAway(w, m, t.cell) then true
+        else if d >= ai(Ai.boltReach) then false
         else
           if ready(w, m) then
             swing(w, m, Some(t))
             val dir = m.cell.dirTo(t.cell)
             val pw  = power(w, m)
-            (1 to ai(Ai.lightningLength)).flatMap(k => w.occupants(m.cell.step(dir, k))).distinctBy(_.id).foreach(magical(w, m, _, pw): Unit)
+            (1 to ai(Ai.boltLength)).flatMap(k => w.occupants(m.cell.step(dir, k))).distinctBy(_.id).foreach(magical(w, m, _, pw): Unit)
           true
       case Strike.Area(range, poison, mark) =>
         if d < range && ready(w, m) then
@@ -361,10 +361,10 @@ object MonsterAi:
     m.minions.filterInPlace(id => w.actor(id).exists(!_.dead))
     if ready(w, m) then
       m.lastAttack = w.now
-      w.hostility.nearestEnemy(m, ai(Ai.spawnSearch)).filter(_ => m.minions.size < ai(Ai.spawnMaxMinions)).foreach { t =>
+      w.hostility.nearestEnemy(m, ai(Ai.minionSearch)).filter(_ => m.minions.size < ai(Ai.minionMax)).foreach { t =>
         swing(w, m, None)
         w.catalog.monster(s.child).foreach { d =>
-          w.afterOn(m, ai(Ai.spawnDelayMs)) { m =>
+          w.afterOn(m, ai(Ai.minionDelayMs)) { m =>
             val at = if s.below then m.cell.step(Dir.Down) else m.cell
             w.spawner.spawnMonster(d, None, at, 1).foreach { c =>
               c.target = Some(t.id)

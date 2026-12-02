@@ -7,12 +7,14 @@ import mir.client.render.*
 import mir.core.*
 import mir.data.Catalog
 import mir.model.{GearTier, ItemBonus}
-import mir.rules.{GearTiers, Pace, Rates, Rules, Skill, SkillUse, Upgrade}
+import mir.rules.{GearTiers, Pace, Rates, Rules, Upgrade}
+import mir.model.{Skill, SkillUse}
 import mir.protocol.*
 import mir.view.ViewState
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
 
 import scala.concurrent.Future
+import mir.rules.SkillCost
 
 /** 客户端核心要的外部能力（换掉就能在测试里跑）。 */
 final case class ClientEnv(
@@ -177,11 +179,14 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       // 私聊照原版只进聊天框，不在头上冒字
       case ServerMsg.Whisper(peer, text, way) => ui.whisper(peer, text, way)
       case ServerMsg.Announce(text)         => ui.announce(text)
-      // 服务端的数值表差量（#1452、#1529）：并上后和现在的一样就不重装；解不开（版本对不上）就接着用手上这份
+      // 服务端的数值表差量（#1452、#1529）：并上后和现在的一样就不重装；解不开说明服务端换的表是新版程序才认的（页面旧了）：
+      // 接着用手上这份（伤害、掉落以服务端为准），提示玩家刷新，说明文字和走跑、挂机的预测才跟得上（#1584）
       case ServerMsg.Tables(patch)          =>
         val now = mir.tuning.Tuning.current
         mir.tuning.Tables.patched(now, patch).fold(
-          e => println(s"数值表解不开，接着用手上这份：${e.mkString("；")}"),
+          e =>
+            println(s"数值表解不开，接着用手上这份：${e.mkString("；")}")
+            ui.notice("游戏数值更新了，这个页面是旧版：请刷新页面，说明和操作手感才是新的", Tone.Bad),
           t => if t ne now then mir.tuning.Tuning.install(t)
         )
       case ServerMsg.Notice(text, tone)     => ui.notice(text, tone)
@@ -443,7 +448,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       known <- view.skills.find(_.id == id)
       d     <- catalog.skill(id)
       mp    <- view.stats.map(_.mp.value)
-    yield view.cooldowns.get(id).forall(_ <= now) && mp >= Skill.manaCost(d, known.level) && mir.auto.Pilot.hasReagent(view, catalog, s))
+    yield view.cooldowns.get(id).forall(_ <= now) && mp >= SkillCost.mana(d, known.level) && mir.auto.Pilot.hasReagent(view, catalog, s))
       .getOrElse(false)
 
   private def hitInterval: Int = view.stats.fold(Rules.HitIntervalBaseMs)(_.stats.hitInterval)

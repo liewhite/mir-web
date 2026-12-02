@@ -4,18 +4,18 @@ import mir.core.Cell
 import mir.data.Catalog
 
 /**
- * 攻沙巴克表 siege.tsv（#1577，#1572 第 5 批）：键值表（读法见 KeyValueSchema），城区范围、出发点、人机走的路点和岗位、开打后不判胜负的时长。
- * 战场是哪两张图在地图表 maps.tsv 的「攻沙」列；坚守、站住时长和人机倍数在 rates.tsv，各档人机比例在 bots.tsv。
+ * 攻沙巴克表 siege.tsv（#1577，#1572 第 5 批）：键值表（读法见 KeyValueSchema），坚守、站住多久算赢，人机是真人的几倍（#1584 从 rates.tsv 搬来），
+ * 出发点、人机走的路点和岗位、开打后不判胜负的时长。战场是哪两张图在地图表 maps.tsv 的「攻沙」列，各档人机比例在 bots.tsv。
  * 规则代码（mir.rules.SiegeRules、服务端 SiegeHall）现查 `Tuning.current.siege(SiegeParams.键)`：坐标和路点从下一场起生效，正在打的那场照开打时排好的。
  */
 object SiegeParams extends KeyValueSchema("siege.tsv"):
-  val File: String = file
-
   val graceMs     = long("graceMs", 0, 60_000)
-  val cityUFrom   = int("cityUFrom", 0, 4_000)
-  val cityUTo     = int("cityUTo", 0, 4_000)
-  val cityVFrom   = int("cityVFrom", -2_000, 2_000)
-  val cityVTo     = int("cityVTo", -2_000, 2_000)
+  /** 本服改过（#1584 从 rates.tsv 搬来，原名 siegeDurationMs）：守方坚守多少毫秒算赢 */
+  val durationMs    = long("durationMs", 60_000L, 86_400_000L)
+  /** 本服改过（#1584 从 rates.tsv 搬来，原名 siegeHoldMs）：攻方在皇宫里站住多少毫秒算赢 */
+  val holdMs        = long("holdMs", 1_000L, 3_600_000L)
+  /** 本服改过（#1584 从 rates.tsv 搬来，原名 siegeBotsPerPerson）：人机人数是真人的几倍 */
+  val botsPerPerson = int("botsPerPerson", 1, 10)
   val attackStart = cell("attackStart")
   val defendStart = cell("defendStart")
   val palaceHeart = cell("palaceHeart")
@@ -27,15 +27,12 @@ object SiegeParams extends KeyValueSchema("siege.tsv"):
   /** 诱惑来的宝宝许不许进战场（#1580，原写在代码里：不许，#1441） */
   val tamedPets   = flag("tamedPets")
 
-  def decode(s: Sheet): Either[List[String], Values] =
-    decodeWith(s)(identity).flatMap { v =>
-      val errs =
-        Option.when(v(cityUFrom) > v(cityUTo))(s"$file：cityUFrom（${v(cityUFrom)}）大于 cityUTo（${v(cityUTo)}）").toList ++
-          Option.when(v(cityVFrom) > v(cityVTo))(s"$file：cityVFrom（${v(cityVFrom)}）大于 cityVTo（${v(cityVTo)}）") ++
-          // 守岗的人机回防时从岗位往后沿路点走（SiegeRules.fallBack），岗位要是路点之一
-          v(posts).filterNot(v(approach).contains).map(c => s"$file：岗位 ${c.x},${c.y} 不在路点 approach 里")
-      Either.cond(errs.isEmpty, v, errs)
-    }
+  // 守岗的人机回防时从岗位往后沿路点走（SiegeRules.fallBack），岗位要是路点之一
+  constraint(v => v(posts).forall(v(approach).contains))(v =>
+    v(posts).filterNot(v(approach).contains).map(c => s"岗位 ${c.x},${c.y}").mkString("、") + " 不在路点 approach 里"
+  )
+
+  override def verify(t: Tables, catalog: Catalog): List[String] = check(t.siege, t.maps, catalog)
 
   /** 坐标在战场图内：城区那张放攻方出发点和路点，皇宫那张放守方出发点和皇宫中心（能不能走由服务端换表时查地形） */
   def check(v: Values, maps: MapTable, catalog: Catalog): List[String] =

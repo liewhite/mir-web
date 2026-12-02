@@ -8,7 +8,7 @@ final case class RefineTable(levels: Vector[Int]):
   /** 升到第 level 级（从 1 起）的基础成功率；解码保证至少一行 */
   def chance(level: Int): Int = levels(math.max(0, math.min(level, levels.size) - 1))
 
-object RefineTable:
+object RefineTable extends TableOf[RefineTable]:
   val File = "refine.tsv"
   private val LevelCol  = "升到第几级"
   private val ChanceCol = "基础成功率%"
