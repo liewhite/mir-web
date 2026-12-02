@@ -393,10 +393,10 @@ object Pilot:
   // ---------------- 自动技能 ----------------
 
   /**
-   * 一个自动技能：哪个设置开关管它、放不出来隔多久再试、现在要不要放、放给谁（aim 返回 None 就是不用放）。
+   * 一个自动技能：哪个设置开关管它、放不出来隔多久再试（每次现查 auto.tsv）、现在要不要放、放给谁（aim 返回 None 就是不用放）。
    * 照常发施法指令：耗蓝、护身符、施法间隔和手动放一样，服务端判；没学会、在冷却、蓝不够就跳过。
    */
-  private final case class AutoCast(skill: Skill, on: CharSettings => Boolean, retryMs: Int)(val aim: (Sight, Pilot, Hand) => Option[(Option[ActorId], Cell)])
+  private final case class AutoCast(skill: Skill, on: CharSettings => Boolean, retryMs: () => Int)(val aim: (Sight, Pilot, Hand) => Option[(Option[ActorId], Cell)])
 
   private def onSelf(s: Sight): Option[(Option[ActorId], Cell)] = Some(None -> s.me.cell)
 
@@ -408,19 +408,19 @@ object Pilot:
 
   /** 自动技能，按先后：保命的治愈最先，隐身最后（放别的技能会现身）。每次只放一个。 */
   private val autoCasts: List[AutoCast] = List(
-    AutoCast(Skill.Healing, _.autoHeal, HealRetryMs)(woundedFriend),
-    AutoCast(Skill.MagicShield, _.autoMagicShield, CastRetryMs)(keepUp(_.shieldUntil)),
-    AutoCast(Skill.HolyArmor, _.autoHolyArmor, CastRetryMs)(keepUp(_.acUpUntil)),
-    AutoCast(Skill.SoulShield, _.autoSoulShield, CastRetryMs)(keepUp(_.macUpUntil)),
-    AutoCast(Skill.Poisoning, _.autoPoison, AutoRules.PoisonRetryMs)(unpoisonedFoe),
-    AutoCast(Skill.SummonSkeleton, _.autoSummonSkeleton, CastRetryMs)(shortOf(SpellRules.SkeletonPet)),
-    AutoCast(Skill.SummonShinsu, _.autoSummonShinsu, CastRetryMs)(shortOf(SpellRules.ShinsuPet)),
-    AutoCast(Skill.Invisible, _.autoInvisible, CastRetryMs)(hideAgain)
+    AutoCast(Skill.Healing, _.autoHeal, () => HealRetryMs)(woundedFriend),
+    AutoCast(Skill.MagicShield, _.autoMagicShield, () => CastRetryMs)(keepUp(_.shieldUntil)),
+    AutoCast(Skill.HolyArmor, _.autoHolyArmor, () => CastRetryMs)(keepUp(_.acUpUntil)),
+    AutoCast(Skill.SoulShield, _.autoSoulShield, () => CastRetryMs)(keepUp(_.macUpUntil)),
+    AutoCast(Skill.Poisoning, _.autoPoison, () => AutoRules.PoisonRetryMs)(unpoisonedFoe),
+    AutoCast(Skill.SummonSkeleton, _.autoSummonSkeleton, () => CastRetryMs)(shortOf(SpellRules.SkeletonPet)),
+    AutoCast(Skill.SummonShinsu, _.autoSummonShinsu, () => CastRetryMs)(shortOf(SpellRules.ShinsuPet)),
+    AutoCast(Skill.Invisible, _.autoInvisible, () => CastRetryMs)(hideAgain)
   )
 
   private def autoCast(s: Sight, t: Turn, hand: Hand): Turn =
     autoCasts.iterator
-      .filter(a => a.on(s.view.settings) && t.m.tried.get(a.skill).forall(s.now - _ >= a.retryMs) && affordable(s, a.skill) == Right(true))
+      .filter(a => a.on(s.view.settings) && t.m.tried.get(a.skill).forall(s.now - _ >= a.retryMs()) && affordable(s, a.skill) == Right(true))
       .flatMap(a => a.aim(s, t.m, hand).map(a.skill -> _))
       .nextOption()
       .fold(t) { case (skill, (target, cell)) =>

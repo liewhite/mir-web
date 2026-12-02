@@ -29,3 +29,4 @@ world/skills/Wizard.scala	re:\bfx\(\d+\)|Blast\(\d+, fx|Bolt\(fly = Some\(\d+\)	
 *	re:val delay = (fly\.fold\(100\)\(_ => )?80 \* p\.cell\.chebyshev	伤害落地等法术飞到：每格 80 毫秒（瞬发 100 毫秒），和飞行特效的画面同步，改了画面对不上
 world/skills/Wizard.scala	re:afterOn\(_, (100|200)\)	伤害落地等爆开特效（100/200 毫秒），和特效画面同步，改了画面对不上
 world/skills/Taoist.scala	List((-1, -2), (1, -2), (-2, -1), (2, -1), (-2, 1), (2, 1), (-1, 2), (1, 2)).foreach { (dx, dy) =>	困魔咒围住目标的 8 个格子（相对位置）
+world/Bots.scala	re:^val hair = 1 \+ rng\.random\(2\)	人机发型编号 1、2（人物发型素材的编号，玩家建角色是 1）

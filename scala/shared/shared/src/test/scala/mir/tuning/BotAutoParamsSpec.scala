@@ -1,0 +1,97 @@
+package mir.tuning
+
+import mir.core.Dir
+import mir.model.Sex
+import mir.rules.{AutoRules, BotSquads, BotTactics, SpellRules}
+import zio.test.*
+
+/**
+ * 人机打法参数表 bot-tactics.tsv、自动功能参数表 auto.tsv（#1575）：内置的数和搬表前代码里写死的一样；
+ * 规则读到的就是这些数；换表后立刻读新值；坏表整份不要。
+ * 打法本身没改（BotSpec、AutoPilotSpec 照旧通过）；改了写法的几处（挑目标的先后、刷出时掷性别和朝向）在这里核对等价。
+ */
+object BotAutoParamsSpec extends ZIOSpecDefault:
+  private val good = Builtin.files
+  private def errs(files: Map[String, String]): List[String] = Tables.decode(files).left.getOrElse(Nil)
+
+  /** 把 file 这张键值表里这些键的值改掉 */
+  private def setKeys(file: String, kv: (String, String)*): Map[String, String] =
+    good.updated(file, good(file).split("\n", -1).map { line =>
+      val cells = line.split("\t", -1)
+      kv.find((k, _) => cells.head == k).fold(line)((k, v) => (Array(k, v) ++ cells.drop(2)).mkString("\t"))
+    }.mkString("\n"))
+
+  /** 搬表前 BotSquads、BotTactics、BotAi、Bots 里写死的数（键 → 值） */
+  private val oldBot = Map(
+    "thinkMs" -> 300, "thinkJitterMs" -> 100, "aggroRange" -> 10, "helpRange" -> 15, "switchCooldownMs" -> 10_000,
+    "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "potionGapMs" -> 1500,
+    "regroup" -> 6, "homeLeash" -> 8, "wanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
+    "runBeyond" -> 2, "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "pathNodes" -> 2000, "spawnSpread" -> 6
+  )
+  /** 搬表前 AutoRules 里写死的数 */
+  private val oldAuto = Map(
+    "castRetryMs" -> 3000, "healBelowPct" -> 70, "healRetryExtraMs" -> 400, "reHideAfterMs" -> 5000, "huntRadius" -> 8,
+    "randomQuietMs" -> 3000, "fleeGapMs" -> 3000, "randomRetryMs" -> 60_000, "barrageRetryMs" -> 10_000, "poisonRetryMs" -> 1000,
+    "potionGapMs" -> 1500, "rescueGapMs" -> 1000
+  )
+
+  private def tsvValues(file: String): Map[String, Int] =
+    good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
+      .map(_.split("\t", -1)).map(c => c(0) -> c(1).toInt).toMap
+
+  def spec = suite("人机打法参数表、自动功能参数表（#1575）")(
+    test("内置表的键和值和搬表前代码里写死的一样") {
+      assertTrue(
+        BotParams.keyNames.toSet == oldBot.keySet,
+        AutoParams.keyNames.toSet == oldAuto.keySet,
+        tsvValues(BotParams.File) == oldBot,
+        tsvValues(AutoParams.File) == oldAuto
+      )
+    },
+    test("规则读到的数和搬表前一样") {
+      import BotTactics.*
+      assertTrue(
+        (ThinkMs, ThinkJitterMs, AggroRange, HelpRange, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 10, 15, 10_000L, 2, 30),
+        (PotionHpPct, UrgentHpPct, ManaPct, PotionGapMs, Regroup, WanderPct) == (50, 20, 30, 1500L, 6, 5),
+        (WideHitFoes, RushMinDist, RushMaxDist, RunBeyond, MarchKeepUp, WaypointReach, StuckWaitMs, PathNodes, SpawnSpread) ==
+          (2, 2, 3, 2, 2, 2, 200, 2000, 6),
+        BotSquads.HomeLeash == 8, BotSquads.SkillLevel == 3,
+        (AutoRules.CastRetryMs, AutoRules.HealBelowPercent, AutoRules.ReHideAfterMs, AutoRules.HuntRadius, AutoRules.RandomQuietMs) ==
+          (3000, 70, 5000, 8, 3000),
+        (AutoRules.FleeGapMs, AutoRules.RandomRetryMs, AutoRules.BarrageRetryMs, AutoRules.PoisonRetryMs, AutoRules.PotionGapMs, AutoRules.RescueGapMs) ==
+          (3000, 60_000, 10_000, 1000, 1500, 1000),
+        AutoRules.HealRetryMs == SpellRules.HealingDelayMs + 400
+      )
+    },
+    test("改了写法的地方和原写法等价：性别 0 是男、共 2 种，方向共 8 个（掷骰的个数和顺序不变）") {
+      assertTrue(Sex.values.length == 2, Sex.fromOrdinal(0) == Sex.Male, Sex.fromOrdinal(1) == Sex.Female, Dir.values.length == 8)
+    },
+    test("换表后规则立刻读新值，换回来复原") {
+      val edited = Tables.decode(
+        setKeys(BotParams.File, "aggroRange" -> "12", "skillLevel" -> "2", "switchCooldownMs" -> "5000", "rushMaxDist" -> "4") ++
+          Map(AutoParams.File -> setKeys(AutoParams.File, "huntRadius" -> "10", "healRetryExtraMs" -> "100", "randomRetryMs" -> "30000")(AutoParams.File))
+      ).toOption.get
+      def snapshot = (BotTactics.AggroRange, BotSquads.SkillLevel, BotTactics.SwitchCooldownMs, BotTactics.RushMaxDist,
+        AutoRules.HuntRadius, AutoRules.HealRetryMs - SpellRules.HealingDelayMs, AutoRules.RandomRetryMs)
+      val before = snapshot
+      val during = Tuning.withTables(edited)(snapshot)
+      assertTrue(
+        before == (10, 3, 10_000L, 3, 8, 400, 60_000),
+        during == (12, 2, 5000L, 4, 10, 100, 30_000),
+        snapshot == before
+      )
+    },
+    test("坏表整份不要：缺键、超范围、冲撞最近大于最远") {
+      def drop(k: String)(t: String) = t.split("\n", -1).filterNot(_.startsWith(k + "\t")).mkString("\n")
+      val missing = errs(good.updated(BotParams.File, drop("aggroRange")(good(BotParams.File))))
+      val auto    = errs(good.updated(AutoParams.File, drop("huntRadius")(good(AutoParams.File))))
+      val range   = errs(setKeys(BotParams.File, "skillLevel" -> "4"))
+      val rush    = errs(setKeys(BotParams.File, "rushMinDist" -> "5"))
+      assertTrue(
+        missing.exists(_.contains("bot-tactics.tsv：缺键 aggroRange")),
+        auto.exists(_.contains("auto.tsv：缺键 huntRadius")),
+        range.exists(_.contains("bot-tactics.tsv")),
+        rush.exists(_.contains("rushMinDist"))
+      )
+    }
+  )

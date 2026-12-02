@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.data.ItemKind
-import mir.rules.{BotSquads, DrugRule, Rates, Rng, Skill, SpellRules, TrialRules, Ward}
+import mir.rules.{BotSquads, BotTactics, DrugRule, Rates, Rng, Skill, SpellRules, TrialRules, Ward}
 
 import scala.collection.mutable
 
@@ -192,10 +192,11 @@ final class Bots(w: World):
   /** 在 near 附近刷出这个位的人机：穿一身本档本职业的装备、带药、学会技能，满血满蓝；攻沙巴克的带上组的旗。 */
   private def spawn(s: Seat, near: Cell): Unit =
     val rng  = w.rngOf
-    val cell = w.freeCellNear(near, 6).filter(BotAi.allowed(w, _)).getOrElse(near)
-    val sex  = if rng.random(2) == 0 then Sex.Male else Sex.Female
+    val cell = w.freeCellNear(near, BotTactics.SpawnSpread).filter(BotAi.allowed(w, _)).getOrElse(near)
+    val sex  = Sex.fromOrdinal(rng.random(Sex.values.length))
+    val hair = 1 + rng.random(2) // 发型 1、2 两种（人物发型素材）
     val slot = s.slot
-    val p    = Bot(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now)
+    val p    = Bot(w.newActorId(), slot.name, slot.job, sex, hair, cell, Dir.fromCode(rng.random(Dir.values.length)), w.now)
     p.level = s.level
     BotSquads.outfit(slot.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
     // 这张图不许喝的药不带（试炼房只带蓝药，#1515、#1562）

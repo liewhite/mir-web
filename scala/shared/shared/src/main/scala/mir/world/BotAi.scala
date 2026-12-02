@@ -4,6 +4,7 @@ import mir.core.*
 import mir.model.Job
 import mir.rules.{BotSquads, BotTactics, DrugRule, Rng, SafeZone, Skill, SpellRules}
 import mir.terrain.{MeleeReach, Path, Reach}
+import mir.tuning.Percent
 import mir.world.skills.Amulets
 import mir.data.ItemKind
 
@@ -35,15 +36,13 @@ import mir.data.ItemKind
 object BotAi:
   import BotTactics.*
 
-  private val PathNodes = 2000
-
   /** 人机能站的格子：不在安全区、不是传送点 */
   def allowed(w: World, c: Cell): Boolean =
     !SafeZone.covers(w.mapId, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
 
   def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
-      mind.nextThink = w.now + ThinkMs + w.rngOf.random(100)
+      mind.nextThink = w.now + ThinkMs + w.rngOf.random(ThinkJitterMs)
       decide(w, p, squad, mates)
       val focus = squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
@@ -55,7 +54,7 @@ object BotAi:
           case Job.Wizard  => wizard(w, p, squad, focus, mates)
           case Job.Taoist  => taoist(w, p, squad, focus, mates)
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
-      if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(100)
+      if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(ThinkJitterMs)
 
   // ---------------- 选目标（全组一起） ----------------
 
@@ -102,20 +101,18 @@ object BotAi:
             case Some(t) => set(t)
             case None    => squad.focus = None
 
-  private def lowHp(a: Actor): Boolean = a.hp * 100 < a.maxHp * SwitchLowHpPct
+  private def lowHp(a: Actor): Boolean = a.hp * Percent.Whole < a.maxHp * SwitchLowHpPct
 
   /** 先残血，再法师、带宝宝的道士、其他，最后按离组里最近的人的距离 */
   private def best(members: Vector[Player], people: Vector[Player]): Option[Player] =
-    def rank(q: Player): Int = q.job match
-      case Job.Wizard                     => 0
-      case Job.Taoist if q.pets.nonEmpty  => 1
-      case _                              => 2
+    // false 排在 true 前：法师 (false, true) < 带宝宝的道士 (true, false) < 其他 (true, true)
+    def rank(q: Player): (Boolean, Boolean) = (q.job != Job.Wizard, !(q.job == Job.Taoist && q.pets.nonEmpty))
     def dist(q: Player): Int = members.map(_.cell.chebyshev(q.cell)).minOption.getOrElse(Int.MaxValue)
-    people.minByOption(q => (if lowHp(q) then 0 else 1, rank(q), dist(q)))
+    people.minByOption(q => (!lowHp(q), rank(q), dist(q)))
 
   // ---------------- 喝药 ----------------
 
-  private def hpPct(p: Player): Int = p.hp * 100 / math.max(1, p.maxHp)
+  private def hpPct(p: Player): Int = p.hp * Percent.Whole / math.max(1, p.maxHp)
 
   /** 包裹里第一瓶合要求、这张图许喝的药 */
   private def potion(w: World, p: Player)(want: ItemKind.Potion => Boolean): Option[ItemUid] =
@@ -136,7 +133,7 @@ object BotAi:
         if hpPct(p) < UrgentHpPct then potion(w, p)(k => k.instant && k.hp > 0).orElse(Option.when(!healing)(potion(w, p)(k => !k.instant && k.hp > 0)).flatten)
         else if hpPct(p) < PotionHpPct && !healing then potion(w, p)(k => !k.instant && k.hp > 0)
         else None
-      def forMp = Option.when(p.mp * 100 < p.stats.maxMp * ManaPct && !manaing)(potion(w, p)(k => !k.instant && k.mp > 0)).flatten
+      def forMp = Option.when(p.mp * Percent.Whole < p.stats.maxMp * ManaPct && !manaing)(potion(w, p)(k => !k.instant && k.mp > 0)).flatten
       val pick = forHp.orElse(forMp)
       pick.foreach { uid =>
         if PlayerOps.useItem(w, p, uid).isRight then mind.lastPotion = w.now
@@ -159,15 +156,15 @@ object BotAi:
     case Some(t) =>
       val d = p.cell.chebyshev(t.cell)
       if canStrike(w, p, t) then
-        p.wideHitOn = foesAround(w, p) >= 2
+        p.wideHitOn = foesAround(w, p) >= WideHitFoes
         if !p.fireReady && d == 1 then cast(w, p, Skill.FireSword, None): Unit
         swing(w, p, t)
       // 冲撞：面前那格要空着、或站着比自己等级低的敌人（墙、同伙挡着就一步都冲不出去，白放还自己撞墙挨一下，#1527）
-      else if (d == 2 || d == 3) && inLine(p.cell, t.cell) && rushOpen(w, p, p.cell.step(p.cell.dirTo(t.cell))) &&
+      else if d >= RushMinDist && d <= RushMaxDist && inLine(p.cell, t.cell) && rushOpen(w, p, p.cell.step(p.cell.dirTo(t.cell))) &&
         cast(w, p, Skill.Rush, Some(t)) then ()
       else
         val path = MeleeReach.path(reachOf(p), walkable(w, p), w.terrain.walkable, p.cell, t.cell, PathNodes)
-        follow(w, p, path, run = d > 2, t.cell)
+        follow(w, p, path, run = d > RunBeyond, t.cell)
 
   private def wizard(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
     if !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None) then ()
@@ -231,7 +228,7 @@ object BotAi:
   /** 走到 to 身边 */
   private def approach(w: World, p: Player, to: Cell): Unit =
     val path = Path.find(walkable(w, p), p.cell, to, PathNodes, adjacent = true)
-    follow(w, p, path, run = p.cell.chebyshev(to) > 2, to)
+    follow(w, p, path, run = p.cell.chebyshev(to) > RunBeyond, to)
 
   /**
    * 法师道士这一下没放出招：贴身就砍；蓝不够放本职业的攻击技能了就走上去砍（用户 12-02 #1562）。
@@ -255,7 +252,7 @@ object BotAi:
       case _                                  => false
     if !moved then
       w.grid.face(p, p.cell.dirTo(to))
-      p.busyUntil = w.now + 200
+      p.busyUntil = w.now + StuckWaitMs
 
   /**
    * 没目标：组里第一个人按这组的打法走，其他人跟着第一个人。
@@ -269,21 +266,21 @@ object BotAi:
       case Some(lead) =>
         // 往前冲的不等第一个人：跟紧了也接着往前（不然第一个人一过门，后面的人就停在原地）
         squad.order match
-          case BotOrder.March(_, _, _, _) if p.cell.chebyshev(lead.cell) > 2 => approach(w, p, lead.cell)
+          case BotOrder.March(_, _, _, _) if p.cell.chebyshev(lead.cell) > MarchKeepUp => approach(w, p, lead.cell)
           case BotOrder.March(Nil, to, _, _)                                  => toGate(w, p, to)
           case _                                                               => ()
       case None =>
         squad.order match
           case m @ BotOrder.March(next :: rest, _, _, _) =>
-            if p.cell.chebyshev(next) <= 2 then squad.order = m.copy(waypoints = rest)
+            if p.cell.chebyshev(next) <= WaypointReach then squad.order = m.copy(waypoints = rest)
             else approach(w, p, next)
           case BotOrder.March(Nil, to, _, _) => toGate(w, p, to)
           case _ =>
             squad.home match
               case Some(home) if p.cell.chebyshev(home) > BotSquads.HomeLeash => approach(w, p, home)
               case home =>
-                if rng.random(100) < 5 then
-                  val d    = Dir.fromCode(rng.random(8))
+                if rng.random(Percent.Whole) < WanderPct then
+                  val d    = Dir.fromCode(rng.random(Dir.values.length))
                   val next = p.cell.step(d)
                   if walkable(w, p)(next) && home.forall(_.chebyshev(next) <= BotSquads.HomeLeash) then w.grid.move(p, d, run = false): Unit
 

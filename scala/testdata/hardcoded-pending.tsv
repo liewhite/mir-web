@@ -2,34 +2,9 @@
 # 各批（#1574～#1577）把数搬进 tables/ 后从这里删掉对应的行；判定不是可调数值的挪到 hardcoded-allowed.tsv 写明理由。#1572 收尾时这份应为空。
 # 不许往这里加新行：新写的数进表。
 文件	行
-rules/AutoRules.scala	val CastRetryMs = 3000
-rules/AutoRules.scala	val HealBelowPercent = 70
-rules/AutoRules.scala	val HealRetryMs = SpellRules.HealingDelayMs + 400
-rules/AutoRules.scala	val ReHideAfterMs = 5000
-rules/AutoRules.scala	val HuntRadius = 8
-rules/AutoRules.scala	val RandomQuietMs = 3000
-rules/AutoRules.scala	val FleeGapMs = 3000
-rules/AutoRules.scala	val RandomRetryMs = 60_000
-rules/AutoRules.scala	val BarrageRetryMs = 10000
-rules/AutoRules.scala	val PoisonRetryMs = 1000
-rules/AutoRules.scala	val PotionGapMs = 1500
-rules/AutoRules.scala	val RescueGapMs = 1000
 rules/Bestiary.scala	if here.exists(s => s.radius * 2 + 1 >= math.min(m.width, m.height)) then Spread.Anywhere
 rules/BlessOil.scala	val MaxCurse = 10
 rules/BlessOil.scala	def steps(d: ItemDef): Int = math.abs(d.dc.hi - d.dc.lo) / 5
-rules/BotSquads.scala	val HomeLeash: Int = 8
-rules/BotSquads.scala	val SkillLevel = 3
-rules/BotSquads.scala	val ThinkMs: Int = 300
-rules/BotSquads.scala	val AggroRange: Int = 10
-rules/BotSquads.scala	val HelpRange: Int = 15
-rules/BotSquads.scala	val SwitchCooldownMs: Long = 10_000
-rules/BotSquads.scala	val SwitchNear: Int = 2
-rules/BotSquads.scala	val SwitchLowHpPct: Int = 30
-rules/BotSquads.scala	val PotionHpPct: Int = 50
-rules/BotSquads.scala	val UrgentHpPct: Int = 20
-rules/BotSquads.scala	val ManaPct: Int     = 30
-rules/BotSquads.scala	val PotionGapMs: Long = 1500
-rules/BotSquads.scala	val Regroup: Int = 6
 rules/GroupRules.scala	val MaxMembers = 11
 rules/GroupRules.scala	val ShareRange = 12
 rules/GroupRules.scala	val Bonus: Vector[Double] = Vector(1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2)
@@ -152,25 +127,6 @@ rules/WeaponRefine.scala	case n if n >= 5 => 2000
 rules/WeaponRefine.scala	case n if n >= 1 => 1000
 rules/WeaponRefine.scala	math.min(65535, duraMax + add)
 rules/WeaponRefine.scala	val raised = if capped(weapon) then Map.empty[Int, Double] else Map(1 -> a.chance / 100.0)
-world/BotAi.scala	private val PathNodes = 2000
-world/BotAi.scala	mind.nextThink = w.now + ThinkMs + w.rngOf.random(100)
-world/BotAi.scala	if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(100)
-world/BotAi.scala	private def lowHp(a: Actor): Boolean = a.hp * 100 < a.maxHp * SwitchLowHpPct
-world/BotAi.scala	case _                              => 2
-world/BotAi.scala	private def hpPct(p: Player): Int = p.hp * 100 / math.max(1, p.maxHp)
-world/BotAi.scala	def forMp = Option.when(p.mp * 100 < p.stats.maxMp * ManaPct && !manaing)(potion(w, p)(k => !k.instant && k.mp > 0)).flatten
-world/BotAi.scala	p.wideHitOn = foesAround(w, p) >= 2
-world/BotAi.scala	else if (d == 2 || d == 3) && inLine(p.cell, t.cell) && rushOpen(w, p, p.cell.step(p.cell.dirTo(t.cell))) &&
-world/BotAi.scala	follow(w, p, path, run = d > 2, t.cell)
-world/BotAi.scala	follow(w, p, path, run = p.cell.chebyshev(to) > 2, to)
-world/BotAi.scala	p.busyUntil = w.now + 200
-world/BotAi.scala	case BotOrder.March(_, _, _, _) if p.cell.chebyshev(lead.cell) > 2 => approach(w, p, lead.cell)
-world/BotAi.scala	if p.cell.chebyshev(next) <= 2 then squad.order = m.copy(waypoints = rest)
-world/BotAi.scala	if rng.random(100) < 5 then
-world/BotAi.scala	val d    = Dir.fromCode(rng.random(8))
-world/Bots.scala	val cell = w.freeCellNear(near, 6).filter(BotAi.allowed(w, _)).getOrElse(near)
-world/Bots.scala	val sex  = if rng.random(2) == 0 then Sex.Male else Sex.Female
-world/Bots.scala	val p    = Bot(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now)
 world/Character.scala	val potions = List(item("金创药(小量)").map(_.copy(count = 4)), item("魔法药(小量)").map(_.copy(count = 2)))
 world/Character.scala	name = name, job = job, sex = sex, hair = 1, level = StarterKit.level, exp = Exp.zero, gold = Gold(300),
 world/Entities.scala	amount.fold(span)(n => Span(span.lo, math.min(255, span.hi + n)))
