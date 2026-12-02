@@ -73,8 +73,13 @@ object StarterKitTable:
         case (StarterSpot.Worn(slot), rs) if rs.size > 1 =>
           r.fail(s"$File：${j.label}${x.label}的「${slot.label}」写了 ${rs.size} 件（第 ${rs.map(_.line).mkString("、")} 行）")
       }
-      val belt = mine.count(_.spot == StarterSpot.Belt)
+      val beltRows = mine.filter(_.spot == StarterSpot.Belt)
+      val belt = beltRows.size
       if belt > Capacity.belt then r.fail(s"$File：${j.label}${x.label}的快捷栏写了 $belt 格，只有 ${Capacity.belt} 格")
+      // 表头约定同名的叠成一格、数量写总数，写两行就和约定对不上（#1581）：同名只许写一行
+      beltRows.groupBy(_.item).collect { case (item, rs) if rs.size > 1 =>
+        r.fail(s"$File：${j.label}${x.label}的快捷栏「${item.value}」写了 ${rs.size} 行（第 ${rs.map(_.line).mkString("、")} 行），同名的写一行、数量写总数")
+      }
     r.result(table)
 
   /** 物品在物品表里有；穿的能穿在那个装备位上、衣服性别对得上；快捷栏的是药品或卷轴 */

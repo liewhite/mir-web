@@ -117,7 +117,7 @@ object Tables:
     SpellVsTable.check(t.spellVs, catalog) ++ PetTable.check(t.pets, t.monsters, catalog) ++ MonsterTable.check(t.monsters, catalog) ++ ItemTable.check(t.items, catalog) ++
       GearTierTable.check(t.gearTiers, t.items) ++ BotOutfitTable.check(t.botOutfits, t.gearTiers, t.items) ++ TrialTable.check(t.trials, t.items) ++
       SpawnTable.check(t.spawns, t.monsters, catalog) ++ DropTable.check(t.drops, t.spawns, t.monsters, t.items, catalog) ++
-      TeleportTable.check(t.teleports, catalog) ++ MapTable.check(t.maps, t.bestiary, catalog) ++ DeathDropTable.check(t.deathDrops, catalog) ++
+      TeleportTable.check(t.teleports, catalog) ++ MapTable.check(t.maps, t.bestiary, catalog) ++ DeathDropTable.check(t.deathDrops, t.maps, catalog) ++
       GrowthParams.check(t.growth, catalog) ++ SiegeParams.check(t.siege, t.maps, catalog) ++
       TrialRoomParams.check(t.trialRoom, mir.rules.TrialRules.rooms(catalog.data), catalog) ++ MonsterAiParams.check(t.monsterAi, t.monsters) ++
       StarterKitTable.check(t.starterKit, t.items) ++ MineOreTable.check(t.mineOres, t.economy, t.items) ++ EconomyParams.check(t.economy, t.items) ++

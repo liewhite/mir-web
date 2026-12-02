@@ -90,7 +90,19 @@ object DeathDropTable:
       parsed.flatMap(_._2).toSet
     ))
 
-  /** 和游戏数据对：写的图在游戏数据里有、图名对得上 */
-  def check(t: DeathDropTable, catalog: Catalog): List[String] =
+  /**
+   * 和游戏数据对：写的图在游戏数据里有、图名对得上；试炼房（TRIAL）和竞技场（FIGHT 且地图表里不是整张安全区，能打人的）
+   * 每类凶手都要单写到这张图（#1581：这两类图死了掉不掉是特意定的，不许悄悄落到默认值上，如新加一间试炼房忘了写）。
+   */
+  def check(t: DeathDropTable, maps: MapTable, catalog: Catalog): List[String] =
     val unknown = t.rules.keys.flatMap(_._1).toList.distinct.filter(m => catalog.map(m).isEmpty).map(m => s"$File：游戏数据里没有地图「${m.value}」")
-    (unknown ++ MapTitles.check(File, t.titles, catalog)).sorted
+    val special = catalog.data.maps.filter(d =>
+      d.has(mir.data.MapFlag.Trial) || (d.has(mir.data.MapFlag.Fight) && !maps.safeArea(d.id).contains(SafeArea.Whole))
+    )
+    val unwritten = special.toList.flatMap { d =>
+      val left = KillerKind.values.toList.filterNot(k => t.rules.contains((Some(d.id), None)) || t.rules.contains((Some(d.id), Some(k))))
+      Option.when(left.nonEmpty)(
+        s"$File：「${d.title}」（${d.id.value}）是试炼房或竞技场，要单写一行（凶手写 * 或把 ${left.map(_.label).mkString("、")} 都写上）"
+      )
+    }
+    (unknown ++ MapTitles.check(File, t.titles, catalog) ++ unwritten).sorted

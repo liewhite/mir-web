@@ -51,12 +51,12 @@ object LevelVitals:
     r.result(LevelVitals(rows))
 
 /**
- * 各职业每级的攻击、魔法、道术、防御、魔防（level-stats.tsv，#1576）：每个上下限一行，没写的为 0。
+ * 各职业每级的攻击、魔法、道术、防御、魔防（level-stats.tsv，#1576）：每个职业×属性×上下限正好一行（#1581 起必须全写，恒为 0 的也写一行）。
  * n = 取整(等级 ÷ 等级除数)（等级除数空着 n = 0；取整写「向下」或「四舍五入」），这一限 = max(至少, (n + 加数) ÷ 再除)（再除向下取整）。
+ * 解码时查每一级下限 ≤ 上限（见 LevelStats.crossed）。
  */
 final case class LevelStats(rows: Map[(Job, LevelStats.Stat, LevelStats.Bound), LevelStats.Curve]):
-  /** 没写的为 0 */
-  def at(job: Job, stat: LevelStats.Stat, bound: LevelStats.Bound, level: Int): Int = rows.get((job, stat, bound)).fold(0)(_.at(level))
+  def at(job: Job, stat: LevelStats.Stat, bound: LevelStats.Bound, level: Int): Int = rows((job, stat, bound)).at(level)
 
 object LevelStats:
   val File = "level-stats.tsv"
@@ -78,6 +78,8 @@ object LevelStats:
     case Half  extends Rounding("四舍五入")
 
   final case class Curve(div: Option[(Int, Rounding)], add: Int, over: Int, atLeast: Int):
+    /** 长远看多少级涨 1 点（等级除数 × 再除；不随等级涨为 None） */
+    def levelsPerPoint: Option[Int] = div.map(_._1 * over)
     def at(level: Int): Int =
       val n = div.fold(0) {
         case (d, Rounding.Floor) => Math.floorDiv(level, d)
@@ -100,26 +102,38 @@ object LevelStats:
     if got.isEmpty then r.fail(s"$File 第 ${row.line} 行：「$col」是「${row(col)}」，要是 ${all.map(label).mkString("、")} 之一")
     got
 
+  /**
+   * 下限 ≤ 上限查到多少级：本服不设等级上限（#1335），46 级起每级要 4.8 亿经验，实际到不了这么高；
+   * 再高的等级靠「下限涨得不比上限快」管（crossed）。
+   */
+  private val CheckUpTo = 1_000
+
+  /** 下限会不会在某一级超过上限：逐级查到 CheckUpTo，再查长远下限涨得不比上限快；返回说法 */
+  private def crossed(lo: Curve, hi: Curve): Option[String] =
+    (1 to CheckUpTo).find(l => lo.at(l) > hi.at(l)).map(l => s"$l 级下限 ${lo.at(l)} 大于上限 ${hi.at(l)}").orElse(
+      (lo.levelsPerPoint, hi.levelsPerPoint) match
+        case (Some(_), None)                 => Some("下限随等级涨、上限不涨，级数高了下限会超过上限")
+        case (Some(l), Some(h)) if l < h      => Some(s"下限每 $l 级涨 1、上限每 $h 级涨 1，级数高了下限会超过上限")
+        case _                               => None
+    )
+
   def decode(s: Sheet): Either[List[String], LevelStats] =
     val r = Reader()
     if s.dataColumns != Columns then
       r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
-    val rows = s.rows.flatMap { row =>
-      val job   = pick(row, JobCol, Job.values, _.label, r)
-      val stat  = pick(row, StatCol, Stat.values, _.label, r)
-      val bound = pick(row, BoundCol, Bound.values, _.label, r)
+    val keys = for j <- Job.values.toList; st <- Stat.values.toList; b <- Bound.values.toList yield (j, st, b)
+    val rows = Sheet.rowPerKeyOf(s, File, s"$JobCol+$StatCol+$BoundCol", row => row(JobCol) + row(StatCol) + row(BoundCol), keys,
+      (j, st, b) => j.label + st.label + b.label, r) { row =>
       val div = Option.when(row(DivCol).nonEmpty) {
         val d = r.take(Sheet.int(row, File, DivCol, 1, 1_000), 1L).toInt
         (d, pick(row, RoundCol, Rounding.values, _.label, r).getOrElse(Rounding.Floor))
       }
       if div.isEmpty && row(RoundCol).nonEmpty then r.fail(s"$File 第 ${row.line} 行：「$DivCol」空着时「$RoundCol」也不写")
-      val curve = Curve(
+      Curve(
         div, r.take(Sheet.int(row, File, AddCol, -1_000, 1_000), 0L).toInt,
         r.take(Sheet.int(row, File, OverCol, 1, 1_000), 1L).toInt, r.take(Sheet.int(row, File, MinCol, 0, 255), 0L).toInt
       )
-      for j <- job; st <- stat; b <- bound yield ((j, st, b), row.line, curve)
     }
-    rows.groupBy(_._1).collect { case ((j, st, b), xs) if xs.size > 1 =>
-      r.fail(s"$File：${j.label}${st.label}${b.label}写了 ${xs.size} 行（第 ${xs.map(_._2).mkString("、")} 行）")
-    }
-    r.result(LevelStats(rows.map(x => x._1 -> x._3).toMap))
+    for j <- Job.values; st <- Stat.values; lo <- rows.get((j, st, Bound.Lo)); hi <- rows.get((j, st, Bound.Hi)); why <- crossed(lo, hi) do
+      r.fail(s"$File：${j.label}${st.label}：$why")
+    r.result(LevelStats(rows))

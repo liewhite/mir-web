@@ -396,13 +396,16 @@ object MonsterAi:
     case other => other
   }
 
-  /** 祖玛教主：每秒看一次血，比上次召唤时掉了一档（20%）就召 6~11 只祖玛怪；回满血档位复原（数在 monster-ai.tsv 的 zuma*）。 */
+  /**
+   * 祖玛教主：每秒看一次血，比上次召唤时掉了一档（20%）就召 6~11 只祖玛怪；回满血档位复原（数在 monster-ai.tsv 的 zuma*）。
+   * 换表改了档数（#1581）：按当前血量重定档位、这次不召（不然 5 档改 10 档会一口气补召、10 档改 5 档会漏召）。
+   */
   private def summonZuma(w: World, m: Monster, z: ExtraState.SummonZuma): ExtraState =
     if w.now - z.lastCheck < ai(Ai.zumaCheckMs) then z
     else
       val steps   = ai(Ai.zumaHpSteps)
       val hpLevel = m.hp * steps / m.maxHp
-      val level   = if m.hp >= m.maxHp then steps else z.level
+      val level   = if m.hp >= m.maxHp then steps else if z.steps != steps then hpLevel else z.level
       if level > hpLevel && level > 0 && m.target.isDefined then
         m.minions.filterInPlace(id => w.actor(id).exists(!_.dead))
         val at = m.cell.step(m.dir)
@@ -417,8 +420,8 @@ object MonsterAi:
               m.minions += c.id
             }
         }
-        ExtraState.SummonZuma(level - 1, w.now)
-      else ExtraState.SummonZuma(level, w.now)
+        ExtraState.SummonZuma(level - 1, steps, w.now)
+      else ExtraState.SummonZuma(level, steps, w.now)
 
   /** 沃玛教主 CowKingMonster.Run：每 30 秒检查一次。被围住（8 格里 5 格走不了）就瞬移到目标身后，否则按血量狂暴。 */
   private def cowKing(w: World, m: Monster, c: ExtraState.CowKing): ExtraState =
@@ -437,10 +440,12 @@ object MonsterAi:
       else
         val steps = ai(Ai.cowRageSteps)
         val level = steps - m.hp / math.max(1, m.maxHp / steps)
+        // 换表改了档数（#1581）：档位按新档数重算，不算「变了一档」，这次不狂暴
+        val was   = if c.steps != steps then level else c.level
         val (rage, rageAt) =
-          if level >= ai(Ai.cowRageFromLevel) && level != c.level then advanceRage(w, m, Rage.Ready, w.now)
+          if level >= ai(Ai.cowRageFromLevel) && level != was then advanceRage(w, m, Rage.Ready, w.now)
           else advanceRage(w, m, c.rage, c.rageAt)
-        ExtraState.CowKing(level, rage, rageAt, w.now)
+        ExtraState.CowKing(level, steps, rage, rageAt, w.now)
 
   /** 狂暴阶段往前走：准备 8 秒（几乎不出手）→ 狂暴 8 秒（攻速、移速变快；boss 平时已比 400 毫秒快的不减速）→ 平静（恢复平时速度）。 */
   private def advanceRage(w: World, m: Monster, rage: Rage, since: Millis): (Rage, Millis) = rage match
@@ -478,7 +483,7 @@ object MonsterAi:
       case ShiftWhen.Calm => s
 
   /**
-   * 认了主的宝宝按宝宝等级定走路、出手间隔：召唤时、诱惑收服时、跟主人换图重新放出来时都调。
+   * 认了主的宝宝按宝宝等级定走路、出手间隔：召唤时、诱惑收服时、跟主人换图重新放出来时、换数值表时（World.retune）都调。
    * 召唤骷髅按 WhiteSkeleton 公式定走路（出手照数据表）；神兽、白虎（#1336）按 shinsuPace；
    * 收服的按 petWalkCap / petAttackCap 压到上限以内。
    */

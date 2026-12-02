@@ -293,7 +293,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val gains   = errs(setKeys(EconomyParams.File, "refineGain2At" -> "9"))
       val noHp    = errs(drop(LevelVitals.File, "法师\t血"))
       val dupStat = errs(good.updated(LevelStats.File, good(LevelStats.File) + "道士\t魔防\t上限\t6\t四舍五入\t1\t1\t0\t\n"))
-      val badRnd  = errs(good.updated(LevelStats.File, good(LevelStats.File) + "法师\t防御\t上限\t7\t进位\t0\t1\t0\t\n"))
+      val badRnd  = errs(setLine(LevelStats.File, "法师\t防御\t上限", "法师\t防御\t上限\t7\t进位\t0\t1\t0\t"))
       val noItem  = errs(drop(RandomUpgradeTable.File, "武器\t攻速"))
       val badItem = errs(good.updated(RandomUpgradeTable.File, good(RandomUpgradeTable.File) + "戒指22\t准确\t6\t20\t1\t30\t1\t1\t1\t\n"))
       val numDen  = errs(setLine(RandomUpgradeTable.File, "头盔\t攻击", "头盔\t攻击\t6\t20\t31\t30\t1\t1\t1"))
@@ -303,7 +303,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         purity.exists(_.contains("refineCutPurity")),
         gains.exists(_.contains("refineGain1At")),
         noHp.exists(_.contains("缺 法师血")),
-        dupStat.exists(_.contains("道士魔防上限写了 2 行")),
+        dupStat.exists(_.contains("道士魔防上限 写了 2 行")),
         badRnd.exists(_.contains("「取整」是「进位」")),
         noItem.exists(_.contains("武器缺 攻速")),
         badItem.exists(_.contains("戒指22没有「准确」")),

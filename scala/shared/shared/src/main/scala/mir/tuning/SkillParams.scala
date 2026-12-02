@@ -120,4 +120,29 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val fireCooldownMs      = int("fireCooldownMs", 0, 600_000)
   val trainRoll           = int("trainRoll", 1, 1_000)
 
-  def decode(s: Sheet): Either[List[String], Values] = decodeWith(s)(identity)
+  def decode(s: Sheet): Either[List[String], Values] =
+    decodeWith(s)(identity).flatMap(v => check(v) match
+      case Nil  => Right(v)
+      case errs => Left(errs))
+
+  /** 「底数 − 等级 × 每级」的走路、出手间隔：宝宝最高到技能最高等级（召唤、诱惑的宝宝等级就是技能等级） */
+  private val paces = List(
+    skeletonWalkBaseMs -> skeletonWalkPerLevelMs, skeletonHitBaseMs -> skeletonHitPerLevelMs,
+    shinsuWalkBaseMs -> shinsuWalkPerLevelMs, shinsuHitBaseMs -> shinsuHitPerLevelMs,
+    petWalkCapBaseMs -> petWalkCapPerLevelMs, petHitCapBaseMs -> petHitCapPerLevelMs
+  )
+
+  /**
+   * 几个键合起来才有意义的约束（#1581）：宝宝最高等级时的间隔要大于 0（不然宝宝每一步都能走、能打）；
+   * 治愈术回复节拍 = 底数 − min(最多减, 等级 × 每级)，底数要大于最多减（节拍要大于 0）。
+   */
+  private def check(v: Values): List[String] =
+    val top = mir.rules.Skill.MaxLevel
+    val pace = paces.flatMap { (base, per) =>
+      val at = v(base) - top * v(per)
+      Option.when(at <= 0)(s"$file：${base.name} − $top 级 × ${per.name} = $at 毫秒，宝宝 $top 级时间隔要大于 0")
+    }
+    val heal = Option.when(v(healTickBaseMs) <= v(healTickMaxCutMs))(
+      s"$file：healTickBaseMs（${v(healTickBaseMs)}）要大于 healTickMaxCutMs（${v(healTickMaxCutMs)}），不然回复节拍会到 0"
+    )
+    pace ++ heal

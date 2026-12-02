@@ -30,6 +30,15 @@ object WorldSpec extends ZIOSpecDefault:
   private def line(n: String, num: Int, den: Int, amount: Int = 1, rolls: Int = 1) =
     mir.tuning.DropLine(ItemName(n), mir.tuning.DropOdds(num, den), amount, rolls)
 
+  /** 内置表把怪物行为表 monster-ai.tsv 里这些键的值改掉 */
+  private def aiTables(kv: (String, String)*): mir.tuning.Tables =
+    import mir.tuning.{Builtin, MonsterAiParams, Tables}
+    val text = Builtin.files(MonsterAiParams.File).split("\n", -1).map { l =>
+      val c = l.split("\t", -1)
+      kv.find(_._1 == c.head).fold(l)((_, v) => c.updated(1, v).mkString("\t"))
+    }.mkString("\n")
+    Tables.decode(Builtin.files.updated(MonsterAiParams.File, text)).fold(e => throw AssertionError(e.mkString("；")), identity)
+
   private final class Sim(val w: World):
     val views = scala.collection.mutable.Map.empty[ActorId, ViewState]
     var departures = Vector.empty[Departure]
@@ -190,6 +199,39 @@ object WorldSpec extends ZIOSpecDefault:
         s.run(3000)
         assertTrue(woke, k.minions.nonEmpty)
       },
+      test("祖玛教主打到一半换表改了档数（#1581）：按当前血量重定档位，不一口气补召；之后再掉一档照常召") {
+        val s = sim()
+        join(s.w, "甲", Cell(30, 30))
+        val k = put(s.w, "祖玛教主", Cell(31, 30))
+        s.run(3000)
+        k.lastRegen = Millis(Long.MaxValue / 2)
+        k.hp = k.maxHp * 45 / 100 // 5 档时在第 2 档（档位已按满血记成 5）
+        val ten = aiTables("zumaHpSteps" -> "10")
+        val (quiet, levelAfter, later) = mir.tuning.Tuning.withTables(ten) {
+          s.run(3000)
+          val q  = k.minions.isEmpty
+          val lv = k.extras.collectFirst { case z: ExtraState.SummonZuma => (z.level, z.steps) }
+          k.hp = k.maxHp * 35 / 100 // 10 档时第 3 档：比重定的第 4 档低一档
+          s.run(3000)
+          (q, lv, k.minions.nonEmpty)
+        }
+        assertTrue(quiet, levelAfter == Some((4, 10)), later)
+      },
+      test("沃玛教主换表改了档数（#1581）：档位按新档数重算，这一下不算掉档、不狂暴") {
+        val s = sim()
+        join(s.w, "甲", Cell(30, 30))
+        val k = put(s.w, "沃玛教主", Cell(40, 40))
+        k.hp = k.maxHp * 3 / 10 // 7 档时第 5 档
+        k.lastRegen = Millis(Long.MaxValue / 2)
+        s.run(91_000) // 三次检查：准备 → 狂暴 → 平静
+        val calm = k.extras.collectFirst { case c: ExtraState.CowKing => (c.level, c.steps, c.rage) }
+        // 14 档时是第 10 档：不重定的话 10 ≠ 5 会当成掉了档而又准备狂暴
+        val after = mir.tuning.Tuning.withTables(aiTables("cowRageSteps" -> "14")) {
+          s.run(30_000)
+          k.extras.collectFirst { case c: ExtraState.CowKing => (c.level, c.steps, c.rage) }
+        }
+        assertTrue(calm == Some((5, 7, Rage.Calm)), after == Some((10, 14, Rage.Calm)))
+      },
       test("会复活的僵尸：打死后原地爬起来，血上限和经验减半；次数用完就不再起来") {
         val s   = sim()
         val p   = join(s.w, "甲", Cell(30, 30))
@@ -212,11 +254,11 @@ object WorldSpec extends ZIOSpecDefault:
         k.lastRegen = Millis(Long.MaxValue / 2) // 不让它自然回血（#1214）换档，只看狂暴
         s.run(30_500)
         val ready = (k.extras, k.attackInterval) match
-          case (Vector(ExtraState.CowKing(_, Rage.Ready, _, _)), 10_000) => true
+          case (Vector(ExtraState.CowKing(_, _, Rage.Ready, _, _)), 10_000) => true
           case _                                                       => false
         s.run(30_000)
         val crazy = (k.extras, k.attackInterval, k.walkInterval) match
-          case (Vector(ExtraState.CowKing(_, Rage.Crazy, _, _)), 500, w) => w == math.min(400, catalog.monster(MonsterName("沃玛教主")).get.walkSpeed)
+          case (Vector(ExtraState.CowKing(_, _, Rage.Crazy, _, _)), 500, w) => w == math.min(400, catalog.monster(MonsterName("沃玛教主")).get.walkSpeed)
           case _                                                       => false
         assertTrue(ready, crazy)
       },

@@ -605,6 +605,43 @@ object SpellSpec extends ZIOSpecDefault:
         m.body == before
       )
     },
+    test("换技能表（#1581）：World.retune 后在场的召唤骷髅、诱惑来的宝宝按新表定走路出手间隔；换回来复原") {
+      import mir.tuning.{Builtin, SkillParams, Tables, Tuning}
+      val s = sim()
+      val p = caster(s, Job.Taoist, List(17), charm = true)
+      s.cast(p, 17, None, p.cell); s.run(3000)
+      val skel = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val cat  = put(s, "多钩猫", Cell(33, 30))
+      cat.adopt(p); p.pets += cat.id; cat.petLevel = 3
+      MonsterAi.petPace(cat)
+      def pace = (skel.walkInterval, skel.attackInterval, cat.walkInterval, cat.attackInterval)
+      val before = pace
+      val edited = Builtin.files.updated(
+        SkillParams.File,
+        Builtin.files(SkillParams.File).split("\n", -1).map { l =>
+          val c = l.split("\t", -1)
+          c.head match
+            case "skeletonWalkBaseMs" => c.updated(1, "1500").mkString("\t")
+            case "skeletonHitBaseMs"  => c.updated(1, "3300").mkString("\t")
+            case "petWalkCapBaseMs"   => c.updated(1, "800").mkString("\t")
+            case "petHitCapBaseMs"    => c.updated(1, "900").mkString("\t")
+            case _                    => l
+        }.mkString("\n")
+      )
+      val (during, want) = Tuning.withTables(Tables.decode(edited).fold(e => throw AssertionError(e.mkString("；")), identity)) {
+        s.w.retune()
+        (pace, (SpellRules.skeletonWalkMs(3), SpellRules.skeletonHitMs(3),
+          math.min(cat.defn.walkSpeed, SpellRules.petWalkCap(3)), math.min(cat.defn.attackSpeed, SpellRules.petAttackCap(3))))
+      }
+      s.w.retune()
+      assertTrue(
+        skel.summoning.exists(_.level == 3),
+        before == (450, 1200, math.min(cat.defn.walkSpeed, 900), math.min(cat.defn.attackSpeed, 1400)),
+        want == (750, 1500, math.min(cat.defn.walkSpeed, 200), math.min(cat.defn.attackSpeed, 300)),
+        during == want,
+        pace == before
+      )
+    },
     test("诱惑来的宝宝不跟主人道术变（#1406）") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)

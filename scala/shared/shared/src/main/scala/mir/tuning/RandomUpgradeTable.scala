@@ -4,26 +4,26 @@ package mir.tuning
  * 极品表 random-upgrade.tsv（#1576，#1572 第 4 批）：怪物爆出的装备进入随机升级后（总机会是 economy.tsv 的 upgradeMonOdds），
  * 每个部位的每一项怎么掷（原版 GameItemSystem.cs UpgradeRandom*）：
  * 先掷档：连续掷「每次 1/几」最多「掷几次」次，中几次就几档；再掷「机会分子/机会分母」，中了加 (档 + 加值起) ÷ 加值除数（向下取整）× 每档。
- * 部位、项的先后由代码定（mir.rules.RandomUpgrade：掷骰的先后照原版），这里每个部位要写的项见 Part.items。
+ * 部位、项的先后由代码定（mir.rules.RandomUpgrade：掷骰的先后照原版），这里每个部位要写的项见 Part.items，每项正好一行；
+ * 不掷的项（如戒指 22 的防御魔防）「掷几次」写「不掷」、其余数字格空着（#1581 起显式写，不再靠漏写一行表示不掷）。
  */
 object RandomUpgradeTable:
   val File = "random-upgrade.tsv"
 
   /** 部位（哪些原版物品类型算哪个部位在 mir.rules.RandomUpgrade） */
-  enum Part(val label: String, val items: List[Item], val optional: Set[Item]):
-    case Weapon     extends Part("武器", List(Item.Dc, Item.Speed, Item.Mc, Item.Sc, Item.Hit, Item.Dura, Item.Strength), Set.empty)
-    case Dress      extends Part("衣服", Part.gear, Part.armour)
-    case Necklace19 extends Part("项链19", Part.gear, Part.armour)
-    case Necklace   extends Part("项链", Part.gear, Part.armour)
-    case Bracelet   extends Part("手镯", Part.gear, Part.armour)
-    case Ring       extends Part("戒指22", Part.gear, Part.armour)
-    case Ring23     extends Part("戒指23", Part.gear, Part.armour)
-    case Helmet     extends Part("头盔", Part.gear, Part.armour)
+  enum Part(val label: String, val items: List[Item]):
+    case Weapon     extends Part("武器", List(Item.Dc, Item.Speed, Item.Mc, Item.Sc, Item.Hit, Item.Dura, Item.Strength))
+    case Dress      extends Part("衣服", Part.gear)
+    case Necklace19 extends Part("项链19", Part.gear)
+    case Necklace   extends Part("项链", Part.gear)
+    case Bracelet   extends Part("手镯", Part.gear)
+    case Ring       extends Part("戒指22", Part.gear)
+    case Ring23     extends Part("戒指23", Part.gear)
+    case Helmet     extends Part("头盔", Part.gear)
 
   object Part:
-    /** 防具类的项（掷的先后照原版）；防御、魔防可以不写（不掷，如戒指 22） */
-    private def gear: List[Item]  = List(Item.Ac, Item.Mac, Item.Dc, Item.Mc, Item.Sc, Item.Dura)
-    private def armour: Set[Item] = Set(Item.Ac, Item.Mac)
+    /** 防具类的项（掷的先后照原版） */
+    private def gear: List[Item] = List(Item.Ac, Item.Mac, Item.Dc, Item.Mc, Item.Sc, Item.Dura)
 
   enum Item(val label: String):
     case Ac       extends Item("防御")
@@ -50,6 +50,8 @@ object RandomUpgradeTable:
   private val DivCol   = "加值除数"
   private val StepCol  = "每档"
   private val Columns  = Vector(PartCol, ItemCol, CountCol, RanCol, NumCol, DenCol, FromCol, DivCol, StepCol)
+  /** 「掷几次」写它 = 这项不掷 */
+  val Skip = "不掷"
 
   def decode(s: Sheet): Either[List[String], RandomUpgradeTable] =
     val r = Reader()
@@ -66,20 +68,24 @@ object RandomUpgradeTable:
           r.fail(s"$File 第 ${row.line} 行：「$ItemCol」是「${row(ItemCol)}」，要是 ${Item.values.map(_.label).mkString("、")} 之一"); None
         case (Some(p), Some(i)) if !p.items.contains(i) =>
           r.fail(s"$File 第 ${row.line} 行：${p.label}没有「${i.label}」这一项（只有 ${p.items.map(_.label).mkString("、")}）"); None
+        case (Some(p), Some(i)) if row(CountCol) == Skip =>
+          val filled = Columns.drop(3).filter(row(_).nonEmpty)
+          if filled.nonEmpty then r.fail(s"$File 第 ${row.line} 行：「$CountCol」写了「$Skip」，${filled.mkString("、")}要空着")
+          Some(((p, i), row.line, None))
         case (Some(p), Some(i)) =>
           val den  = n(DenCol, 1, 1_000_000)
           val roll = Roll(n(CountCol, 0, 100), n(RanCol, 1, 100_000), n(NumCol, 0, 1_000_000), den, n(FromCol, 0, 100), n(DivCol, 1, 100), n(StepCol, 0, 1_000))
           if roll.num > den then r.fail(s"$File 第 ${row.line} 行：机会分子 ${roll.num} 大于分母 $den")
-          Some(((p, i), row.line, roll))
+          Some(((p, i), row.line, Some(roll)))
     }
     rows.groupBy(_._1).collect { case ((p, i), xs) if xs.size > 1 => r.fail(s"$File：${p.label}的${i.label}写了 ${xs.size} 行（第 ${xs.map(_._2).mkString("、")} 行）") }
     val got = rows.map(x => x._1 -> x._3).toMap
     Part.values.foreach { p =>
-      val missing = p.items.filterNot(i => p.optional(i) || got.contains((p, i)))
-      if missing.nonEmpty then r.fail(s"$File：${p.label}缺 ${missing.map(_.label).mkString("、")}")
+      val missing = p.items.filterNot(i => got.contains((p, i)))
+      if missing.nonEmpty then r.fail(s"$File：${p.label}缺 ${missing.map(_.label).mkString("、")}（不掷的也要写一行，「$CountCol」写「$Skip」）")
     }
     r.result(RandomUpgradeTable(got))
 
-/** 极品表：部位 × 项 → 怎么掷（没写的可选项不掷） */
-final case class RandomUpgradeTable(rolls: Map[(RandomUpgradeTable.Part, RandomUpgradeTable.Item), RandomUpgradeTable.Roll]):
-  def apply(p: RandomUpgradeTable.Part, i: RandomUpgradeTable.Item): Option[RandomUpgradeTable.Roll] = rolls.get((p, i))
+/** 极品表：部位 × 项 → 怎么掷（None = 表里写了「不掷」） */
+final case class RandomUpgradeTable(rolls: Map[(RandomUpgradeTable.Part, RandomUpgradeTable.Item), Option[RandomUpgradeTable.Roll]]):
+  def apply(p: RandomUpgradeTable.Part, i: RandomUpgradeTable.Item): Option[RandomUpgradeTable.Roll] = rolls.get((p, i)).flatten
