@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicLong}
  * - `POST api/client-error {message,stack?,char?,version?}`：登录了才收，玩家浏览器里的报错打进日志（见 `ClientError`）；
  *   成功 204，每账号每小时 30 条、每 IP 每小时 60 条（超了 429，不记），请求体超过 16KB 413。
  * - `api/board…`：留言板（#1280，见 `BoardApi`），看不用登录，发帖、回复、删除要登录。
+ * - `GET api/rank`：排行榜（#1555，页面 rank.html），不用登录，只回 `RankBoard` 每 60 秒算好的那份（第一次算完前 503）；别的方法 405。
  * - `assets/…`：素材，登录后才能取（登录画面本身要用的几个文件除外，见 `LoginScreenAssets`）。`assets/version.json` 回服务端开服时算的
  *   各目录的素材版本和本构建的提交 `{"build":"…","dirs":{"data":"…","img/hum":"…"}}`（不缓存，build 见 `AssetVersion.json`）；其余素材地址带 `?v=` 且等于所在目录当前版本的长期缓存，
  *   否则每次拿 ETag 问（见 `AssetVersion`，#1391、#1420）。
@@ -34,6 +35,7 @@ final class HttpServer(
     tokens: SessionTokens,
     game: GameServer,
     board: BoardApi,
+    rank: mir.server.rank.RankBoard,
     assetsDir: Path,
     assetVersion: AssetVersion,
     webDir: Path,
@@ -68,6 +70,7 @@ final class HttpServer(
       case (Method.GET, "/api/me") =>
         account(req).map(_.fold(unauthorized)(a => json(Status.Ok, Map("account" -> a.name).toJson)))
       case (Method.GET, "/ws") => account(req).flatMap(_.fold(ZIO.succeed(unauthorized))(webSocket(_, clientIp(req))))
+      case (Method.GET, "/api/rank") => ZIO.succeed(rankReply)
       case _ if p == "/api/board" || p.startsWith("/api/board/") =>
         account(req).flatMap(board.route(req, req.path.segments.drop(2).toList, _))
       case (Method.GET | Method.HEAD, _) if p == "/assets" || p.startsWith("/assets/") =>
@@ -145,6 +148,17 @@ final class HttpServer(
     req.rawHeader("x-forwarded-for").map(_.split(',').head.trim)
       .orElse(req.remoteAddress.map(_.getHostAddress))
       .getOrElse("")
+
+  // ---------------- 排行榜 ----------------
+
+  /** 只回缓存里现成的字：不看参数、不看 cookie、不碰库；浏览器和代理可缓存 30 秒 */
+  private def rankReply: Response = rank.current match
+    case Some(body) =>
+      Response(status = Status.Ok, body = Body.fromString(body))
+        .addHeader("content-type", "application/json; charset=utf-8")
+        .addHeader("cache-control", "public, max-age=30")
+        .addHeader("x-content-type-options", "nosniff")
+    case None       => json(Status.ServiceUnavailable, Map("error" -> "正在统计，稍等再刷").toJson)
 
   // ---------------- 客户端报错 ----------------
 
