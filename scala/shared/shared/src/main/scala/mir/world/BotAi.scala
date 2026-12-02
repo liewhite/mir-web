@@ -67,6 +67,8 @@ object BotAi:
             case Job.Warrior => warrior(w, p, squad, mind, sight, mates)
             case Job.Wizard  => wizard(w, p, squad, mind, sight, mates)
             case Job.Taoist  => taoist(w, p, squad, mind, sight, mates)
+      // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
+      if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(100)
 
   /** 躲一下：这一下许躲才去躲（move），躲成了记下来（下一下不许再躲） */
   private def dodge(mind: BotMind, sight: Sight)(move: => Boolean): Boolean =
@@ -212,7 +214,8 @@ object BotAi:
           val done =
             (crowd >= 2 && (cast(w, p, Skill.IceStorm, Some(t)) || cast(w, p, Skill.FireBang, Some(t)))) ||
               (!burnt && d >= 2 && cast(w, p, Skill.FireWall, Some(t))) ||
-              cast(w, p, Skill.Thunder, Some(t)) || cast(w, p, Skill.FireBall, Some(t))
+              // 雷电还在冷却就放冰咆哮（间隔比雷电短），单挑也不干等（#1557 用户 12-02 定）
+              cast(w, p, Skill.Thunder, Some(t)) || cast(w, p, Skill.IceStorm, Some(t)) || cast(w, p, Skill.FireBall, Some(t))
           if !done && w.now >= p.busyUntil && w.now >= p.spellUntil then closeIn(w, p, t, sight)
 
   private def taoist(w: World, p: Player, squad: Squad, mind: BotMind, sight: Sight, mates: Vector[Player]): Unit =
