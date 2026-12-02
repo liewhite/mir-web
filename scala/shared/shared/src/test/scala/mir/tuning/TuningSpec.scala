@@ -223,7 +223,7 @@ object TuningSpec extends ZIOSpecDefault:
         Mining.chipOdds == 2, Purchase.maxPerBuy == 999
       )
     },
-    test("装备档位：和迁移前的 GearTiers.all（102 件）一样（#1477）") {
+    test("装备档位：迁移前的 GearTiers.all（102 件，#1477）加 12-02 的三龙盔（终极，#1565）") {
       def names(t: GearTier, s: String) = s.split(" ").map(n => ItemName(n) -> t)
       val old = (
         names(GearTier.Woma, "炼狱 魔杖 银蛇 幽灵项链 龙之戒指 幽灵手套 生命项链 红宝石戒指 思贝儿手镯 天珠项链 铂金戒指 心灵手镯 虹魔项链 虹魔手镯 虹魔戒指 魔血项链 魔血手镯 魔血戒指 记忆头盔 记忆项链 记忆手镯 记忆戒指") ++
@@ -232,7 +232,8 @@ object TuningSpec extends ZIOSpecDefault:
           names(GearTier.Thunder, "雷霆战甲(男) 雷霆战甲(女) 雷霆项链 雷霆护腕 雷霆战戒 雷霆腰带 雷霆战靴 烈焰魔衣(男) 烈焰魔衣(女) 烈焰项链 烈焰护腕 烈焰魔戒 烈焰腰带 烈焰魔靴 光芒道袍(男) 光芒道袍(女) 光芒项链 光芒护腕 光芒道戒 光芒腰带 光芒道靴") ++
           names(GearTier.Ultimate, "开天 镇天 玄天 凤天魔甲 凰天魔衣 战神项链 战神手镯 战神戒指 圣魔项链 圣魔手镯 圣魔戒指 真魂项链 真魂手镯 真魂戒指")
       ).toMap
-      assertTrue(old.size == 102, Tables.builtin.gearTiers.tiers == old, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
+      val helms = names(GearTier.Ultimate, "天龙盔 魔龙盔 圣龙盔").toMap // 12-02 #1565
+      assertTrue(old.size == 102, Tables.builtin.gearTiers.tiers == old ++ helms, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
     },
     test("物品表（#1541）：泰坦戒指表价 15000（#1518）、卖店 7500，修理按它折算；换表立刻读新数；类别、要求、属性格子写错，名字或编号重复，捆的东西不在表里，商人货单、爆率、档位里的物品不在表里都不要") {
       import mir.rules.{Pricing, Repair}
@@ -363,13 +364,13 @@ object TuningSpec extends ZIOSpecDefault:
         t(Job.Taoist) == JobBonus.Plain
       )
     },
-    test("怪物表的 boss 和名单：合并前的 25 个 boss 加原精英里的 12 种、不能诱惑、boss报告，没写的是普通（#1536、#1548）") {
+    test("怪物表的 boss 和名单：合并前的 25 个 boss 加原精英里的 12 种、后加的魔龙树妖、不能诱惑、boss报告，没写的是普通（#1536、#1548、#1565）") {
       val t = Tables.builtin.monsters
       def names(s: String) = s.split(" ").map(MonsterName(_)).toSet
       val elites = names("白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 虹魔猪卫 虹魔猪卫0 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将")
       val swarm  = names("楔蛾 沃玛战将 尸王") // 成群刷的原精英，12-02 #1548 拿掉
       assertTrue(
-        oldBosses.size == 25, elites.size == 12, t.bosses == oldBosses ++ elites, Rates.bosses == t.bosses, // 原精英 #1536 改成 boss
+        oldBosses.size == 25, elites.size == 12, t.bosses == oldBosses ++ elites ++ names("魔龙树妖"), Rates.bosses == t.bosses, // 原精英 #1536 改成 boss
         swarm.forall(n => t.rankOf(n) == MonsterRank.Common),
         t.rankOf(MonsterName("沃玛教主1")) == MonsterRank.Common, // 带数字后缀的变体不跟着本名（和合并前一样）
         t.rankOf(MonsterName("虎卫")) == MonsterRank.Common,
