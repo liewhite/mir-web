@@ -91,6 +91,9 @@ object Tables:
   /** 和游戏数据、别的表对一遍（技能名、地图在 game.json 里有，怪名、物品名在怪物表、物品表里有，爆率表和刷怪表对得上……）；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] = Registry.flatMap(_.verify(t, catalog))
 
+  /** 线上不重启换表时各表不许的改动（见 TableDef.swapErrors）；空表示可以换 */
+  def swapErrors(current: Tables, next: Tables): List[String] = Registry.flatMap(_.swapErrors(current, next))
+
   /** 解码再对游戏数据：服务端开服、重载时用 */
   def load(files: Map[String, String], catalog: Catalog): Either[List[String], Tables] =
     decode(files).flatMap(t => check(t, catalog) match

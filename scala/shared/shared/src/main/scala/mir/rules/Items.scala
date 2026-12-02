@@ -108,8 +108,8 @@ object Durability:
   val PerUse           = 100
 
   /**
-   * 这一刀武器磨不磨。原版每刀磨 max(0, Random(5)+2−强度) 点（强度 0 时平均 4；5、2 在 combat.tsv wearRoll*），本服磨损比原版轻（平均每刀 1/WeaponWearOdds 点，现为 1/3），
-   * 强度（#1191 极品武器）按同样的比例减：磨损机会 = 1/3 × 原版这一刀的磨损点数 ÷ 4。
+   * 这一刀武器磨不磨。原版每刀磨 max(0, Random(5)+2−强度) 点（强度 0 时平均 4；5、2 在 combat.tsv wearRoll*），本服磨损比原版轻得多（每刀 1/WeaponWearOdds 的机会磨一次、一次 WeaponWearPerHit 千分之一点，
+   * 现为 1/3 机会掉 0.001 点），强度（#1191 极品武器）按同样的比例减：磨损机会 = 1/WeaponWearOdds × 原版这一刀的磨损点数 ÷ 原版平均点数。
    */
   def weaponWears(strength: Int)(using rng: Rng): Boolean =
     rng.random(WeaponWearOdds * origMeanWear) < origWear(rng.random(wearRollSize), strength)

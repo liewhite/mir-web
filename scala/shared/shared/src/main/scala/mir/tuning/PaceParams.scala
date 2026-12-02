@@ -20,3 +20,12 @@ object PaceParams extends KeyValueSchema("pace.tsv"):
 
   // 早到的宽容比一步还长，等于玩家能连走两步不等动画
   constraint(v => v(earlyMs) < math.min(v(walkMs), v(runMs)))(v => s"earlyMs（${v(earlyMs)}）要小于 walkMs、runMs")
+
+  /** 冲撞一格、被推后退一格最短多少毫秒（#1584 前 rushStepMs、backstepMs 两个键的下限） */
+  val MinStepMs = 50
+  constraint(v => v(runMs) / v(rushStepDiv) >= MinStepMs)(v =>
+    s"冲撞一格 = runMs ÷ rushStepDiv（${v(runMs)} ÷ ${v(rushStepDiv)} = ${v(runMs) / v(rushStepDiv)}）不能小于 $MinStepMs 毫秒"
+  )
+  constraint(v => v(walkMs) / v(backstepDiv) >= MinStepMs)(v =>
+    s"被推后退一格 = walkMs ÷ backstepDiv（${v(walkMs)} ÷ ${v(backstepDiv)} = ${v(walkMs) / v(backstepDiv)}）不能小于 $MinStepMs 毫秒"
+  )

@@ -159,7 +159,7 @@ object BotAi:
     case Some(t) =>
       val d = p.cell.chebyshev(t.cell)
       if canStrike(w, p, t) then
-        p.wideHitOn = foesAround(w, p) >= WideHitFoes
+        p.wideHitOn = wideFoes(w, p, t) >= WideHitFoes
         if !p.fireReady && d == 1 then cast(w, p, Skill.FireSword, None): Unit
         swing(w, p, t)
       // 冲撞：面前那格要空着、或站着比自己等级低的敌人（墙、同伙挡着就一步都冲不出去，白放还自己撞墙挨一下，#1527）
@@ -217,9 +217,9 @@ object BotAi:
   private def rushOpen(w: World, p: Player, front: Cell): Boolean =
     w.grid.canEnter(front) || w.occupants(front).exists(a => valid(w, p, a) && levelOf(a) < p.level)
 
-  /** 身边一圈能打到的敌人（玩家和玩家的宝宝） */
-  private def foesAround(w: World, p: Player): Int =
-    Dir.values.iterator.flatMap(d => w.occupants(p.cell.step(d))).count(a => valid(w, p, a))
+  /** 朝 t 砍一刀半月砍得到的敌人（玩家和玩家的宝宝）：和半月实际砍到的格子一致（#1586） */
+  private def wideFoes(w: World, p: Player, t: Actor): Int =
+    Combat.wideReach(w, p, p.cell.dirTo(t.cell)).count(a => valid(w, p, a))
 
   private def inLine(a: Cell, b: Cell): Boolean =
     val dx = b.x - a.x

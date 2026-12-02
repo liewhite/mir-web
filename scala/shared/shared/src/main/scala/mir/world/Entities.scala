@@ -313,7 +313,11 @@ enum FieldEffect:
 final case class Field(id: FieldId, cell: Cell, effect: FieldEffect, until: Millis, nextBurn: Millis):
   def view: FieldView = FieldView(id, cell, effect.kind)
 
-/** 地上的东西；ward 是掉落保护（怪掉的才有）。 */
-final case class GroundItem(id: GroundId, cell: Cell, loot: Loot, droppedAt: Millis, ward: Option[Ward] = None):
+/**
+ * 地上的东西；warden 是掉落保护的归属者角色名（怪掉的、人机死了掉的才有）。保护到「掉下的时刻 + 现在表里的 lootWardMs」，
+ * 和留多久（itemKeepMs）一样按现在的表现算，换表后已在地上的也跟着变（#1586）。
+ */
+final case class GroundItem(id: GroundId, cell: Cell, loot: Loot, droppedAt: Millis, warden: Option[String] = None):
+  def ward: Option[Ward] = warden.map(Ward(_, droppedAt + mir.rules.Rates.lootWardMs))
   def view: GroundView = GroundView(id, cell, loot.thing, ward)
 

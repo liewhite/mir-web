@@ -292,6 +292,10 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     test("坏表整份不要") {
       def drop(file: String, prefix: String) = setLine(file, prefix, "")
       val early   = errs(setKeys(PaceParams.File, "earlyMs" -> "600"))
+      // 冲撞一格、被推后退一格不能短过 50 毫秒（#1586：原来 rushStepMs、backstepMs 的下限）
+      val rush     = errs(setKeys(PaceParams.File, "rushStepDiv" -> "13"))
+      val back     = errs(setKeys(PaceParams.File, "backstepDiv" -> "13"))
+      val rushEdge = errs(setKeys(PaceParams.File, "rushStepDiv" -> "12", "backstepDiv" -> "12"))
       val purity  = errs(setKeys(EconomyParams.File, "refineCutPurity" -> "16"))
       val gains   = errs(setKeys(EconomyParams.File, "refineGain2At" -> "9"))
       val noHp    = errs(drop(LevelVitals.File, "法师\t血"))
@@ -303,6 +307,8 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val level   = Tables.load(setKeys(GrowthParams.File, "expLinearFrom" -> "999"), catalog).left.getOrElse(Nil)
       assertTrue(
         early.exists(_.contains("earlyMs")),
+        rush.exists(_.contains("冲撞一格 = runMs ÷ rushStepDiv（600 ÷ 13 = 46）不能小于 50 毫秒")), !rush.exists(_.contains("被推")),
+        back.exists(_.contains("被推后退一格 = walkMs ÷ backstepDiv（600 ÷ 13 = 46）不能小于 50 毫秒")), rushEdge.isEmpty,
         purity.exists(_.contains("refineCutPurity")),
         gains.exists(_.contains("refineGain1At")),
         noHp.exists(_.contains("缺 法师血")),

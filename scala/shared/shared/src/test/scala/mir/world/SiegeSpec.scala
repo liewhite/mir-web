@@ -106,12 +106,19 @@ object SiegeSpec extends ZIOSpecDefault:
       val wiped = s.judge(t0 + 6_000, here, census(Map.empty, Map(Banner.Defend -> 1))).get
       s.close()
       s.open(Banner.Defend, Vector("甲"), Vector.empty, GearTier.Woma, t0)
-      val held = s.judge(t0 + SiegeRules.DurationMs, here, census(Map(Banner.Defend -> 1), Map(Banner.Attack -> 5))).get
+      // 开打后换表把时长改成 60 分钟：这一场照开打时定的 30 分钟结束，报的也是 30 分钟（#1586）
+      val longer = mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.SiegeParams.File,
+        mir.tuning.Builtin.files(mir.tuning.SiegeParams.File).split("\n", -1).map { l =>
+          val c = l.split("\t", -1)
+          if c.head == "durationMs" then c.updated(1, "3600000").mkString("\t") else l
+        }.mkString("\n"))).fold(e => throw AssertionError(e.mkString("；")), identity)
+      val held = mir.tuning.Tuning.withTables(longer)(s.judge(t0 + 1_800_000, here, census(Map(Banner.Defend -> 1), Map(Banner.Attack -> 5)))).get
       assertTrue(
         again.isLeft, s1.verdict.isEmpty, s1.alarm, !s2.alarm, s2.verdict.isEmpty, s3.verdict.isEmpty, s4.verdict.isEmpty,
         s5.verdict.map(_.winner).contains(Banner.Attack), gone.isLeft,
         dead.fallen == Vector("乙"), flags == (Some(Banner.Attack), None),
-        wiped.verdict.map(_.winner).contains(Banner.Defend), held.verdict.map(_.winner).contains(Banner.Defend)
+        wiped.verdict.map(_.winner).contains(Banner.Defend), held.verdict.map(_.winner).contains(Banner.Defend),
+        held.verdict.map(_.why).contains("守方坚守了 30 分钟"), SiegeRules.DurationMs == 1_800_000L
       )
     },
     test("守岗的人机只打对面带旗的人：路过的不打，参战的走近就挨打；离岗太远的不追") {

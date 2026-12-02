@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, SpellRules, Summoning, Ward, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, SpellRules, Summoning, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.ItemKind
@@ -240,7 +240,7 @@ final class Vitals(w: World):
     m.removeAt = Millis.zero
     w.grid.occupy(m)
 
-  /** 死了的玩家回城复活：血蓝回三分之一（world.tsv 的 reviveHpDiv、reviveMpDiv）。 */
+  /** 死了的玩家回城复活：血、蓝回上限的几分之一（world.tsv 的 townReviveHpDiv、townReviveMpDiv）。 */
   private[world] def revivePlayer(p: Player): Unit =
     p.dead = false
     p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.townReviveHpDiv))
@@ -281,9 +281,9 @@ final class Vitals(w: World):
 
   /**
    * 死了的玩家或人机把身上、包裹（含快捷栏）的东西每件按 d 的几率撒在脚边（#1543 两者共用）：先身上（按装备位顺序）后包裹逐件掷；
-   * 掉了的从身上拿走、身上少了东西重算属性。ward 是掉落保护（人机的给归属者，玩家被杀的没有）。返回掉了的东西。
+   * 掉了的从身上拿走、身上少了东西重算属性。warden 是掉落保护的归属者（人机的给归属者，玩家被杀的没有）。返回掉了的东西。
    */
-  private[world] def shed(v: Player, d: DeathDrop, ward: Option[Ward]): Vector[ItemInstance] =
+  private[world] def shed(v: Player, d: DeathDrop, warden: Option[String]): Vector[ItemInstance] =
     def held(places: Seq[ItemPlace], drops: => Boolean) =
       places.flatMap(place => Inventory.at(v, place).map(place -> _)).filter(_ => drops)
     val worn = held(v.worn.keys.toList.sortBy(_.ordinal).map(ItemPlace.Worn(_)), d.wornDrops)
@@ -291,7 +291,7 @@ final class Vitals(w: World):
     val lost = worn ++ bag
     lost.foreach { (place, it) =>
       Inventory.put(v, place, None)
-      w.dropAt(v.cell, Loot.Item(it), ward)
+      w.dropAt(v.cell, Loot.Item(it), warden)
     }
     if worn.nonEmpty then recalc(v)
     lost.map(_._2).toVector
@@ -303,7 +303,7 @@ final class Vitals(w: World):
    */
   private def dropLoot(m: Monster, owner: Player): Unit =
     given rng: Rng = w.rngOf
-    val ward = Some(Ward(owner.charName, w.now + Rates.lootWardMs))
+    val warden = Some(owner.charName)
     val hits = DropRules.rolls(mir.tuning.Tuning.current.drops.on(m.defn.name, w.mapId)).filter(l => DropRules.hits(l.odds))
     val (gold, items) = hits.partition(_.isGold)
     val coins = gold.flatMap { d =>
@@ -320,7 +320,7 @@ final class Vitals(w: World):
       Loot.Item(inst) -> DropRules.toOwner(p.item)
     }
     (coins.map(_ -> true) ++ things).foreach { (loot, toOwner) =>
-      if !(toOwner && PlayerOps.receive(w, owner, loot).isRight) then w.dropAt(m.cell, loot, ward)
+      if !(toOwner && PlayerOps.receive(w, owner, loot).isRight) then w.dropAt(m.cell, loot, warden)
     }
 
   // ---------------- 回血回蓝、血上限 ----------------
@@ -425,7 +425,8 @@ final class Vitals(w: World):
   /**
    * 召唤的宝宝跟着主人现在的召唤技能等级和道术上限变（用户 11-28 #1406 定，涨跌都跟）：加成变了就按当前形态重算身板、
    * 走路出手节奏，血按比例保留；没变不动。诱惑来的（summoning = None）不管。属性重算（recalc）和宝宝跟主人进图时调。
-   * 加成没变但成长表（pets.tsv）换了时身板也会不同：换表后 World.retune 走 recalc 到这里，按新表重算。
+   * 加成没变但成长表（pets.tsv）换了时身板也会不同：换表后 World.retune 走 recalc 到这里，按新表重算；
+   * 怪物表（monsters.tsv）里这种怪的那行改了也按现查的新行重算（#1586：形态、行为一起换，本领变了的重置本领状态）。
    */
   private[world] def refreshSummons(p: Player): Unit =
     p.pets.flatMap(w.actor).foreach {
@@ -434,10 +435,18 @@ final class Vitals(w: World):
           was   <- m.summoning
           breed <- SpellRules.breedOf(m.defn.name)
           now    = Summoning(p.skill(SpellRules.skillOf(breed).id).fold(was.level)(_.level), p.stats.sc.hi)
-          body   = now.body(m.defn)
-          if now != was || body != m.body
+          // 现查怪物表（#1586）：换表改了这种怪的属性、行为，在场的宝宝跟上（宝宝身上存的是召出那一刻的那行）
+          defn   = w.catalog.monster(m.defn.name).getOrElse(m.defn)
+          body   = now.body(defn)
+          if now != was || body != m.body || defn != m.defn
         do
           val ratio = m.hp.toDouble / math.max(1, m.maxHp)
+          if defn != m.defn then
+            val extrasChanged = defn.behavior.extras != m.behavior.extras
+            m.morph(defn)
+            if extrasChanged then
+              given mir.rules.Rng = w.rngOf
+              m.extras = m.behavior.extras.flatMap(ExtraState.initial(_, m.defn.name, w.now)).toVector
           m.summoning = Some(now)
           m.petLevel = now.level
           MonsterAi.petPace(m)

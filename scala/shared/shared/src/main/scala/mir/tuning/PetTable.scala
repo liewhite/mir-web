@@ -64,6 +64,18 @@ object PetTable extends TableOf[PetTable]:
   val File = "pets.tsv"
 
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.pets, t.monsters, catalog)
+  override def swapErrors(current: Tables, next: Tables): List[String] = renamed(current.pets, next.pets)
+
+  /**
+   * 线上换表时不能改已有品种的「怪名」「变身成」（#1586）：在场和存档里的召唤宝宝只记怪名，认不出是召唤的就当成诱惑来的，
+   * 上线时按诱惑名额被删掉、找不回来。要改先发版处理存档。返回换上 next 会出事的品种。
+   */
+  def renamed(current: PetTable, next: PetTable): List[String] =
+    PetBreed.values.toList.collect {
+      case b if (current.row(b).monster, current.row(b).shiftsTo) != (next.row(b).monster, next.row(b).shiftsTo) =>
+        s"$File：换表不能改「${b.label}」的$MonsterCol、$ShiftCol（在场、存档里的这种宝宝会被当成诱惑来的而删掉；要改先发版处理存档）"
+    }
+
   private val BreedCol   = "宝宝"
   private val MonsterCol = "怪名"
   private val ShiftCol   = "变身成"

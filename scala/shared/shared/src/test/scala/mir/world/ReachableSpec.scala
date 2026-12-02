@@ -71,5 +71,23 @@ object ReachableSpec extends ZIOSpecDefault:
         restored._1 == frozen.monsters.size,
         boss2.nonEmpty, !boss2.exists(m => inPocket(m.cell))
       )
+    },
+    test("换表后传送菜单在本图的落点变了：retune 后主区域重算（#1586），落点没变的不重算；换回来复原") {
+      import mir.tuning.{Builtin, TeleportTable, Tables, Tuning}
+      val pocket  = Cell(1, bossMap.height / 2)
+      val terrain = walled(bossMap.width, bossMap.height, 2)
+      val w = World(catalog, bossMap, terrain, Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))
+      val withLanding = Tables.decode(Builtin.files.updated(TeleportTable.File,
+        Builtin.files(TeleportTable.File).stripSuffix("\n") + s"\n测试\t测试点\t${bossMap.id.value}\t${bossMap.title}\t${pocket.x}\t${pocket.y}\t\n"
+      )).fold(e => throw AssertionError(e.mkString("；")), identity)
+      val first = w.reachable
+      w.retune()
+      val same = w.reachable eq first
+      val during = Tuning.withTables(withLanding) {
+        w.retune()
+        w.reachable(pocket)
+      }
+      w.retune()
+      assertTrue(!first(pocket), same, during, !w.reachable(pocket))
     }
   )

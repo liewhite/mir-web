@@ -22,6 +22,12 @@ trait TableDef:
   /** 整份都解好后，和别的表、游戏数据对一遍（物品名、怪名在不在表里，坐标在不在图内……）；空表示没问题 */
   def verify(t: Tables, catalog: Catalog): List[String] = Nil
 
+  /**
+   * 线上不重启换表时（current 换成 next）这张表不许的改动：表本身没错，但会和已有的存档、在场的东西对不上
+   * （删或改名已有物品、改召唤品种的怪名）。空表示可以换。开服用内置表或新版程序不查（发版时另行处理存档）。
+   */
+  def swapErrors(current: Tables, next: Tables): List[String] = Nil
+
 /** 自己就能解开的表（不用先解别的表） */
 abstract class TableOf[A] extends TableDef:
   type Out = A

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{Catalog, MapDef, MonsterActionTable}
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Charges, Rng, Ward}
+import mir.rules.{Charges, Rng}
 import mir.terrain.{Reachable, Terrain}
 
 import scala.collection.mutable
@@ -156,13 +156,21 @@ final class World(
   private[world] def rngOf: Rng = rng
   /**
    * 本图从主区域走得到的格子（#1369）：刷怪、随机传送、找空格放人放怪只挑这些，不落进地图边上走不进去的小块。
-   * 门、别的图传进来的落点、传送菜单的落点所在的块都算（传送菜单按开图时生效的表，换表后新落点不回算；落点一般就是门的落点）。
+   * 门、别的图传进来的落点、传送菜单的落点所在的块都算（传送菜单按现在生效的表：换表改了本图的落点，retune 清掉、下次用到时重算，#1586）。
+   * 第一次用到时才算（要扫整张图），算好的连同当时的传送落点一起记着。
    */
-  private[world] lazy val reachable: Reachable =
-    val doors    = catalog.routesByMap.getOrElse(mapId, Nil).map(_.at)
-    val arrivals = catalog.data.routes.filter(_.to == mapId).map(_.target)
-    val teleports = mir.tuning.Tuning.current.teleports.on(mapId).map(_.at)
-    Reachable.of(terrain, doors ++ arrivals ++ teleports)
+  private[world] def reachable: Reachable =
+    reach.map(_._2).getOrElse {
+      val teleports = teleportLandings
+      val doors     = catalog.routesByMap.getOrElse(mapId, Nil).map(_.at)
+      val arrivals  = catalog.data.routes.filter(_.to == mapId).map(_.target)
+      val r         = Reachable.of(terrain, doors ++ arrivals ++ teleports)
+      reach = Some(teleports -> r)
+      r
+    }
+  private def teleportLandings: Vector[Cell] = mir.tuning.Tuning.current.teleports.on(mapId).map(_.at)
+  // 要在用到 reachable 的初始化（类末尾的 spawner.open）之前
+  private var reach: Option[(Vector[Cell], Reachable)] = None
   /** 此刻全部对象的快照（遍历时可以增删） */
   private[world] def actorsNow: Vector[Actor] = actors.values.toVector
   /** 全部对象（不拷贝；遍历时不能增删） */
@@ -275,7 +283,7 @@ final class World(
   // ---------------- 地上的东西 ----------------
 
   /** 放到 at 附近没有东西的可走格上。 */
-  private[world] def dropAt(at: Cell, loot: Loot, ward: Option[Ward] = None): Unit =
+  private[world] def dropAt(at: Cell, loot: Loot, warden: Option[String] = None): Unit =
     val taken = ground.valuesIterator.map(_.cell).toSet
     val cell = (0 to World.DropSearchRadius).iterator.flatMap { r =>
       for
@@ -285,7 +293,7 @@ final class World(
         if terrain.walkable(c) && !taken.contains(c)
       yield c
     }.nextOption().getOrElse(at)
-    val g = GroundItem(GroundId(nextGround), cell, loot, clock, ward)
+    val g = GroundItem(GroundId(nextGround), cell, loot, clock, warden)
     nextGround += 1
     ground(g.id) = g
 
@@ -306,7 +314,7 @@ final class World(
       case _                                    => true
     }
     items.foreach { g =>
-      ground(GroundId(nextGround)) = GroundItem(GroundId(nextGround), g.cell, g.loot, g.droppedAt, g.ward)
+      ground(GroundId(nextGround)) = GroundItem(GroundId(nextGround), g.cell, g.loot, g.droppedAt, g.ward.map(_.owner))
       nextGround += 1
     }
     (monsters, items.size)
@@ -331,9 +339,10 @@ final class World(
   /**
    * 换了数值表（#1452）：图上的角色（含人机）按新表重算属性（职业加成等），宝宝跟着主人重算；下次 flush 发给本人。
    * 刷新变短的刷怪点把下次补怪时刻提前（Spawner.retune）。在场的宝宝（召唤的、诱惑来的）按新表重定走路、出手间隔（#1581：
-   * 间隔存在宝宝身上，召唤加成没变时 recalc 不会动它）。
+   * 间隔存在宝宝身上，召唤加成没变时 recalc 不会动它）。本图传送落点变了的，主区域（reachable）下次用到时重算（#1586）。
    */
   def retune(): Unit =
+    if reach.exists(_._1 != teleportLandings) then reach = None
     characters.foreach(vitals.recalc)
     monsters.filter(m => m.master.isDefined && !m.dead).foreach(MonsterAi.petPace)
     spawner.retune()

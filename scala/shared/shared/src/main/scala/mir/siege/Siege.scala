@@ -48,7 +48,7 @@ final class Siege extends mir.world.Muster:
         else if total(Banner.Attack) == 0 then Some(Verdict(Banner.Defend, "攻方全军覆没"))
         else if total(Banner.Defend) == 0 then Some(Verdict(Banner.Attack, "守方全军覆没"))
         else if b.holdSince.exists(now - _ >= SiegeRules.HoldMs) then Some(Verdict(Banner.Attack, s"攻方在皇宫里站住了 ${SiegeRules.HoldMs / 1000} 秒"))
-        else if now >= b.endsAt then Some(Verdict(Banner.Defend, s"守方坚守了 ${SiegeRules.DurationMs / 60_000} 分钟"))
+        else if now >= b.endsAt then Some(Verdict(Banner.Defend, s"守方坚守了 ${b.durationMs / 60_000} 分钟"))
         else None
       val alarm = palace.getOrElse(Banner.Attack, 0) > 0 && !b.alarmed
       if alarm then b.alarmed = true
@@ -59,7 +59,9 @@ final class Siege extends mir.world.Muster:
  * 一场：真人站哪边、队员（第一个是队长）、这场的人机名单、队伍实力、开打时刻；出局的人、攻方在皇宫站住的起点、守军回防过没有。
  */
 final class Battle(val side: Banner, val people: Vector[String], val recruits: Vector[SiegeRules.Recruit], val strength: GearTier, val startedAt: Millis):
-  val endsAt: Millis = startedAt + SiegeRules.DurationMs
+  /** 这一场打多久：开打时按 siege.tsv 的 durationMs 定下，打到一半换表不变（#1586） */
+  val durationMs: Long = SiegeRules.DurationMs
+  val endsAt: Millis   = startedAt + durationMs
   private[siege] val out = scala.collection.mutable.LinkedHashSet.empty[String]
   private[siege] var holdSince: Option[Millis] = None
   private[siege] var alarmed: Boolean          = false

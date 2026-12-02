@@ -606,6 +606,35 @@ object SpellSpec extends ZIOSpecDefault:
         m.body == before
       )
     },
+    test("换怪物表（#1586）：World.retune 后在场的召唤骷髅按现查的怪物表那行重算身板、准确，血按比例保留；换回来复原") {
+      import mir.tuning.{Builtin, MonsterTable, Tables, Tuning}
+      val s = sim()
+      val p = caster(s, Job.Taoist, List(17), charm = true)
+      s.cast(p, 17, None, p.cell); s.run(3000)
+      val m      = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      m.hp = m.maxHp / 2
+      val before = (m.body, m.hit, m.defn)
+      val lines  = Builtin.files(MonsterTable.File).split("\n", -1)
+      val header = lines.find(_.startsWith("怪名\t")).get.split("\t", -1)
+      val (hpCol, hitCol) = (header.indexOf("血"), header.indexOf("准确"))
+      val edited = Builtin.files.updated(MonsterTable.File, lines.map { l =>
+        val c = l.split("\t", -1)
+        if c.head == m.defn.name.value then c.updated(hpCol, (c(hpCol).toInt * 2).toString).updated(hitCol, "77").mkString("\t") else l
+      }.mkString("\n"))
+      val during = Tuning.withTables(Tables.decode(edited).fold(e => throw AssertionError(e.mkString("；")), identity)) {
+        s.w.retune()
+        (m.body, m.hp, m.hit, SpellRules.summonedBody(s.w.catalog.monster(m.defn.name).get, 3, p.stats.sc.hi))
+      }
+      s.w.retune()
+      val (bodyDuring, hpDuring, hitDuring, want) = during
+      assertTrue(
+        bodyDuring == want,
+        math.abs(bodyDuring.hp - before._1.hp * 2) <= 1,
+        math.abs(hpDuring - bodyDuring.hp / 2) <= 1,
+        hitDuring == 77, before._2 != 77,
+        (m.body, m.hit, m.defn) == before
+      )
+    },
     test("换技能表（#1581）：World.retune 后在场的召唤骷髅、诱惑来的宝宝按新表定走路出手间隔；换回来复原") {
       import mir.tuning.{Builtin, SkillParams, Tables, Tuning}
       val s = sim()
@@ -1209,6 +1238,17 @@ object SpellSpec extends ZIOSpecDefault:
       test("身边第二只还埋在地下：不算，普通砍（#1444）") {
         val r = smartWide(monsters = List(Cell(31, 30), Cell(30, 31)), buried = Set(1))
         assertTrue(r.mpSpent == 0, r.hurt == List(true, false))
+      },
+      test("只数半月砍得到的格子（#1586）：方向表只写右前、左前时，正下方那只不算、不出半月；右前那只算，出半月砍到它") {
+        val t   = wideTurns("1 7")
+        val off = mir.tuning.Tuning.withTables(t)(smartWide(monsters = List(Cell(31, 30), Cell(30, 31))))
+        val on  = mir.tuning.Tuning.withTables(t)(smartWide(monsters = List(Cell(31, 30), Cell(31, 31))))
+        assertTrue(
+          SwordRules.wideReach(Dir.Right).size == Dir.values.size, SwordRules.wideReach(Dir.Right).toSet == Dir.values.toSet,
+          mir.tuning.Tuning.withTables(t)(SwordRules.wideReach(Dir.Right)) == Vector(Dir.Right, Dir.DownRight, Dir.UpRight),
+          off.mpSpent == 0, off.hurt == List(true, false),
+          on.mpSpent == SwordRules.WideHitMp, on.hurt == List(true, true)
+        )
       }
     ),
     suite("隔一格刺杀不被攻杀/半月抢（#1514）")(
@@ -1223,6 +1263,10 @@ object SpellSpec extends ZIOSpecDefault:
       test("正前方空、半月开着、斜后方贴身有怪：出半月砍到它") {
         val r = reachSwing(wideOn = true, flank = Some(Cell(29, 31)))
         assertTrue(r.mpSpent == SwordRules.WideHitMp, r.flankHurt == Some(true))
+      },
+      test("正前方空、半月开着、斜后方贴身有怪，但方向表不砍那边（#1586）：不出半月，出刺杀") {
+        val r = mir.tuning.Tuning.withTables(wideTurns("1 7"))(reachSwing(wideOn = true, flank = Some(Cell(29, 31))))
+        assertTrue(r.farHurt, r.mpSpent == 0, r.flankHurt == Some(false))
       },
       test("正前方空、烈火蓄好：出刺杀，烈火留着") {
         val r = reachSwing(fireReady = true)
@@ -1281,6 +1325,14 @@ object SpellSpec extends ZIOSpecDefault:
     m.hp = 1_000_000
     Combat.attack(s.w, p, Dir.Right)
     m.hp < 1_000_000
+
+  /** 内置表只把半月方向 wideHitTurns 改成 turns */
+  private def wideTurns(turns: String): mir.tuning.Tables =
+    import mir.tuning.{Builtin, SkillParams, Tables}
+    Tables.decode(Builtin.files.updated(SkillParams.File, Builtin.files(SkillParams.File).split("\n", -1).map { l =>
+      val c = l.split("\t", -1)
+      if c.head == "wideHitTurns" then c.updated(1, turns).mkString("\t") else l
+    }.mkString("\n"))).fold(e => throw AssertionError(e.mkString("；")), identity)
 
   /** 智能半月一刀的结果：花了多少蓝，各只怪（按给的顺序）、旁边的玩家有没有挨刀 */
   private final case class WideResult(mpSpent: Int, hurt: List[Boolean], bystanderHurt: Option[Boolean])

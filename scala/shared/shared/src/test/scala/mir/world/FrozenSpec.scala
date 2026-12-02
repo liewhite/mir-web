@@ -42,7 +42,7 @@ object FrozenSpec extends ZIOSpecDefault:
       val boss = w1.monsters.find(m => Rates.rankOf(m.defn.name) == MonsterRank.Boss && m.spawn.isDefined).get
       w1.vitals.setMaxHp(boss, boss.maxHp, Some(boss.maxHp / 2))
       val sword = w1.newItem(ItemName("木剑")).get
-      w1.dropAt(Cell(10, 10), Loot.Item(sword), Some(Ward("甲", w1.now + 60_000)))
+      w1.dropAt(Cell(10, 10), Loot.Item(sword), Some("甲"))
       w1.dropAt(Cell(12, 10), Loot.Coins(Gold(123)))
       w1.leave(pid): Unit
       val before  = census(w1)

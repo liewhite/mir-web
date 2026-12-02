@@ -293,6 +293,24 @@ object TuningSpec extends ZIOSpecDefault:
         ItemTable.dropped(Tables.builtin.items, Tables.builtin.items).isEmpty
       )
     },
+    test("线上换表不许改召唤品种的怪名、变身成（#1586）：在场、存档里的宝宝会被当成诱惑来的而删掉；成长、等级照改") {
+      def pets(edit: Array[String] => Array[String]): Tables =
+        Tables.decode(good.updated(PetTable.File, good(PetTable.File).split("\n", -1).map { l =>
+          val c = l.split("\t", -1)
+          if c.head == "神兽" then edit(c).mkString("\t") else l
+        }.mkString("\n"))).fold(e => throw AssertionError(e.mkString("；")), identity)
+      val noShift = pets(_.updated(2, "")) // 变身成：神兽1 → 不变身
+      val grow    = pets(_.updated(7, "90")) // 血底数%
+      val want    = List("pets.tsv：换表不能改「神兽」的怪名、变身成（在场、存档里的这种宝宝会被当成诱惑来的而删掉；要改先发版处理存档）")
+      assertTrue(
+        Tables.swapErrors(Tables.builtin, noShift) == want,
+        Tables.swapErrors(Tables.builtin, grow).isEmpty,
+        Tables.swapErrors(Tables.builtin, Tables.builtin).isEmpty,
+        // 物品改名也走同一个入口
+        Tables.swapErrors(Tables.builtin, Tables.decode(good.updated(ItemTable.File, good(ItemTable.File).replace("\t龙之戒指\t", "\t龙之戒指X\t"))).toOption.get)
+          .exists(_.contains("换表不能删掉或改名已有的物品「龙之戒指」"))
+      )
+    },
     test("武器升级表、祝福油表、装备档位表：跳号、重复、超范围、空表、是否写错、两位小数、档位或物品名写错都不要，错误一次列全") {
       def edit(f: String)(e: String => String) = good.updated(f, e(good(f)))
       def drop(prefix: String)(t: String)       = t.split("\n").filterNot(_.startsWith(prefix)).mkString("\n")

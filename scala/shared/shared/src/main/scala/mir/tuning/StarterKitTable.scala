@@ -22,7 +22,7 @@ final case class NewbieKit(worn: Map[EquipSlot, ItemName], belt: Vector[(ItemNam
 /**
  * 新角色带的东西 starter-kit.tsv（#1577，#1572 第 5 批，原 mir.world.StarterKit.outfit 和 Character.newbie 里写死的物品名）：
  * 一行一件，「职业」「性别」写「*」= 都给。同一职业性别一个装备位最多一件；快捷栏最多 Capacity.belt 格、只放药品和卷轴（同名同格的写一行、数量写总数）。
- * 换表后新建的角色按新的带，已有角色不变。新角色金币在 growth.tsv 的 starterGold，等级在 rates.tsv 的 startLevel。
+ * 换表后新建的角色按新的带，已有角色不变。新角色金币在 growth.tsv 的 starterGold，等级在 growth.tsv 的 startLevel。
  */
 final case class StarterKitTable(rows: Vector[StarterRow]):
   def apply(job: Job, sex: Sex): NewbieKit =

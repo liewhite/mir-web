@@ -169,7 +169,7 @@ final class Justice(w: World):
 
   /** 照死亡掉落表把东西撒在 v 脚边（Vitals.shed，没有掉落保护），告诉死者掉了什么。返回掉了的东西。 */
   private def scatter(v: Player, by: Option[Actor]): Vector[ItemName] =
-    val lost = w.vitals.shed(v, DeathDrops.slainBy(w.mapId, killerKind(v, by)), ward = None)
+    val lost = w.vitals.shed(v, DeathDrops.slainBy(w.mapId, killerKind(v, by)), warden = None)
     if lost.nonEmpty then
       val names = lost.map(_.name.value).mkString("、")
       val cause = slayer(by) match

@@ -672,6 +672,25 @@ object WorldSpec extends ZIOSpecDefault:
           s.consistent(a), s.consistent(b)
         )
       },
+      test("掉落保护按「掉下的时刻 + 现在表里的 lootWardMs」现算（#1586）：换表后已在地上的也跟着变，换回来复原") {
+        import mir.tuning.{Builtin, GlobalRates, Tables, Tuning}
+        val s = sim()
+        val p = join(s.w, "甲", Cell(30, 30))
+        s.w.dropAt(p.cell, Loot.Coins(Gold(5)), Some("乙"))
+        val g  = s.w.groundItems.head
+        val t0 = g.droppedAt
+        val longer = Tables.decode(Builtin.files.updated(GlobalRates.File, Builtin.files(GlobalRates.File).split("\n", -1).map { l =>
+          val c = l.split("\t", -1)
+          if c.head == "lootWardMs" then c.updated(1, "120000").mkString("\t") else l
+        }.mkString("\n"))).fold(e => throw AssertionError(e.mkString("；")), identity)
+        val before = g.ward
+        val during = Tuning.withTables(longer)((g.ward, g.ward.exists(_.admits("甲", Nil, t0 + 90_000))))
+        assertTrue(
+          before == Some(mir.rules.Ward("乙", t0 + Rates.lootWardMs)), Rates.lootWardMs == 60_000L,
+          during == (Some(mir.rules.Ward("乙", t0 + 120_000)), false),
+          g.ward.exists(_.admits("甲", Nil, t0 + 90_000))
+        )
+      },
       test("挂机要的视野（#1483）：旁人看得到怪归谁、待回治疗量、地上东西的保护；亲手打怪后算在打它，停手 3 秒不算；只捡点名的那几件") {
         val s = sim()
         val p = join(s.w, "甲", Cell(30, 30))
@@ -694,7 +713,7 @@ object WorldSpec extends ZIOSpecDefault:
         s.flush()
         val mendSeen = s.views(p.id).actors.get(q.id).exists(_.mending == 100)
         s.w.dropAt(p.cell, Loot.Coins(Gold(7)))
-        s.w.dropAt(p.cell, Loot.Coins(Gold(5)), Some(mir.rules.Ward("乙", s.w.now + 60_000)))
+        s.w.dropAt(p.cell, Loot.Coins(Gold(5)), Some("乙"))
         s.flush()
         val wards = s.views(p.id).ground.values.map(_.ward.map(_.owner)).toSet
         val here  = s.w.groundItems.filter(_.cell == p.cell).map(_.id).toSet

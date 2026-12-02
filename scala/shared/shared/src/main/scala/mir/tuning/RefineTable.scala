@@ -2,7 +2,7 @@ package mir.tuning
 
 /**
  * 武器店升级武器的基础成功率表 refine.tsv：纵轴要升到第几级（从 1 起连续），横轴基础成功率%。
- * levels(i) 是升到第 i+1 级的；比最后一行更高的级别按最后一行。首饰加成、封顶在 rates.tsv（refineJewelPct、refineMaxChance）。
+ * levels(i) 是升到第 i+1 级的；比最后一行更高的级别按最后一行。首饰加成、封顶在 economy.tsv（refineJewelPct、refineMaxChancePct）。
  */
 final case class RefineTable(levels: Vector[Int]):
   /** 升到第 level 级（从 1 起）的基础成功率；解码保证至少一行 */

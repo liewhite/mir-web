@@ -150,8 +150,8 @@ object BotSpec extends ZIOSpecDefault:
       val b    = lone(w, GearTier.Woma, Job.Warrior)
       val worn = b.worn.size
       val bag  = b.bag.count(_.isDefined)
-      val ward = Some(Ward("勇士", Millis(60_000)))
-      val lost = w.vitals.shed(b, DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = 10_000), ward)
+      val ward = Some(Ward("勇士", w.now + mir.rules.Rates.lootWardMs))
+      val lost = w.vitals.shed(b, DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = 10_000), Some("勇士"))
       val ground = w.groundItems.filter(_.loot.isInstanceOf[Loot.Item])
       assertTrue(
         BotSquads.deathDrop(BotSquads.tierOf(GearTier.Woma)).bagPerTenThousand == 0,

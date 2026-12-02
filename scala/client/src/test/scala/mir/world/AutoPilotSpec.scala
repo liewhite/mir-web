@@ -611,7 +611,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val coinsTaken = p.gold == g0 + Gold(49) && r.w.groundItems.map(_.id).toList == List(sword.id)
         val swordLeft  = !has(p, "铁剑")
         // 别人打下来的、还在保护期：看得见但不去捡
-        r.w.dropAt(Cell(27, 27), Loot.Coins(Gold(500)), Some(mir.rules.Ward("乙", r.w.now + 600_000)))
+        r.w.dropAt(Cell(27, 27), Loot.Coins(Gold(500)), Some("乙"))
         val g1 = p.gold
         r.run(5000)
         assertTrue(stacked, coinsTaken, swordLeft, p.gold == g1, r.w.groundItems.size == 2)

@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.{GearTier, Job}
 import mir.protocol.Tone
-import mir.rules.{Drugs, Rates, Rng, TrialRules, Ward}
+import mir.rules.{Drugs, Rng, TrialRules}
 
 import scala.collection.mutable
 
@@ -142,7 +142,7 @@ final class Trials(w: World):
     val names = TrialRules.prizes(b.pass.tier, b.pass.foe, p.sex, w.catalog.item)
     names.flatMap(w.newItem).foreach { it =>
       if PlayerOps.receive(w, p, Loot.Item(it)).isLeft then
-        w.dropAt(p.cell, Loot.Item(it), Some(Ward(p.charName, w.now + Rates.lootWardMs)))
+        w.dropAt(p.cell, Loot.Item(it), Some(p.charName))
     }
     w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回$exitTitle（包裹满了掉在脚下，记得捡）。", Tone.Good)
     w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))

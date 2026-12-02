@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.data.ItemKind
-import mir.rules.{Drugs, BotSquads, BotTactics, Rates, Rng, SpellRules, TrialRules, Ward}
+import mir.rules.{Drugs, BotSquads, BotTactics, Rng, SpellRules, TrialRules}
 import mir.model.Skill
 
 import scala.collection.mutable
@@ -176,7 +176,7 @@ final class Bots(w: World):
         case Spoils.Worn =>
           owner.foreach { o =>
             w.vitals.killExp(o, tier.exp)
-            w.vitals.shed(p, BotSquads.deathDrop(tier), Some(Ward(o.charName, w.now + Rates.lootWardMs))): Unit
+            w.vitals.shed(p, BotSquads.deathDrop(tier), Some(o.charName)): Unit
           }
         case Spoils.Trial => w.trials.foeDown()
       p.claim = None

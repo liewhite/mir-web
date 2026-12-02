@@ -3,6 +3,7 @@ package mir.rules
 import mir.tuning.{Percent, Tuning}
 import mir.tuning.SkillParams as K
 import mir.model.Skill
+import mir.core.Dir
 
 /**
  * 战士剑术（和道士精神力战法）的数值：出处 ref/Mir176 PlayObject.Attack.cs、PlayObject.RecalcHitSpeed。
@@ -34,6 +35,12 @@ object SwordRules:
 
   /** 半月弯刀打哪几个方向、按什么先后结算：从正前方顺时针转几个方向（skills.tsv 的 wideHitTurns，#1582） */
   def WideHitTurns: Vector[Int] = k(K.wideHitTurns)
+
+  /** 朝 facing 砍一刀半月时旁边砍到的方向（不含正前方），按结算先后 */
+  def wideFlanks(facing: Dir): Vector[Dir] = WideHitTurns.map(facing.turn)
+
+  /** 朝 facing 砍一刀半月能打到的全部方向（正前方 + wideFlanks）：「该不该出半月」数这些格子（#1586） */
+  def wideReach(facing: Dir): Vector[Dir] = (facing +: wideFlanks(facing)).distinct
 
   /** 半月弯刀每刀耗的魔法。 */
   def WideHitMp: Int = k(K.wideHitMp)

@@ -18,6 +18,7 @@ object ItemTable extends TableOf[ItemTable]:
   val File = "items.tsv"
 
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.items, catalog)
+  override def swapErrors(current: Tables, next: Tables): List[String] = dropped(current.items, next.items)
 
   /** 一个整数列：列名、允许范围、空着算不算 0 */
   private enum Num(val column: String, val lo: Int, val hi: Int, val blankIsZero: Boolean):
