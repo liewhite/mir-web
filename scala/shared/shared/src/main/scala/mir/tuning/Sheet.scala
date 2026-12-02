@@ -64,11 +64,37 @@ object Sheet:
       case Some(v)                      => Right(v)
 
   /** 读一个最多一位小数的数，范围 [lo, hi]，存成十分数（7.5 → 75），免得算出 0.30000000004 这种尾数。 */
-  def tenths(row: Row, file: String, column: String, lo: Double, hi: Double): Either[String, Int] =
+  def tenths(row: Row, file: String, column: String, lo: Double, hi: Double): Either[String, Int] = fixed(row, file, column, lo, hi, digits = 1)
+
+  /** 读一个最多两位小数的数，范围 [lo, hi]，存成百分数（2.5 → 250；百分比格子存成万分之几）。 */
+  def hundredths(row: Row, file: String, column: String, lo: Double, hi: Double): Either[String, Int] = fixed(row, file, column, lo, hi, digits = 2)
+
+  private def fixed(row: Row, file: String, column: String, lo: Double, hi: Double, digits: 1 | 2): Either[String, Int] =
+    val (scale, name) = digits match
+      case 1 => (10, "一")
+      case 2 => (100, "两")
     decimal(row, file, column, lo, hi).flatMap { v =>
-      val k = math.round(v * 10)
-      Either.cond(math.abs(v * 10 - k) < 1e-6, k.toInt, s"$file 第 ${row.line} 行「$column」：$v 最多写一位小数")
+      val k = math.round(v * scale)
+      Either.cond(math.abs(v * scale - k) < 1e-6, k.toInt, s"$file 第 ${row.line} 行「$column」：$v 最多写${name}位小数")
     }
+
+  /**
+   * 纵轴是代码认的一组类别（枚举）的表（如死亡掉落表的凶手类别）：每类正好一行，不认识的、重复的、缺的都报。
+   * label 是类别在表里的写法；按 keys 的顺序返回每类用 cell 读出的值；错误记进 r。
+   */
+  private[tuning] def rowPerKey[K, A](s: Sheet, file: String, column: String, keys: Seq[K], label: K => String, r: Reader)(cell: Row => A): Map[K, A] =
+    val byLabel = keys.map(k => label(k) -> k).toMap
+    val keyed = s.rows.flatMap { row =>
+      byLabel.get(row(column)) match
+        case None =>
+          r.fail(s"$file 第 ${row.line} 行：「$column」是「${row(column)}」，要是 ${keys.map(label).mkString("、")} 之一")
+          None
+        case Some(k) => Some(k -> row)
+    }
+    keyed.groupBy(_._1).collect { case (k, rows) if rows.size > 1 => r.fail(s"$file：「$column」${label(k)} 写了 ${rows.size} 行（第 ${rows.map(_._2.line).mkString("、")} 行）") }
+    val missing = keys.filterNot(keyed.map(_._1).toSet)
+    if missing.nonEmpty then r.fail(s"$file：「$column」每类都要写一行，缺 ${missing.map(label).mkString("、")}")
+    keyed.distinctBy(_._1).map((k, row) => k -> cell(row)).toMap
 
   /**
    * 纵轴是从 from 起连续整数（最大 upTo）的表（技能等级、幸运点、升到第几级）：每个数正好一行、不能跳号、至少一行。

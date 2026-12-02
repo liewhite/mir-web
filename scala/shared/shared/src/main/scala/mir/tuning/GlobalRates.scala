@@ -1,8 +1,8 @@
 package mir.tuning
 
 /**
- * 全局倍率表 rates.tsv：纵轴是键，一列值。键由代码认，不能增删（少了一个就整份不要，免得删错一行经验变回原版 1 倍）。
- * 各键的意思、谁哪天定的写在表的说明、备注列里。
+ * 全局倍率表 rates.tsv：键值表（读法见 KeyValueSchema），键由代码认，不能增删（少了一个就整份不要，免得删错一行经验变回原版 1 倍）。
+ * 各键的意思、谁哪天定的写在表的说明、备注列里。死了掉东西的百分比 #1573 起在 death-drop.tsv（DeathDropTable）。
  */
 final case class GlobalRates(
     /** 打怪经验倍数 */
@@ -33,10 +33,6 @@ final case class GlobalRates(
     mineOdds: Int,
     /** 商店一次最多买几个 */
     maxPerBuy: Int,
-    /** 被别的玩家（或他的宝宝）杀死：包裹（含快捷栏）每件独立掉的百分比 */
-    slainBagPct: Int,
-    /** 被别的玩家（或他的宝宝）杀死：身上每件独立掉的百分比 */
-    slainWornPct: Int,
     /** 野怪挨打后这么多毫秒内自然回血打折 */
     struckRegenMs: Int,
     /** 野怪挨打后打折期间，每跳只回原来的百分之几 */
@@ -63,82 +59,64 @@ final case class GlobalRates(
     weaponWearOdds: Int
 )
 
-object GlobalRates:
-  val File = "rates.tsv"
-  private val KeyCol   = "键"
-  private val ValueCol = "值"
-  /** 键 → 允许范围 */
-  private val Ranges: Vector[(String, (Long, Long))] = Vector(
-    "exp"             -> (1L, 100_000L),
-    "skillTrain"      -> (1L, 10_000L),
-    "tame"            -> (1L, 1_000L),
-    "maxDropsPerKill" -> (1L, 100L),
-    "lootWardMs"      -> (0L, 3_600_000L),
-    "petCatchUpMs"    -> (100L, 5_000L),
-    "tamedMax"        -> (0L, 100L),
-    "summonsEach"     -> (1L, 20L),
-    "tameMaxHp"       -> (1L, 10_000_000L),
-    "refineJewelPct"  -> (0L, 100L),
-    "refineMaxChance" -> (0L, 100L),
-    "blessCurseOdds"  -> (1L, 1_000_000L),
-    "mineOdds"        -> (1L, 10_000L),
-    "maxPerBuy"       -> (1L, 100_000L),
-    "slainBagPct"     -> (0L, 100L),
-    "slainWornPct"    -> (0L, 100L),
-    "struckRegenMs"   -> (0L, 600_000L),
-    "struckRegenPct"  -> (0L, 100L),
-    "petCalmMs"       -> (0L, 600_000L),
-    "petCalmRegenMs"  -> (500L, 600_000L),
-    "petCalmRegenPct" -> (1L, 100L),
-    "startLevel"      -> (1L, 60L),
-    "siegeDurationMs" -> (60_000L, 86_400_000L),
-    "siegeHoldMs"     -> (1_000L, 3_600_000L),
-    "siegeBotsPerPerson" -> (1L, 10L),
-    "randomScrollAnywhere" -> (0L, 1L),
-    "pocketStorageCalmMs" -> (0L, 3_600_000L),
-    "weaponWearOdds"  -> (1L, 1_000_000L)
-  )
+object GlobalRates extends KeyValueSchema("rates.tsv"):
+  val File: String = file
+  // 键、类型和允许范围（声明顺序即表里的顺序，不强求）
+  private val exp             = int("exp", 1, 100_000)
+  private val skillTrain      = int("skillTrain", 1, 10_000)
+  private val tame            = int("tame", 1, 1_000)
+  private val maxDropsPerKill = int("maxDropsPerKill", 1, 100)
+  private val lootWardMs      = long("lootWardMs", 0L, 3_600_000L)
+  private val petCatchUpMs    = int("petCatchUpMs", 100, 5_000)
+  private val tamedMax        = int("tamedMax", 0, 100)
+  private val summonsEach     = int("summonsEach", 1, 20)
+  private val tameMaxHp       = int("tameMaxHp", 1, 10_000_000)
+  private val refineJewelPct  = int("refineJewelPct", 0, 100)
+  private val refineMaxChance = int("refineMaxChance", 0, 100)
+  private val blessCurseOdds  = int("blessCurseOdds", 1, 1_000_000)
+  private val mineOdds        = int("mineOdds", 1, 10_000)
+  private val maxPerBuy       = int("maxPerBuy", 1, 100_000)
+  private val struckRegenMs   = int("struckRegenMs", 0, 600_000)
+  private val struckRegenPct  = int("struckRegenPct", 0, 100)
+  private val petCalmMs       = int("petCalmMs", 0, 600_000)
+  private val petCalmRegenMs  = int("petCalmRegenMs", 500, 600_000)
+  private val petCalmRegenPct = int("petCalmRegenPct", 1, 100)
+  private val startLevel      = int("startLevel", 1, 60)
+  private val siegeDurationMs = long("siegeDurationMs", 60_000L, 86_400_000L)
+  private val siegeHoldMs     = long("siegeHoldMs", 1_000L, 3_600_000L)
+  private val siegeBotsPerPerson   = int("siegeBotsPerPerson", 1, 10)
+  private val randomScrollAnywhere = flag("randomScrollAnywhere")
+  private val pocketStorageCalmMs  = long("pocketStorageCalmMs", 0L, 3_600_000L)
+  private val weaponWearOdds  = int("weaponWearOdds", 1, 1_000_000)
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
-    val r = Reader()
-    if s.dataColumns != Vector(KeyCol, ValueCol) then r.fail(s"$File：列名要是「$KeyCol、$ValueCol」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
-    val byKey = s.rows.groupBy(_(KeyCol))
-    byKey.collect { case (k, rows) if rows.size > 1 => r.fail(s"$File：键 $k 写了 ${rows.size} 行（第 ${rows.map(_.line).mkString("、")} 行）") }
-    val known = Ranges.map(_._1).toSet
-    byKey.keys.filterNot(known).toList.sorted.foreach(k => r.fail(s"$File：不认识的键「$k」"))
-    def int(k: String): Long =
-      val (lo, hi) = Ranges.find(_._1 == k).map(_._2).getOrElse((0L, 0L))
-      byKey.get(k).flatMap(_.headOption) match
-        case None      => r.fail(s"$File：缺键 $k"); lo
-        case Some(row) => r.take(Sheet.int(row, File, ValueCol, lo, hi), lo)
-    val rates = GlobalRates(
-      exp = int("exp").toInt,
-      skillTrain = int("skillTrain").toInt,
-      tame = int("tame").toInt,
-      maxDropsPerKill = int("maxDropsPerKill").toInt,
-      lootWardMs = int("lootWardMs"),
-      petCatchUpMs = int("petCatchUpMs").toInt,
-      tamedMax = int("tamedMax").toInt,
-      summonsEach = int("summonsEach").toInt,
-      tameMaxHp = int("tameMaxHp").toInt,
-      refineJewelPct = int("refineJewelPct").toInt,
-      refineMaxChance = int("refineMaxChance").toInt,
-      blessCurseOdds = int("blessCurseOdds").toInt,
-      mineOdds = int("mineOdds").toInt,
-      maxPerBuy = int("maxPerBuy").toInt,
-      slainBagPct = int("slainBagPct").toInt,
-      slainWornPct = int("slainWornPct").toInt,
-      struckRegenMs = int("struckRegenMs").toInt,
-      struckRegenPct = int("struckRegenPct").toInt,
-      petCalmMs = int("petCalmMs").toInt,
-      petCalmRegenMs = int("petCalmRegenMs").toInt,
-      petCalmRegenPct = int("petCalmRegenPct").toInt,
-      startLevel = int("startLevel").toInt,
-      siegeDurationMs = int("siegeDurationMs"),
-      siegeHoldMs = int("siegeHoldMs"),
-      siegeBotsPerPerson = int("siegeBotsPerPerson").toInt,
-      randomScrollAnywhere = int("randomScrollAnywhere") == 1L,
-      pocketStorageCalmMs = int("pocketStorageCalmMs"),
-      weaponWearOdds = int("weaponWearOdds").toInt
+    decodeWith(s)(v =>
+      GlobalRates(
+        exp = v(exp),
+        skillTrain = v(skillTrain),
+        tame = v(tame),
+        maxDropsPerKill = v(maxDropsPerKill),
+        lootWardMs = v(lootWardMs),
+        petCatchUpMs = v(petCatchUpMs),
+        tamedMax = v(tamedMax),
+        summonsEach = v(summonsEach),
+        tameMaxHp = v(tameMaxHp),
+        refineJewelPct = v(refineJewelPct),
+        refineMaxChance = v(refineMaxChance),
+        blessCurseOdds = v(blessCurseOdds),
+        mineOdds = v(mineOdds),
+        maxPerBuy = v(maxPerBuy),
+        struckRegenMs = v(struckRegenMs),
+        struckRegenPct = v(struckRegenPct),
+        petCalmMs = v(petCalmMs),
+        petCalmRegenMs = v(petCalmRegenMs),
+        petCalmRegenPct = v(petCalmRegenPct),
+        startLevel = v(startLevel),
+        siegeDurationMs = v(siegeDurationMs),
+        siegeHoldMs = v(siegeHoldMs),
+        siegeBotsPerPerson = v(siegeBotsPerPerson),
+        randomScrollAnywhere = v(randomScrollAnywhere),
+        pocketStorageCalmMs = v(pocketStorageCalmMs),
+        weaponWearOdds = v(weaponWearOdds)
+      )
     )
-    r.result(rates)

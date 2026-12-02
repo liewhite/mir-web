@@ -1,7 +1,7 @@
 package mir.client.ui
 
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect, SkillDef, Span}
-import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, LearnedSkill, PoisonKind, RepairKind}
+import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, KillerKind, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
 import mir.rules.{DeathDrop, Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear, dressSex}
 
@@ -303,7 +303,6 @@ object Describe:
    * PK 值和它的后果（#1225，数值都取自 mir.rules.Pk）。
    */
   def pkLines(points: Int): List[Line] =
-    val drop     = Pk.SlainByPlayer
     val decayMin = Pk.DecayMs / 60_000
     val now = Pk.standing(points, brawler = false) match
       case PkStanding.Red    => Line(s"PK 值 $points：红名", Tint.Bad)
@@ -316,11 +315,16 @@ object Describe:
       Line(s"杀不是红名、不是灰名的玩家 PK 值 +${Pk.KillPoints}；在线每 $decayMin 分钟降 1", Tint.Dim),
       Line(s"先动手打清白的人名字变灰 ${Pk.FlagMs / 1000} 秒：别人还手、杀你都不算犯罪", Tint.Dim),
       Line(s"PK 值 ${Pk.pointsFor(1)}+ 黄名，${Pk.pointsFor(2)}+ 红名：守卫见了就砍", Tint.Dim),
-      Line(
-        s"被别的玩家（或他的宝宝）杀死：包裹每件 ${DeathDrop.percentText(drop.bagPerTenThousand)}%、身上每件 ${DeathDrop.percentText(drop.wornPerTenThousand)}% 掉在地上，红名白名一样；被怪、守卫杀死不掉",
-        Tint.Dim
-      )
+      Line(deathDropText, Tint.Dim)
     )
+
+  /** 死了掉什么（死亡掉落表，#1573）：凶手各类掉法一样就一句话，不一样按掉法分组列 */
+  def deathDropText: String =
+    val groups = KillerKind.values.toList.groupBy(DeathDrop.slainBy).toList.sortBy((_, ks) => ks.map(_.ordinal).min)
+    val body = groups match
+      case List((d, _)) => s"死了（不管被谁杀）：${DeathDrop.summary(d)}"
+      case many         => many.map((d, ks) => s"被${ks.map(_.label).mkString("、")}杀死：${DeathDrop.summary(d)}").mkString("；")
+    s"$body；红名白名一样，金币不掉；竞技场里、攻沙巴克参战时死了不掉"
 
   /** 锁定别的玩家时信息卡上的灰/黄/红名说明（清白的不写） */
   def pkStandingLine(s: PkStanding): Option[String] = s match

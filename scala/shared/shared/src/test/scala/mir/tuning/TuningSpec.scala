@@ -90,7 +90,7 @@ object TuningSpec extends ZIOSpecDefault:
           exp = 100, skillTrain = 100, tame = 5, maxDropsPerKill = 10, lootWardMs = 60_000L, petCatchUpMs = 300,
           tamedMax = 6, summonsEach = 2, tameMaxHp = 2000,
           refineJewelPct = 2, refineMaxChance = 95, blessCurseOdds = 100, mineOdds = 2, maxPerBuy = 999,
-          slainBagPct = 5, slainWornPct = 2, struckRegenMs = 5000, struckRegenPct = 20,
+          struckRegenMs = 5000, struckRegenPct = 20,
           petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10,
           siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
           randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L, weaponWearOdds = 3
@@ -320,25 +320,26 @@ object TuningSpec extends ZIOSpecDefault:
         snapshot == before
       )
     },
-    test("换全局倍率里的 PK 死亡掉落、回血、初始等级后规则立刻读新值，换回来复原（#1478）") {
-      import mir.rules.{Pk, Recovery}
+    test("换全局倍率里的回血、初始等级、死亡掉落表后规则立刻读新值，换回来复原（#1478、#1573）") {
+      import mir.rules.Recovery
+      import mir.model.KillerKind
       import mir.world.StarterKit
       val edited = setRates(
-        "slainBagPct" -> "7", "slainWornPct" -> "3", "struckRegenMs" -> "8000", "struckRegenPct" -> "50",
+        "struckRegenMs" -> "8000", "struckRegenPct" -> "50",
         "petCalmMs" -> "3000", "petCalmRegenMs" -> "1000", "petCalmRegenPct" -> "25", "startLevel" -> "5"
-      )
+      ).updated(DeathDropTable.File, good(DeathDropTable.File).replace("\n怪\t5\t2\t", "\n怪\t7\t2.5\t"))
       // 血上限 750：原版每跳 750/75+1 = 11
       def snapshot = (
-        Pk.SlainByPlayer, Recovery.monster(750, Some(6000L)), Recovery.monster(750, Some(1000L)),
+        DeathDrop.slainBy(KillerKind.Monster), Recovery.monster(750, Some(6000L)), Recovery.monster(750, Some(1000L)),
         Recovery.pet(750, 4000L), StarterKit.level
       )
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
-        before == (DeathDrop.percent(5, 2), Recovery.Tick(6000, 11, 0), Recovery.Tick(6000, 2, 0), Recovery.Tick(6000, 11, 0), 10),
-        during == (DeathDrop.percent(7, 3), Recovery.Tick(6000, 5, 0), Recovery.Tick(6000, 5, 0), Recovery.Tick(1000, 187, 0), 5),
+        before == (DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200), Recovery.Tick(6000, 11, 0), Recovery.Tick(6000, 2, 0), Recovery.Tick(6000, 11, 0), 10),
+        during == (DeathDrop(bagPerTenThousand = 700, wornPerTenThousand = 250), Recovery.Tick(6000, 5, 0), Recovery.Tick(6000, 5, 0), Recovery.Tick(1000, 187, 0), 5),
         snapshot == before,
-        errs(setRate("slainBagPct", "101")).exists(_.contains("101 超出允许范围 0～100")),
+        errs(setRate("struckRegenPct", "101")).exists(_.contains("101 超出允许范围 0～100")),
         errs(setRate("startLevel", "0")).exists(_.contains("0 超出允许范围 1～60")),
         errs(rates(_.split("\n").filterNot(_.startsWith("petCalmMs\t")).mkString("\n"))).contains("rates.tsv：缺键 petCalmMs")
       )
@@ -500,7 +501,27 @@ object TuningSpec extends ZIOSpecDefault:
         dup.exists(_.contains("键 tame 写了 2 行")),
         notNum.exists(_.contains("不是整数")),
         tooBig.exists(_.contains("超出允许范围")),
-        both.size == 2
+        both.size == 2,
+        errs(setRate("randomScrollAnywhere", "2")).exists(_.contains("2 超出允许范围 0～1")),
+        GlobalRates.keyNames.toSet == good(GlobalRates.File).linesIterator.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.isBlank).map(_.takeWhile(_ != '\t')).toSet
+      )
+    },
+    test("死亡掉落表（#1573）：凶手五类各一行；不认识的类、重复、缺类、超范围、三位小数、列名不对都整份不要，错误一次列全") {
+      import mir.model.KillerKind
+      def death(edit: String => String) = errs(good.updated(DeathDropTable.File, edit(good(DeathDropTable.File))))
+      def dropLine(label: String)(t: String) = t.linesIterator.filterNot(_.startsWith(label + "\t")).mkString("\n")
+      val all = death(t => dropLine("守卫")(t) + "\n野兽\t5\t2\t\n怪\t5\t2\t\n")
+      assertTrue(
+        Tables.builtin.deathDrops.byKiller.keySet == KillerKind.values.toSet,
+        death(_ + "野兽\t5\t2\t\n").exists(_.contains("「凶手」是「野兽」，要是 玩家、怪、守卫、人机、自己 之一")),
+        death(_ + "怪\t5\t2\t\n").exists(_.contains("「凶手」怪 写了 2 行")),
+        death(dropLine("自己")).exists(_.contains("缺 自己")),
+        death(_.replace("\n人机\t5\t", "\n人机\t101\t")).exists(e => e.contains("「包裹%」：101") && e.contains("超出允许范围")),
+        death(_.replace("\n人机\t5\t2\t", "\n人机\t5\t2.125\t")).exists(_.contains("最多写两位小数")),
+        death(_.replace("身上%", "穿戴%")).exists(_.contains("列名要是")),
+        all.size == 3,
+        Tables.decode(good.updated(DeathDropTable.File, good(DeathDropTable.File).replace("\n人机\t5\t2\t", "\n人机\t0.05\t2.5\t")))
+          .map(_.deathDrops(KillerKind.Bot)) == Right(DeathDrop(bagPerTenThousand = 5, wornPerTenThousand = 250))
       )
     },
     test("技能伤害比例表：列名不对、格子不是数、超范围、技能名不在游戏数据里都不要") {

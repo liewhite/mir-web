@@ -27,7 +27,7 @@ enum Chronicle:
   case PetSlain(master: String, pet: MonsterName, level: Int, at: Cell, by: Slayer)
   /**
    * 玩家死了（#1338）。level：死时等级；by：最后一下是谁打的；verdict：PK 怎么算；
-   * pkPoints：死者死时的 PK 值；lost：被玩家杀死掉在地上的东西（#1474，Pk.SlainByPlayer；不是玩家杀的、竞技地图、攻沙参战为空）。
+   * pkPoints：死者死时的 PK 值；lost：死了掉在地上的东西（#1474；#1573 起按凶手类别查死亡掉落表 DeathDrop.slainBy，竞技地图、攻沙参战为空）。
    */
   case PlayerSlain(victim: String, level: Int, at: Cell, by: Slayer, verdict: DeathVerdict, pkPoints: Int, lost: Vector[ItemName])
   /**

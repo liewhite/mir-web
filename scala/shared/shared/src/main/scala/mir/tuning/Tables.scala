@@ -28,14 +28,15 @@ final case class Tables(
     teleports: TeleportTable,
     monsters: MonsterTable,
     items: ItemTable,
-    maps: MapTable
+    maps: MapTable,
+    deathDrops: DeathDropTable
 )
 
 object Tables:
   /** 一份表必须正好是这些文件 */
   val FileNames: Set[String] = Set(GlobalRates.File, SpellVsTable.File, JobTable.File, PetTable.File, ShieldTable.File,
     RefineTable.File, BlessOilTable.File, GearTierTable.File, BotTable.File, BotOutfitTable.File, TrialTable.File, DropTable.File, SpawnTable.File, TeleportTable.File,
-    MonsterTable.File, ItemTable.File, MapTable.File)
+    MonsterTable.File, ItemTable.File, MapTable.File, DeathDropTable.File)
 
   /** 整份解码：文件不多不少、每张都解得开才算数；错误一次列全。 */
   def decode(files: Map[String, String]): Either[List[String], Tables] =
@@ -58,13 +59,14 @@ object Tables:
     val mons    = table(MonsterTable.File, MonsterTable.decode)
     val items   = table(ItemTable.File, ItemTable.decode)
     val maps    = table(MapTable.File, MapTable.decode)
+    val death   = table(DeathDropTable.File, DeathDropTable.decode)
     // 传送菜单的城市行落在地图表的城上：地图表解不开时只报地图表的错
     val tele    = maps.fold(_ => Left(Nil), m => table(TeleportTable.File, TeleportTable.decode(_, m)))
-    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps).flatMap(_.left.getOrElse(Nil))
+    val errs    = extra ++ List(rates, spellVs, jobs, pets, shield, refine, oil, gear, bots, outfits, trials, drops, spawns, tele, mons, items, maps, death).flatMap(_.left.getOrElse(Nil))
     if errs.nonEmpty then Left(errs)
     else
-      for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; d <- drops; sp <- spawns; tp <- tele; ms <- mons; it <- items; mp <- maps
-      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it, mp)
+      for r <- rates; s <- spellVs; j <- jobs; p <- pets; m <- shield; w <- refine; o <- oil; g <- gear; b <- bots; bo <- outfits; x <- trials; d <- drops; sp <- spawns; tp <- tele; ms <- mons; it <- items; mp <- maps; dd <- death
+      yield Tables(files, r, s, j, p, m, w, o, g, b, bo, x, d, sp, tp, ms, it, mp, dd)
 
   /** 和游戏数据对一遍（表里写的技能名、地图在 game.json 里有，地图表每张图正好一行，商人卖的东西在物品表里有），怪名在怪物表里有、物品名在物品表里有，爆率表和刷怪表互相对得上；空表示没问题。 */
   def check(t: Tables, catalog: Catalog): List[String] =

@@ -156,16 +156,26 @@ object BotSpec extends ZIOSpecDefault:
         ground.size == worn, ground.forall(_.ward == ward)
       )
     },
-    test("被人机杀是普通死亡：不涨谁的 PK 值，日志写人机") {
-      val w = world()
-      clearMonsters(w)
-      val p = join(w, "勇士", Cell(70, 70), hp = 50)
-      val b = lone(w, GearTier.Ultimate, Job.Warrior)
-      w.grid.teleportActor(b, Cell(71, 70))
-      p.hp = 1
-      w.vitals.strike(Some(b), p, Blow(Defence.Pierce, 10)): Unit
-      val log = w.flush().chronicle.collect { case c: Chronicle.PlayerSlain => c }
-      assertTrue(p.dead, b.pkPoints == 0, log.map(_.verdict) == Vector(DeathVerdict.Ordinary), log.map(_.by) == Vector(Slayer.Bot(b.charName)))
+    test("被人机杀是普通死亡：不涨谁的 PK 值，日志写人机；掉东西查死亡掉落表「人机」那行（#1573）") {
+      // 「人机」那行改成 100%、其余 0：被人机杀死的东西全掉
+      val rows = KillerKind.values.map(x => s"${x.label}\t${if x == KillerKind.Bot then 100 else 0}\t${if x == KillerKind.Bot then 100 else 0}").mkString("\n")
+      val t    = mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, s"凶手\t包裹%\t身上%\n$rows\n")).toOption.get
+      mir.tuning.Tuning.withTables(t) {
+        val w = world()
+        clearMonsters(w)
+        val p = join(w, "勇士", Cell(70, 70), hp = 50)
+        p.bag(0) = w.newItem(ItemName("金创药(中量)"))
+        val worn = p.worn.size
+        val b = lone(w, GearTier.Ultimate, Job.Warrior)
+        w.grid.teleportActor(b, Cell(71, 70))
+        p.hp = 1
+        w.vitals.strike(Some(b), p, Blow(Defence.Pierce, 10)): Unit
+        val log = w.flush().chronicle.collect { case c: Chronicle.PlayerSlain => c }
+        assertTrue(
+          p.dead, b.pkPoints == 0, log.map(_.verdict) == Vector(DeathVerdict.Ordinary), log.map(_.by) == Vector(Slayer.Bot(b.charName)),
+          worn > 0, p.worn.isEmpty, (p.bag ++ p.belt).forall(_.isEmpty), log.map(_.lost.size).sum >= worn + 1
+        )
+      }
     },
     test("宝宝打人机，人机去打宝宝的主人") {
       val w = world()

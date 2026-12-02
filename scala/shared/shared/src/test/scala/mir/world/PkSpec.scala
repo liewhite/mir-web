@@ -11,7 +11,7 @@ import zio.json.*
 import zio.json.ast.Json
 import zio.test.*
 
-/** PK（#1225）：安全区、灰名、PK 值涨落、被玩家杀死掉东西（#1474）、守卫砍红名、宝宝护主、范围技能误伤、攻击模式（#1438）。 */
+/** PK（#1225）：安全区、灰名、PK 值涨落、死了掉东西（#1474、#1573）、守卫砍红名、宝宝护主、范围技能误伤、攻击模式（#1438）。 */
 object PkSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -192,17 +192,27 @@ object PkSpec extends ZIOSpecDefault:
         case _                => Left("不是对象")
       assertTrue(decayed, saved.pkPoints == 200, legacy.map(_.pkPoints) == Right(0))
     },
-    test("被玩家杀死（#1474）：包裹每件约 5%、身上每件约 2% 掉在地上，红名白名一样") {
-      val s = sim()
-      val k = join(s.w, "凶手", Cell(2, 2))
+    test("死亡掉落表（#1573）：内置表凶手五类都是包裹每件 5%、身上每件 2%（用户 12-02 定不管被谁打死都掉）") {
+      assertTrue(
+        KillerKind.values.toList.map(DeathDrop.slainBy).distinct == List(DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200)),
+        List(500, 250, 5, 0).map(DeathDrop.percentText) == List("5", "2.5", "0.05", "0")
+      )
+    },
+    test("被玩家、怪、守卫杀死、自己害死（#1474、#1573）：包裹每件约 5%、身上每件约 2% 掉在地上，红名白名一样") {
+      val s   = sim()
+      val k   = join(s.w, "凶手", Cell(2, 2))
+      val mob = put(s.w, "鸡", Cell(2, 5))
+      val g   = put(s.w, "卫士", Cell(2, 8))
       def item(name: String) = s.w.newItem(ItemName(name)).getOrElse(throw new AssertionError(name))
-      val victims = (0 until 200).map { i =>
+      // 四类凶手轮着来：玩家、怪、守卫、没有来源（人机在 BotSpec）
+      val killers = Vector(Some(k.id), Some(mob.id), Some(g.id), None)
+      val victims = (0 until 400).map { i =>
         val v = join(s.w, s"死$i", Cell(5 + i % 50, 10 + i / 50 * 3))
-        v.pkPoints = if i % 2 == 0 then 300 else 0
+        v.pkPoints = if i / 4 % 2 == 0 then 300 else 0
         for i <- v.bag.indices do v.bag(i) = Some(item("金创药(中量)"))
         for i <- v.belt.indices do v.belt(i) = Some(item("金创药(中量)"))
         EquipSlot.values.foreach(slot => v.worn(slot) = item("木剑"))
-        kill(s.w, k, v)
+        s.w.vitals.damage(v, 1_000_000, killers(i % killers.size))
         v
       }
       val bagSlots = victims.head.bag.length + victims.head.belt.length
@@ -210,34 +220,59 @@ object PkSpec extends ZIOSpecDefault:
       def wornLost(v: Player) = EquipSlot.values.length - v.worn.size
       val bagTotal  = victims.map(bagLost).sum
       val wornTotal = victims.map(wornLost).sum
+      val byKiller  = victims.zipWithIndex.groupMap(_._2 % killers.size)(_._1).values.toList
       val (red, white) = victims.partition(_.pkPoints >= 300)
       val ground = s.w.groundItems.count { case GroundItem(_, _, Loot.Item(_), _, _) => true; case _ => false }
       assertTrue(
-        Pk.SlainByPlayer == DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200),
-        List(500, 250, 5, 0).map(DeathDrop.percentText) == List("5", "2.5", "0.05", "0"),
         victims.forall(_.dead), bagSlots == 46,
-        bagTotal >= 380, bagTotal <= 540,  // 9200 件 × 5% = 460
-        wornTotal >= 25, wornTotal <= 65,  // 2200 件 × 2% = 44
+        bagTotal >= 790, bagTotal <= 1050,  // 18400 件 × 5% = 920
+        wornTotal >= 55, wornTotal <= 125,  // 4400 件 × 2% = 88
+        byKiller.forall(_.map(bagLost).sum >= 150), // 每类 4600 件 × 5% = 230
         red.map(bagLost).sum > 0, white.map(bagLost).sum > 0,
         ground == bagTotal + wornTotal
       )
     },
-    test("被怪、守卫杀死或没有来源（#1474）：红名也什么都不掉") {
-      val s = sim()
-      val a = join(s.w, "甲", Cell(30, 30))
-      val b = join(s.w, "乙", Cell(40, 40))
-      val mob = put(s.w, "鸡", Cell(41, 40))
-      a.pkPoints = 300
-      b.pkPoints = 300
-      val aBag  = (a.bag ++ a.belt).flatten.toList
-      val aWorn = a.worn.toMap
-      val bBag  = (b.bag ++ b.belt).flatten.toList
-      s.w.vitals.damage(a, 1_000_000, None)
-      kill(s.w, mob, b)
-      assertTrue(
-        aBag.nonEmpty, a.dead, (a.bag ++ a.belt).flatten.toList == aBag, a.worn.toMap == aWorn,
-        b.dead, (b.bag ++ b.belt).flatten.toList == bBag, s.w.groundItems.isEmpty
-      )
+    test("死亡掉落表按凶手类别查（#1573）：别的玩家和他的宝宝算「玩家」，野怪「怪」，守卫「守卫」，自己的宝宝和没有来源算「自己」") {
+      // 只让一类掉（包裹、身上 100%），其余都不掉：看每种死法查的是哪一行
+      def onlyKind(k: KillerKind): mir.tuning.Tables =
+        val rows = KillerKind.values.map(x => s"${x.label}\t${if x == k then 100 else 0}\t${if x == k then 100 else 0}").mkString("\n")
+        mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, s"凶手\t包裹%\t身上%\n$rows\n")).toOption.get
+      /** 各种死法：名字 → 凶手类别、怎么死 */
+      def deaths(s: Sim): List[(KillerKind, Player)] =
+        val a   = join(s.w, "甲", Cell(30, 30))
+        val pet = put(s.w, "蛤蟆", Cell(31, 31))
+        pet.adopt(a)
+        a.pets += pet.id
+        val mob = put(s.w, "鸡", Cell(2, 5))
+        val g   = put(s.w, "卫士", Cell(2, 8))
+        val setups = List[(KillerKind, Option[ActorId])](
+          KillerKind.Person -> Some(a.id), KillerKind.Person -> Some(pet.id), KillerKind.Monster -> Some(mob.id),
+          KillerKind.Guard -> Some(g.id), KillerKind.Oneself -> None
+        )
+        def stuffed(v: Player) =
+          v.bag(0) = s.w.newItem(ItemName("金创药(中量)"))
+          v
+        val byPlayer = setups.zipWithIndex.map { case ((kind, by), i) =>
+          val v = stuffed(join(s.w, s"死$i", Cell(10 + i * 3, 20)))
+          s.w.vitals.damage(v, 1_000_000, by)
+          kind -> v
+        }
+        // 自己的宝宝打死主人
+        val b    = stuffed(join(s.w, "乙", Cell(40, 40)))
+        val own  = put(s.w, "蛤蟆", Cell(41, 41))
+        own.adopt(b)
+        b.pets += own.id
+        s.w.vitals.damage(b, 1_000_000, Some(own.id))
+        byPlayer :+ (KillerKind.Oneself -> b)
+      def emptied(v: Player) = v.worn.isEmpty && (v.bag ++ v.belt).forall(_.isEmpty)
+      def untouched(v: Player) = v.worn.nonEmpty && (v.bag ++ v.belt).exists(_.isDefined)
+      val results = KillerKind.values.toList.filterNot(_ == KillerKind.Bot).map { k =>
+        mir.tuning.Tuning.withTables(onlyKind(k)) {
+          val s = sim()
+          k -> deaths(s).map((kind, v) => (kind, v.dead, if kind == k then emptied(v) else untouched(v)))
+        }
+      }
+      assertTrue(results.forall((_, rs) => rs.size == 6 && rs.forall((_, dead, ok) => dead && ok)))
     },
     test("守卫见了红名就砍，黄名不砍") {
       val s      = sim()
@@ -381,7 +416,7 @@ object PkSpec extends ZIOSpecDefault:
         !catalog.data.maps.filterNot(_.has(MapFlag.Fight)).exists(whole)
       )
     },
-    test("玩家死了报一条 PlayerSlain 给服务端记日志（#1338）：谁、几级、哪格、被谁杀、PK 怎么算、被人杀掉了什么") {
+    test("玩家死了报一条 PlayerSlain 给服务端记日志（#1338）：谁、几级、哪格、被谁杀、PK 怎么算、死了掉了什么") {
       val s   = sim()
       val a   = join(s.w, "甲", Cell(30, 30))
       val b   = join(s.w, "乙", Cell(31, 30))
@@ -408,7 +443,6 @@ object PkSpec extends ZIOSpecDefault:
       assertTrue(
         murder.map(_.copy(lost = Vector.empty)) == Vector(Chronicle.PlayerSlain("乙", b.level, Cell(31, 30), Slayer.Human("甲"), DeathVerdict.Murder, 0, Vector.empty)),
         red.map(r => (r.victim, r.by, r.verdict, r.pkPoints)) == Vector(("丙", Slayer.Unknown, DeathVerdict.Ordinary, 250)),
-        red.flatMap(_.lost).isEmpty, // 红名没有来源地死了也不掉（#1474）
         byPet.map(r => (r.by, r.verdict)) == Vector((Slayer.Pet(MonsterName("蛤蟆"), Some("甲")), DeathVerdict.Murder)),
         byMob.map(r => (r.victim, r.at, r.by, r.verdict)) == Vector(("戊", Cell(50, 50), Slayer.Mob(MonsterName("鸡")), DeathVerdict.Ordinary))
       )

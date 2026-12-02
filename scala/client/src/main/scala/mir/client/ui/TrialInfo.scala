@@ -31,7 +31,7 @@ object TrialInfo:
         List(Line(s"打赢必得：${t.prize.value}", Tint.Good)) ++ upgrade ++
         List(
           Line(s"限时 ${t.limitMs / 60_000} 分钟；房里只能喝魔法药（回血的药不许喝，人机也只带魔法药），回城卷可以随时认输离开", Tint.Dim),
-          Line("输了、超时、认输门票都不退；死在房里照普通死亡（不掉东西），点「回城复活」出来", Tint.Dim),
+          Line(s"输了、超时、认输门票都不退；死在房里照普通死亡（${mir.rules.DeathDrop.summary(mir.rules.DeathDrop.slainBy(mir.model.KillerKind.Bot))}），点「回城复活」出来", Tint.Dim),
           Line("下面选对手的职业：", Tint.Plain)
         )
     (lines, ticket.toOption.map(_.uids))

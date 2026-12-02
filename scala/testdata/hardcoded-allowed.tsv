@@ -1,0 +1,10 @@
+# 「不算数值」名单（#1573，HardcodedNumbersSpec）：rules、world 里写了数、但不是可调数值的代码行，不用搬进 tables/。
+# 列：文件（相对 scala/shared/shared/src/main/scala/mir/，「*」= 所有文件）；行：「*」= 整个文件、「re:正则」= 原文匹配这个正则的行、其余 = 去掉首尾空白的那一行原文；理由。
+# 只放素材编号、方向换算、单位换算这类改了就不对的数；拿不准的留在待搬名单（hardcoded-pending.tsv），搬的那一批再判。
+文件	行	理由
+world/Sounds.scala	*	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas）
+rules/ItemSounds.scala	*	原版物品音效编号（素材里的声音文件号）
+*	re:\b(fx|effect)\("	特效图库里的帧号、帧数、帧间隔（素材画面，照原版客户端）
+*	re:\.code \* 2\b	8 方向换算成 16 方向（方向编号，不是数值）
+rules/DeathDrop.scala	*	万分之几和百分数的单位换算、掷骰（掉率本身在 death-drop.tsv、bots.tsv）
+*	re:\bCastFx\("	施法特效的图库、帧号、帧数、帧间隔（素材画面，照原版客户端）

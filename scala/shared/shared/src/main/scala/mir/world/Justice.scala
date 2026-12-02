@@ -3,11 +3,12 @@ package mir.world
 import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.{Look, Tone}
-import mir.rules.{Pk, SafeZone}
+import mir.model.KillerKind
+import mir.rules.{DeathDrop, Pk, SafeZone}
 
 /**
  * PK（#1225，规则在 mir.rules.Pk / SafeZone，照原版 M2Server）：谁能打谁（玩家之间、玩家和别人的宝宝）、
- * 打清白的人变灰名、杀人涨 PK 值、PK 值在线慢慢降、被玩家杀死掉东西（#1474）。
+ * 打清白的人变灰名、杀人涨 PK 值、PK 值在线慢慢降、死了掉东西（#1474；#1573 起按凶手类别查死亡掉落表）。
  * PK 值和灰名只由这里改；名字颜色从它们现算（Player.look），变了由视野自动发出去。
  */
 final class Justice(w: World):
@@ -83,8 +84,8 @@ final class Justice(w: World):
   /**
    * 玩家 v 死了（Vitals.kill 调，killer 是最后一下的来源）：
    *  - 凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
-   *  - 凶手是别的玩家（或他的宝宝），不管 v 红不红名：照 Pk.SlainByPlayer 掉东西（#1474）；被怪、守卫、人机杀死不掉。
-   * 竞技地图里、攻沙巴克参战时（#1441）都不算。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
+   *  - 不管谁杀的、红不红名：按凶手类别（killerKind）查死亡掉落表掉东西（DeathDrop.slainBy，#1573；用户 12-02 定都按包裹 5%、身上 2%）。
+   * 竞技地图里、攻沙巴克参战时（#1441）都不算 PK、不掉东西。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
   private[world] def died(v: Player, killer: Option[ActorId]): Unit =
     val by = killer.flatMap(w.actor)
@@ -105,7 +106,7 @@ final class Justice(w: World):
             w.out.notice(k, "[你受到正当规则保护。]", Tone.Good)
             DeathVerdict.SelfDefense
         }
-        (verdict, person.fold(Vector.empty[ItemName])(k => scatter(v, k)))
+        (verdict, scatter(v, by))
     w.out.chronicle(Chronicle.PlayerSlain(v.charName, v.level, v.cell, slayer(by), verdict, v.pkPoints, lost))
 
   /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */
@@ -150,10 +151,29 @@ final class Justice(w: World):
 
   private def setPoints(p: Player, n: Int): Unit = p.pkPoints = math.max(0, n)
 
-  /** 被 killer 杀死：照 Pk.SlainByPlayer 把东西撒在脚边（Vitals.shed，没有掉落保护），告诉死者掉了什么。返回掉了的东西。 */
-  private def scatter(v: Player, killer: Player): Vector[ItemName] =
-    val lost = w.vitals.shed(v, Pk.SlainByPlayer, ward = None)
+  /**
+   * 凶手是哪一类（死亡掉落表的一行）：打死 v 的最后一下的来源。宝宝按主人算（主人不在本图的宝宝算玩家的），
+   * 是 v 自己或自己的宝宝、来源已不在图上、没有来源都算「自己」。
+   */
+  private def killerKind(v: Player, by: Option[Actor]): KillerKind = by match
+    case Some(m: Monster) if m.master.isEmpty => if m.isGuard then KillerKind.Guard else KillerKind.Monster
+    case Some(a) =>
+      ownerOf(a) match
+        case Some(o) if o.id == v.id => KillerKind.Oneself
+        case Some(_: Bot)            => KillerKind.Bot
+        case Some(_: Person)         => KillerKind.Person
+        case None                    => a match
+            case _: Monster => KillerKind.Person // 主人不在本图的宝宝
+            case _          => KillerKind.Oneself
+    case None => KillerKind.Oneself
+
+  /** 照死亡掉落表把东西撒在 v 脚边（Vitals.shed，没有掉落保护），告诉死者掉了什么。返回掉了的东西。 */
+  private def scatter(v: Player, by: Option[Actor]): Vector[ItemName] =
+    val lost = w.vitals.shed(v, DeathDrop.slainBy(killerKind(v, by)), ward = None)
     if lost.nonEmpty then
       val names = lost.map(_.name.value).mkString("、")
-      w.out.notice(v, s"被 ${killer.charName} 杀死，掉了：$names", Tone.Bad)
+      val cause = slayer(by) match
+        case Slayer.Pet(m, Some(h)) if h == v.charName => s"被你的宝宝 ${m.value} 杀死"
+        case s                                         => killerText(s, v).fold("你死了")(k => s"被 $k 杀死")
+      w.out.notice(v, s"$cause，掉了：$names", Tone.Bad)
     lost.map(_.name)
