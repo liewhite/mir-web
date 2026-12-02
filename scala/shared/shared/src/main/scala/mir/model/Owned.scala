@@ -39,10 +39,12 @@ enum ItemBonus:
 object ItemBonus:
   given JsonCodec[ItemBonus] = DeriveJsonCodec.gen
 
-/** 包裹 40 格（原版 8x5）、快捷栏 6 格。 */
+/** 包裹 40 格（原版 8x5）、快捷栏 6 格、每个账号 2 个角色（原版选人界面两个位）：都跟界面上的格子绑在一起，不进表。 */
 object Capacity:
   val bag: Int  = 40
   val belt: Int = 6
+  /** 每个账号几个角色：服务端建角色的上限和选人界面的格位共用这一个数（#1582） */
+  val characters: Int = 2
 
 /** 玩家身上放物品的位置：包裹第几格、快捷栏第几格、装备位。 */
 enum ItemPlace:

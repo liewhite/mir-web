@@ -27,6 +27,8 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val refineMaxPoints      = int("refineMaxPoints", 1, 255)
   val refineOre            = word("refineOre")
   val refineJewelModes     = ints("refineJewelModes", 0, 255, 0)
+  val refineShopModes      = ints("refineShopModes", 0, 255, 1)
+  val refineCutFloorDiv    = int("refineCutFloorDiv", 1, 100)
   val refineTopOres        = int("refineTopOres", 1, 100)
   val refineJewelPointsCap = int("refineJewelPointsCap", 0, 255)
   val refineJewelTopDiv    = int("refineJewelTopDiv", 1, 100)
@@ -63,6 +65,7 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val mineHintGapMs       = long("mineHintGapMs", 0, 600_000)
 
   // ---------- 交易 ----------
+  val tradeOpenRange   = int("tradeOpenRange", 1, 30)
   val tradeKeepRange   = int("tradeKeepRange", 1, 30)
   val tradeAskMs       = long("tradeAskMs", 1_000, 600_000)
   val tradeRepeatAskMs = long("tradeRepeatAskMs", 0, 600_000)

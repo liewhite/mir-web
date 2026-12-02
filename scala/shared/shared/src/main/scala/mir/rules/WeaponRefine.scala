@@ -35,6 +35,15 @@ object WeaponRefine:
   /** 收的矿石（原版黑铁矿石；表 economy.tsv 的 refineOre，#1580） */
   def BlackIron: ItemName = ItemName(econ(K.refineOre))
 
+  /**
+   * 会升级武器的 NPC（#1286，用户 11-25 定「全图任意铁匠都支持」）：原版只有沙巴克铁匠（weapon-upgrade），
+   * 本服另加各城的铁匠铺、武器店：收购种类全在 economy.tsv 的 refineShopModes 里的商店（杂货店不算；#1582 从代码搬进表）。
+   */
+  def offeredBy(m: mir.data.MerchantDef): Boolean = m.service match
+    case mir.data.MerchantService.WeaponUpgrade => true
+    case mir.data.MerchantService.Shop          => m.itemModes.nonEmpty && m.itemModes.forall(econ(K.refineShopModes).contains)
+    case mir.data.MerchantService.Storage | mir.data.MerchantService.Trial => false
+
   /** 一并收走的首饰：原版类型（StdMode）在这个名单里的（原版 LocalDB.pas ITEM_ACCESSORY；表 economy.tsv 的 refineJewelModes，#1580） */
   private def AccessoryModes: Set[Int] = econ(K.refineJewelModes)
 
@@ -143,7 +152,7 @@ object WeaponRefine:
     def pts(k: K.Key[Int]): Int = e(k) * Durability.PerPoint
     val cut  = pts(K.refineCutPoints)
     val risk = pts(K.refineRiskCutPoints)
-    if purity <= e(K.refineCutPurity) then (if duraMax > cut then duraMax - cut else duraMax >> 1)
+    if purity <= e(K.refineCutPurity) then (if duraMax > cut then duraMax - cut else duraMax / e(K.refineCutFloorDiv))
     else if purity <= e(K.refineRiskPurity) then (if rng.random(purity) < e(K.refineRiskOdds) && duraMax > risk then duraMax - risk else duraMax)
     else if purity <= e(K.refineKeepPurity) then duraMax
     else

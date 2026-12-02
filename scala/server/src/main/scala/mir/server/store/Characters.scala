@@ -11,7 +11,7 @@ import java.nio.charset.Charset
 final case class StoredChar(id: CharId, account: AccountId, data: CharacterData)
 
 /**
- * 角色存档。每号最多 2 个角色（原版选人界面两个位），角色名全服唯一；删除只做标记。
+ * 角色存档。每号最多 Capacity.characters 个角色（原版选人界面两个位），角色名全服唯一；删除只做标记。
  * 存档本体是 CharacterData 的 JSON。
  */
 final class Characters(db: Db):
@@ -81,7 +81,8 @@ final class Characters(db: Db):
     }
 
 object Characters:
-  val MaxPerAccount = 2
+  /** 每号最多几个角色：和选人界面的格位同一个数（mir.model.Capacity.characters，#1582） */
+  def MaxPerAccount: Int = mir.model.Capacity.characters
   /** 原版角色名最长 14 字节（GBK：汉字 2 字节） */
   val MaxNameBytes = 14
   private val gbk = Charset.forName("GBK")

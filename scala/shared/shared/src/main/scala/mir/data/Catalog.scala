@@ -39,7 +39,7 @@ final class Catalog(val data: GameData):
 
   /** 捆装里装的那种东西（物品表「类别」写的「捆装 物品名」）；不是捆装为 None。 */
   def bundleContent(bundle: ItemDef): Option[ItemDef] = bundle.kind match
-    case ItemKind.Bundle(content) => item(content)
+    case ItemKind.Bundle(content, _) => item(content)
     case _                        => None
 
 object Catalog:

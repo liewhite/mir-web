@@ -26,6 +26,12 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
   val pathMaxSteps       = int("pathMaxSteps", 1, 10_000)
   val stepFailPauseMs    = long("stepFailPauseMs", 0, 10_000)
 
+  // ---------- 动作时长（#1582） ----------
+  val actionFallbackMs   = int("actionFallbackMs", 1, 10_000)
+  val struckMinMs        = int("struckMinMs", 0, 10_000)
+  val walkMinMs          = int("walkMinMs", 0, 10_000)
+  val digMinMs           = int("digMinMs", 0, 10_000)
+
   // ---------- 藏身 ----------
   val statueWakeRange    = int("statueWakeRange", 1, 100)
   val statueWakeAllRange = int("statueWakeAllRange", 0, 100)
@@ -38,6 +44,7 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
 
   // ---------- 出招 ----------
   val explodeAfterMs       = long("explodeAfterMs", 0, 3_600_000L)
+  val explodeRange         = int("explodeRange", 0, 10)
   val spitReach            = int("spitReach", 1, 20)
   val spitPoisonOdds       = int("spitPoisonOdds", 1, 1_000)
   val spitPoisonMs         = int("spitPoisonMs", 0, 600_000)
@@ -72,6 +79,7 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
   val reviveCorpseExtraMs = long("reviveCorpseExtraMs", 0, 60_000)
   val reviveRetryMs    = long("reviveRetryMs", 1, 60_000)
   val reviveExpFactor  = decimal("reviveExpFactor", 0, 1)
+  val reviveHpDiv      = int("reviveHpDiv", 1, 100)
 
   // ---------- 祖玛教主召小怪 ----------
   val zumaCheckMs     = long("zumaCheckMs", 1, 600_000)

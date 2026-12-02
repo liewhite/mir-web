@@ -19,5 +19,15 @@ object AutoParams extends KeyValueSchema("auto.tsv"):
   val poisonRetryMs    = int("poisonRetryMs", 0, 600_000)
   val potionGapMs      = int("potionGapMs", 0, 60_000)
   val rescueGapMs      = int("rescueGapMs", 0, 60_000)
+  // #1582 从 Pilot 搬进来
+  val manualQuietMs    = int("manualQuietMs", 0, 60_000)
+  val echoMs           = int("echoMs", 100, 60_000)
+  val flightEchoMs     = int("flightEchoMs", 0, 60_000)
+  val lookEveryMs      = int("lookEveryMs", 10, 10_000)
+  val castEchoLagMs    = int("castEchoLagMs", 0, 10_000)
+  val huntTries        = int("huntTries", 1, 100)
+  val pathNodes        = int("pathNodes", 10, 100_000)
+  val lootRadius       = int("lootRadius", 0, 30)
+  val fightBackRange   = int("fightBackRange", 1, 30)
 
   def decode(s: Sheet): Either[List[String], Values] = decodeWith(s)(identity)

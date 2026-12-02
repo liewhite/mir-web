@@ -10,8 +10,8 @@ object TradeRules:
 
   /** 每边交易栏几格（原版窗口 5×2，跟界面的格子走，不进表） */
   val MaxItems = 10
-  /** 发起交易要站多近（切比雪夫距离；原版要面对面相邻） */
-  val OpenRange = 1
+  /** 发起交易要站多近（切比雪夫距离；原版要面对面相邻；economy.tsv 的 tradeOpenRange，#1582） */
+  def OpenRange: Int = econ(K.tradeOpenRange)
   /** 交易中两人离得超过这么多格就取消（留一步的余地，摇杆碰一下不至于取消） */
   def KeepRange: Int = econ(K.tradeKeepRange)
   /** 交易请求多久内对方点「交易」算同意，毫秒 */

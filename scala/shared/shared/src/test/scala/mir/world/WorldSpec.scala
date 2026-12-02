@@ -1341,7 +1341,7 @@ object WorldSpec extends ZIOSpecDefault:
         val start  = reds.map(_.count)
         s.w.newItem(red).foreach(it => PlayerOps.addToBag(s.w, p, it.copy(count = 5)))
         val merged = reds.map(_.count)
-        val bundle = catalog.items.find(d => d.kind == ItemKind.Bundle(red)).get
+        val bundle = catalog.items.find(d => d.kind == ItemKind.Bundle(red, 6)).get
         s.w.newItem(bundle.name).foreach(it => PlayerOps.addToBag(s.w, p, it.copy(count = 2)))
         val bUid   = (p.belt.iterator ++ p.bag.iterator).flatten.find(_.name == bundle.name).get.uid
         s.cmd(p, GameCmd.UseItem(bUid))

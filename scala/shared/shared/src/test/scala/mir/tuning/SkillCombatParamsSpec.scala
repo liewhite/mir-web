@@ -49,8 +49,12 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "shinsuHitPerLevelMs" -> 100,
     "oneSwordHitPerLevel" -> 3, "spiritSwordHitNum" -> 8, "spiritSwordHitDen" -> 3, "powerHitEveryBase" -> 7, "powerHitBonus" -> 5,
     "longHitLevelOffset" -> 2, "wideHitMp" -> 3, "smartWideHitMin" -> 2, "firePctBase" -> 40, "firePctPerLevel" -> 40,
-    "fireCooldownMs" -> 10_000, "trainRoll" -> 3
+    "fireCooldownMs" -> 10_000, "trainRoll" -> 3,
+    // #1582 搬进来的：法术伤害落地时刻（每格 80、瞬发 100、爆开 200）、火墙时长里魔法随机值除以几（原写法 >> 1）
+    "flyMsPerCell" -> 80, "strikeDelayMs" -> 100, "burstDelayMs" -> 200, "fireWallMcDiv" -> 2
   )
+  /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)） */
+  private val oldSkillLists = Map("wideHitTurns" -> "1 2 6 7 3 5 4")
   private val oldCombat = Map(
     "baseHit" -> 5, "warriorAgility" -> 15, "wizardAgility" -> 15, "taoistAgility" -> 18, "hitIntervalBaseMs" -> 900,
     "hitIntervalStepMs" -> 60, "hitIntervalMinMs" -> 300, "hitSpeedMaxLevel" -> 15, "hitSpeedDiv" -> 2, "luckOddsBase" -> 10,
@@ -61,7 +65,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
-      .map(_.split("\t", -1)).map(c => c(0) -> c(1).toInt).toMap
+      .map(_.split("\t", -1)).filterNot(c => oldSkillLists.contains(c(0))).map(c => c(0) -> c(1).toInt).toMap
 
   private def round(x: Double): Int = math.floor(x + 0.5).toInt
   private val seeds = 0L until 300L
@@ -72,7 +76,9 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
   def spec = suite("技能参数表、战斗参数表（#1574）")(
     test("内置表的键和值和搬表前代码里写死的一样") {
       assertTrue(
-        SkillParams.keyNames.toSet == oldSkills.keySet,
+        SkillParams.keyNames.toSet == oldSkills.keySet ++ oldSkillLists.keySet,
+        oldSkillLists.forall((k, v) => good(SkillParams.File).split("\n").exists(_.startsWith(s"$k\t$v\t"))),
+        mir.rules.SwordRules.WideHitTurns == Vector(1, 2, 6, 7, 3, 5, 4),
         CombatParams.keyNames.toSet == oldCombat.keySet,
         tsvValues(SkillParams.File) == oldSkills,
         tsvValues(CombatParams.File) == oldCombat

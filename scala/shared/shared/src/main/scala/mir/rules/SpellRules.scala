@@ -49,6 +49,19 @@ object SpellRules:
   /** 地狱火、疾光电影打多远 */
   def HellFireLength: Int  = k(K.hellFireLength)
   def LightningLength: Int = k(K.lightningLength)
+
+  /** 飞过去的法术离目标每格飞多少毫秒：伤害在飞到时落地，飞行特效也飞这么久（#1582） */
+  def FlyMsPerCell: Int = k(K.flyMsPerCell)
+
+  /** 从离目标 cells 格飞到要多少毫秒 */
+  def flyMs(cells: Int): Int = FlyMsPerCell * cells
+
+  /** 不用飞的单体、直线法术放出后多少毫秒落到身上 */
+  def StrikeDelayMs: Int = k(K.strikeDelayMs)
+
+  /** 范围法术放出后多少毫秒落到身上（等爆开特效） */
+  def BurstDelayMs: Int = k(K.burstDelayMs)
+
   /** 火墙每隔多久烧一次（FireBurnEvent.Run） */
   def FireWallTickMs: Int = k(K.fireWallTickMs)
   /** 幽灵盾、神圣战甲术：目标周围几格的自己人（MagMakeDefenceArea 的 3） */
@@ -157,9 +170,9 @@ object SpellRules:
 
   // ---------------- 持续时间（秒） ----------------
 
-  /** 火墙烧多久：GetPower(10) + 魔法随机值/2。 */
+  /** 火墙烧多久：GetPower(10) + 魔法随机值/2（10、2 是 skills.tsv 的 fireWallBase、fireWallMcDiv）。 */
   def fireWallSecs(d: SkillDef, level: Int, mc: Span)(using Rng): Int =
-    Rules.skillPower(k(K.fireWallBase), level, d.defPower) + (Rules.rpow(mc) >> 1)
+    Rules.skillPower(k(K.fireWallBase), level, d.defPower) + Rules.rpow(mc) / k(K.fireWallMcDiv)
 
   /** 魔法盾持续：GetPower(魔法随机值 + 15)。 */
   def shieldSecs(d: SkillDef, level: Int, mc: Span)(using Rng): Int =

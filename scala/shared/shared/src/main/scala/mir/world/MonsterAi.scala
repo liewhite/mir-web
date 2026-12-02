@@ -18,6 +18,16 @@ object MonsterAi:
   /** 怪物行为表 monster-ai.tsv（#1577），每次现查 */
   private def ai = Tuning.current.monsterAi
 
+  /**
+   * 怪的动作时长（也是这段时间里不能再动，#1582 搬进 monster-ai.tsv）：按动作表（素材）的帧数 × 帧间隔算，
+   * 这种怪没有动作表时取 actionFallbackMs；挨打、钻地钻出、走路各有最短时长。
+   */
+  def ActionFallbackMs: Int = ai(Ai.actionFallbackMs)
+  /** 怪挨打的最短硬直（没有动作表时就是它） */
+  def StruckMinMs: Int = ai(Ai.struckMinMs)
+  /** 怪走一步的最短时长 */
+  def WalkMinMs: Int = ai(Ai.walkMinMs)
+
   /** 刚刷出来：按行为设好藏身状态、各项本领的初始状态。 */
   def init(w: World, m: Monster): Unit =
     given Rng = w.rngOf
@@ -180,7 +190,7 @@ object MonsterAi:
 
   private def digAnim(w: World, m: Monster, kind: ActKind): Int =
     val info = w.actTable(m).map(t => if kind == ActKind.DigDown || !m.style.herb then t.death else t.walk)
-    val dur  = info.fold(600)(i => math.max(300, i.frames * i.frameTime))
+    val dur  = info.fold(ActionFallbackMs)(i => math.max(ai(Ai.digMinMs), i.frames * i.frameTime))
     w.grid.setAction(m, kind, dur)
     m.busyUntil = w.now + dur
     dur
@@ -214,7 +224,7 @@ object MonsterAi:
   private def swing(w: World, m: Monster, t: Option[Actor]): Int =
     if !m.style.fixedDir then t.foreach(t => w.grid.face(m, m.cell.dirTo(t.cell)))
     val info = w.actTable(m).map(m.style.attackAction)
-    val anim = info.fold(600)(i => i.frames * i.frameTime)
+    val anim = info.fold(ActionFallbackMs)(i => i.frames * i.frameTime)
     w.grid.setAction(m, ActKind.Attack, anim)
     m.busyUntil = w.now + anim
     m.lastAttack = w.now
@@ -344,7 +354,7 @@ object MonsterAi:
 
   private def explode(w: World, m: Monster): Unit =
     val pw = power(w, m)
-    w.actorsNow.filter(a => m.cell.chebyshev(a.cell) <= 1).foreach(a => w.vitals.strike(Some(m), a, Blow(Defence.Blast, pw)): Unit)
+    w.actorsNow.filter(a => m.cell.chebyshev(a.cell) <= ai(Ai.explodeRange)).foreach(a => w.vitals.strike(Some(m), a, Blow(Defence.Blast, pw)): Unit)
     w.vitals.killWithoutReward(m)
 
   private def spawnTick(w: World, m: Monster, s: Strike.Spawn): Unit =
@@ -538,7 +548,7 @@ object MonsterAi:
       case None                         => r
       case Some(_) if !w.canEnter(m.cell) => r.copy(at = Some(w.now + ai(Ai.reviveRetryMs)))
       case Some(_) =>
-        w.vitals.setMaxHp(m, math.max(1, m.maxHpNow >> 1))
+        w.vitals.setMaxHp(m, math.max(1, m.maxHpNow / ai(Ai.reviveHpDiv)))
         w.vitals.reviveMonster(m)
         digAnim(w, m, ActKind.DigUp)
         ExtraState.Revive(r.left - 1, None, r.times + 1)

@@ -20,7 +20,7 @@ object Wizard:
         if !w.terrain.flyable(t.cell) then Left(Effect.Fail("被挡住了"))
         else
           val power = mcPower()
-          val delay = fly.fold(100)(_ => 80 * p.cell.chebyshev(t.cell))
+          val delay = fly.fold(SpellRules.StrikeDelayMs)(_ => SpellRules.flyMs(p.cell.chebyshev(t.cell)))
           sound(p.cell, SpellPhase.Fly)
           w.afterOn(t, delay) { t =>
             sound(t.cell, SpellPhase.Burst)
@@ -54,7 +54,7 @@ object Wizard:
   private def lineHit(c: SpellCtx, cells: Seq[Cell])(using Rng): Effect =
     import c.*
     val power = mcPower()
-    cells.flatMap(w.occupants).distinctBy(_.id).filter(w.harms(p, _)).foreach(w.afterOn(_, 100)(hitMagic(_, power)))
+    cells.flatMap(w.occupants).distinctBy(_.id).filter(w.harms(p, _)).foreach(w.afterOn(_, SpellRules.StrikeDelayMs)(hitMagic(_, power)))
     Effect.Cast
 
   /** 目标周围 1 格（MagBigExplosion）：爆裂火焰、冰咆哮。 */
@@ -65,7 +65,7 @@ object Wizard:
         val power = mcPower()
         val hit   = enemiesAround(aim, SpellRules.BlastRadius)
         c.fx("magic", burst, 20, 80, Anchor.OnCell(aim))
-        hit.foreach(w.afterOn(_, 200)(hitMagic(_, power)))
+        hit.foreach(w.afterOn(_, SpellRules.BurstDelayMs)(hitMagic(_, power)))
       })
 
   val FireBang = Blast(1660, fx(1650))
@@ -77,7 +77,7 @@ object Wizard:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       val power = mcPower()
-      enemiesAround(p.cell, SpellRules.ThunderStormRadius).foreach(w.afterOn(_, 200)(hitMagic(_, power)))
+      enemiesAround(p.cell, SpellRules.ThunderStormRadius).foreach(w.afterOn(_, SpellRules.BurstDelayMs)(hitMagic(_, power)))
       Effect.Cast
 
   /** 火墙：目标格和上下左右共 5 格烧一阵（MagMakeFireCross / FireBurnEvent）。 */

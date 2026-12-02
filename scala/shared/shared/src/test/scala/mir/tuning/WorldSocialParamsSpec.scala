@@ -69,7 +69,9 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     "zumaCheckMs" -> "1000", "zumaHpSteps" -> "5", "zumaBatchMin" -> "6", "zumaBatchRand" -> "6", "zumaMaxMinions" -> "30",
     "zumaSpawnRadius" -> "2", "zumaMinions" -> "祖玛卫士 祖玛雕像 祖玛弓箭手 楔蛾",
     "cowCheckMs" -> "30000", "cowBlockedMin" -> "5", "cowJumpRadius" -> "3", "cowRageSteps" -> "7", "cowRageFromLevel" -> "2",
-    "rageReadyMs" -> "8000", "rageReadyHitMs" -> "10000", "rageCrazyMs" -> "8000", "rageCrazyHitMs" -> "500", "rageCrazyWalkMs" -> "400"
+    "rageReadyMs" -> "8000", "rageReadyHitMs" -> "10000", "rageCrazyMs" -> "8000", "rageCrazyHitMs" -> "500", "rageCrazyWalkMs" -> "400",
+    // #1582 搬进来的：动作时长的兜底和最短、自爆范围、僵尸复活血上限减半（原写法 >> 1）
+    "actionFallbackMs" -> "600", "struckMinMs" -> "200", "walkMinMs" -> "300", "digMinMs" -> "300", "explodeRange" -> "1", "reviveHpDiv" -> "2"
   )
   private val oldWorld = Map(
     "viewRange" -> "14", "corpseMs" -> "10000", "itemKeepMs" -> "600000", "dropSearchRadius" -> "3", "claimHoldMs" -> "6000",

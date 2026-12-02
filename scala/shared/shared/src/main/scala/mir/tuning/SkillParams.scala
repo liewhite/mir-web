@@ -16,12 +16,17 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val thunderStormRadius = int("thunderStormRadius", 0, 10)
   val hellFireLength     = int("hellFireLength", 1, 20)
   val lightningLength    = int("lightningLength", 1, 20)
+  // 伤害落地的时刻（#1582）
+  val flyMsPerCell       = int("flyMsPerCell", 0, 1_000)
+  val strikeDelayMs      = int("strikeDelayMs", 0, 10_000)
+  val burstDelayMs       = int("burstDelayMs", 0, 10_000)
   val groupRadius        = int("groupRadius", 0, 10)
   val defenceRadius      = int("defenceRadius", 0, 10)
 
   // ---------- 持续时间 ----------
   val fireWallBase      = int("fireWallBase", 0, 1_000)
   val fireWallTickMs    = int("fireWallTickMs", 100, 60_000)
+  val fireWallMcDiv     = int("fireWallMcDiv", 1, 100)
   val shieldBase        = int("shieldBase", 0, 1_000)
   val defenceUpBase     = int("defenceUpBase", 0, 1_000)
   val defenceUpScLoMul  = int("defenceUpScLoMul", 0, 100)
@@ -115,6 +120,7 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val longHitLevelOffset  = int("longHitLevelOffset", 0, 100)
   val wideHitMp           = int("wideHitMp", 0, 1_000)
   val smartWideHitMin     = int("smartWideHitMin", 1, 8)
+  val wideHitTurns        = intSeq("wideHitTurns", 1, 7, 1)
   val firePctBase         = int("firePctBase", 0, 1_000)
   val firePctPerLevel     = int("firePctPerLevel", 0, 1_000)
   val fireCooldownMs      = int("fireCooldownMs", 0, 600_000)

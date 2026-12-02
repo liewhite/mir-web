@@ -10,7 +10,7 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
 /**
- * 规则代码里不新写死物品名、怪名、图名、技能名（#1580，#1572 数值全部配表的第 6 批）：扫 mir/rules、mir/world、mir/auto 下源码里的字符串，
+ * 规则代码里不新写死物品名、怪名、图名、技能名（#1580，#1572 数值全部配表的第 6 批）：扫 HardcodedNumbersSpec.Scanned 那几个目录（#1582 起和写死数字检查同一范围）下源码里的字符串，
  * 一段字符串（插值的 ${…}、$名字 把它切成几段）去掉首尾空白后正好是物品表、怪物表里的名字、游戏数据里的图名或技能名，就算写死了一个名字。
  * 这些名字要进 tables/ 的表（键值表用 word / names 键，规则每次从 Tuning.current 取，表的 check 对着物品表、怪物表查）；
  * 确实不是可调项的（如原版客户端按名字认的东西）加进 testdata/hardcoded-names-allowed.tsv 写明理由。
@@ -20,7 +20,7 @@ import scala.jdk.CollectionConverters.*
 object HardcodedNamesSpec extends ZIOSpecDefault:
   private val root    = Path.of(sys.props.getOrElse("mir.scalaRoot", sys.error("缺系统属性 mir.scalaRoot（用 sbt test 跑）")))
   private val srcRoot = root.resolve("shared/shared/src/main/scala/mir")
-  private val Scanned = List("rules", "world", "auto")
+  private val Scanned = HardcodedNumbersSpec.Scanned
 
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -59,7 +59,7 @@ object HardcodedNamesSpec extends ZIOSpecDefault:
       val src = "val a = \"金矿\" // \"银矿\"\n/* \"铁矿\" */ val b = s\"挖到 ${o.item} 和 $x 铜矿\" + f(\"\"\"黑铁矿石\"\"\")\nval c = s\"${m.mkString(\"、\")}祖玛教主\""
       assertTrue(SourceCode.literals(src).map(_.trim) == List("金矿", "挖到", "和", "铜矿", "黑铁矿石", "、", "祖玛教主"))
     },
-    test("rules、world、auto 里没有写死的名字（「不算」名单里的除外），名单里没有已不存在的") {
+    test("扫描范围里没有写死的名字（「不算」名单里的除外），名单里没有已不存在的") {
       val now   = found
       val allow = allowed
       Files.createDirectories(root.resolve("target"))

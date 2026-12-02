@@ -93,7 +93,7 @@ object TuningSpec extends ZIOSpecDefault:
           struckRegenMs = 5000, struckRegenPct = 20,
           petCalmMs = 5000, petCalmRegenMs = 2000, petCalmRegenPct = 10, startLevel = 10,
           siegeDurationMs = 1_800_000L, siegeHoldMs = 60_000L, siegeBotsPerPerson = 2,
-          randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L, weaponWearOdds = 3
+          randomScrollAnywhere = true, pocketStorageCalmMs = 10_000L, weaponWearOdds = 3, weaponWearPerHit = 1
         )
       )
     },
@@ -260,7 +260,7 @@ object TuningSpec extends ZIOSpecDefault:
         // 类别直接写（#1541）：药、书、捆装、超级祝福油、1.80 腰带、勋章
         catalog.item(ItemName("太阳水")).map(_.kind).contains(ItemKind.Potion(30, 40, instant = true)),
         catalog.item(ItemName("召唤神兽")).map(_.kind).contains(ItemKind.Book(Some(mir.model.Job.Taoist), 35)),
-        catalog.item(ItemName("打捆护身符")).map(_.kind).contains(ItemKind.Bundle(ItemName("护身符"))),
+        catalog.item(ItemName("打捆护身符")).map(_.kind).contains(ItemKind.Bundle(ItemName("护身符"), 6)),
         catalog.bundleContent(catalog.item(ItemName("超级金创药")).get).map(_.name).contains(ItemName("强效金创药")),
         catalog.item(ItemName("超级祝福油")).map(_.kind).contains(ItemKind.Scroll(ScrollEffect.SuperBless)),
         catalog.item(ItemName("钢铁腰带")).map(_.kind).contains(ItemKind.Equip(List(mir.model.EquipSlot.Belt))),

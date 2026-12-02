@@ -90,9 +90,6 @@ enum Retarget:
   /** 有目标就一直追着（僵尸 LightingZombi.Run 只在没目标时找；守卫按 SuperGuard 另算） */
   case Never
 
-object Retarget:
-  val Default: Retarget = Every(8000)
-
 final case class Behavior(
     strike: Strike,
     hiding: Hiding = Hiding.Never,
@@ -101,7 +98,8 @@ final case class Behavior(
     /** 不主动打人（鸡、鹿、羊） */
     passive: Boolean = false,
     extras: List[Extra] = Nil,
-    retarget: Retarget = Retarget.Default
+    /** 多久换一次目标：怪物表「换目标」列每种怪都要写，没有兜底（#1582） */
+    retarget: Retarget
 )
 
 object Behavior:

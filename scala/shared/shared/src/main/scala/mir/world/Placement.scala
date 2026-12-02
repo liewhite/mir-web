@@ -107,8 +107,8 @@ final class Placement(w: World):
     occupy(a)
 
   private def monsterMoveMs(m: Monster): Int =
-    val anim = w.actTable(m).fold(600)(t => t.walk.frames * t.walk.frameTime)
-    math.max(300, math.min(anim, m.walkInterval))
+    val anim = w.actTable(m).fold(MonsterAi.ActionFallbackMs)(t => t.walk.frames * t.walk.frameTime)
+    math.max(MonsterAi.WalkMinMs, math.min(anim, m.walkInterval))
 
   private def afterPlayerMove(p: Player, run: Boolean): Unit =
     val cave = Tuning.current.maps.footing(w.mapId) == Footing.Cave

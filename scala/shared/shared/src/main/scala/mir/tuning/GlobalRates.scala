@@ -55,8 +55,10 @@ final case class GlobalRates(
     randomScrollAnywhere: Boolean,
     /** 随身仓库：打中别的玩家或挨打之后这么多毫秒内不能用（#1487） */
     pocketStorageCalmMs: Long,
-    /** 武器磨损：强度 0 的武器每砍中一刀 1/这个数 的机会掉 1 点持久（#1535） */
-    weaponWearOdds: Int
+    /** 武器磨损：强度 0 的武器每砍中一刀 1/这个数 的机会磨损（#1535） */
+    weaponWearOdds: Int,
+    /** 武器磨损一次掉多少持久（千分之一点，存档单位；#1582 从代码搬进表） */
+    weaponWearPerHit: Int
 )
 
 object GlobalRates extends KeyValueSchema("rates.tsv"):
@@ -88,6 +90,7 @@ object GlobalRates extends KeyValueSchema("rates.tsv"):
   private val randomScrollAnywhere = flag("randomScrollAnywhere")
   private val pocketStorageCalmMs  = long("pocketStorageCalmMs", 0L, 3_600_000L)
   private val weaponWearOdds  = int("weaponWearOdds", 1, 1_000_000)
+  private val weaponWearPerHit = int("weaponWearPerHit", 0, 65_535)
 
   def decode(s: Sheet): Either[List[String], GlobalRates] =
     decodeWith(s)(v =>
@@ -117,6 +120,7 @@ object GlobalRates extends KeyValueSchema("rates.tsv"):
         siegeBotsPerPerson = v(siegeBotsPerPerson),
         randomScrollAnywhere = v(randomScrollAnywhere),
         pocketStorageCalmMs = v(pocketStorageCalmMs),
-        weaponWearOdds = v(weaponWearOdds)
+        weaponWearOdds = v(weaponWearOdds),
+        weaponWearPerHit = v(weaponWearPerHit)
       )
     )

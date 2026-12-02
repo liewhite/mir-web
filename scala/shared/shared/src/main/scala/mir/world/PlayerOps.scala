@@ -228,7 +228,7 @@ object PlayerOps:
             // 普通药：分几跳慢慢回（PotionRules）
             p.potions = p.potions :+ PotionCourse(PotionRules.perTick(hp), PotionRules.perTick(mp), PotionRules.Ticks, w.now)
           ok
-        case ItemKind.Bundle(_) =>
+        case ItemKind.Bundle(_, n) =>
           w.catalog.bundleContent(d) match
             case None => Left("这个包拆不开")
             case Some(one) =>
@@ -236,7 +236,7 @@ object PlayerOps:
               if it.count > 1 && !Inventory.hasRoom(p, one) then Left("包裹满了，拆包需要一个空位")
               else
                 consumeOne(w, p, uid)
-                w.newItem(one.name).foreach(x => addToBag(w, p, x.copy(count = ItemKind.BundleSize)))
+                w.newItem(one.name).foreach(x => addToBag(w, p, x.copy(count = n)))
                 ok
         case ItemKind.Scroll(ScrollEffect.Town | ScrollEffect.Escape) =>
           consumeOne(w, p, uid)
@@ -531,7 +531,7 @@ object PlayerOps:
     val weapon = p.worn.get(EquipSlot.Weapon)
     val m      = WeaponRefine.materials(p.bag.flatten, w.catalog.item)
     for
-      smith  <- npcFor(w, p, npc, _ => true).filterOrElse(_.defn.refinesWeapons, "这个 NPC 不会升级武器")
+      smith  <- npcFor(w, p, npc, _ => true).filterOrElse(s => WeaponRefine.offeredBy(s.defn), "这个 NPC 不会升级武器")
       _      <- WeaponRefine.refusal(weapon, p.gold.value, m).toLeft(())
       wpn    <- weapon.filter(_.uid == weaponUid).toRight("手上的武器换了，请重新确认")
       _      <- Either.cond(m.uids == seen, (), "包裹里的东西变了，请重新确认要收走的材料")

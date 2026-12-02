@@ -1,4 +1,7 @@
-# 「不算」名单（#1580，HardcodedNamesSpec）：rules、world、auto 里写了物品名、怪名、图名、技能名、但不是可调项的字符串。
+# 「不算」名单（#1580，HardcodedNamesSpec；#1582 起范围同写死数字检查：rules、world、auto、data、model、social、siege、terrain）：写了物品名、怪名、图名、技能名、但不是可调项的字符串。
 # 列：文件（相对 scala/shared/shared/src/main/scala/mir/）；字符串（那段字符串去掉首尾空白的原文）；理由。
 # 可调的（换个物品、换只怪、换张图玩法就跟着变的）不放这里，进 tables/ 的表。
 文件	字符串	理由
+model/PetBreed.scala	骷髅	宝宝品种的名字：pets.tsv「宝宝」列（表的纵轴）按它认品种，和怪物表里同名的怪碰巧重名；召出哪只怪写在 pets.tsv「怪名」列（#1582 扩大检查范围时判定）
+model/PetBreed.scala	神兽	宝宝品种的名字：pets.tsv「宝宝」列（表的纵轴）按它认品种，和怪物表里同名的怪碰巧重名；召出哪只怪写在 pets.tsv「怪名」列（#1582 扩大检查范围时判定）
+model/PetBreed.scala	白虎	宝宝品种的名字：pets.tsv「宝宝」列（表的纵轴）按它认品种，和怪物表里同名的怪碰巧重名；召出哪只怪写在 pets.tsv「怪名」列（#1582 扩大检查范围时判定）

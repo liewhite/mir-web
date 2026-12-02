@@ -30,7 +30,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     good.updated(file, good(file).split("\n", -1).toList.flatMap(l => if l.startsWith(prefix) then Option.when(line.nonEmpty)(line) else Some(l)).mkString("\n"))
 
   /** #1580 加进 economy.tsv 的非数字键（名单、物品名），在 NamesParamsSpec 比对 */
-  private val Since1580 = Set("refineOre", "refineJewelModes", "repairModes", "repairSpecialWords")
+  private val Since1580 = Set("refineOre", "refineJewelModes", "repairModes", "repairSpecialWords", "refineShopModes") // refineShopModes：#1582，在 LeftoverParamsSpec 比对
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
       .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap
@@ -53,7 +53,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     "mineVeinMax" -> 200, "mineRefillMax" -> 80, "mineRefillMs" -> 600_000, "mineWearRoll" -> 15, "mineWearBase" -> 5, "mineOreRoll" -> 120,
     "minePurityRoll" -> 13000, "minePurityBase" -> 3000, "minePurityBonusOdds" -> 20,
     "minePurityBonusRoll" -> 10000, "mineHintGapMs" -> 10_000,
-    "tradeKeepRange" -> 2, "tradeAskMs" -> 30_000, "tradeRepeatAskMs" -> 3_000, "tradeSettleMs" -> 1_000,
+    "tradeKeepRange" -> 2, "tradeOpenRange" -> 1, "refineCutFloorDiv" -> 2, "tradeAskMs" -> 30_000, "tradeRepeatAskMs" -> 3_000, "tradeSettleMs" -> 1_000,
     "upgradeMonOdds" -> 10, "upgradeSpeedUpOdds" -> 3, "upgradeDuraCapPoints" -> 65
   )
 

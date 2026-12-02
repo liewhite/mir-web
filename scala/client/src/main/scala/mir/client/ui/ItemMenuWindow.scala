@@ -124,7 +124,7 @@ object ItemMenuWindow:
   def useLabel(k: ItemKind): Option[String] = k match
     case ItemKind.Potion(_, _, _) | ItemKind.Scroll(_) => Some("使用")
     case ItemKind.Book(_, _)                           => Some("学习")
-    case ItemKind.Bundle(_)                            => Some("拆开")
+    case ItemKind.Bundle(_, _)                          => Some("拆开")
     case ItemKind.Equip(_)                             => Some("穿戴")
     case ItemKind.Amulet(_)                            => Some("装备")
     case ItemKind.Material | ItemKind.Other            => None

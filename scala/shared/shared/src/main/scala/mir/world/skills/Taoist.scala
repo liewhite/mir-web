@@ -57,7 +57,7 @@ object Taoist:
         charm.map { a =>
           consume(a)
           val power = SpellRules.scDamage(d, lv, sc, luck)
-          val delay = 80 * p.cell.chebyshev(t.cell)
+          val delay = SpellRules.flyMs(p.cell.chebyshev(t.cell))
           c.fx("magic", 1160 + p.cell.dir16(t.cell) * 10, 3, 60, Anchor.OnActor(t.id), from = Some(p.cell), duration = Some(delay))
           sound(p.cell, SpellPhase.Fly)
           w.afterOn(t, delay) { t =>

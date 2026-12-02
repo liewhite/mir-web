@@ -46,6 +46,8 @@ object ItemTable:
   private val Amount = IntIn(0, 100_000)
   private val Level  = IntIn(0, 1000)
   private val LevelWord = "(\\d+)级".r
+  private val Count     = IntIn(1, 10_000)
+  private val CountWord = "(\\d+)个".r
 
   private val Scrolls: Map[String, ScrollEffect] = Map(
     "回城" -> ScrollEffect.Town, "地牢逃脱" -> ScrollEffect.Escape, "随机传送" -> ScrollEffect.Random,
@@ -66,7 +68,7 @@ object ItemTable:
     case List("药", "回血", Amount(hp), "回魔", Amount(mp), "一次回满") => Some(ItemKind.Potion(hp, mp, instant = true))
     case List("卷轴", e) if Scrolls.contains(e)                          => Some(ItemKind.Scroll(Scrolls(e)))
     case List("技能书", j, LevelWord(Level(lv))) if Jobs.contains(j)     => Some(ItemKind.Book(Jobs(j), lv))
-    case List("捆装", content)                                           => Some(ItemKind.Bundle(ItemName(content)))
+    case List("捆装", content, CountWord(Count(n)))                      => Some(ItemKind.Bundle(ItemName(content), n))
     case List("护身符")                                                  => Some(ItemKind.Amulet(None))
     case List("药粉", "绿毒")                                            => Some(ItemKind.Amulet(Some(PoisonKind.Green)))
     case List("药粉", "红毒")                                            => Some(ItemKind.Amulet(Some(PoisonKind.Red)))
@@ -76,7 +78,7 @@ object ItemTable:
     case _                                                               => None
 
   private val KindHelp =
-    s"药 回血 N 回魔 N [一次回满]、卷轴 ${Scrolls.keys.mkString("|")}、技能书 战士|法师|道士|不限职业 N级、捆装 物品名、护身符、药粉 绿毒、药粉 红毒、" +
+    s"药 回血 N 回魔 N [一次回满]、卷轴 ${Scrolls.keys.mkString("|")}、技能书 战士|法师|道士|不限职业 N级、捆装 物品名 N个、护身符、药粉 绿毒、药粉 红毒、" +
       s"${Slots.keys.mkString("、")}、材料、其他"
 
   private val SpanText = "(0|[1-9][0-9]{0,5})-(0|[1-9][0-9]{0,5})".r
@@ -136,7 +138,7 @@ object ItemTable:
     val byName = items.map(d => d.name -> d).toMap
     items.foreach { d =>
       d.kind match
-        case ItemKind.Bundle(c) =>
+        case ItemKind.Bundle(c, _) =>
           byName.get(c) match
             case None                                              => r.fail(s"$File：${d.name.value} 是「捆装 ${c.value}」，表里没有「${c.value}」")
             case Some(x) if x.kind.isInstanceOf[ItemKind.Bundle]   => r.fail(s"$File：${d.name.value} 捆的「${c.value}」又是捆装")

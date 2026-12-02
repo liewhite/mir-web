@@ -56,7 +56,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case MerchantService.Storage => s"${d.name}：\\我替你保管物品，要存还是要取？\\ \\<保管物品/@store>   <取回物品/@getback>\\ \\<离开/@exit>"
     case MerchantService.WeaponUpgrade =>
       s"${d.name}：\\我能帮你升级手上拿着的武器，每次 ${WeaponRefine.Price} 金币。\\包裹里的黑铁矿石和首饰我会全部收走，\\不想用的先存仓库。\\ \\<升级武器/@upgrade>   <离开/@exit>"
-    case MerchantService.Shop if d.refinesWeapons =>
+    case MerchantService.Shop if WeaponRefine.offeredBy(d) =>
       s"${d.name}：\\欢迎光临，买卖武器或者升级手上的武器（每次 ${WeaponRefine.Price} 金币）？\\升级时包裹里的黑铁矿石和首饰我会全部收走。\\<购买物品/@buy>   <出售物品/@sell>   <升级武器/@upgrade>${repairText(d)}\\<离开/@exit>"
     case MerchantService.Shop =>
       s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${repairText(d)}\\ \\<离开/@exit>"

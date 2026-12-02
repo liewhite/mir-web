@@ -91,25 +91,27 @@ final case class Pilot(
 object Pilot:
   import AutoRules.{CastRetryMs, HealBelowPercent, HealRetryMs, ReHideAfterMs}
 
+  // 下面这些数在 auto.tsv（#1582），每次现查，页面收到新表马上按新数
+
   /** 亲手走动后多久不自动走动 */
-  val ManualQuietMs = 1000L
+  def ManualQuietMs: Long = AutoRules.ManualQuietMs.toLong
 
   /**
    * 发出指令到服务端回音（改了包裹、被拒）最多等多久：期间同一件事不再发（药、随机卷不重复用，捡过的不再去），
    * 被拒的回音在这段时间里到才算是这条指令的。
    */
-  val EchoMs = 1500L
+  def EchoMs: Long = AutoRules.EchoMs.toLong
 
   /** 自动随机后多久内到达的算自己飞来的（落进安全区接着飞） */
-  val FlightEchoMs = 3000L
+  def FlightEchoMs: Long = AutoRules.FlightEchoMs.toLong
 
   /** 闲着时隔多久挑一次下一件事 */
-  val LookEveryMs = 200L
+  def LookEveryMs: Long = AutoRules.LookEveryMs.toLong
 
   /** 自动打怪一次最多试几只怪的路（由近到远），免得周围怪多又都走不到时每次算一堆路 */
-  private val HuntTries = 3
-  private val PathNodes = 3000
-  private val LootRadius = 6
+  private def HuntTries: Int  = AutoRules.HuntTries
+  private def PathNodes: Int  = AutoRules.PathNodes
+  private def LootRadius: Int = AutoRules.LootRadius
 
   /** 这一步攒下的：新的记忆、要发的指令、出过手没有（一步只出一次手） */
   private final case class Turn(m: Pilot, orders: Vector[Order] = Vector.empty, acted: Boolean = false):
@@ -290,9 +292,9 @@ object Pilot:
   private def walk(t: Turn, path: Option[List[Dir]]): Turn =
     path.flatMap(_.headOption).fold(t)(d => t.act(Order.Step(d)))
 
-  /** 最近打过自己、开着被打还手、还活着、3 格内的敌人；看过就清掉，下次只认新挨的打。 */
+  /** 最近打过自己、开着被打还手、还活着、离得够近（auto.tsv 的 fightBackRange）的敌人；看过就清掉，下次只认新挨的打。 */
   private def takeHitter(s: Sight, t: Turn): (Turn, Option[ActorView]) =
-    val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(a => s.view.settings.autoFightBack && s.isEnemy(a) && s.me.cell.chebyshev(a.cell) <= 3)
+    val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(a => s.view.settings.autoFightBack && s.isEnemy(a) && s.me.cell.chebyshev(a.cell) <= AutoRules.FightBackRange)
     (t.mind(_.copy(hitBy = None)), hitter)
 
   /**
@@ -442,7 +444,7 @@ object Pilot:
     case _ => m
 
   /** 服务端施法动作的开始时刻可能比客户端发出时刻早一点（对时误差、服务端按上一步的时刻处理） */
-  private val EchoLagMs = 200L
+  private def EchoLagMs: Long = AutoRules.CastEchoLagMs.toLong
 
   /**
    * 自动治愈术的对象：施法范围内自己这边的（自己、队友、自己和队友的宝宝）里，

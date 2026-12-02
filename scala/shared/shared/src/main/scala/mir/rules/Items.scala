@@ -103,7 +103,8 @@ object PotionRules:
 object Durability:
   val PerPoint         = 1000
   def WeaponWearOdds: Int = mir.tuning.Tuning.current.rates.weaponWearOdds
-  val WeaponWearPerHit = 1
+  /** 磨一次掉多少（千分之一点；rates.tsv 的 weaponWearPerHit，#1582） */
+  def WeaponWearPerHit: Int = mir.tuning.Tuning.current.rates.weaponWearPerHit
   val PerUse           = 100
 
   /**

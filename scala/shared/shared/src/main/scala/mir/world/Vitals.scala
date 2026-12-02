@@ -77,7 +77,7 @@ final class Vitals(w: World):
             case m: Monster if interrupt =>
               // 被定住的挨打就醒（AnimalObject 收到 RM_STRUCK 时 BreakHolySeizeMode）
               m.statuses.remove(StatusKind.Seized)
-              val dur = w.actTable(m).fold(200)(t => math.max(200, t.struck.frames * t.struck.frameTime))
+              val dur = w.actTable(m).fold(MonsterAi.StruckMinMs)(t => math.max(MonsterAi.StruckMinMs, t.struck.frames * t.struck.frameTime))
               if m.action.kind == ActKind.Stand || m.action.kind == ActKind.Struck then
                 w.grid.setAction(m, ActKind.Struck, dur)
                 if m.busyUntil < w.now + dur then m.busyUntil = w.now + dur

@@ -4,7 +4,7 @@ import scala.collection.mutable.ListBuffer
 
 /**
  * 键值表（一行一个参数：「键」「值」两列，另加说明、备注列；如 rates.tsv）的通用读法（#1573）。
- * 表的解码器（通常是那张表结果类型的伴生对象）继承它，在对象体里用 int / ints / long / flag / decimal / decimals / cell / cells / word / names / choice / choices
+ * 表的解码器（通常是那张表结果类型的伴生对象）继承它，在对象体里用 int / ints / intSeq / long / flag / decimal / decimals / cell / cells / word / names / choice / choices
  * （#1577 起值不只是数：小数、坐标、名字、名单、代码枚举之一；#1580 加一个名字、一串整数、一串枚举）逐个声明键的名字、类型和允许范围，
  * 再用 decodeWith 读：列名不对、键重复、不认识的键、缺键、值不合法一次列全，都对才用 build 拼出结果。
  * 键由代码认、不能增删：少一行整份不要（免得删错一行某个数悄悄变回原版）。
@@ -39,6 +39,13 @@ abstract class KeyValueSchema(val file: String):
     declare(name)(row =>
       listOf(row, min)(raw => Sheet.int(Sheet.Row(row.line, Map(KeyValueSchema.ValueCol -> raw)), file, KeyValueSchema.ValueCol, lo, hi).map(_.toInt))
         .flatMap(noDup(row, _)).map(_.toSet)
+    )
+
+  /** 一串有先后的整数（空格分开，至少 min 个，不许重复，按写的先后），每个在 [lo, hi]：先后影响结算的名单，如半月弯刀依次打的方向（#1582） */
+  protected final def intSeq(name: String, lo: Int, hi: Int, min: Int): Key[Vector[Int]] =
+    declare(name)(row =>
+      listOf(row, min)(raw => Sheet.int(Sheet.Row(row.line, Map(KeyValueSchema.ValueCol -> raw)), file, KeyValueSchema.ValueCol, lo, hi).map(_.toInt))
+        .flatMap(noDup(row, _))
     )
 
   /** 长整数键（毫秒等），范围 [lo, hi] */

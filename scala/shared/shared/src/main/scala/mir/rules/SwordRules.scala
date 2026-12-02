@@ -31,6 +31,9 @@ object SwordRules:
     val off = k(K.longHitLevelOffset)
     round(power / (Skill.MaxLevel + off.toDouble) * (level + off))
 
+  /** 半月弯刀打哪几个方向、按什么先后结算：从正前方顺时针转几个方向（skills.tsv 的 wideHitTurns，#1582） */
+  def WideHitTurns: Vector[Int] = k(K.wideHitTurns)
+
   /** 半月弯刀每刀耗的魔法。 */
   def WideHitMp: Int = k(K.wideHitMp)
 

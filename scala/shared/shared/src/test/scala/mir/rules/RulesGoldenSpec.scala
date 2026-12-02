@@ -72,7 +72,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
           case ScrollEffect.WeaponRepair(_) => "other" // 单机版没做修复油、战神油（#1412）
         obj("scroll", "effect" -> Json.Str(name))
       case ItemKind.Book(j, level) => obj("book", "job" -> Json.Num(j.fold(-1)(_.code)), "level" -> Json.Num(level))
-      case ItemKind.Bundle(of)     => obj("bundle", "of" -> Json.Str(of.value))
+      case ItemKind.Bundle(of, _)  => obj("bundle", "of" -> Json.Str(of.value))
       case ItemKind.Equip(slots)   => obj("equip", "slots" -> Json.Arr(slots.map(s => Json.Str(s.key))*))
       case ItemKind.Amulet(p) =>
         obj("amulet", "poison" -> Json.Num(p.fold(0) { case PoisonKind.Green => 1; case PoisonKind.Red => 2 }))

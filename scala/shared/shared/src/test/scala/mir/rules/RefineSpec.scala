@@ -108,7 +108,7 @@ object RefineSpec extends ZIOSpecDefault:
       )
     },
     test("会升级武器的 NPC：沙巴克铁匠和各城只收武器矿石的铁匠铺、武器店，杂货店、仓库不算") {
-      val smiths = catalog.data.merchants.filter(_.refinesWeapons).map(_.name).toSet
+      val smiths = catalog.data.merchants.filter(WeaponRefine.offeredBy).map(_.name).toSet
       assertTrue(
         Set("沙巴克铁匠", "封魔铁匠", "铁匠铺老板", "武器店老板", "卫家店").subsetOf(smiths),
         !smiths.exists(n => n.contains("杂货") || n.contains("仓库") || n.contains("保管"))

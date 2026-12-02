@@ -190,9 +190,9 @@ object Describe:
         val ok = bookJob.contains(job) && me.level >= level
         List(Line(s"技能书：${bookJob.fold("")(_.label)}人物 $level 级可学「${d.name.value}」", if ok then Tint.Plain else Tint.Bad))
       case ItemKind.Scroll(e) => scrollText(e).map(Line(_))
-      case ItemKind.Bundle(_) =>
+      case ItemKind.Bundle(_, n) =>
         val one = catalog.bundleContent(d).fold("药")(x => s"「${x.name.value}」")
-        List(Line(s"双击拆成 ${ItemKind.BundleSize} 个$one"), Line("并进包裹里同名的那叠，没有就占 1 格", Tint.Dim))
+        List(Line(s"双击拆成 $n 个$one"), Line("并进包裹里同名的那叠，没有就占 1 格", Tint.Dim))
       case ItemKind.Amulet(poison) => amuletLines(poison, inst)
       case ItemKind.Equip(slots) =>
         val e = ItemEffects.of(d, inst.flatMap(_.bonus))

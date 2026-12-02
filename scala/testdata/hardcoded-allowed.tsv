@@ -1,14 +1,24 @@
-# 「不算数值」名单（#1573，HardcodedNumbersSpec）：rules、world 里写了数、但不是可调数值的代码行，不用搬进 tables/。
-# 列：文件（相对 scala/shared/shared/src/main/scala/mir/，「*」= 所有文件）；行：「*」= 整个文件、「re:正则」= 原文匹配这个正则的行、其余 = 去掉首尾空白的那一行原文；理由。
-# 只放素材编号、方向换算、单位换算这类改了就不对的数；拿不准的留在待搬名单（hardcoded-pending.tsv），搬的那一批再判。
+# 「不算数值」名单（#1573，HardcodedNumbersSpec；#1582 起扫 rules、world、auto、data、model、social、siege、terrain）：写了数、但不是可调数值的代码行，不用搬进 tables/。
+# 列：文件（相对 scala/shared/shared/src/main/scala/mir/）；行；理由。三种条目：
+#   整个文件：行写「*」，只给素材编号成片的文件（要写具体文件）。
+#   逐行：行写去掉首尾空白的那一行原文，一条只放行一处（同样的原文出现两次就写两条）；要写具体文件。
+#   正则：行写「re:正则」，文件可写「*」= 所有文件。拿去掉注释和字符串之后的代码来比（字符串的内容变成空格，别在正则里写引号和字符串里的字），
+#     只放行落在匹配范围里的数：同一行别的数照样要有说法，所以正则要把放行的那个数盖住。
+# 名单里一处都没用上的条目会报错（代码改了，名单跟着删或改）。
+# 只放素材编号、方向换算、单位换算这类改了就不对的数；可调的进 tables/。
 文件	行	理由
-world/Sounds.scala	*	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas）
-rules/ItemSounds.scala	*	原版物品音效编号（素材里的声音文件号）
-*	re:\b(fx|effect)\("	特效图库里的帧号、帧数、帧间隔（素材画面，照原版客户端）
+*	re:\b(fx|effect)\([^;]*?Anchor\.	特效图库里的帧号、帧数、帧间隔（素材画面，照原版客户端；伤害落地时刻在 skills.tsv 的 flyMsPerCell 等，飞行特效的时长跟着它）
+*	re:\bCastFx\([^)]*\)	施法特效的图库、帧号、帧数、帧间隔（素材画面，照原版客户端）
 *	re:\.code \* 2\b	8 方向换算成 16 方向（方向编号，不是数值）
-rules/DeathDrop.scala	*	万分之几和百分数的单位换算、掷骰（掉率本身在 death-drop.tsv、bots.tsv）
-*	re:\bCastFx\("	施法特效的图库、帧号、帧数、帧间隔（素材画面，照原版客户端）
-*	private def round(x: Double): Int = math.floor(x + 0.5).toInt	四舍五入的 0.5（JS Math.round 的写法）
+*	re:\* 1000L\b	秒换算成毫秒（时长本身在表里）
+*	re:\bms \+ 999\) / 1000\b|\b59_999\) / 60_000\b	毫秒换算成秒、分钟（向上取整）给玩家看
+*	re:Ms / 1000\b|\bms / 1000\b|Ms / 60_000\b	毫秒换算成秒、分钟给玩家看（时长本身在表里）
+*	re:\bif run then 2 else 1\b	跑一次走两格、走一步一格（格数是走跑的定义，跑的时长在 pace.tsv）
+*	re:radius \* 2 \+ 1\b	刷怪范围的半径换算成边长（几何换算；范围本身在 spawns.tsv）
+*	re:^case \d+( \| \d+)* +=>	原版物品类型编号 StdMode（武器、项链、衣服男女等；极品的部位、首饰分量照原版按它分）
+rules/SpellRules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt	四舍五入的 0.5（JS Math.round 的写法）
+rules/Rules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt	四舍五入的 0.5（JS Math.round 的写法）
+rules/SwordRules.scala	private def round(x: Double): Int = math.floor(x + 0.5).toInt	四舍五入的 0.5（JS Math.round 的写法）
 rules/SpellRules.scala	private def scaled(v: Int, k: Double): Int    = math.floor(v * k + 0.5).toInt	四舍五入的 0.5
 rules/Skill.scala	val v      = math.floor(d.spell / levels * (level + 1) + d.defSpell / levels * (level + 1) + 0.5).toInt	四舍五入的 0.5（技能共几级由 Skill.MaxLevel 算）
 rules/Skill.scala	re:extends Skill\(\d+, SkillUse\.	技能编号（数据表里的技能号，存档和通讯都按它认）
@@ -18,48 +28,109 @@ rules/Rules.scala	re:\(limit: Int = 200_000\)	精确概率最多走多少路（�
 rules/Rules.scala	private def addCapped(a: Span, b: Span): Span = Span(math.min(255, a.lo + b.lo), math.min(255, a.hi + b.hi))	属性存一个字节，封顶 255（原版数据格式）
 rules/Items.scala	private def up(s: Span, n: Int): Span = if n == 0 then s else s.copy(hi = math.min(255, s.hi + n))	属性存一个字节，封顶 255（原版 GetUpgradeStdItem）
 rules/Items.scala	private def weaponSpeed(v: Int): Int = if v <= 10 then -v else v - 10	原版物品表武器攻速的编码：≤10 减速、>10 加速（GameItemSystem.RealAttackSpeed）
-rules/Items.scala	re:^case \d+( \| \d+)* +=>	原版物品类型编号 StdMode（武器、项链、衣服男女等）
 rules/Items.scala	val PerPoint         = 1000	持久存成千分之一点（存档单位，改了旧存档的持久全错）
 rules/Items.scala	val PerUse           = 100	护身符、药粉一次 = 持久 100（存档单位，原版记法）
-world/Combat.scala	w.occupants(p.cell.step(dir, 2)).filter(w.harms(p, _)).foreach { t2 =>	刺杀打正前方第 2 格（格子位置）
-world/Combat.scala	List(1, 2, 6, 7, 3, 5, 4).foreach { k =>	半月弯刀打的方向（相对正前方转几个方向，方向编号）
-*	re:\* 1000L[),]	秒换算成毫秒（时长本身在表里）
-world/skills/Taoist.scala	re:\bfx\(\d+\)|[bB]urst = \d+|charmFly\(center, (burst|\d+), \d+, \d+\)	特效图库里的帧号、帧数、帧间隔（素材画面，照原版客户端）
-world/skills/Wizard.scala	re:\bfx\(\d+\)|Blast\(\d+, fx|Bolt\(fly = Some\(\d+\)	特效图库里的帧号（素材画面，照原版客户端）
-*	re:val delay = (fly\.fold\(100\)\(_ => )?80 \* p\.cell\.chebyshev	伤害落地等法术飞到：每格 80 毫秒（瞬发 100 毫秒），和飞行特效的画面同步，改了画面对不上
-world/skills/Wizard.scala	re:afterOn\(_, (100|200)\)	伤害落地等爆开特效（100/200 毫秒），和特效画面同步，改了画面对不上
-world/skills/Taoist.scala	List((-1, -2), (1, -2), (-2, -1), (2, -1), (-2, 1), (2, 1), (-1, 2), (1, 2)).foreach { (dx, dy) =>	困魔咒围住目标的 8 个格子（相对位置）
-world/Bots.scala	re:^val hair = 1 \+ rng\.random\(2\)	人机发型编号 1、2（人物发型素材的编号，玩家建角色是 1）
 rules/Mining.scala	val PickaxeShape = 19	物品表的外观编号（鹤嘴锄），认物品用的，不是数值
 rules/TradeRules.scala	val MaxItems = 10	交易栏格数跟着界面的格子走（原版窗口 5×2，DealWindow 照它画），改了界面摆不下
-rules/RandomUpgrade.scala	re:^case \d+( \| \d+)* +=>	原版物品类型编号 StdMode → 极品的部位（武器、衣服、项链、手镯、戒指、头盔）
-rules/WeaponRefine.scala	re:^case \d+( \| \d+)* +=>	原版物品类型编号 StdMode（项链戒指、手镯算首饰分量，手镯多 1 照原版）
 rules/WeaponRefine.scala	private val WordMax = 65535	原版持久存两个字节（Word）的上限（数据格式）
-world/Quarry.scala	private def ChipDelayMs: Int = Pace.HitAnimMs * 5 / 6	碎石特效等锄头落下那一帧（重击 6 帧里第 5 帧），和动画画面同步
-world/Quarry.scala	private val StrikeStone = 91	原版音效编号（敲石头）
-rules/Bestiary.scala	re:radius \* 2 \+ 1	刷怪范围的半径换算成边长（几何换算；范围本身在 spawns.tsv）
-world/Spawner.scala	re:radius \* 2 \+ 1	刷怪范围的半径换算成边长（几何换算；范围本身在 spawns.tsv）
-*	re:\bms \+ 999\) / 1000\b|\b59_999\) / 60_000\b	毫秒换算成秒、分钟（向上取整）给玩家看
-*	re:Ms / 1000\b|\bms / 1000\b	毫秒换算成秒给玩家看（时长本身在表里）
-world/Spawner.scala	private def intervalMs(s: SpawnDef): Long = s.minutes * 60_000L	分钟换算成毫秒（刷新分钟在 spawns.tsv）
-world/MonsterAi.scala	val at = w.now + (w.rngOf.random(ai(Ai.reviveDelayRandS)) + ai(Ai.reviveDelayMinS)) * 1000L	秒换算成毫秒（复活秒数在 monster-ai.tsv）
 rules/SiegeRules.scala	if s.size % 2 == 1 then s(s.size / 2).toDouble else (s(s.size / 2 - 1) + s(s.size / 2)) / 2.0	求中位数（奇偶、取中间两个的平均，算法本身）
 rules/SiegeRules.scala	val idx  = math.max(1, math.min(GearTier.values.length, math.floor(avg + 0.5).toInt)) - 1	四舍五入的 0.5、档位从 1 数换成下标（沃玛 = 1 … 终极 = 5 是档位编号）
 rules/TrialRules.scala	val extra = Option.when(rng.random(1000) < t.upgradePerMille)(upgradeChoices(tier, foe, sex, item)).filter(_.nonEmpty).map(cs => cs(rng.random(cs.size)))	千分之几的单位（机会本身在 trial.tsv 的高一档装备掉率）
 rules/GroupRules.scala	b.lift(n - 2).getOrElse(b.last)	social.tsv 的 groupExpBonus 从 2 人写起：人数换成下标
+rules/DeathDrop.scala	def bagDrops(using rng: Rng): Boolean  = bagPerTenThousand > 0 && rng.random(10_000) < bagPerTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+rules/DeathDrop.scala	def wornDrops(using rng: Rng): Boolean = wornPerTenThousand > 0 && rng.random(10_000) < wornPerTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+rules/DeathDrop.scala	val frac = f"${perTenThousand % 100}%02d".reverse.dropWhile(_ == '0').reverse	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+rules/DeathDrop.scala	if frac.isEmpty then s"${perTenThousand / 100}" else s"${perTenThousand / 100}.$frac"	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
+rules/ItemSounds.scala	case 0 | 31       => 108	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 5 | 6        => 111	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 10 | 11      => 112	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 22 | 23      => 113	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 24 | 26      => if d.name.value.contains("手镯") || d.name.value.contains("手套") then 117 else 114	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 19 | 20 | 21 => 115	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 15           => 116	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case _            => 118	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 0     => Some(108)	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+rules/ItemSounds.scala	case 1 | 2 => Some(107)	原版物品音效编号（素材里的声音文件号，按原版类型 StdMode 分，照原版客户端）
+world/Combat.scala	w.occupants(p.cell.step(dir, 2)).filter(w.harms(p, _)).foreach { t2 =>	刺杀打正前方第 2 格（格子位置）
+world/skills/Taoist.scala	re:\bfx\(\d+\)|[bB]urst = \d+|charmFly\(center, (burst|\d+), \d+, \d+\)	特效图库里的帧号、帧数、帧间隔（素材画面，照原版客户端）
+world/skills/Wizard.scala	re:\bfx\(\d+\)|Blast\(\d+, |Bolt\(fly = Some\(\d+\)	特效图库里的帧号（素材画面，照原版客户端）
+world/skills/Taoist.scala	List((-1, -2), (1, -2), (-2, -1), (2, -1), (-2, 1), (2, 1), (-1, 2), (1, 2)).foreach { (dx, dy) =>	困魔咒围住目标的 8 个格子（相对位置）
+world/Bots.scala	re:^val hair = 1 \+ rng\.random\(2\)	人机发型编号 1、2（人物发型素材的编号，玩家建角色是 1）
+world/Quarry.scala	private def ChipDelayMs: Int = Pace.HitAnimMs * 5 / 6	碎石特效等锄头落下那一帧（重击 6 帧里第 5 帧），和动画画面同步
+world/Quarry.scala	private val StrikeStone = 91	原版音效编号（敲石头）
+world/Spawner.scala	private def intervalMs(s: SpawnDef): Long = s.minutes * 60_000L	分钟换算成毫秒（刷新分钟在 spawns.tsv）
+world/MonsterAi.scala	val at = w.now + (w.rngOf.random(ai(Ai.reviveDelayRandS)) + ai(Ai.reviveDelayMinS)) * 1000L	秒换算成毫秒（复活秒数在 monster-ai.tsv）
 world/Entities.scala	amount.fold(span)(n => Span(span.lo, math.min(255, span.hi + n)))	属性存一个字节，封顶 255（原版数据格式）
 world/MonsterAi.scala	if w.rngOf.random(100) < ai(Ai.wanderPercent) && w.grid.move(m, Dir.fromCode(w.rngOf.random(8)), run = false) then	百分数的单位、随便挑 8 个方向之一（方向编号；机会本身在 monster-ai.tsv 的 wanderPercent）
 world/Spawner.scala	val m   = Monster(w.newActorId(), d, spawn, c, Dir.fromCode(rng.random(8)), w.now)	刷出时随便朝 8 个方向之一（方向编号）
-*	re:\.fold\(600\)\(|\.fold\(200\)\(t => math\.max\(200|math\.max\(300, |info\.fold\(6\)\(_\.frames\), info\.fold\(100\)\(_\.frameTime\)	怪物动作画面的时长：动作表（素材）缺了时的兜底帧数、帧间隔，和一个动作最短放多久（画面，不影响出手走路的间隔）
+world/MonsterAi.scala	attackFx(w, m, t, info.fold(6)(_.frames), info.fold(100)(_.frameTime))	出招特效的帧数、帧间隔：动作表（素材）缺了时的兜底（纯画面；出招占多久在 monster-ai.tsv 的 actionFallbackMs）
 world/MonsterAi.scala	def show(m: Monster): Unit = w.out.effect(f.lib, f.base + dir * 10, n, ft, Anchor.OnActor(m.id))	特效图库里每个方向 10 帧（素材画面，照原版客户端）
 world/MonsterAi.scala	w.out.effect(f.lib, f.frameFrom(m.cell, t.cell), f.frames, 60, Anchor.OnActor(t.id),	飞行特效每帧 60 毫秒（素材画面；伤害落地时刻在 monster-ai.tsv 的 missileDelay*）
-world/Vitals.scala	case p: Player if p.action.kind == ActKind.Stand => w.grid.setAction(p, ActKind.Struck, 210)	玩家挨打动作的画面时长（动作画面，搬表前的值）
+world/Vitals.scala	case p: Player if p.action.kind == ActKind.Stand => w.grid.setAction(p, ActKind.Struck, 210)	玩家挨打动作的画面时长（只给别人看的动作，不挡玩家出手走路）
 world/Vitals.scala	w.grid.setAction(target, ActKind.Die, 1200)	倒地动作的画面时长（素材画面；尸体留多久在 world.tsv 的 corpseMs）
 world/Vitals.scala	case Defence.Blast      => Rules.afterArmor(blow.power / 2, target.ac) + Rules.afterMagicArmor(blow.power / 2, target.mac)	自爆这种伤害的定义：一半扣防御、一半扣魔防（伤害种类本身，不是可调的数；自爆的怪有多疼在 monsters.tsv 的攻击）
-*	re:if run then 2 else 1	跑一次走两格、走一步一格（格数是走跑的定义，跑的时长在 pace.tsv）
 world/Placement.scala	w.out.selfSound(p, if stepFoot % 2 == 0 then pair._1 else pair._2)	左右脚的脚步声轮着放（两只脚）
 world/PlayerOps.scala	def pct(v: Int) = v.max(0).min(100)	百分比夹在 0～100（设置里的百分比，单位）
 world/PlayerOps.scala	re:\(1 to 8\)\.find\(k => |k >= 1 && k <= 8	技能快捷键 F1–F8（界面上的 8 个键，原版）
 world/PlayerOps.scala	private val WeaponBreakFx = 3750	特效图库里武器碎裂的起始帧（原版 HumActor.pas WPEFFECTBASE，素材画面）
 world/Spawner.scala	re:^val step   = if width < 50 then 2 else 3$|^val margin = if height >= 250 then 50 else if height < 30 then 2 else 20$|^val x = rng\.random\(width / 2\) \+ margin$|^Cell\(x, if height - margin - 1 > c\.y then c\.y \+ step else rng\.random\(height / 2\) \+ margin\)$|^\}\.take\(31\)$	原版 AddBaseObject 落脚点不能走时挪着找的算法（照原版 M2Server，挪法和试的格数是算法本身）
 world/Rush.scala	if level >= SpellRules.rushPushTwoLevel then w.occupant(p.cell.step(dir, 2)).filter(pushable).foreach(w.grid.pushBack(_, dir, 1))	前面那个身后紧挨的第 2 格（格子位置；几级起推在 skills.tsv 的 rushPushTwoLevel）
+world/Sounds.scala	val walkGround: (Int, Int) = (1, 2)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val runGround: (Int, Int)  = (3, 4)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val walkCave: (Int, Int)   = (21, 22)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val runCave: (Int, Int)    = (23, 24)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val hitFist      = 57	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val money        = 106	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val spaceOut     = 109	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val spaceIn      = 110	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val yedoMan      = 130	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val yedoWoman    = 131	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val longHit      = 132	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val wideHit      = 133	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val fireHitReady = 136	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val fireHit      = 137	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val manStruck    = 138	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val womStruck    = 139	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val manDie       = 144	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val womDie       = 145	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(6 | 20)                                      => 50	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(1)                                           => 51	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(2 | 13 | 9 | 5 | 14 | 22)                    => 52	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(4 | 17 | 10 | 15 | 16 | 23)                  => 53	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(3 | 7 | 11)                                  => 54	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(24)                                          => 55	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(8 | 12 | 18 | 21)                            => 56	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(6 | 1 | 2 | 4 | 5 | 9 | 10 | 13 | 14 | 15 | 16 | 17) => 70	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(3 | 11)                                             => 71	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Some(8 | 12 | 18)                                        => 72	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case _                                                        => 73	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Attack extends MonsterCry(2)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Weapon extends MonsterCry(3)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Struck extends MonsterCry(4)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Die    extends MonsterCry(5)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	def monster(appr: Int, cry: MonsterCry): Int = 200 + appr * 10 + cry.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case Burst extends SpellPhase(2)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	def magic(skill: mir.core.SkillId, phase: SpellPhase): Int = 10000 + skill.value * 10 + phase.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+auto/Pilot.scala	re:\* 100 <	百分数的单位（门槛本身在设置和 auto.tsv）
+data/MonsterLook.scala	*	怪物外观（Appr）→ 素材图库、帧偏移的对照（原版客户端 Actor.pas GetOffset 等，整份是素材编号）
+data/Behavior.scala	val BigHeartSpike: GroundFx = GroundFx("mon14", 410, 6, 120)	赤月恶魔地钉特效的图库帧号、帧数、帧间隔（素材画面，原版 ClMain.pas DrawEffectHum）
+data/GameData.scala	if raceImg == 50 then Some(race50.getOrElse(appr, race50Default)) else byRaceImg.get(raceImg)	画法（RaceImg）编号 50 按外观再分动作表（原版 Actor.pas GetRaceByPM，素材编号）
+data/ItemKind.scala	private val MeatMode = 40	原版物品类型编号 StdMode 40 = 肉（认物品用的）
+model/Model.scala	case Taoist  extends Job(2, "道士")	职业编号（存档、通讯、素材按它认；战士 0、法师 1 不用写）
+model/Owned.scala	val bag: Int  = 40	包裹、快捷栏格数和每号角色数跟着界面的格子走（原版包裹 8×5、快捷栏 6 格、选人界面两个位），改了界面摆不下
+model/Owned.scala	val belt: Int = 6	包裹、快捷栏格数和每号角色数跟着界面的格子走（原版包裹 8×5、快捷栏 6 格、选人界面两个位），改了界面摆不下
+model/Owned.scala	val characters: Int = 2	包裹、快捷栏格数和每号角色数跟着界面的格子走（原版包裹 8×5、快捷栏 6 格、选人界面两个位），改了界面摆不下
+model/Owned.scala	autoHpPercent: Int = 40,	新角色设置的默认值：旧存档缺这个字段时也用它，进表后一改表旧存档的设置会悄悄跟着变（#1572 评审定不搬）
+model/Owned.scala	rescueHpPercent: Int = 20,	新角色设置的默认值：旧存档缺这个字段时也用它，进表后一改表旧存档的设置会悄悄跟着变（#1572 评审定不搬）
+model/Owned.scala	autoMpPercent: Int = 20,	新角色设置的默认值：旧存档缺这个字段时也用它，进表后一改表旧存档的设置会悄悄跟着变（#1572 评审定不搬）
+social/Groups.scala	parties.filter(g => g.size >= 2 && g.distinct.size == g.size && !g.exists(leaderOf.contains)).foreach { g =>	一个队至少 2 人（组队的定义；读存档时丢掉不成队的）
+terrain/Terrain.scala	def u16(at: Int): Int = (bytes(at) & 0xff) | ((bytes(at + 1) & 0xff) << 8)	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	if bytes.length < 8 || new String(bytes.take(4), "US-ASCII") != "M176" then Left("地图文件格式不对（开头不是 M176）")	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	val w = u16(4)	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	val h = u16(6)	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	if bytes.length < 8 + w * h then Left(s"地图文件太短：$w×$h 需要至少 ${8 + w * h} 字节，只有 ${bytes.length}")	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	else Right(Grid(w, h, bytes.slice(8, 8 + w * h)))	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	private def flag(c: Cell): Int = flags(c.y * width + c.x) & 0xff	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	def flyable(c: Cell): Boolean  = inside(c) && (flag(c) & 2) == 0	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
+terrain/Terrain.scala	case 2 => reach == Reach.Long && inLine(from, target) && ground(from.step(from.dirTo(target)))	刺杀隔一格打：目标在第 2 格（格子位置，和 Combat 的刺杀同一定义）
+terrain/Terrain.scala	Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), c => math.max(0, c.chebyshev(target) - 2), maxNodes)	刺杀隔一格打：目标在第 2 格（格子位置，和 Combat 的刺杀同一定义）

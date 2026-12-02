@@ -1,7 +1,7 @@
 package mir.client.ui
 
 import mir.client.input.Pt
-import mir.model.{Job, Sex}
+import mir.model.{Capacity, Job, Sex}
 import mir.protocol.{CharSummary, SessionCmd}
 import org.scalajs.dom
 
@@ -27,7 +27,7 @@ final class CharSelect(ui: ClassicUi, initial: List[CharSummary]):
   /** 正在建角色：在第几个位，选的职业性别 */
   private final case class Creating(index: Int, job: Job, sex: Sex)
 
-  private var chars    = initial.take(2).toVector
+  private var chars    = initial.take(Capacity.characters).toVector
   private var selected = 0
   private var poses    = Vector[Pose](Pose.Alive(now), Pose.Stone)
   private var creating = Option.empty[Creating]
@@ -41,11 +41,11 @@ final class CharSelect(ui: ClassicUi, initial: List[CharSummary]):
 
   /** 服务端回了新的角色列表（建了、删了）。 */
   def update(list: List[CharSummary]): Unit =
-    chars = list.take(2).toVector
+    chars = list.take(Capacity.characters).toVector
     creating = None
     nameBox.close()
     selected = math.min(selected, math.max(0, chars.size - 1))
-    poses = Vector.tabulate(2)(i => if i == selected then Pose.Alive(now) else Pose.Stone)
+    poses = Vector.tabulate(Capacity.characters)(i => if i == selected then Pose.Alive(now) else Pose.Stone)
 
   private def ox: Double = math.round((ui.W - 800) / 2).toDouble
   private def oy: Double = math.round((ui.H - 600) / 2).toDouble
@@ -62,7 +62,7 @@ final class CharSelect(ui: ClassicUi, initial: List[CharSummary]):
     g.rect(0, 0, ui.W, ui.H, "#000")
     g.img(Gfx.Main, 65, ox, oy)
     advance(t)
-    (0 to 1).foreach(i => slotOf(i).foreach(drawSlot(i, _, t)))
+    (0 until Capacity.characters).foreach(i => slotOf(i).foreach(drawSlot(i, _, t)))
     buttons.foreach { (id, r) => if pressed.contains(r) then g.img(Gfx.Main, ButtonImg(id), r.x, r.y) }
     creating.foreach(drawCreate)
     val title = if entering then "进入游戏…" else "传奇 1.76"
@@ -155,7 +155,7 @@ final class CharSelect(ui: ClassicUi, initial: List[CharSummary]):
     poses = poses.updated(c.index, Pose.Alive(now))
 
   private def startCreate(): Unit =
-    if chars.size >= 2 then notice("每个账号最多两个角色")
+    if chars.size >= Capacity.characters then notice(s"每个账号最多 ${Capacity.characters} 个角色")
     else
       val i = chars.size
       creating = Some(Creating(i, Job.Warrior, Sex.Male))
@@ -173,7 +173,7 @@ final class CharSelect(ui: ClassicUi, initial: List[CharSummary]):
     creating = None
     nameBox.close()
     selected = 0
-    poses = Vector.tabulate(2)(i => if i == 0 then Pose.Alive(now) else Pose.Stone)
+    poses = Vector.tabulate(Capacity.characters)(i => if i == 0 then Pose.Alive(now) else Pose.Stone)
 
   // ======================= 选人画面的按钮（DSelectChr） =======================
 

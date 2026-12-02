@@ -28,8 +28,8 @@ enum ItemKind:
   case Scroll(effect: ScrollEffect)
   /** 技能书：职业（不限职业为空）、学习等级 */
   case Book(job: Option[Job], level: Int)
-  /** 捆装：拆成 BundleSize 个 content */
-  case Bundle(content: ItemName)
+  /** 捆装：拆成 count 个 content（几个写在物品表的类别里，#1582） */
+  case Bundle(content: ItemName, count: Int)
   case Equip(slots: List[EquipSlot])
   /** 护身符（poison 为空）、灰色药粉（绿毒）、黄色药粉（红毒）：可戴左手镯位，放包裹里也能用（#1202） */
   case Amulet(poison: Option[PoisonKind])
@@ -37,9 +37,6 @@ enum ItemKind:
   case Other
 
 object ItemKind:
-  /** 一个捆装药拆出几个 */
-  val BundleSize = 6
-
   /** 能放哪些装备位（不能穿戴的为空）。 */
   def slots(k: ItemKind): List[EquipSlot] = k match
     case Equip(s)  => s
@@ -51,7 +48,7 @@ object ItemKind:
    * 装备（每件持久不同）、矿石等材料（纯度不同）和其他都不叠。
    */
   def stacks(k: ItemKind): Boolean = k match
-    case Potion(_, _, _) | Scroll(_) | Book(_, _) | Bundle(_) | Amulet(_) => true
+    case Potion(_, _, _) | Scroll(_) | Book(_, _) | Bundle(_, _) | Amulet(_) => true
     case Equip(_) | Material | Other                                    => false
 
   def stacks(d: ItemDef): Boolean = stacks(d.kind)
@@ -66,7 +63,7 @@ object ItemKind:
 
   /** 自动捡物的分类（#1178）。 */
   def pickupKind(d: ItemDef): PickupKind = d.kind match
-    case Potion(_, _, _) | Bundle(_)  => PickupKind.Potion
+    case Potion(_, _, _) | Bundle(_, _) => PickupKind.Potion
     case Equip(_)                     => PickupKind.Equip
     case Book(_, _)                   => PickupKind.Book
     case Amulet(_)                    => PickupKind.Amulet

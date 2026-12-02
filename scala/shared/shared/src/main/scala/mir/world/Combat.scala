@@ -138,9 +138,9 @@ object Combat:
         train(w, p, Skill.LongHit.id, 1)
       }
     if style == HitStyle.Wide then
-      // 半月：身边一圈（除了正前方）都打到
+      // 半月：身边一圈（除了正前方）都打到（哪几个方向、先后在 skills.tsv 的 wideHitTurns）
       val pw = SwordRules.widePower(power, p.skillLevel(Skill.WideHit))
-      List(1, 2, 6, 7, 3, 5, 4).foreach { k =>
+      SwordRules.WideHitTurns.foreach { k =>
         w.occupants(p.cell.step(dir.turn(k))).filter(w.harms(p, _)).foreach(physicalHit(w, p, _, pw, ignoreArmor = false, aim))
       }
       train(w, p, Skill.WideHit.id, 1)

@@ -142,7 +142,7 @@ final class SpellCtx(
 
   /** 符咒飞过去再在中心炸开（原版 TBujaukGroundEffect / TExploBujaukEffect：飞行 1160 起每方向 10 帧取 3 帧） */
   def charmFly(center: Cell, burst: Int, frames: Int, frameTime: Int): Unit =
-    val delay = 80 * p.cell.chebyshev(center)
+    val delay = SpellRules.flyMs(p.cell.chebyshev(center))
     if delay > 0 then fx("magic", 1160 + p.cell.dir16(center) * 10, 3, 60, Anchor.OnCell(center), from = Some(p.cell), duration = Some(delay))
     w.afterOn(p, delay)(_ => fx("magic", burst, frames, frameTime, Anchor.OnCell(center)))
 

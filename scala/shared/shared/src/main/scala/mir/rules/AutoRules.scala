@@ -63,6 +63,33 @@ object AutoRules:
   /** 自动喝救急药两次之间至少隔多久（和普通药分开计，刚喝完红药血又掉到救急线也能马上喝） */
   def RescueGapMs: Int = k(AutoParams.rescueGapMs)
 
+  /** 亲手走动后多久不自动走动（#1582 从 Pilot 搬进表） */
+  def ManualQuietMs: Int = k(AutoParams.manualQuietMs)
+
+  /** 发出指令后等服务端回音最多多久（期间同一件事不再发） */
+  def EchoMs: Int = k(AutoParams.echoMs)
+
+  /** 自动随机后多久内到达的算自己飞来的 */
+  def FlightEchoMs: Int = k(AutoParams.flightEchoMs)
+
+  /** 闲着时隔多久挑一次下一件事 */
+  def LookEveryMs: Int = k(AutoParams.lookEveryMs)
+
+  /** 自动技能的回音：服务端施法动作的开始时刻最多比发出时刻早多久还算这一发的 */
+  def CastEchoLagMs: Int = k(AutoParams.castEchoLagMs)
+
+  /** 自动打怪一次最多试几只怪的路（由近到远） */
+  def HuntTries: Int = k(AutoParams.huntTries)
+
+  /** 自动打怪、捡东西找路最多算多少格 */
+  def PathNodes: Int = k(AutoParams.pathNodes)
+
+  /** 自动捡东西捡多远以内的（格） */
+  def LootRadius: Int = k(AutoParams.lootRadius)
+
+  /** 被打还手：打自己的敌人在这么多格以内才还手 */
+  def FightBackRange: Int = k(AutoParams.fightBackRange)
+
   /**
    * 挑一瓶药（#1482）：只在这一档的药里（普通药慢慢回 / 救急药一口回）挑能回 amount 的、回得最多的。
    * 不跨档：红药档不喝太阳水、疗伤药这类救急药（#1379：原来按回复量打五折混着挑，带着疗伤药会先喝掉它）。

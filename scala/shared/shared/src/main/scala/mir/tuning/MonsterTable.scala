@@ -162,7 +162,7 @@ object MonsterTable:
         rooted = yes(row, RootedCol),
         passive = yes(row, PassiveCol),
         extras = parsed(row, ExtraCol, s"空着或这几个（空格分开、不重复）：${ExtraWords.keys.mkString("、")}", Nil)(extras),
-        retarget = parsed(row, RetargetCol, "每N秒、每次出手、不换", Retarget.Default)(retarget)
+        retarget = parsed(row, RetargetCol, "每N秒、每次出手、不换", Retarget.Never)(retarget) // Never 只是让解码接着往下查错，这行已记错、整份不要
       )
       val dc = Span(num(row, Num.DcLo), num(row, Num.DcHi))
       if dc.lo > dc.hi then r.fail(s"$File 第 ${row.line} 行：$name 攻下限 ${dc.lo} 大于攻上限 ${dc.hi}")
