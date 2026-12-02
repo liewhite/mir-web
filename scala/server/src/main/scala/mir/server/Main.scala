@@ -20,6 +20,7 @@ final class Store(val db: Db):
   val uids     = UidBlocks(db, chars)
   val board    = BoardStore(db)
   val frozen   = Snapshots(db)
+  val kills    = BossKills(db)
 
 object Store:
   def open(cfg: ServerConfig): ZIO[Scope, Throwable, Store] =
@@ -66,13 +67,15 @@ object Boot:
       game     = GameServer(catalog, maps, store.chars, store.uids, Some(Backups(store.db, cfg.backupDir)), clock,
                    idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social,
                    freezer = store.frozen,
-                   release = mir.protocol.Release.of(json), siege = siege)
+                   release = mir.protocol.Release.of(json), siege = siege, bossKills = store.kills)
       stopGame <- ZIO.acquireRelease(ZIO.succeed(GameServer.run(game)))(stop => ZIO.attemptBlocking(stop()).orDie)
       _       <- AdminSocket.serve(cfg.adminSocket, game.adminAndWait)
       boardApi = BoardApi(store.board, store.chars, cfg.boardAdmins, cfg.boardQr)
+      rank     = mir.server.rank.RankBoard(store.chars, store.kills, () => game.onlineNow)
+      _       <- rank.run
       (took, version) <- assetVer.join
       _       <- ZIO.logInfo(s"素材版本 ${version.dirs.size} 个目录，游戏数据 ${version.dirs.getOrElse("data", "-")}（算了 ${took.toMillis} 毫秒）")
-      http     = HttpServer(store.accounts, tokens, game, boardApi, cfg.assetsDir, version, cfg.webDir, cfg.liveness.pingEveryMs)
+      http     = HttpServer(store.accounts, tokens, game, boardApi, rank, cfg.assetsDir, version, cfg.webDir, cfg.liveness.pingEveryMs)
       httpCfg  = Server.Config.default.binding(cfg.host, cfg.port).gracefulShutdownTimeout(GracefulHttpStop)
       env     <- ((ZLayer.succeed(httpCfg) ++ ZLayer.succeed(netty)) >>> WsCompression.server).build
       server   = env.get[Server]

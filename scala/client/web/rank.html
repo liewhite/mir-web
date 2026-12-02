@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="referrer" content="no-referrer">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<title>排行榜 - 热血传奇 1.76</title>
+<!--
+  排行榜（#1555）：不登录也能看，网址可以直接发到群里。数据只来自 api/rank（服务端 RankBoard 每 60 秒算一次的缓存，只有角色名、
+  等级、职业、性别、金币、PK 值、boss 归属次数和各项总数）。页面不引外部脚本和资源；名字等一律按纯文本插入（textContent），不拼 HTML。
+-->
+<style>
+* { box-sizing: border-box; }
+.hidden { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: #120d07; color: #e8dcc0; font: 15px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif;
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+main { max-width: 760px; margin: 0 auto; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+header h1 { flex: 1; margin: 0; font-size: 20px; color: #ffcf6b; letter-spacing: 2px; }
+a { color: #ffcf6b; }
+.box { background: #1e160c; border: 1px solid #5a4424; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; }
+.box h2 { margin: 0 0 6px; font-size: 16px; color: #ffcf6b; }
+.muted { color: #9a8a6a; font-size: 13px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.stat { background: #160f07; border: 1px solid #3e2e18; border-radius: 4px; padding: 6px 8px; text-align: center; }
+.stat b { display: block; font-size: 20px; color: #ffe08a; }
+.stat span { font-size: 12px; color: #9a8a6a; }
+.bands { margin-top: 8px; }
+.band { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }
+.band .lbl { width: 70px; color: #c9b48a; white-space: nowrap; }
+.band .bar { height: 12px; background: linear-gradient(90deg, #8a5a20, #d6a040); border-radius: 2px; min-width: 2px; }
+.band .num { color: #9a8a6a; }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+.tabs button { font: inherit; font-size: 14px; color: #c9b48a; background: #160f07; border: 1px solid #4a3820; border-radius: 4px; padding: 4px 12px; cursor: pointer; }
+.tabs button.on { color: #120d07; background: #d6a040; border-color: #d6a040; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 4px 6px; text-align: left; border-bottom: 1px solid #2e2212; white-space: nowrap; }
+th { color: #9a8a6a; font-weight: normal; font-size: 12px; }
+td.name { white-space: normal; word-break: break-all; color: #f4e6c4; }
+td.no { width: 34px; color: #9a8a6a; }
+tr.top1 td.no { color: #ffd34d; font-weight: bold; }
+tr.top2 td.no { color: #d8d8e8; font-weight: bold; }
+tr.top3 td.no { color: #d69a5a; font-weight: bold; }
+td.num, th.num { text-align: right; }
+.yellow { color: #ffe14a !important; }
+.red { color: #ff5a4a !important; }
+.empty { text-align: center; color: #9a8a6a; padding: 16px 0; }
+.err { color: #ff8a8a; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>排行榜</h1>
+    <a href="board.html">留言板</a>
+    <a href="./" data-back>回游戏</a>
+  </header>
+  <div id="err" class="box err hidden"></div>
+
+  <section class="box">
+    <h2>全服概况</h2>
+    <div class="stats" id="stats"></div>
+    <div class="bands" id="bands"></div>
+  </section>
+
+  <section class="box">
+    <h2>等级榜</h2>
+    <div class="tabs" id="level-tabs"></div>
+    <div id="level"></div>
+    <div class="muted">同级按经验多少排。</div>
+  </section>
+
+  <section class="box">
+    <h2>财富榜</h2>
+    <div id="gold"></div>
+  </section>
+
+  <section class="box">
+    <h2>PK 榜</h2>
+    <div id="pk"></div>
+    <div class="muted">PK 值 100 起黄名、200 起红名；在线时每 2 分钟降 1。</div>
+  </section>
+
+  <section class="box">
+    <h2>boss 击杀榜</h2>
+    <div id="boss"></div>
+    <div class="muted" id="boss-note"></div>
+  </section>
+
+  <div class="muted" id="updated"></div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = String(text);
+  return e;
+}
+
+/** 金币：一万以上写成「x.x 万」，一亿以上「x.xx 亿」 */
+function money(n) {
+  if (n >= 1e8) return (n / 1e8).toFixed(2) + " 亿";
+  if (n >= 1e4) return (n / 1e4).toFixed(1) + " 万";
+  return String(n);
+}
+
+function stat(label, value) {
+  const d = el("div", "stat");
+  d.append(el("b", null, value), el("span", null, label));
+  return d;
+}
+
+/**
+ * 一张榜：rows 是接口给的行；value 是第几列的数（null 不要这一列）；colorOf 给名字上色。
+ */
+function table(rows, valueHead, valueText, colorOf) {
+  if (!rows.length) return el("div", "empty", "暂时没有人上榜");
+  const t = el("table");
+  const head = el("tr");
+  head.append(el("th", null, "名次"), el("th", null, "角色"), el("th", null, "职业"), el("th", "num", "等级"));
+  if (valueHead) head.append(el("th", "num", valueHead));
+  t.append(head);
+  rows.forEach((r, i) => {
+    const tr = el("tr", i < 3 ? "top" + (i + 1) : null);
+    const name = el("td", "name", r.name);
+    const c = colorOf && colorOf(r);
+    if (c) name.classList.add(c);
+    tr.append(el("td", "no", i + 1), name, el("td", null, r.job + (r.sex === "女" ? "·女" : "")), el("td", "num", r.level));
+    if (valueHead) tr.append(el("td", "num", valueText(r)));
+    t.append(tr);
+  });
+  return t;
+}
+
+let levelTab = "level";
+const LevelTabs = [["level", "总榜"], ["warrior", "战士"], ["wizard", "法师"], ["taoist", "道士"]];
+let data = null;
+
+function renderLevel() {
+  $("level-tabs").replaceChildren(...LevelTabs.map(([key, label]) => {
+    const b = el("button", key === levelTab ? "on" : null, label);
+    b.type = "button";
+    b.onclick = () => { levelTab = key; renderLevel(); };
+    return b;
+  }));
+  $("level").replaceChildren(table(data[levelTab], null));
+}
+
+function render() {
+  const o = data.overview;
+  $("stats").replaceChildren(
+    stat("在线", o.online), stat("角色总数", o.total),
+    stat("战士", o.warriors), stat("法师", o.wizards), stat("道士", o.taoists)
+  );
+  const most = Math.max(1, ...o.bands.map((b) => b.count));
+  $("bands").replaceChildren(el("div", "muted", "各等级段人数"), ...o.bands.map((b) => {
+    const row = el("div", "band");
+    const bar = el("div", "bar");
+    bar.style.width = Math.round((b.count / most) * 60) + "%";
+    row.append(el("span", "lbl", b.from + "–" + b.to + " 级"), bar, el("span", "num", b.count + " 人"));
+    return row;
+  }));
+  renderLevel();
+  $("gold").replaceChildren(table(data.gold, "金币", (r) => money(r.value)));
+  $("pk").replaceChildren(table(data.pk, "PK 值", (r) => r.value + (r.mark ? "（" + r.mark + "）" : ""),
+    (r) => r.mark === "红名" ? "red" : r.mark === "黄名" ? "yellow" : null));
+  $("boss").replaceChildren(table(data.boss, "归属次数", (r) => r.value));
+  $("boss-note").textContent = "最近 " + data.bossDays + " 天拿到 boss 归属的次数（共 " + o.bossKills + " 次）。";
+  const d = new Date(data.updatedAt);
+  const pad = (n) => String(n).padStart(2, "0");
+  $("updated").textContent = "统计于 " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + "，每分钟更新一次。";
+}
+
+async function load() {
+  try {
+    const res = await fetch("api/rank", { credentials: "omit" });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error((body && body.error) || ("出错了（" + res.status + "）"));
+    data = body;
+    $("err").classList.add("hidden");
+    render();
+  } catch (e) {
+    $("err").textContent = "加载失败：" + e.message;
+    $("err").classList.remove("hidden");
+  }
+}
+
+load();
+setInterval(() => { if (!document.hidden) load(); }, 60_000);
+</script>
+<script src="pages.js"></script>
+</body>
+</html>

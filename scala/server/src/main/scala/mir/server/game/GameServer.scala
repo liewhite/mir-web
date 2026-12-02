@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.Catalog
 import mir.protocol.*
 import mir.server.{Account, LinkId}
-import mir.server.store.{Backups, Characters, Freezer, Frozen, StoredChar}
+import mir.server.store.{Backups, BossKill, BossKillLog, Characters, Freezer, Frozen, StoredChar}
 import mir.social.{Directory, Letter, Seen, Social}
 import mir.server.admin.{AdminCmd, AdminReply}
 import mir.tuning.Tuning
@@ -76,7 +76,9 @@ final class GameServer(
     /** 本服的版本（登录时发给页面比，#1289）；测试里没有 game.json 原文就用空数据 */
     release: Release = Release.of(""),
     /** 攻沙巴克的裁判（#1441，和 Maps 里的世界共用同一个：世界经它问谁站哪边） */
-    siege: mir.siege.Siege = mir.siege.Siege()
+    siege: mir.siege.Siege = mir.siege.Siege(),
+    /** boss 归属记到哪儿（#1555 排行页的 boss 榜） */
+    bossKills: BossKillLog = BossKillLog.Off
 ):
   import GameServer.*
 
@@ -124,6 +126,10 @@ final class GameServer(
 
   def onlineCount: Int = online.size
 
+  /** 上一步走完时游戏里几人：别的线程（排行榜）读这个，不碰只归游戏线程的在线表 */
+  @volatile private var onlineSeen = 0
+  def onlineNow: Int = onlineSeen
+
   private val siegeHall = SiegeHall(siege, maps)
 
   /** 按名字找在线角色在哪张图（攻沙巴克用） */
@@ -153,6 +159,7 @@ final class GameServer(
       out.toVector.flatMap { o =>
         o.chronicle.foreach { e =>
           System.err.println(ChronicleLog.line(catalog, w.mapId, e, accountOf))
+          BossKill.of(e, System.currentTimeMillis()).foreach(k => guard(s"记 boss 归属 $k")(bossKills.record(k)))
           e match
             // 试炼胜利全服公告（用户 12-01 定）
             case Chronicle.TrialEnded(name, tier, _, TrialResult.Won, prizes) => broadcast(TrialRules.fanfare(name, tier, prizes))
@@ -182,6 +189,7 @@ final class GameServer(
       regroupAt = None
       guard("清掉没回来的队员")(post(social.dropAbsent()))
     }
+    onlineSeen = online.size
 
   /**
    * 开服（第一步之前）：接上停服快照。快照里的图现在就开好并放回怪和地上的东西（开不了的图跳过），
