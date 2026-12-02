@@ -2,7 +2,8 @@ package mir.world
 
 import mir.core.*
 import mir.model.*
-import mir.rules.{BotSquads, Rates, Rng, Ward}
+import mir.data.ItemKind
+import mir.rules.{BotSquads, DrugRule, Rates, Rng, Skill, SpellRules, Ward}
 
 import scala.collection.mutable
 
@@ -189,8 +190,12 @@ final class Bots(w: World):
     val p    = Bot(w.newActorId(), slot.name, slot.job, sex, 1 + rng.random(2), cell, Dir.fromCode(rng.random(8)), w.now)
     p.level = s.level
     BotSquads.outfit(slot.tier, slot.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
-    // 不能用药的图（试炼房，#1515）不带药，只带道士的符和药粉
-    BotSquads.supplies(slot.rules, slot.job, drugs = !w.mapDef.has(mir.data.MapFlag.NoDrug)).zipWithIndex.foreach { case ((name, count), i) =>
+    // 这张图不许喝的药不带（试炼房只带蓝药，#1515、#1562）
+    val drugs = DrugRule.of(w.mapDef)
+    def allowed(name: ItemName): Boolean = w.catalog.item(name).forall(_.kind match
+      case k: ItemKind.Potion => drugs.permits(k)
+      case _                  => true)
+    BotSquads.supplies(slot.rules, slot.job).filter((name, _) => allowed(name)).zipWithIndex.foreach { case ((name, count), i) =>
       if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
     }
     p.skills ++= BotSquads.skills(slot.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, BotSquads.SkillLevel, 0, None))
@@ -200,10 +205,24 @@ final class Bots(w: World):
     w.vitals.restore(p, Hp(Int.MaxValue), Mp(Int.MaxValue))
     w.enter(p)
     w.out.sound(p.cell, Sounds.spaceIn)
+    escort(p)
     s.bot = Some(p)
     s.corpseGoneAt = None
     byBot(p.id) = s
     minds(p.id) = BotMind(w.now)
+
+  /**
+   * 道士人机开局就带满宝宝（用户 12-02 #1562）：会的每种召唤（骷髅/48 级起白虎、神兽）各召 SpellRules.SummonsEach 只，
+   * 不扣符不扣蓝、不占施法时间；之后死了由 BotAi 照常放召唤补。
+   */
+  private def escort(p: Bot): Unit =
+    List(Skill.SummonSkeleton, Skill.SummonShinsu).foreach { s =>
+      p.skill(s.id).foreach { learned =>
+        w.catalog.monster(SpellRules.summonPet(s, p.level)).foreach { md =>
+          (1 to SpellRules.SummonsEach).foreach(_ => w.roster.conjure(p, md, learned.level, p.cell): Unit)
+        }
+      }
+    }
 
 /**
  * 一组人机怎么打（#1441 加）：
@@ -243,10 +262,7 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
   /** 地盘：没目标时回这里（刷出的地方；守岗的就是岗位） */
   private[world] var home: Option[Cell] = None
 
-/** 一个人机此刻的心思：下次想事的时刻、上次喝药、上次想事时的血（看有没有挨打）、上一下是不是躲了（往后退、踩火挪开、换位；躲过一下下一下就出手）。 */
+/** 一个人机此刻的心思：下次想事的时刻、上次喝药。 */
 final class BotMind(born: Millis):
   private[world] var nextThink: Millis = born
   private[world] var lastPotion: Millis = Millis.zero
-  private[world] var dodged: Boolean = false
-  /** 上一下放的抗拒火环一个都没推动（掷失败或没想到的推不动），这一下不再放（#1527） */
-  private[world] var repelMissed: Boolean = false

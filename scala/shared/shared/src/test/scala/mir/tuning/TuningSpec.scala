@@ -532,9 +532,7 @@ object TuningSpec extends ZIOSpecDefault:
         worn(GearTier.Ultimate, Job.Taoist, Sex.Male).get(EquipSlot.Boots).contains("光芒道靴"),
         !worn(GearTier.Zuma, Job.Warrior, Sex.Male).contains(EquipSlot.Belt),
         BotSquads.supplies(Tables.builtin.bots(GearTier.Woma), Job.Taoist).map((n, k) => (n.value, k)).takeRight(3) ==
-          List("护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500),
-        BotSquads.supplies(Tables.builtin.bots(GearTier.Woma), Job.Taoist, drugs = false).size == 3,
-        BotSquads.supplies(Tables.builtin.bots(GearTier.Woma), Job.Warrior, drugs = false).isEmpty
+          List("护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500)
       )
     },
     test("人机装备表（#1536）：缺行、重复、不认识的档位职业、物品写错、穿不到那个位置、男女装放反、档位高过这一档都整份不要") {

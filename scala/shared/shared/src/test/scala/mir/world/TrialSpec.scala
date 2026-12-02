@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{BlessOil, Rng, TrialRules}
+import mir.rules.{BlessOil, DrugRule, Rng, TrialRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.tuning.{Sheet, Tables, TrialTable, Tuning}
@@ -135,7 +135,7 @@ object TrialSpec extends ZIOSpecDefault:
         GearTier.values.toList.map(t => TrialRules.tierOf(t).fee.value) == List(500_000, 750_000, 1_500_000, 2_000_000, 3_000_000)
       )
     },
-    test("交门票进房：收走 5 件装备和 75 万金币，送进空着的试炼房，放一个同档、所选职业、和挑战者同级的对手（不带药）") {
+    test("交门票进房：收走 5 件装备和 75 万金币，送进空着的试炼房，放一个同档、所选职业、和挑战者同级的对手（只带蓝药，#1562）") {
       val s = Sim()
       val (p, n, set) = ready(s)
       p.level = 37
@@ -154,7 +154,7 @@ object TrialSpec extends ZIOSpecDefault:
         foe.head.job == Job.Wizard,
         foe.head.level == 37, // 和挑战者同级（#1519），不看 bots.tsv 那一档
         foe.head.worn.get(EquipSlot.Weapon).map(_.name.value).contains("骨玉权杖"),
-        foe.head.bag.flatten.isEmpty,
+        foe.head.bag.flatten.map(i => i.name.value -> i.count).toList == List("强效魔法药" -> 8), // 祖玛档带 8 瓶（bots.tsv）
         s.rooms.busy(room.now) == 1
       )
     },
@@ -217,12 +217,45 @@ object TrialSpec extends ZIOSpecDefault:
         back.parkedPets.isEmpty
       )
     },
-    test("房里不能用药：喝药被拒、药不少") {
+    test("房里只许喝蓝药（#1562）：红药、太阳水被拒、药不少；魔法药喝得下、开始回蓝") {
       val s = Sim()
       val (me, room) = entered(s)
+      val sun  = s.item("太阳水")
+      val mana = s.item("魔法药(中量)")
+      me.bag(me.bag.indexWhere(_.isEmpty)) = Some(sun)
+      me.bag(me.bag.indexWhere(_.isEmpty)) = Some(mana)
+      def has(u: ItemUid) = (me.bag.flatten ++ me.belt.flatten).exists(_.uid == u)
       val pot = (me.bag.flatten ++ me.belt.flatten).find(_.name.value == "金创药(小量)").get
-      val r = s.cmd(me, GameCmd.UseItem(pot.uid))
-      assertTrue(refusal(r).contains("这里不能用药"), (me.bag.flatten ++ me.belt.flatten).exists(_.uid == pot.uid))
+      val r1 = s.cmd(me, GameCmd.UseItem(pot.uid))
+      val r2 = s.cmd(me, GameCmd.UseItem(sun.uid))
+      val r3 = s.cmd(me, GameCmd.UseItem(mana.uid))
+      assertTrue(
+        refusal(r1).contains("这里只能喝魔法药"), has(pot.uid),
+        refusal(r2).contains("这里只能喝魔法药"), has(sun.uid),
+        refusal(r3).isEmpty, !has(mana.uid), me.potions.exists(c => c.mpPerTick > 0 && c.hpPerTick == 0)
+      )
+    },
+    test("喝药规矩（#1562）：普通图随便喝，试炼房只许只回蓝的，别的不能用药的图一律不许") {
+      val town  = catalog.map(TrialRules.ExitMap).get
+      val room  = TrialRules.rooms(catalog.data).flatMap(catalog.map).head
+      val noDrug = room.copy(flags = Set(MapFlag.NoDrug))
+      val red: ItemKind.Potion = ItemKind.Potion(30, 0, false)
+      val blue: ItemKind.Potion = ItemKind.Potion(0, 30, false)
+      val sun: ItemKind.Potion = ItemKind.Potion(30, 40, true)
+      assertTrue(
+        DrugRule.of(town) == DrugRule.Any, DrugRule.of(room) == DrugRule.ManaOnly, DrugRule.of(noDrug) == DrugRule.Banned,
+        List(red, blue, sun).map(k => DrugRule.ManaOnly.permits(k)) == List(false, true, false),
+        List(red, blue, sun).forall(k => DrugRule.Any.permits(k)), !List(red, blue, sun).exists(k => DrugRule.Banned.permits(k))
+      )
+    },
+    test("试炼房的人机会喝蓝药（#1562）：蓝少了喝一瓶强效魔法药") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      val foe = foes(room).head
+      foe.mp = 1
+      s.run(2000)
+      val left = foe.bag.flatten.find(_.name.value == "强效魔法药").map(_.count).getOrElse(0)
+      assertTrue(left < 8)
     },
     test("房里不能随机传送（#1560）：随机传送卷被拒、不扣卷、人不动，数值表放开随机卷也不管用；瞬息移动同样不许") {
       val s = Sim()

@@ -42,8 +42,9 @@ final class Roster(w: World):
     p.attackMode = data.attackMode
     carried.statuses.foreach(t => p.statuses.put(t.status, t.until))
     p.statuses.until(StatusKind.Paralyzed).foreach(p.busyUntil = _)
-    // 不能用药的图（试炼房，#1515）：没回完的药也不接着回
-    p.potions = if w.mapDef.has(mir.data.MapFlag.NoDrug) then Nil else carried.potions
+    // 不许喝的药（试炼房只许蓝药，#1515、#1562）：没回完的也不接着回
+    val drugs = mir.rules.DrugRule.of(w.mapDef)
+    p.potions = carried.potions.filter(c => drugs.permits(c.hpPerTick, c.mpPerTick))
     p.trial = carried.trial.orElse(data.trial) // 换图带着走的、掉线时留在存档里的（#1516）
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode
@@ -65,6 +66,22 @@ final class Roster(w: World):
     pets.foreach(bring(p, _))
     w.vitals.refreshSummons(p) // 下线、换图期间道术变了的按现在算（#1406）
     p
+
+  /**
+   * 召出一只召唤宝宝 md（召唤技能 lv 级、按主人现在的道术上限加成）放在 at 附近：召唤法术和人机道士开局带满宝宝（#1562）共用。
+   * 不查名额、不扣符扣蓝（调用方管）。放不下为 None。
+   */
+  private[world] def conjure(p: Player, md: MonsterDef, lv: Int, at: Cell): Option[Monster] =
+    w.spawner.spawnMonster(md, None, at, 1).map { m =>
+      m.adopt(p)
+      m.petLevel = lv
+      MonsterAi.petPace(m)
+      val how = mir.rules.Summoning(lv, p.stats.sc.hi)
+      m.summoning = Some(how)
+      w.vitals.shape(m, how.body(md))
+      p.pets += m.id
+      m
+    }
 
   /** 把一只宝宝（存档里的样子）放到主人身边 */
   private def bring(p: Player, pd: PetData): Unit =

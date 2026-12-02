@@ -34,21 +34,24 @@ object BotSquads:
   /** 一身装备（装备位 → 物品名）：人机装备表 bot-outfits.tsv 里这档这职业的，衣服按性别（#1536 从代码搬进表） */
   def outfit(tier: GearTier, job: Job, sex: Sex): Map[EquipSlot, ItemName] = Tuning.current.botOutfits(tier, job).on(sex)
 
-  /** 学会的技能（都是 3 级）：本职业打人用得上的 */
+  /** 学会的技能（都是 3 级）：本职业打法里用得上的（用户 12-02 #1562 定的简化打法，见 mir.world.BotAi） */
   def skills(job: Job): List[Skill] = job match
     case Job.Warrior =>
       List(Skill.OneSword, Skill.SpiritSword, Skill.PowerHit, Skill.LongHit, Skill.WideHit, Skill.FireSword, Skill.Rush)
     case Job.Wizard =>
-      List(Skill.FireBall, Skill.Repel, Skill.Thunder, Skill.FireWall, Skill.FireBang, Skill.IceStorm, Skill.MagicShield)
+      List(Skill.IceStorm, Skill.MagicShield)
     case Job.Taoist =>
-      List(Skill.Healing, Skill.Poisoning, Skill.SoulFireBall, Skill.SoulShield, Skill.HolyArmor, Skill.Invisible, Skill.SummonSkeleton, Skill.SummonShinsu)
+      List(Skill.Healing, Skill.Poisoning, Skill.SoulFireBall, Skill.SoulShield, Skill.HolyArmor, Skill.SummonSkeleton, Skill.SummonShinsu)
 
   val SkillLevel = 3
 
-  /** 包裹里带的（不会掉，数量都在 bots.tsv）：药（drugs 为假时不带：不能用药的试炼房，#1515），道士再带护身符和红绿药粉（数量就是次数） */
-  def supplies(t: BotTier, job: Job, drugs: Boolean = true): List[(ItemName, Int)] =
+  /**
+   * 包裹里带的（不会掉，数量都在 bots.tsv）：药，道士再带护身符和红绿药粉（数量就是次数）。
+   * 这张图不许喝的药由 Bots 刷出时按 DrugRule 去掉（试炼房只带蓝药，#1515、#1562）。
+   */
+  def supplies(t: BotTier, job: Job): List[(ItemName, Int)] =
     def n(s: String) = ItemName(s)
-    val potions = if !drugs then Nil else List(n("强效金创药") -> t.hpPotions, n("强效魔法药") -> t.mpPotions, n("万年雪霜") -> t.snow)
+    val potions = List(n("强效金创药") -> t.hpPotions, n("强效魔法药") -> t.mpPotions, n("万年雪霜") -> t.snow)
     val charms  = if job == Job.Taoist then List(n("护身符(大)") -> t.talisman, n("灰色药粉(大量)") -> t.greyPowder, n("黄色药粉(大量)") -> t.yellowPowder) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
 
@@ -76,12 +79,5 @@ object BotTactics:
   val ManaPct: Int     = 30
   /** 两次喝药至少隔多久（同玩家自动喝药） */
   val PotionGapMs: Long = 1500
-  /**
-   * 法师、道士和目标保持的距离（格，用户 12-01 #1519「尽量和对手保持距离」）：贴身就退；近于 KeepMin 时退一步、回手放一招、再退，
-   * 远于 CastRange 就往前。
-   */
-  val KeepMin: Int = 4
   /** 没目标时离同组的人超过这么远就往回走 */
   val Regroup: Int = 6
-  /** 治愈队友：血低于这个百分比 */
-  val HealPct: Int = 70

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{AutoRules, GearTiers, PotionTier, Reagent, Room, Skill, SpellRules, Upgrade}
+import mir.rules.{AutoRules, DrugRule, GearTiers, PotionTier, Reagent, Room, Skill, SpellRules, Upgrade}
 import mir.view.ViewState
 import mir.terrain.{MeleeReach, Path, Reach}
 
@@ -189,14 +189,13 @@ object Pilot:
   /**
    * 血蓝低于设定的百分比自动喝药（#1482 分档）：血低于救急线先喝一口回的救急药（太阳水类），
    * 还低于红药线再喝普通红药；红药档只喝普通药。蓝不分档：普通蓝药优先，没有才用救急药。
-   * 普通药每 PotionGapMs 最多一次，救急药另计（RescueGapMs）。不能用药的图（试炼房，#1515）不喝。
+   * 普通药每 PotionGapMs 最多一次，救急药另计（RescueGapMs）。这张图不许喝的药不喝（试炼房只许蓝药，#1515、#1562）。
    */
   private def potions(s: Sight, t: Turn): Turn =
-    val noDrug = s.view.map.flatMap(s.catalog.map).exists(_.has(mir.data.MapFlag.NoDrug))
-    if noDrug then t
-    else s.view.stats.fold(t) { st =>
+    val drugs = s.view.map.flatMap(s.catalog.map).fold(DrugRule.Any)(DrugRule.of)
+    s.view.stats.fold(t) { st =>
       val set  = s.view.settings
-      val have = carried(s).collect { case (uid, _, k: ItemKind.Potion) => uid -> k }
+      val have = carried(s).collect { case (uid, _, k: ItemKind.Potion) if drugs.permits(k) => uid -> k }
       def low(cur: Int, max: Int, pct: Int): Boolean = pct > 0 && cur * 100 < max * pct
       def since(at: Option[Millis], ms: Long): Boolean = at.forall(s.now - _ >= ms)
       val rescue = Option.when(since(t.m.lastRescue, AutoRules.RescueGapMs) && low(st.hp.value, st.stats.maxHp, set.rescueHpPercent))(

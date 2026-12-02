@@ -2,7 +2,7 @@ package mir.world.skills
 
 import mir.core.*
 import mir.protocol.{Anchor, Tone}
-import mir.rules.{Skill, SpellRules, Summoning}
+import mir.rules.{Skill, SpellRules}
 import mir.rules.Rng
 import mir.world.*
 import mir.world.Sounds.SpellPhase
@@ -129,16 +129,7 @@ object Taoist:
             case None => Effect.Fail("召唤失败")
             case Some(md) =>
               consume(a)
-              w.spawner.spawnMonster(md, None, p.cell.step(p.dir), 1).foreach { m =>
-                m.adopt(p)
-                m.petLevel = lv
-                MonsterAi.petPace(m)
-                val how = Summoning(lv, sc.hi)
-                m.summoning = Some(how)
-                w.vitals.shape(m, how.body(md))
-                p.pets += m.id
-                c.fx("magic", 1500, 10, 60, Anchor.OnActor(m.id))
-              }
+              w.roster.conjure(p, md, lv, p.cell.step(p.dir)).foreach(m => c.fx("magic", 1500, 10, 60, Anchor.OnActor(m.id)))
               Effect.Cast
 
   val SummonSkeleton = Summon(Skill.SummonSkeleton, fx(1500))
