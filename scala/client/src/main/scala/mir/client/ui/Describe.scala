@@ -312,7 +312,7 @@ object Describe:
       case _                 => Line(s"PK 值 $points")
     List(
       now,
-      Line(s"安全区外玩家之间能互相攻击；安全区：各城出生点横竖 ${SafeZone.Radius} 格内，城里的店铺、客栈、仓库、房屋（竞技场除外）", Tint.Dim),
+      Line(s"安全区外玩家之间能互相攻击；安全区：各城出生点横竖 ${SafeZone.Radius} 格内，$Indoors（竞技场除外）", Tint.Dim),
       Line("攻击模式（Ctrl+H 或左上角模式键切换，范围技能和宝宝也照它）：全体＝谁都打，含队友和自己的宝宝；和平＝只打怪；编组＝不打队友；善恶＝自己白名只打红名、自己红名只打非红名", Tint.Dim),
       Line(s"杀不是红名、不是灰名的玩家 PK 值 +${Pk.KillPoints}；在线每 $decayMin 分钟降 1", Tint.Dim),
       Line(s"先动手打清白的人名字变灰 ${Pk.FlagMs / 1000} 秒：别人还手、杀你都不算犯罪", Tint.Dim),
@@ -323,6 +323,7 @@ object Describe:
   /**
    * 死了掉什么（死亡掉落表，#1573、#1578）：先说没单写的图（凶手各类掉法一样就一句话，不一样按掉法分组），
    * 再按掉法相同的单写地图分组列（如「试炼房、竞技场里：不掉东西」），最后是代码判的攻沙巴克。
+   * 地图表里整张安全区的图（城里店铺等室内图，#1587 起几十张逐张单写）合称 Indoors，不逐个列名字。
    */
   def deathDropText: String =
     val t = mir.tuning.Tuning.current.deathDrops
@@ -332,10 +333,16 @@ object Describe:
         case many         => many.map((d, ks) => s"被${ks.map(_.label).mkString("、")}杀死：${DeathDrop.summary(d)}").mkString("，")
     val base    = byKiller(t.elsewhere, "死了（不管被谁杀）：")
     val special = t.special.toList.groupBy(_._2).values.toList.map { maps =>
-      val names = maps.map(m => t.title(m._1)).distinct.sorted.mkString("、")
+      val names = maps.map(m => indoorsOr(m._1, t.title(m._1))).distinct.sorted.mkString("、")
       s"${names}里${byKiller(k => t(maps.head._1, k), "：")}"
     }.sorted
     (base :: "红名白名一样，金币不掉" :: special ::: List("攻沙巴克参战时死了不掉")).mkString("；")
+
+  /** 城里整张算安全区的室内图（地图表安全区写「整张」的）合在一起的叫法 */
+  private val Indoors = "城里的店铺、客栈、仓库、房屋"
+
+  private def indoorsOr(m: mir.core.MapId, title: String): String =
+    if mir.tuning.Tuning.current.maps.safeArea(m).contains(mir.tuning.SafeArea.Whole) then Indoors else title
 
   /** 锁定别的玩家时信息卡上的灰/黄/红名说明（清白的不写） */
   def pkStandingLine(s: PkStanding): Option[String] = s match

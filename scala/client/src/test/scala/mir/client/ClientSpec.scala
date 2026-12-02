@@ -1157,6 +1157,13 @@ object ClientSpec extends ZIOSpecDefault:
         fire2.exists(_.startsWith("打不死系（骷髅、僵尸等） ×2："))
       )
     },
+    test("死亡掉落说明（#1587）：整张安全区的室内图合成一句，不逐张列名字") {
+      val text = mir.client.ui.Describe.deathDropText
+      assertTrue(
+        text.contains("城里的店铺、客栈、仓库、房屋"), text.contains("竞技场"), text.contains("试炼房"),
+        !text.contains("虎卫堂"), !text.contains("厨房")
+      )
+    },
     test("说明文字里的数和名字从表里拼（#1583）：改表后跟着变") {
       import mir.tuning.{Builtin, Tables, Tuning}
       import mir.client.ui.{BestiaryText, Describe, GroupWindow, SkillInfo, TrialInfo}

@@ -4,7 +4,7 @@ import mir.model.{DeathDrop, KillerKind}
 
 /**
  * 死了掉东西的掷骰和查表（掉率是什么见 mir.model.DeathDrop）：
- *  - 玩家死了：slainBy（death-drop.tsv 地图 × 凶手类别查，带默认值，#1573、#1578；试炼房、竞技场在表里写成不掉）；攻沙巴克参战时不掉（Justice.died 判）；
+ *  - 玩家死了：slainBy（death-drop.tsv 地图 × 凶手类别查，带默认值，#1573、#1578；试炼房、带 FIGHT 的图（竞技场、城里店铺等室内图，#1587）在表里写成不掉）；攻沙巴克参战时不掉（Justice.died 判）；
  *  - 人机死了：BotSquads.deathDrop（bots.tsv 各档身上的掉率，包裹不掉）。
  */
 object DeathDrops:

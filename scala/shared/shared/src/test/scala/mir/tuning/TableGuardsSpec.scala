@@ -5,7 +5,7 @@ import mir.testkit.TestFiles
 import zio.test.*
 
 /**
- * 配表收尾的校验（#1581）：几个键合起来才有意义的约束、必须全写的表、试炼房和竞技场的死亡掉落必须单写、新角色快捷栏不许同名两行。
+ * 配表收尾的校验（#1581）：几个键合起来才有意义的约束、必须全写的表、试炼房和带 FIGHT 的图的死亡掉落必须单写、新角色快捷栏不许同名两行。
  * 内置表都过；每一条约束各写一份坏表，整份不要、报错说清哪里不对。
  */
 object TableGuardsSpec extends ZIOSpecDefault:
@@ -76,18 +76,19 @@ object TableGuardsSpec extends ZIOSpecDefault:
         rolled(Part.Ring, Item.Ac).isDefined
       )
     },
-    test("死亡掉落表：试炼房、竞技场（带 FIGHT、不是整张安全区）每类凶手都要单写到那张图") {
+    test("死亡掉落表：试炼房、带 FIGHT 的图（竞技场和整张安全区的店铺等，#1587）每类凶手都要单写到那张图") {
       val noArena = errs(setLine(DeathDropTable.File, "0137\t", ""))
       val partial = errs(setLine(DeathDropTable.File, "0137\t", "0137\t竞技场\t玩家 怪\t0\t0\t"))
       val all     = errs(setLine(DeathDropTable.File, "0137\t", "0137\t竞技场\t玩家 怪 守卫 人机 自己\t0\t0\t"))
       val noRooms = errs(setLine(DeathDropTable.File, "SL01 ", ""))
+      val noShops = errs(setLine(DeathDropTable.File, "1001 ", ""))
       assertTrue(
-        noArena.exists(_.contains("「竞技场」（0137）是试炼房或竞技场，要单写一行")),
+        noArena.exists(_.contains("「竞技场」（0137）是试炼房或带 FIGHT 的图，要单写一行")),
         partial.exists(e => e.contains("（0137）") && e.contains("守卫、人机、自己")),
         all.isEmpty,
-        noRooms.count(_.contains("是试炼房或竞技场")) == 20,
-        // 带 FIGHT 但整张是安全区的店铺不用写
-        !noArena.exists(_.contains("（0100）"))
+        noRooms.count(_.contains("是试炼房或带 FIGHT 的图")) == 20,
+        noShops.count(_.contains("是试炼房或带 FIGHT 的图")) == 7 && noShops.exists(_.contains("「虎卫堂」（1002）")),
+        noArena.size == 1
       )
     },
     test("新角色快捷栏不许同名物品写两行") {

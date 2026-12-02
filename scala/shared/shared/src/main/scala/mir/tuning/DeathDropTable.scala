@@ -34,7 +34,7 @@ final case class DeathDropTable(
 object DeathDropTable extends TableOf[DeathDropTable]:
   val File = "death-drop.tsv"
 
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.deathDrops, t.maps, catalog)
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.deathDrops, catalog)
   private val MapCol    = "地图"
   private val TitleCol  = "图名"
   private val KillerCol = "凶手"
@@ -93,18 +93,17 @@ object DeathDropTable extends TableOf[DeathDropTable]:
     ))
 
   /**
-   * 和游戏数据对：写的图在游戏数据里有、图名对得上；试炼房（TRIAL）和竞技场（FIGHT 且地图表里不是整张安全区，能打人的）
-   * 每类凶手都要单写到这张图（#1581：这两类图死了掉不掉是特意定的，不许悄悄落到默认值上，如新加一间试炼房忘了写）。
+   * 和游戏数据对：写的图在游戏数据里有、图名对得上；试炼房（TRIAL）和带 FIGHT 的图（竞技场和城里的店铺等室内图）
+   * 每类凶手都要单写到这张图（#1581：这两类图死了掉不掉是特意定的，不许悄悄落到默认值上，如新加一间试炼房忘了写；
+   * #1587 起整张安全区的 FIGHT 图也要写：虎卫堂里有虎卫、带毒进店也会死，原版在 FIGHT 图死了不掉）。
    */
-  def check(t: DeathDropTable, maps: MapTable, catalog: Catalog): List[String] =
+  def check(t: DeathDropTable, catalog: Catalog): List[String] =
     val unknown = t.rules.keys.flatMap(_._1).toList.distinct.filter(m => catalog.map(m).isEmpty).map(m => s"$File：游戏数据里没有地图「${m.value}」")
-    val special = catalog.data.maps.filter(d =>
-      d.has(mir.data.MapFlag.Trial) || (d.has(mir.data.MapFlag.Fight) && !maps.safeArea(d.id).contains(SafeArea.Whole))
-    )
+    val special = catalog.data.maps.filter(d => d.has(mir.data.MapFlag.Trial) || d.has(mir.data.MapFlag.Fight))
     val unwritten = special.toList.flatMap { d =>
       val left = KillerKind.values.toList.filterNot(k => t.rules.contains((Some(d.id), None)) || t.rules.contains((Some(d.id), Some(k))))
       Option.when(left.nonEmpty)(
-        s"$File：「${d.title}」（${d.id.value}）是试炼房或竞技场，要单写一行（凶手写 * 或把 ${left.map(_.label).mkString("、")} 都写上）"
+        s"$File：「${d.title}」（${d.id.value}）是试炼房或带 FIGHT 的图，要单写一行（凶手写 * 或把 ${left.map(_.label).mkString("、")} 都写上）"
       )
     }
     (unknown ++ MapTitles.check(File, t.titles, catalog) ++ unwritten).sorted

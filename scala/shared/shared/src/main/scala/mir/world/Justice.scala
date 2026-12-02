@@ -84,7 +84,7 @@ final class Justice(w: World):
   /**
    * 玩家 v 死了（Vitals.kill 调，killer 是最后一下的来源）：
    *  - 凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
-   *  - 不管谁杀的、红不红名：按地图 × 凶手类别（killerKind）查死亡掉落表掉东西（DeathDrops.slainBy，#1573、#1578；试炼房、竞技场表里写的不掉）。
+   *  - 不管谁杀的、红不红名：按地图 × 凶手类别（killerKind）查死亡掉落表掉东西（DeathDrops.slainBy，#1573、#1578；试炼房、带 FIGHT 的图（竞技场、城里店铺等室内图，#1587）表里写的不掉）。
    * 竞技地图里不算 PK（掉不掉照表）；攻沙巴克参战时（#1441）不算 PK、不掉东西。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
   private[world] def died(v: Player, killer: Option[ActorId]): Unit =

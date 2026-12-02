@@ -533,7 +533,7 @@ object TuningSpec extends ZIOSpecDefault:
         GlobalRates.keyNames.toSet == good(GlobalRates.File).linesIterator.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.isBlank).map(_.takeWhile(_ != '\t')).toSet
       )
     },
-    test("死亡掉落表（#1573、#1578）：地图 × 凶手，查的先后是 图+凶手 → 图+* → *+凶手 → 默认；内置表试炼房、竞技场不掉，别的图 5%/2%") {
+    test("死亡掉落表（#1573、#1578）：地图 × 凶手，查的先后是 图+凶手 → 图+* → *+凶手 → 默认；内置表试炼房、带 FIGHT 的图（竞技场、虎卫堂等室内图，#1587）不掉，别的图 5%/2%") {
       import mir.model.KillerKind
       import mir.core.MapId
       val head = "地图\t图名\t凶手\t包裹%\t身上%\n"
@@ -547,7 +547,8 @@ object TuningSpec extends ZIOSpecDefault:
         t(d601, KillerKind.Bot) == DeathDrop(1000, 300), t(d602, KillerKind.Person) == DeathDrop(1000, 300),
         t(bichi, KillerKind.Bot) == DeathDrop(100, 100), t(bichi, KillerKind.Guard) == DeathDrop(500, 200),
         rooms.size == 20, rooms.forall(r => KillerKind.values.forall(k => b(r, k) == DeathDrop(0, 0))),
-        KillerKind.values.forall(k => b(MapId("0137"), k) == DeathDrop(0, 0) && b(bichi, k) == DeathDrop(500, 200))
+        KillerKind.values.forall(k => b(MapId("0137"), k) == DeathDrop(0, 0) && b(bichi, k) == DeathDrop(500, 200)),
+        catalog.data.maps.filter(_.has(mir.data.MapFlag.Fight)).forall(d => KillerKind.values.forall(k => b(d.id, k) == DeathDrop(0, 0)))
       )
     },
     test("死亡掉落表（#1573、#1578）：没有默认值、同一格写两次、不认识的凶手、* 夹着别的、图名对不上、超范围、三位小数、列名不对都整份不要") {
