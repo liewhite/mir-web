@@ -1547,7 +1547,8 @@ object WorldSpec extends ZIOSpecDefault:
           // 十层 boss 每种 2 只、爆率减半（12-01 #1530）
           List("赤月恶魔", "牛魔王", "暗之牛魔王", "暗之双头金刚", "魔龙教主", "暗之魔龙教主", "暗之赤月恶魔").forall(count.get(_).contains(2)),
           List("魔龙巨蛾", "魔龙力士", "魔龙战将").forall(count.get(_).contains(3)),
-          List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall(count.get(_).contains(30)),
+          // 小怪只数翻倍到 60（12-02 #1554），开图第一轮一个刷怪点最多补 40 只
+          List("魔龙刀兵", "魔龙破甲兵", "魔龙射手").forall(count.get(_).contains(40)),
           !names.exists(_.startsWith("宝箱")),
           boss.dead
         )
