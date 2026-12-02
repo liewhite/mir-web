@@ -25,6 +25,13 @@ enum Intent:
   /** 原版操作 Shift+左键按住空地：朝这个方向一直空砍，松开鼠标停（#1353，原版 ClMain.pas ssShift 且没点中对象） */
   case Swing(dir: Dir)
 
+/** 这一下技能键是新按下的，还是按住不放时浏览器自动连发的（#1558）。 */
+enum KeyPress:
+  /** 新按下：动作当中按的先记下，空下来就放（#1525） */
+  case Fresh
+  /** 按住连发：空着才放，不记（原版 FormKeyDown 施法间隔没到的按键直接丢掉）；记了的话松手后还会多放一下 */
+  case Repeat
+
 /** 原版操作（#1353）下鼠标指着的地方：地图格，和按图像点中的对象（没有为 None）。 */
 final case class Pointing(cell: Cell, actor: Option[ActorId])
 
@@ -58,7 +65,12 @@ final class Controller(client: GameClient):
 
   // ---------------- 输入入口 ----------------
 
-  def stick(dir: Dir, run: Boolean): Unit = intent = Intent.Stick(dir, run)
+  /** 摇杆、WASD、按住鼠标走：从别的意图转成走路就是玩家改主意了，作罢记着的技能（#1558）。 */
+  def stick(dir: Dir, run: Boolean): Unit =
+    intent match
+      case Intent.Stick(_, _) => ()
+      case _                  => queued = None
+    intent = Intent.Stick(dir, run)
 
   def stickReleased(): Unit = intent match
     case Intent.Stick(_, _) => intent = Intent.Idle
@@ -78,7 +90,9 @@ final class Controller(client: GameClient):
           case _                                    => ()
   }
 
-  def tapGround(item: GroundView): Unit = intent = Intent.Fetch(item.id)
+  def tapGround(item: GroundView): Unit =
+    queued = None
+    intent = Intent.Fetch(item.id)
 
   def unlock(): Unit =
     intent match
@@ -102,23 +116,28 @@ final class Controller(client: GameClient):
       case None        => client.ui.notice("附近没有怪", Tone.Bad)
 
   /** 放 F1–F8 上的技能。 */
-  def castKey(key: Int, aim: Aim = Aim.Auto): Unit =
-    client.view.skills.find(_.key.contains(key)).foreach(s => castSkill(s.id, aim))
+  def castKey(key: Int, aim: Aim = Aim.Auto, press: KeyPress = KeyPress.Fresh): Unit =
+    client.view.skills.find(_.key.contains(key)).foreach(s => castSkill(s.id, aim, press))
 
   /**
    * 放技能，目标按 aim 取（打敌人时取到的怪顺手锁定，原版魔法锁定）。
    * 触屏：打敌人的打锁定的怪，没有就打最近的，再没有就对着自己脚下（召唤、魔法盾）；给自己人的放给锁定的自己人，否则自己。
    * 原版操作：见 mouseAim。
    */
-  def castSkill(id: SkillId, aim: Aim = Aim.Auto): Unit =
+  def castSkill(id: SkillId, aim: Aim = Aim.Auto, press: KeyPress = KeyPress.Fresh): Unit =
     val now = client.serverNow
-    if takesTurn(id) && !client.self.exists(client.canSpell(_, now)) then queued = Some(Queued(id, aim, now))
-    else fire(id, aim)
+    if !takesTurn(id) || client.self.exists(client.canSpell(_, now)) then fire(id, aim)
+    else
+      press match
+        case KeyPress.Fresh  => queued = Some(Queued(id, aim, now))
+        case KeyPress.Repeat => ()
 
   /**
    * 走路、出刀、施法当中按的施法技能先记下（只记最后按的一个），动作做完的那一帧先放它、再接着走（#1525）。
    * 以前当场就发：服务端还在忙、把它丢掉，客户端却当它放出去了、按施法间隔停住走路，
    * 结果「技能没放出来、人还站着不动 0.8 秒」。原版按键也是等自己空下来才放（ClMain.pas ProcessKeyMessages 在每帧先于走路处理）。
+   * 只记新按下的（按住连发的不记）；玩家亲手改做别的（开始走、点地、点东西）就作罢，
+   * 照原版 _DXDrawMouseDown 先清 ActionKey（#1558：以前松手、开跑后还会回头多放一下）。
    */
   private var queued: Option[Queued] = None
 
@@ -174,6 +193,7 @@ final class Controller(client: GameClient):
    * 拿着鹤嘴锄点身边的矿壁就一直挖；其余是空地，由调用方按着朝鼠标走（steer）。
    */
   def leftClick(at: Pointing, force: Boolean): LeftClick =
+    queued = None
     (at.actor.flatMap(client.actor).filterNot(_.dead), client.self) match
       case (_, None) => LeftClick.Done
       case (Some(a), _) =>
@@ -229,6 +249,7 @@ final class Controller(client: GameClient):
 
   /** 走到某一格（全景地图）：按地形算好整条路；走不到的地方走到离它最近处，一步都走不了就不动。 */
   def goTo(cell: Cell): Unit =
+    queued = None
     intent = (for
       me    <- client.self
       md    <- client.map

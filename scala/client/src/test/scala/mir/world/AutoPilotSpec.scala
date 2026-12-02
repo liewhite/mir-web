@@ -155,6 +155,14 @@ object AutoPilotSpec extends ZIOSpecDefault:
     p.bag.indices.foreach(p.bag(_) = None)
     p.belt.indices.foreach(p.belt(_) = None)
 
+  /** 接下来 ms 毫秒里放出去几个魔法（按蓝往下掉的帧数算，自然回蓝只会往上） */
+  private def castsWithin(r: Rig, p: Player, ms: Int): Int =
+    (0 until ms by 50).count { _ =>
+      val before = p.mp
+      r.run(50)
+      p.mp < before
+    }
+
   private def charmsLeft(p: Player): Int = p.worn.get(EquipSlot.BraceletL).fold(0)(_.count)
 
   private def has(p: Player, n: String): Boolean = (p.bag.iterator ++ p.belt.iterator).flatten.exists(_.name == ItemName(n))
@@ -798,6 +806,34 @@ object AutoPilotSpec extends ZIOSpecDefault:
           p.mp < before
         }
         assertTrue(step <= Pace.SpellAnimMs + 50, casts >= 4, casts <= 4000 / Pace.SpellIntervalMs + 1, p.mp < mp0)
+      },
+      test("按住技能键（浏览器连发）：空着就放、照施法间隔连放；松手后不再多放一下（#1558）") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(1))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(500)
+        r.castAt(1, m)
+        // 按住 2 秒，连发每 50 毫秒一次
+        val casts = (0 until 40).count { _ =>
+          val before = p.mp
+          r.ctl.castSkill(SkillId(1), press = KeyPress.Repeat)
+          r.run(50)
+          p.mp < before
+        }
+        assertTrue(casts >= 2000 / Pace.SpellIntervalMs - 1, castsWithin(r, p, 2000) == 0)
+      },
+      test("施法间隔里又按一下技能、马上推摇杆跑开：这一下作罢，不会跑一步又回头放（#1558）") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(1))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(500)
+        val mp0 = p.mp
+        r.castAt(1, m)
+        r.run(500)
+        val mp1 = p.mp
+        r.castAt(1, m)
+        r.ctl.stick(Dir.Left, run = true)
+        assertTrue(mp1 < mp0, castsWithin(r, p, 1500) == 0, p.cell.x < 30)
       }
     )
   )

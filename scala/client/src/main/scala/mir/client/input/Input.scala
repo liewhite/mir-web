@@ -1,6 +1,6 @@
 package mir.client.input
 
-import mir.client.game.{Aim, Controller, GameClient, LeftClick, Pointing}
+import mir.client.game.{Aim, Controller, GameClient, LeftClick, Pointing, KeyPress}
 import mir.client.render.Renderer
 import org.scalajs.dom
 
@@ -222,7 +222,7 @@ final class Input(
         (Input.fKey(e.key), MoveKey.of(e.code).filter(_ => plain(e))) match
           case (Some(n), _) =>
             e.preventDefault()
-            ctl.castKey(n, aim)
+            ctl.castKey(n, aim, if e.repeat then KeyPress.Repeat else KeyPress.Fresh)
           case (None, Some(k)) =>
             e.preventDefault()
             follow(keys.shift(e.shiftKey))
