@@ -8,8 +8,9 @@ import mir.model.GearTier
  * - siegeWeight：攻沙巴克按档位配人机的底子比例（SiegeRules.weights 再按队伍实力挪一格）；
  * - level：等级；exp：打死给多少经验（实际拿到的，已含倍率，不再乘 rates.tsv 的 exp）；
  * - dropPerTenThousand：身上每件装备死的时候掉的概率（万分之几，不乘爆率倍率、没有 boss 保底）；
- * - hpPotions / mpPotions：带几瓶强效金创药 / 强效魔法药（慢回），snow：几个万年雪霜（急救）；
- * - talisman / greyPowder / yellowPowder：道士另带的护身符(大)、灰色药粉(大量)、黄色药粉(大量)，按次数（#1536 从代码搬进表）。
+ * - hpPotions / mpPotions：带几瓶慢回的血药 / 蓝药，snow：几个一口回的急救药；
+ * - talisman / greyPowder / yellowPowder：道士另带的护身符、绿毒药粉、红毒药粉，按次数（#1536 从代码搬进表）。
+ * 带的是哪种物品在 bot-tactics.tsv 的 hpPotion、mpPotion、urgentPotion、talisman、greyPowder、yellowPowder（#1580）。
  */
 final case class BotTier(
     siegeWeight: Int,
@@ -36,12 +37,12 @@ object BotTable:
   private val LevelCol  = "等级"
   private val ExpCol    = "经验"
   private val DropCol   = "每件装备掉率%"
-  private val HpCol     = "强效金创药"
-  private val MpCol     = "强效魔法药"
-  private val SnowCol   = "万年雪霜"
-  private val TalismanCol = "道士护身符(大)"
-  private val GreyCol     = "道士灰色药粉(大量)"
-  private val YellowCol   = "道士黄色药粉(大量)"
+  private val HpCol     = "回血药"
+  private val MpCol     = "回魔药"
+  private val SnowCol   = "急救药"
+  private val TalismanCol = "道士护身符"
+  private val GreyCol     = "道士绿毒药粉"
+  private val YellowCol   = "道士红毒药粉"
   private val Columns   = Vector(TierCol, SiegeCol, LevelCol, ExpCol, DropCol, HpCol, MpCol, SnowCol, TalismanCol, GreyCol, YellowCol)
 
   def decode(s: Sheet): Either[List[String], BotTable] =

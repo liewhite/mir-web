@@ -154,6 +154,55 @@ object SourceCode:
           else { blank(c); i += 1 }
     out.toString
 
+  /**
+   * 源码里字符串的内容，一段一段（#1580 HardcodedNamesSpec 用）：插值字符串被 ${…} 和 $名字 切开；转义原样留着；注释、字符字面量里的不算。
+   * 和 codeOnly 用同一套词法。
+   */
+  def literals(text: String): List[String] =
+    val found = mutable.ListBuffer.empty[String]
+    val cur   = new StringBuilder
+    def flush(): Unit = { if cur.nonEmpty then found += cur.toString; cur.clear() }
+    val stack = mutable.Stack[Frame](Frame.Code(0))
+    def at(i: Int, s: String) = text.startsWith(s, i)
+    var prev = ' ' // 上一个代码字符（认插值前缀 s"、f"）
+    var i = 0
+    while i < text.length do
+      val c = text(i)
+      stack.top match
+        case code: Frame.Code =>
+          if at(i, "//") then
+            while i < text.length && text(i) != '\n' do i += 1
+          else if at(i, "/*") then { stack.push(Frame.Block(1)); i += 2 }
+          else if c == '"' then
+            val triple = at(i, "\"\"\"")
+            stack.push(Frame.Str(prev.isLetterOrDigit, triple))
+            i += (if triple then 3 else 1)
+          else if c == '\'' && i + 2 < text.length && text(i + 2) == '\'' then i += 3
+          else if c == '\'' && i + 3 < text.length && text(i + 1) == '\\' then i = text.indexOf('\'', i + 2) + 1
+          else if c == '}' && code.braces == 0 && stack.size > 1 then { stack.pop(); i += 1 }
+          else
+            if c == '{' then code.braces += 1
+            if c == '}' then code.braces -= 1
+            prev = c; i += 1
+        case b: Frame.Block =>
+          if at(i, "/*") then { b.depth += 1; i += 2 }
+          else if at(i, "*/") then
+            b.depth -= 1
+            if b.depth == 0 then stack.pop(): Unit
+            i += 2
+          else i += 1
+        case Frame.Str(interp, triple) =>
+          if triple && at(i, "\"\"\"") && !at(i + 1, "\"\"\"") then { flush(); stack.pop(); prev = '"'; i += 3 }
+          else if !triple && c == '"' then { flush(); stack.pop(); prev = '"'; i += 1 }
+          else if !triple && c == '\\' then { cur ++= text.substring(i, math.min(i + 2, text.length)); i += 2 }
+          else if interp && at(i, "$$") then { cur += '$'; i += 2 }
+          else if interp && at(i, "${") then { flush(); stack.push(Frame.Code(0)); prev = ' '; i += 2 }
+          else if interp && c == '$' && i + 1 < text.length && (text(i + 1).isLetter || text(i + 1) == '_') then
+            flush(); i += 1
+            while i < text.length && (text(i).isLetterOrDigit || text(i) == '_') && text(i) < 0x80 do i += 1
+          else { cur += c; i += 1 }
+    found.toList
+
   /** 一行代码里的数字字面量（原文，不含后缀）；标识符里的（x1、_2）不算 */
   private val Number = raw"(?<![\w.$$])(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)[LlFfDd]?(?!\w)".r
   def numbers(code: String): List[String] = Number.findAllMatchIn(code).map(_.group(1)).toList

@@ -96,18 +96,16 @@ final class Roster(w: World):
       p.pets += m.id
     }
 
-  /** 诱惑来的宝宝不让带的地方：攻沙巴克的战场（参战时）、试炼房（召唤的骷髅神兽照带） */
-  private def barsTamed(p: Player): Boolean = p.banner.isDefined || w.mapDef.has(mir.data.MapFlag.Trial)
+  /** 诱惑来的宝宝不让带的地方：攻沙巴克的战场（参战时）、试炼房（召唤的骷髅神兽照带；许不许在表里，SpellRules.tamedBan） */
+  private def tamedBan(p: Player): Option[mir.rules.TamedBan] = mir.rules.SpellRules.tamedBan(p.banner.isDefined, w.mapDef)
+  private def barsTamed(p: Player): Boolean = tamedBan(p).isDefined
 
   private def parkedNote(p: Player, n: Int): Unit =
-    val text =
-      if p.banner.isDefined then s"诱惑来的宝宝不进攻沙巴克的战场，$n 只先寄存着，出局或打完就回到你身边"
-      else s"诱惑来的宝宝不进试炼房，$n 只先寄存着，出了试炼房就回到你身边"
-    w.out.notice(p, text, Tone.System)
+    tamedBan(p).foreach(b => w.out.notice(p, b.parkedNote(n), Tone.System))
 
   /** 刚参战（#1441）：诱惑来的宝宝从图上收起来，连血量身板寄存在身上（随存档带着） */
   private[world] def parkTamed(p: Player): Unit =
-    val tamed = p.pets.flatMap(w.actor).collect { case m: Monster if !m.dead && !mir.rules.SpellRules.isSummoned(m.defn.name) => m }.toList
+    val tamed = if !barsTamed(p) then Nil else p.pets.flatMap(w.actor).collect { case m: Monster if !m.dead && !mir.rules.SpellRules.isSummoned(m.defn.name) => m }.toList
     if tamed.nonEmpty then
       p.parkedPets = p.parkedPets ++ tamed.map(m => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning))
       tamed.foreach { m =>

@@ -33,7 +33,7 @@ final case class MapRow(
     siege: Option[SiegeGround],
     /** 试炼房打完送回这张图的这一格 */
     trialExit: Option[Cell],
-    /** 怪物图鉴的栏目名（mir.rules.Bestiary.Shelves） */
+    /** 怪物图鉴的栏目名（图鉴栏目表 bestiary.tsv） */
     shelf: Option[String],
     /** 脚步声 */
     footing: Footing = Footing.Ground
@@ -143,9 +143,9 @@ object MapTable:
 
   /**
    * 和游戏数据对一遍：游戏数据里的图每张正好一行、表里没有多写的图，图名对得上，坐标在图内（城的那一点能不能走要地形，服务端换表时另查）；
-   * 图鉴的栏目名都是 Bestiary.Shelves 里的，每栏至少一张图。
+   * 图鉴的栏目名都是图鉴栏目表 bestiary.tsv 里的，每栏至少一张图。
    */
-  def check(t: MapTable, catalog: Catalog): List[String] =
+  def check(t: MapTable, shelves: BestiaryTable, catalog: Catalog): List[String] =
     val listed  = t.rows.map(_.map).toSet
     val missing = catalog.data.maps.filterNot(m => listed(m.id)).map(m => s"$File：游戏数据里的图「${m.id.value} ${m.title}」没写")
     val extra   = t.rows.filter(r => catalog.map(r.map).isEmpty).map(r => s"$File：游戏数据里没有地图「${r.map.value}」")
@@ -155,7 +155,7 @@ object MapTable:
       catalog.map(r.map).toList.flatMap(m =>
         cells.filter(c => c.x >= m.width || c.y >= m.height).map(c => s"$File：图「${r.map.value}」的坐标 (${c.x},${c.y}) 在图外（图是 ${m.width}×${m.height}）"))
     }
-    val labels  = mir.rules.Bestiary.Shelves.map(_.label)
-    val unknown = t.rows.flatMap(_.shelf).distinct.filterNot(labels.contains).map(l => s"$File：图鉴没有「$l」这一栏（栏目在 Bestiary.Shelves）")
+    val labels  = shelves.labels
+    val unknown = t.rows.flatMap(_.shelf).distinct.filterNot(labels.contains).map(l => s"$File：图鉴没有「$l」这一栏（栏目在 ${BestiaryTable.File}）")
     val bare    = labels.filter(t.shelf(_).isEmpty).map(l => s"$File：图鉴「$l」这一栏一张图都没写")
     (missing ++ extra ++ titles ++ outside ++ unknown ++ bare).toList.distinct.sorted

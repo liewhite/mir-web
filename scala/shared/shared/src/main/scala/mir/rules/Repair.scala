@@ -25,10 +25,11 @@ object Repair:
   /**
    * 带持久、能修的种类：武器、衣服、头盔、项链、戒指、手镯、勋章类（ref/Mir176 merchant_services 的 durable），
    * 加 1.80 的靴子（52）、腰带（54）。矿石（43）原版明确不修，肉（40）、护身符（25）不算装备。
-   * 按原版类型（StdMode）认，因为商人的收购种类（MerchantDef.itemModes）也是这个号。
+   * 按原版类型（StdMode）认，因为商人的收购种类（MerchantDef.itemModes）也是这个号。名单在 economy.tsv 的 repairModes（#1580）。
    */
-  private val DurableModes = Set(5, 6, 10, 11, 15, 19, 20, 21, 22, 23, 24, 26, 30, 52, 54)
-  private val SpecialNameWords = List("铁匠", "修理")
+  private def DurableModes: Set[Int] = econ(K.repairModes)
+  /** 名字带这些字之一的修理店另会特殊修理（economy.tsv 的 repairSpecialWords，#1580） */
+  private def SpecialNameWords: Vector[String] = econ(K.repairSpecialWords)
 
   /** 这家店会哪几种修理（不会的为空）。 */
   def offered(m: MerchantDef): List[RepairKind] = m.service match

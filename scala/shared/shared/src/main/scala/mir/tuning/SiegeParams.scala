@@ -24,6 +24,8 @@ object SiegeParams extends KeyValueSchema("siege.tsv"):
   val postLeash   = int("postLeash", 1, 100)
   val marchReach  = int("marchReach", 1, 100)
   val palaceLeash = int("palaceLeash", 1, 200)
+  /** 诱惑来的宝宝许不许进战场（#1580，原写在代码里：不许，#1441） */
+  val tamedPets   = flag("tamedPets")
 
   def decode(s: Sheet): Either[List[String], Values] =
     decodeWith(s)(identity).flatMap { v =>

@@ -1,0 +1,4 @@
+# 「不算」名单（#1580，HardcodedNamesSpec）：rules、world、auto 里写了物品名、怪名、图名、技能名、但不是可调项的字符串。
+# 列：文件（相对 scala/shared/shared/src/main/scala/mir/）；字符串（那段字符串去掉首尾空白的原文）；理由。
+# 可调的（换个物品、换只怪、换张图玩法就跟着变的）不放这里，进 tables/ 的表。
+文件	字符串	理由

@@ -61,6 +61,15 @@ object SpellRules:
    * 能收哪些怪见 TameMaxHp。
    */
   def TamedMax: Int = Tuning.current.rates.tamedMax
+  /**
+   * 诱惑来的宝宝不许带的场合（#1441 攻沙巴克参战、#1515 试炼房）：在这里不能放诱惑之光，带着的诱惑宝宝寄存在身上（召唤的照带）。
+   * 许不许在 siege.tsv、trial-room.tsv 的 tamedPets（#1580）；None = 这里许带。
+   */
+  def tamedBan(inSiege: Boolean, m: mir.data.MapDef): Option[TamedBan] =
+    if inSiege && !Tuning.current.siege(mir.tuning.SiegeParams.tamedPets) then Some(TamedBan.Siege)
+    else if m.has(mir.data.MapFlag.Trial) && !Tuning.current.trialRoom(mir.tuning.TrialRoomParams.tamedPets) then Some(TamedBan.Trial)
+    else None
+
   /** 已有 tamed 只诱惑来的宝宝时，诱惑之光为什么一定放不了（放之前提示，不扣蓝）；None 表示还有名额。 */
   def tameCapBlocker(tamed: Int): Option[String] =
     Option.when(tamed >= TamedMax)(s"诱惑来的宝宝最多 $TamedMax 只")
@@ -395,3 +404,8 @@ object SpellRules:
   /** 神兽两种形态的走路、出手间隔（毫秒），level 是宝宝等级（召唤技能等级）：500 - 等级×50、1500 - 等级×100（ObjMon.pas ResetElfMon）。 */
   def shinsuWalkMs(level: Int): Int = k(K.shinsuWalkBaseMs) - level * k(K.shinsuWalkPerLevelMs)
   def shinsuHitMs(level: Int): Int  = k(K.shinsuHitBaseMs) - level * k(K.shinsuHitPerLevelMs)
+
+/** 诱惑来的宝宝不许带的场合（SpellRules.tamedBan） */
+enum TamedBan(val castRefusal: String, val parkedNote: Int => String):
+  case Siege extends TamedBan("攻沙巴克里不能诱惑宝宝", n => s"诱惑来的宝宝不进攻沙巴克的战场，$n 只先寄存着，出局或打完就回到你身边")
+  case Trial extends TamedBan("试炼房里不能诱惑宝宝", n => s"诱惑来的宝宝不进试炼房，$n 只先寄存着，出了试炼房就回到你身边")

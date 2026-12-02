@@ -134,11 +134,10 @@ object Wizard:
     override val castFx = fx(1560)
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
-      target match
-        case _ if p.banner.isDefined => Effect.Fail("攻沙巴克里不能诱惑宝宝")
-        case _ if w.mapDef.has(mir.data.MapFlag.Trial) => Effect.Fail("试炼房里不能诱惑宝宝")
-        case Some(m: Monster) if m.master.contains(p.id) => Effect.Fail("已经是你的宝宝了")
-        case Some(m: Monster) if w.isEnemy(p, m) =>
+      (SpellRules.tamedBan(p.banner.isDefined, w.mapDef), target) match
+        case (Some(ban), _) => Effect.Fail(ban.castRefusal)
+        case (_, Some(m: Monster)) if m.master.contains(p.id) => Effect.Fail("已经是你的宝宝了")
+        case (_, Some(m: Monster)) if w.isEnemy(p, m) =>
           val t     = SpellRules.TameTarget.of(m.defn, m.maxHp)
           val tamed = p.pets.flatMap(w.actor).count {
             case pet: Monster => !pet.dead && !SpellRules.isSummoned(pet.defn.name)

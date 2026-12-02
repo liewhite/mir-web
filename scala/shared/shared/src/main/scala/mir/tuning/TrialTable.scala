@@ -10,7 +10,7 @@ import mir.model.GearTier
  * - prize：打赢必得的东西；
  * - upgradePerMille：打赢后另得一件高一档装备的机会（千分之几）；
  * - limitMs：限时；
- * - foeManaPotions：对手人机带几瓶强效魔法药（只管试炼房，攻沙巴克照 bots.tsv；用户 12-02 #1566 定要够打满限时）。
+ * - foeManaPotions：对手人机带几瓶回魔药（哪种药是 bot-tactics.tsv 的 mpPotion）（只管试炼房，攻沙巴克照 bots.tsv；用户 12-02 #1566 定要够打满限时）。
  */
 final case class TrialTier(fee: Gold, pieces: Int, prize: ItemName, upgradePerMille: Int, limitMs: Long, foeManaPotions: Int)
 
@@ -27,7 +27,7 @@ object TrialTable:
   private val PrizeCol   = "必掉"
   private val UpgradeCol = "高一档装备掉率%"
   private val LimitCol   = "限时分钟"
-  private val ManaCol    = "人机强效魔法药"
+  private val ManaCol    = "人机回魔药"
   private val Columns    = Vector(TierCol, FeeCol, PiecesCol, PrizeCol, UpgradeCol, LimitCol, ManaCol)
 
   def decode(s: Sheet): Either[List[String], TrialTable] =

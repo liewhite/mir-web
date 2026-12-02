@@ -103,12 +103,13 @@ object BotAi:
 
   private def lowHp(a: Actor): Boolean = a.hp * Percent.Whole < a.maxHp * SwitchLowHpPct
 
-  /** 先残血，再法师、带宝宝的道士、其他，最后按离组里最近的人的距离 */
+  /** 按 bot-tactics.tsv 的 targetOrder 逐条比（BotTactics.preyRank；内置：先残血，再法师、带宝宝的道士、其他），都一样按离组里最近的人的距离 */
   private def best(members: Vector[Player], people: Vector[Player]): Option[Player] =
-    // false 排在 true 前：法师 (false, true) < 带宝宝的道士 (true, false) < 其他 (true, true)
-    def rank(q: Player): (Boolean, Boolean) = (q.job != Job.Wizard, !(q.job == Job.Taoist && q.pets.nonEmpty))
+    import scala.math.Ordering.Implicits.seqOrdering
+    val order = TargetOrder
+    def rank(q: Player): Vector[Boolean] = preyRank(order, lowHp(q), q.job, q.pets.nonEmpty)
     def dist(q: Player): Int = members.map(_.cell.chebyshev(q.cell)).minOption.getOrElse(Int.MaxValue)
-    people.minByOption(q => (!lowHp(q), rank(q), dist(q)))
+    people.minByOption(q => (rank(q), dist(q)))
 
   // ---------------- 喝药 ----------------
 

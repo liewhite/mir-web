@@ -22,26 +22,10 @@ object Bestiary:
     def maps: List[MapId] = mir.tuning.Tuning.current.maps.shelf(label)
 
   /**
-   * 图鉴的栏目，按难度大致排（用户 11-27 定范围「沃玛寺庙及更高级」：沃玛、祖玛、赤月、牛魔、魔龙、幻境等）。
-   * 没收的地区：几座城外的野地（封魔谷只收千年树妖）、骷髅洞、天然洞穴、毒蛇山谷、废矿、地牢、香石古墓、虎卫堂、封魔皇宫。
-   * 加一栏：这里加一行，再在地图表的「图鉴」列写上它的图；栏目名对不上表、或一张图都没有时换表校验（MapTable.check）报错。
+   * 图鉴的栏目，按表 bestiary.tsv 的先后（#1580 从代码搬进表；用户 11-27 定范围「沃玛寺庙及更高级」）。
+   * 加一栏：表里加一行，再在地图表的「图鉴」列写上它的图；栏目名对不上表、或一张图都没有时换表校验（MapTable.check）报错。
    */
-  val Shelves: List[Shelf] = List(
-    Shelf("沃玛寺庙"),
-    Shelf("石墓（猪洞）"),
-    Shelf("祖玛寺庙"),
-    Shelf("赤月"),
-    Shelf("封魔殿"),
-    Shelf("尸魔洞"),
-    Shelf("骨魔洞"),
-    Shelf("牛魔寺庙"),
-    Shelf("魔龙"),
-    Shelf("幻境"),
-    Shelf("圣域"),
-    Shelf("暗殿·不归路"),
-    Shelf("暗之教主"),
-    Shelf("封魔谷", MonsterPick.Bosses)
-  )
+  def Shelves: List[Shelf] = mir.tuning.Tuning.current.bestiary.shelves.toList.map(s => Shelf(s.label, s.pick))
 
   /** 整理好的一栏 */
   final case class Section(label: String, entries: List[Entry])

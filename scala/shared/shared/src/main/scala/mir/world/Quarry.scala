@@ -5,6 +5,7 @@ import mir.data.MapFlag
 import mir.model.*
 import mir.protocol.{Anchor, Tone}
 import mir.rules.{ItemSounds, Mining, Pace, Pricing, Rng}
+import mir.tuning.{MineHaul, MineOre}
 
 import scala.collection.mutable
 
@@ -49,8 +50,8 @@ final class Quarry(w: World):
           }
           val ore = Mining.ore()
           ore.haul match
-            case Mining.Haul.Keep => keep(p, ore, Mining.purity())
-            case Mining.Haul.Cash => cash(p, ore)
+            case MineHaul.Keep => keep(p, ore, Mining.purity())
+            case MineHaul.Cash => cash(p, ore)
 
   private def hint(p: Player, text: String): Unit =
     if hinted.get(p.id).forall(w.now - _ >= HintGapMs) then
@@ -62,7 +63,7 @@ final class Quarry(w: World):
     p.worn.get(EquipSlot.Weapon).foreach(wp => p.worn(EquipSlot.Weapon) = wp.copy(dura = math.max(0, wp.dura - Mining.wear())))
 
   /** 矿石进包裹：纯度存在持久里，持久上限是物品表的（原版 MakeMine）；包裹满了不出。 */
-  private def keep(p: Player, o: Mining.Ore, purity: Int): Unit =
+  private def keep(p: Player, o: MineOre, purity: Int): Unit =
     w.newItem(o.item).foreach { it =>
       if !Inventory.add(w.catalog, p, it.copy(dura = purity)) then hint(p, s"包裹满了，挖到的${o.item.value}放不下")
       else
@@ -71,7 +72,7 @@ final class Quarry(w: World):
     }
 
   /** 不留的矿石当场换成金币（#1559）：价钱同卖给商店，包裹满了也照换。 */
-  private def cash(p: Player, o: Mining.Ore): Unit =
+  private def cash(p: Player, o: MineOre): Unit =
     w.catalog.item(o.item).map(Pricing.sell).filter(_ > 0).foreach { price =>
       p.gold = p.gold + Gold(price)
       w.out.selfSound(p, Sounds.money)

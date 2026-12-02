@@ -219,7 +219,7 @@ object Describe:
 
   /** 矿石（#1286）：纯度存在持久里。 */
   private def oreLines(d: ItemDef, inst: Option[ItemInstance]): List[Line] =
-    val ore = Mining.Ore.values.find(_.item == d.name)
+    val ore = mir.tuning.Tuning.current.mineOres.of(d.name)
     inst.filter(_ => ore.isDefined).map(i => Line(s"纯度 ${Mining.shownPurity(i.dura)}")).toList ++
       Option.when(d.name == WeaponRefine.BlackIron)(
         Line(s"武器店升级武器的材料：纯度最高的 ${WeaponRefine.TopOres} 块定升级后持久上限怎么变，纯度越高越好", Tint.Dim)

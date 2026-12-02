@@ -47,13 +47,13 @@ object BotSquads:
   def SkillLevel: Int = BotTactics.k(BotParams.skillLevel)
 
   /**
-   * 包裹里带的（不会掉，数量都在 bots.tsv）：药，道士再带护身符和红绿药粉（数量就是次数）。
+   * 包裹里带的（不会掉，数量都在 bots.tsv，哪种物品在 bot-tactics.tsv，#1580）：药，道士再带护身符和红绿药粉（数量就是次数）。
    * 这张图不许喝的药由 Bots 刷出时按 DrugRule 去掉（试炼房只带蓝药，#1515、#1562）。
    */
   def supplies(t: BotTier, job: Job): List[(ItemName, Int)] =
-    def n(s: String) = ItemName(s)
-    val potions = List(n("强效金创药") -> t.hpPotions, n("强效魔法药") -> t.mpPotions, n("万年雪霜") -> t.snow)
-    val charms  = if job == Job.Taoist then List(n("护身符(大)") -> t.talisman, n("灰色药粉(大量)") -> t.greyPowder, n("黄色药粉(大量)") -> t.yellowPowder) else Nil
+    def n(k: BotParams.Key[String]) = ItemName(BotTactics.k(k))
+    val potions = List(n(BotParams.hpPotion) -> t.hpPotions, n(BotParams.mpPotion) -> t.mpPotions, n(BotParams.urgentPotion) -> t.snow)
+    val charms  = if job == Job.Taoist then List(n(BotParams.talisman) -> t.talisman, n(BotParams.greyPowder) -> t.greyPowder, n(BotParams.yellowPowder) -> t.yellowPowder) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
 
   /** 死的时候掉什么：身上每件按本档掉率独立判，包裹（药、符）不掉 */
@@ -106,3 +106,19 @@ object BotTactics:
   def PathNodes: Int = k(BotParams.pathNodes)
   /** 刷出时在刷点这么多格内找空地 */
   def SpawnSpread: Int = k(BotParams.spawnSpread)
+  /** 挑目标的先后（对得上前一条的先挑，都一样按远近；#1580） */
+  def TargetOrder: Vector[mir.tuning.BotPrey] = k(BotParams.targetOrder)
+
+  /**
+   * 一个玩家按挑目标的先后排的键（逐条：对得上为 false，false 排在前面，按字典序比）：lowHp = 血低于 SwitchLowHpPct，
+   * withPets = 带着宝宝。
+   */
+  def preyRank(order: Vector[mir.tuning.BotPrey], lowHp: Boolean, job: Job, withPets: Boolean): Vector[Boolean] =
+    import mir.tuning.BotPrey
+    order.map {
+      case BotPrey.LowHp     => !lowHp
+      case BotPrey.Wizard    => job != Job.Wizard
+      case BotPrey.PetTaoist => !(job == Job.Taoist && withPets)
+      case BotPrey.Taoist    => job != Job.Taoist
+      case BotPrey.Warrior   => job != Job.Warrior
+    }

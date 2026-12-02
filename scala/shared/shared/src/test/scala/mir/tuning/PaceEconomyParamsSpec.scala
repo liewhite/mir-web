@@ -29,9 +29,11 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
   private def setLine(file: String, prefix: String, line: String): Map[String, String] =
     good.updated(file, good(file).split("\n", -1).toList.flatMap(l => if l.startsWith(prefix) then Option.when(line.nonEmpty)(line) else Some(l)).mkString("\n"))
 
+  /** #1580 加进 economy.tsv 的非数字键（名单、物品名），在 NamesParamsSpec 比对 */
+  private val Since1580 = Set("refineOre", "refineJewelModes", "repairModes", "repairSpecialWords")
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
-      .map(_.split("\t", -1)).map(c => c(0) -> c(1).toInt).toMap
+      .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap
 
   /** 搬表前 Pace 里写死的数 */
   private val oldPace = Map(
@@ -49,8 +51,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     "refineGain2At" -> 5, "refineGain2Points" -> 2, "refineGain3At" -> 8, "refineGain3Points" -> 4,
     "blessMaxCurse" -> 10, "blessStepWidth" -> 5,
     "mineVeinMax" -> 200, "mineRefillMax" -> 80, "mineRefillMs" -> 600_000, "mineWearRoll" -> 15, "mineWearBase" -> 5, "mineOreRoll" -> 120,
-    "mineGoldFrom" -> 1, "mineGoldTo" -> 2, "mineSilverFrom" -> 3, "mineSilverTo" -> 20, "mineIronFrom" -> 21, "mineIronTo" -> 45,
-    "mineBlackIronFrom" -> 46, "mineBlackIronTo" -> 56, "minePurityRoll" -> 13000, "minePurityBase" -> 3000, "minePurityBonusOdds" -> 20,
+    "minePurityRoll" -> 13000, "minePurityBase" -> 3000, "minePurityBonusOdds" -> 20,
     "minePurityBonusRoll" -> 10000, "mineHintGapMs" -> 10_000,
     "tradeKeepRange" -> 2, "tradeAskMs" -> 30_000, "tradeRepeatAskMs" -> 3_000, "tradeSettleMs" -> 1_000,
     "upgradeMonOdds" -> 10, "upgradeSpeedUpOdds" -> 3, "upgradeDuraCapPoints" -> 65
@@ -184,7 +185,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     test("内置键值表的键和值和搬表前代码里写死的一样") {
       assertTrue(
         PaceParams.keyNames.toSet == oldPace.keySet,
-        EconomyParams.keyNames.toSet == oldEconomy.keySet,
+        EconomyParams.keyNames.toSet -- Since1580 == oldEconomy.keySet,
         tsvValues(PaceParams.File) == oldPace,
         tsvValues(EconomyParams.File) == oldEconomy,
         tsvValues(GrowthParams.File) == Map("expLinearFrom" -> 46, "starterGold" -> 300),
@@ -288,8 +289,6 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     test("坏表整份不要") {
       def drop(file: String, prefix: String) = setLine(file, prefix, "")
       val early   = errs(setKeys(PaceParams.File, "earlyMs" -> "600"))
-      val overlap = errs(setKeys(EconomyParams.File, "mineSilverTo" -> "21"))
-      val beyond  = errs(setKeys(EconomyParams.File, "mineBlackIronTo" -> "120"))
       val purity  = errs(setKeys(EconomyParams.File, "refineCutPurity" -> "16"))
       val gains   = errs(setKeys(EconomyParams.File, "refineGain2At" -> "9"))
       val noHp    = errs(drop(LevelVitals.File, "法师\t血"))
@@ -301,8 +300,6 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val level   = Tables.load(setKeys(GrowthParams.File, "expLinearFrom" -> "999"), catalog).left.getOrElse(Nil)
       assertTrue(
         early.exists(_.contains("earlyMs")),
-        overlap.exists(_.contains("重叠")),
-        beyond.exists(_.contains("mineOreRoll")),
         purity.exists(_.contains("refineCutPurity")),
         gains.exists(_.contains("refineGain1At")),
         noHp.exists(_.contains("缺 法师血")),

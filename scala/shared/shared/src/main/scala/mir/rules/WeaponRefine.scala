@@ -32,10 +32,11 @@ object WeaponRefine:
   def jewelPct: Int = mir.tuning.Tuning.current.rates.refineJewelPct
   /** 成功率最高多少 %（表 rates.tsv） */
   def maxChance: Int = mir.tuning.Tuning.current.rates.refineMaxChance
-  val BlackIron: ItemName = Mining.Ore.BlackIron.item
+  /** 收的矿石（原版黑铁矿石；表 economy.tsv 的 refineOre，#1580） */
+  def BlackIron: ItemName = ItemName(econ(K.refineOre))
 
-  /** 原版 ITEM_ACCESSORY（LocalDB.pas）：这些 StdMode 的物品都会被收走 */
-  private val AccessoryModes = Set(15, 19, 20, 21, 22, 23, 24, 26, 51, 52, 53, 54, 62, 63, 64)
+  /** 一并收走的首饰：原版类型（StdMode）在这个名单里的（原版 LocalDB.pas ITEM_ACCESSORY；表 economy.tsv 的 refineJewelModes，#1580） */
+  private def AccessoryModes: Set[Int] = econ(K.refineJewelModes)
 
   enum Aspect(val label: String):
     case Dc extends Aspect("攻击")
@@ -49,9 +50,10 @@ object WeaponRefine:
 
   def materials(bag: Iterable[ItemInstance], item: ItemName => Option[ItemDef]): Materials =
     val all = bag.toVector.flatMap(it => item(it.name).map(it -> _))
+    val (ore, jewels) = (BlackIron, AccessoryModes)
     Materials(
-      all.collect { case (it, _) if it.name == BlackIron => it },
-      all.filter((it, d) => it.name != BlackIron && AccessoryModes.contains(d.mode))
+      all.collect { case (it, _) if it.name == ore => it },
+      all.filter((it, d) => it.name != ore && jewels.contains(d.mode))
     )
 
   /** 材料折算出的点数（原版 UpgradeInfo.btDc/btMc/btSc/btDura）。 */
@@ -118,7 +120,7 @@ object WeaponRefine:
   def refusal(weapon: Option[ItemInstance], gold: Int, m: Materials): Option[String] =
     val price = Price
     if weapon.isEmpty then Some("手上没有武器：要升级哪把就先拿在手上")
-    else if m.ores.isEmpty then Some("包裹里没有黑铁矿石")
+    else if m.ores.isEmpty then Some(s"包裹里没有${BlackIron.value}")
     else if gold < price then Some(s"金币不够，升级一次要 $price 金币")
     else None
 

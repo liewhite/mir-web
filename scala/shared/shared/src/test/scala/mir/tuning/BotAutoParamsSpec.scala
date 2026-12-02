@@ -35,14 +35,16 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "potionGapMs" -> 1500, "rescueGapMs" -> 1000
   )
 
+  /** #1580 加进 bot-tactics.tsv 的非数字键（挑目标先后、带的物品），在 NamesParamsSpec 比对 */
+  private val Since1580 = Set("targetOrder", "hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder")
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
-      .map(_.split("\t", -1)).map(c => c(0) -> c(1).toInt).toMap
+      .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap
 
   def spec = suite("人机打法参数表、自动功能参数表（#1575）")(
     test("内置表的键和值和搬表前代码里写死的一样") {
       assertTrue(
-        BotParams.keyNames.toSet == oldBot.keySet,
+        BotParams.keyNames.toSet -- Since1580 == oldBot.keySet,
         AutoParams.keyNames.toSet == oldAuto.keySet,
         tsvValues(BotParams.File) == oldBot,
         tsvValues(AutoParams.File) == oldAuto

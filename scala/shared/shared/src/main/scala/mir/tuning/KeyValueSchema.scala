@@ -4,7 +4,8 @@ import scala.collection.mutable.ListBuffer
 
 /**
  * 键值表（一行一个参数：「键」「值」两列，另加说明、备注列；如 rates.tsv）的通用读法（#1573）。
- * 表的解码器（通常是那张表结果类型的伴生对象）继承它，在对象体里用 int / long / flag / decimal / decimals / cell / cells / names / choice（#1577 起值不只是数：小数、坐标、名单、代码枚举之一）逐个声明键的名字、类型和允许范围，
+ * 表的解码器（通常是那张表结果类型的伴生对象）继承它，在对象体里用 int / ints / long / flag / decimal / decimals / cell / cells / word / names / choice / choices
+ * （#1577 起值不只是数：小数、坐标、名字、名单、代码枚举之一；#1580 加一个名字、一串整数、一串枚举）逐个声明键的名字、类型和允许范围，
  * 再用 decodeWith 读：列名不对、键重复、不认识的键、缺键、值不合法一次列全，都对才用 build 拼出结果。
  * 键由代码认、不能增删：少一行整份不要（免得删错一行某个数悄悄变回原版）。
  *
@@ -32,6 +33,13 @@ abstract class KeyValueSchema(val file: String):
   /** 整数键，范围 [lo, hi] */
   protected final def int(name: String, lo: Int, hi: Int): Key[Int] =
     declare(name)(row => Sheet.int(row, file, KeyValueSchema.ValueCol, lo, hi).map(_.toInt))
+
+  /** 一串整数（空格分开，至少 min 个，不许重复），每个在 [lo, hi]：如原版物品类型编号的名单 */
+  protected final def ints(name: String, lo: Int, hi: Int, min: Int): Key[Set[Int]] =
+    declare(name)(row =>
+      listOf(row, min)(raw => Sheet.int(Sheet.Row(row.line, Map(KeyValueSchema.ValueCol -> raw)), file, KeyValueSchema.ValueCol, lo, hi).map(_.toInt))
+        .flatMap(noDup(row, _)).map(_.toSet)
+    )
 
   /** 长整数键（毫秒等），范围 [lo, hi] */
   protected final def long(name: String, lo: Long, hi: Long): Key[Long] =
@@ -61,10 +69,14 @@ abstract class KeyValueSchema(val file: String):
    * 一串名字（空格分开，至少 min 个，不许重复）：物品名、怪名这类引用，存在不存在由那张表的 check 对着物品表、怪物表查。
    */
   protected final def names(name: String, min: Int): Key[Vector[String]] =
-    declare(name)(row => listOf(row, min)(Right(_)).flatMap { ns =>
-      val dup = ns.diff(ns.distinct).distinct
-      Either.cond(dup.isEmpty, ns, s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：${dup.mkString("、")} 写了不止一次")
-    })
+    declare(name)(row => listOf(row, min)(Right(_)).flatMap(noDup(row, _)))
+
+  /** 一个名字（不带空格）：物品名这类引用，存在不存在由那张表的 check 查（#1580） */
+  protected final def word(name: String): Key[String] =
+    declare(name)(row =>
+      val raw = row(KeyValueSchema.ValueCol)
+      Either.cond(raw.nonEmpty && !raw.exists(_.isWhitespace), raw, s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：要写一个名字（不带空格），现在是「$raw」")
+    )
 
   /** 选项键：值是代码里的枚举之一，表里写它的中文名 label */
   protected final def choice[E](name: String, options: Seq[E], label: E => String): Key[E] =
@@ -72,6 +84,18 @@ abstract class KeyValueSchema(val file: String):
       val raw = row(KeyValueSchema.ValueCol)
       options.find(label(_) == raw).toRight(s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：「$raw」要是 ${options.map(label).mkString("、")} 之一")
     )
+
+  /** 一串选项（空格分开，至少 min 个，不许重复，按写的先后）：每个是代码枚举之一，表里写中文名（#1580） */
+  protected final def choices[E](name: String, options: Seq[E], label: E => String, min: Int): Key[Vector[E]] =
+    declare(name)(row =>
+      listOf(row, min)(raw =>
+        options.find(label(_) == raw).toRight(s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：「$raw」要是 ${options.map(label).mkString("、")} 之一")
+      ).flatMap(noDup(row, _))
+    )
+
+  private def noDup[A](row: Sheet.Row, xs: Vector[A]): Either[String, Vector[A]] =
+    val dup = xs.diff(xs.distinct).distinct
+    Either.cond(dup.isEmpty, xs, s"$file 第 ${row.line} 行「${KeyValueSchema.ValueCol}」：${dup.mkString("、")} 写了不止一次")
 
   private def listOf[A](row: Sheet.Row, min: Int)(each: String => Either[String, A]): Either[String, Vector[A]] =
     val parts = row(KeyValueSchema.ValueCol).split(" ").toVector.filter(_.nonEmpty)

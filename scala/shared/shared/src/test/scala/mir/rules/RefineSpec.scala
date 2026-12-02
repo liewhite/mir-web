@@ -126,16 +126,17 @@ object RefineSpec extends ZIOSpecDefault:
       )
     },
     test("挖矿：出哪种矿照原版 Random(120) 分段；本服每下 1/2 出矿；只留黑铁，别的换金币（#1559）") {
-      val kinds = Odds.of()(rng => Mining.ore()(using rng)).get
+      val kinds = Odds.of()(rng => Mining.ore()(using rng).item.value).get
       val v     = Mining.Vein(left = 5, refill = 7, refilledAt = 0)
       val hit   = Odds.chance()(rng => Mining.strike(v, 1000)(using rng)._2 == Mining.Strike.Chip).get
+      val ores  = mir.tuning.Tuning.current.mineOres.rows
       assertTrue(
-        near(kinds(Mining.Ore.BlackIron), 11.0 / 120),
-        near(kinds(Mining.Ore.Gold), 2.0 / 120),
-        near(kinds(Mining.Ore.Copper), 64.0 / 120),
+        near(kinds("黑铁矿石"), 11.0 / 120),
+        near(kinds("金矿"), 2.0 / 120),
+        near(kinds("铜矿"), 64.0 / 120),
         near(hit, 1.0 / 2),
-        Mining.kept == List(Mining.Ore.BlackIron),
-        Mining.Ore.values.forall(o => (o.haul == Mining.Haul.Keep) == (o == Mining.Ore.BlackIron))
+        Mining.kept.map(_.item.value) == List("黑铁矿石"),
+        ores.forall(o => (o.haul == mir.tuning.MineHaul.Keep) == (o.item.value == "黑铁矿石"))
       )
     },
     test("矿脉挖空后不出东西，离上次补满过 10 分钟再挖就补上（这一下不出）") {

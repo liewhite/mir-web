@@ -50,6 +50,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     "approach" -> "669,327 662,320 647,299 636,280", "posts" -> "662,320 647,299 636,280",
     "postLeash" -> "12", "marchReach" -> "6", "palaceLeash" -> "40"
   )
+  private val Since1580 = Set("tamedPets", "randomMove", "drugs")
   private val oldRoom = Map("entry" -> "11,22", "foeAt" -> "19,14", "leaveMs" -> "30000", "warnMs" -> "60000", "holdExtraMs" -> "30000")
   private val oldAi = Map(
     "thinkBaseMs" -> "100", "thinkJitterMs" -> "100", "thinkSeizedMs" -> "200", "keepTargetRange" -> "14", "monsterSearch" -> "7",
@@ -111,8 +112,9 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
       assertTrue(
         tsvValues(PkParams.File) == oldPk, PkParams.keyNames.toSet == oldPk.keySet,
         tsvValues(SocialParams.File) == oldSocial, SocialParams.keyNames.toSet == oldSocial.keySet,
-        tsvValues(SiegeParams.File) == oldSiege, SiegeParams.keyNames.toSet == oldSiege.keySet,
-        tsvValues(TrialRoomParams.File) == oldRoom, TrialRoomParams.keyNames.toSet == oldRoom.keySet,
+        // #1580 加的诱惑宝宝、随机传送、许喝药几个键在 NamesParamsSpec 比对
+        tsvValues(SiegeParams.File) -- Since1580 == oldSiege, SiegeParams.keyNames.toSet -- Since1580 == oldSiege.keySet,
+        tsvValues(TrialRoomParams.File) -- Since1580 == oldRoom, TrialRoomParams.keyNames.toSet -- Since1580 == oldRoom.keySet,
         tsvValues(MonsterAiParams.File) == oldAi, MonsterAiParams.keyNames.toSet == oldAi.keySet,
         tsvValues(WorldParams.File) == oldWorld, WorldParams.keyNames.toSet == oldWorld.keySet,
         tsvValues(GrowthParams.File)("starterGold") == "300",
