@@ -44,13 +44,15 @@ final class Bots(w: World):
   private[world] def enlist(side: Banner, list: Vector[SiegeSquad]): Unit =
     list.foreach { sq =>
       val q = squadFor(sq.key, side, sq.order)
-      q.home = Some(sq.at)
-      sq.recruits.foreach { (tier, job) =>
-        val slot = BotSquads.Slot(tier, sq.key, job)
-        val s    = Seat(q, () => Some(Recruit.of(slot)), Spoils.Worn(slot))
-        seats += s
-        spawn(s, sq.at)
-      }
+      seat(q, sq.at, sq.recruits.map((tier, job) => BotSquads.Slot(tier, sq.key, job)).map(slot => (() => Some(Recruit.of(slot)), Spoils.Worn(slot))))
+    }
+
+  /** 给组 q 加人机位（各自刷出来什么样、死了给什么），马上在 at 附近刷出：攻沙巴克、试炼房、卧龙山庄共用 */
+  private def seat(q: Squad, at: Cell, list: Seq[(() => Option[Recruit], Spoils)]): Unit =
+    list.foreach { (recruit, spoils) =>
+      val s = Seat(q, recruit, spoils)
+      seats += s
+      spawn(s, at)
     }
 
   private def squadFor(key: Int, side: Banner, order: BotOrder): Squad =
@@ -64,7 +66,6 @@ final class Bots(w: World):
   private[world] def admit(t: BotTransfer): Unit =
     val q = squadFor(t.slot.squad, t.side, t.next)
     q.order = t.next
-    q.home = q.home.orElse(BotOrder.anchor(t.next)).orElse(Some(t.data.place.cell))
     val d = t.data
     val p = w.roster.place(d, t.carried, Some(t.side))(Bot(_, d.name, d.job, d.sex, d.hair, _, d.dir, w.now))
     p.attackMode = AttackMode.All
@@ -75,35 +76,33 @@ final class Bots(w: World):
     minds(p.id) = BotMind(w.now)
 
   /**
-   * 放一组不带旗的人机（Roam：在 at 一带转、见人就打）：recruits 是各人的档位和职业，刷在 at 附近，死了不重刷；
+   * 放一组不带旗的人机（守着 at、按 watch 警戒，没目标在 at 一带转）：recruits 是各人的档位和职业，刷在 at 附近，死了不重刷；
    * spoils 定死了给什么，level 不给就照 bots.tsv 那一档，supplies 不给就带 bots.tsv 那一档的药和符。
    * 组号接着本图已有的往下编（名字里的「·N」不重）。
    */
   private[world] def muster(
       recruits: List[(GearTier, Job)],
       at: Cell,
+      watch: Watch,
       spoils: BotSquads.Slot => Spoils,
       level: Option[Int] = None,
       supplies: (GearTier, Job) => List[(ItemName, Int)] = (t, j) => BotSquads.supplies(BotSquads.tierOf(t), j)
   ): Unit =
-    val q = Squad(nextKey, None, BotOrder.Roam)
-    q.home = Some(at)
+    val q = Squad(nextKey, None, BotOrder.Hold(at, watch))
     squads += q
-    recruits.foreach { (tier, job) =>
+    seat(q, at, recruits.map { (tier, job) =>
       val slot = BotSquads.Slot(tier, q.key, job)
-      val s    = Seat(q, () => Some(Recruit.of(slot, level.getOrElse(slot.rules.level), supplies(tier, job))), spoils(slot))
-      seats += s
-      spawn(s, at)
-    }
+      (() => Some(Recruit.of(slot, level.getOrElse(slot.rules.level), supplies(tier, job))), spoils(slot))
+    })
 
   private def nextKey: Int = squads.map(_.key).maxOption.fold(0)(_ + 1)
 
   /**
    * 试炼房（#1515）放对手：一个 tier 档、job 职业、level 级（和挑战者同级，用户 12-01 #1519）的人机，刷在 at 附近、
-   * 在那一带转、见人就打；死了不重刷，不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
+   * 警戒 trial-room.tsv 的 foeGuard 格（整间房），房里就它一个、不用叫帮手；死了不重刷，不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
    */
   private[world] def challenge(tier: GearTier, job: Job, level: Int, at: Cell): Unit =
-    muster(List(tier -> job), at, _ => Spoils.Trial, Some(level), TrialRules.foeSupplies)
+    muster(List(tier -> job), at, Watch(TrialRules.FoeGuard, help = 0), _ => Spoils.Trial, Some(level), TrialRules.foeSupplies)
 
   /** 试炼收场：对手人机连宝宝清掉 */
   private[world] def dismissTrial(): Unit = drop(_.spoils == Spoils.Trial)
@@ -115,9 +114,9 @@ final class Bots(w: World):
   private[world] def fallBack(): Unit =
     squads.foreach { q =>
       q.order match
-        case BotOrder.Hold(post, _, Some(retreat), _) =>
+        case BotOrder.Hold(_, _, Some(retreat)) =>
           q.order = retreat
-          q.focus = None
+          mates(q).foreach(b => minds.get(b.id).foreach(_.forget()))
         case _ => ()
     }
 
@@ -132,20 +131,15 @@ final class Bots(w: World):
 
   /**
    * 放一组守站点的人机（站哪由 Manor 照表定）：tag 认这一组（换表时按它增删）；recruits 是组里每个人（现查，查不到不刷）；
-   * 守 home 一带，各自选目标：警戒 leash 格内的人，身边 help 格内的人机挨打也记仇（Reprisal.Watch），追出去就放下目标回来；不满血不满蓝就喝药（Thirst.Full）；
+   * 守 home 一带，按 watch 警戒（BotAi.watch：警戒圈里的人都打，身边的人机挨打一起记仇，追出去就放下目标回来）；不满血不满蓝就喝药（Thirst.Full）；
    * 死了的位留着，refillMs（现查）后整组补齐（Standing）。
    */
-  private[world] def garrison(tag: String, recruits: List[() => Option[Recruit]], spoils: Spoils, home: Cell, leash: Int, help: Int, refillMs: () => Option[Long]): Unit =
-    val q = Squad(nextKey, None, BotOrder.Hold(home, leash, reprisal = Reprisal.Watch(help)))
-    q.home = Some(home)
+  private[world] def garrison(tag: String, recruits: List[() => Option[Recruit]], spoils: Spoils, home: Cell, watch: Watch, refillMs: () => Option[Long]): Unit =
+    val q = Squad(nextKey, None, BotOrder.Hold(home, watch))
     q.thirst = Thirst.Full
     q.standing = Some(Standing(tag, refillMs))
     squads += q
-    recruits.foreach { r =>
-      val s = Seat(q, r, spoils)
-      seats += s
-      spawn(s, home)
-    }
+    seat(q, home, recruits.map(_ -> spoils))
 
   /** 守站点的组（tag → 组），Manor 换表时对着表增删 */
   private[world] def garrisons: Map[String, Squad] = squads.flatMap(q => q.standing.map(_.tag -> q)).toMap
@@ -153,12 +147,9 @@ final class Bots(w: World):
   /** 撤掉一组守站点的人机（换表删了那个站点） */
   private[world] def disband(tag: String): Unit = drop(_.squad.standing.exists(_.tag == tag))
 
-  /** 守站点的组改地盘、警戒范围和叫帮手范围（换表挪了站点、改了范围） */
-  private[world] def regarrison(tag: String, home: Cell, leash: Int, help: Int): Unit =
-    garrisons.get(tag).foreach { q =>
-      q.order = BotOrder.Hold(home, leash, reprisal = Reprisal.Watch(help))
-      q.home = Some(home)
-    }
+  /** 守站点的组改站点、警戒范围和叫帮手范围（换表挪了站点、改了范围） */
+  private[world] def regarrison(tag: String, home: Cell, watch: Watch): Unit =
+    garrisons.get(tag).foreach(_.order = BotOrder.Hold(home, watch))
 
   /**
    * 补齐（#1570，用户 12-02：一组死后 15 分钟补齐整组）：从死第一个人起过了 refillMs、而且这组没在打人（或已死光）时，
@@ -175,11 +166,10 @@ final class Bots(w: World):
       if vacant.size == mine.size || mine.flatMap(_.bot).forall(b => targetOf(b).isEmpty)
     do
       q.vacantSince = None
-      q.focus = None
       vacant.foreach { s =>
         s.bot.foreach(clear)
         s.bot = None
-        q.home.foreach(spawn(s, _))
+        BotOrder.anchor(q.order).foreach(spawn(s, _))
       }
   }
 
@@ -221,9 +211,8 @@ final class Bots(w: World):
   private def mates(q: Squad): Vector[Bot] =
     seats.iterator.filter(_.squad eq q).flatMap(_.bot).filter(b => !b.dead && w.present(b)).toVector
 
-  /** 人机正在打谁：各自选目标的（Reprisal.Watch）看自己的，别的看组的 */
-  private[world] def targetOf(p: Player): Option[ActorId] =
-    minds.get(p.id).flatMap(_.focus).orElse(squadOf(p).flatMap(_.focus))
+  /** 人机正在打谁（各自选，BotAi.watch） */
+  private[world] def targetOf(p: Player): Option[ActorId] = minds.get(p.id).flatMap(_.focus)
 
   /** 本图人机的组（测试、BotAi 看） */
   private[world] def squadOf(p: Player): Option[Squad] = byBot.get(p.id).map(_.squad)
@@ -335,32 +324,31 @@ object Recruit:
   def of(slot: BotSquads.Slot): Recruit = of(slot, slot.rules.level, BotSquads.supplies(slot.rules, slot.job))
 
 /**
- * 一组人机怎么打（#1441 加）：
- *  - Roam：回自己的地盘（Squad.home）闲逛，见人就打（试炼房的对手）；
- *  - Hold：守岗位 post，只打离岗 leash 格以内的敌人，没目标回岗；retreat 是叫回防时改成的打法（守外围的人机，用户 17:33）；
- *    reprisal 是怎么选目标（攻沙巴克全组共享；卧龙山庄守站点的各自选，#1591）；
- *  - March：沿路点一边打身边 reach 格内的敌人一边往前冲，走到通往 to 那张图的门旁边就过去，到了那边按 next 打（攻方冲皇宫、守军回防）。
+ * 警戒（#1593：卧龙山庄、试炼房、攻沙巴克共用一套，只是参数不同，见 BotAi.watch）：
+ * 离警戒中心 guard 格内的敌人都打；自己或身边 help 格内的人机挨打就记仇，打的人离警戒中心 chase 格以内都追（站在圈外放魔法也跑不掉）。
+ */
+final case class Watch(guard: Int, help: Int):
+  /** 记仇的追多远：警戒范围 + 施法距离（用户 12-03 00:47 #1591 给卧龙山庄定的，#1593 三处通用） */
+  def chase: Int = guard + SpellRules.CastRange
+
+/**
+ * 一组人机没目标时干什么（优先级低于打人，#1593；打谁统一由 watch 定）：
+ *  - Hold：守着 post（卧龙山庄的站点、攻沙巴克的岗位和皇宫中心、试炼房的刷出点），警戒中心就是 post，没目标回去闲逛；
+ *    retreat 是叫回防时改成的（攻沙巴克守外围的人机，用户 11-29 17:33）；
+ *  - March：沿路点往前冲，走到通往 to 那张图的门旁边就过去，到了那边按 next（攻方冲皇宫、守军回防）；
+ *    警戒中心跟着自己走，开打后定在开打的地方，追远了放下、回到路上接着走。
  */
 enum BotOrder:
-  case Roam
-  case Hold(post: Cell, leash: Int, retreat: Option[BotOrder] = None, reprisal: Reprisal = Reprisal.Inside)
-  case March(waypoints: List[Cell], to: MapId, reach: Int, next: BotOrder)
+  case Hold(post: Cell, watch: Watch, retreat: Option[BotOrder] = None)
+  case March(waypoints: List[Cell], to: MapId, watch: Watch, next: BotOrder)
+
+  def watch: Watch
 
 object BotOrder:
-  /** 这种打法没目标时回哪儿（Roam 的地盘另挑） */
+  /** 守着哪儿（往前冲的没有） */
   def anchor(o: BotOrder): Option[Cell] = o match
-    case Hold(post, _, _, _) => Some(post)
-    case _                   => None
-
-/** 守岗的人机怎么选目标（#1591） */
-enum Reprisal:
-  /** 全组共享一个目标，只打岗位 leash 格以内的人（攻沙巴克的岗位） */
-  case Inside
-  /**
-   * 各自选目标（卧龙山庄的站点，用户 12-03 00:47）：警戒岗位 leash 格内的人；自己或身边 help 格内的人机挨打就记仇，
-   * 打的人离岗位 leash + 施法距离以内都追着打（站在圈外放魔法也跑不掉），出了就放下回岗。见 BotAi.watch。
-   */
-  case Watch(help: Int)
+    case Hold(post, _, _) => Some(post)
+    case _                => None
 
 /**
  * 人机死了给什么：Worn 照 bots.tsv 那一档（#1440）给归属者经验、身上每件按档位概率掉地上（slot 也是攻沙巴克换图时带着的人机位）；
@@ -384,16 +372,8 @@ enum Thirst:
 /** 守站点的组（#1570）：tag 认这一组（Manor 换表时按它增删），refillMs 死了多久补齐（现查，查不到不补） */
 final case class Standing(tag: String, refillMs: () => Option[Long])
 
-/** 一组人机：集火同一个目标（focus），换目标有冷却（BotTactics.SwitchCooldownMs）；side 是攻沙巴克的旗（试炼房的为空）。 */
+/** 一组人机：没目标时一起走（order，跟着组里第一个人）；目标各自选（BotMind.focus）；side 是攻沙巴克的旗（别处为空）。 */
 final class Squad(val key: Int, val side: Option[Banner], private[world] var order: BotOrder):
-  /** 正在打的：玩家（或身边没玩家时打它的宝宝） */
-  private[world] var focus: Option[ActorId] = None
-  /** 上次换目标的时刻 */
-  private[world] var focusSince: Millis = Millis.zero
-  /** 上次全组重新挑目标的时刻（几个人共用一次判断） */
-  private[world] var decidedAt: Millis = Millis(-1)
-  /** 地盘：没目标时回这里（刷出的地方；守岗的就是岗位） */
-  private[world] var home: Option[Cell] = None
   /** 什么时候喝药 */
   private[world] var thirst: Thirst = Thirst.Tactics
   /** 守站点、死了补齐的组（卧龙山庄）；别的为空 */
@@ -401,11 +381,18 @@ final class Squad(val key: Int, val side: Option[Banner], private[world] var ord
   /** 守站点的组从什么时候起缺人（死第一个人的时刻；补齐后清掉） */
   private[world] var vacantSince: Option[Millis] = None
 
-/** 一个人机此刻的心思：下次想事的时刻、上次喝药。 */
+/** 一个人机此刻的心思：下次想事的时刻、上次喝药、正在打谁。 */
 final class BotMind(born: Millis):
   private[world] var nextThink: Millis = born
   private[world] var lastPotion: Millis = Millis.zero
-  /** 各自选目标的人机（Reprisal.Watch，卧龙山庄）正在打的；按组共享目标的用 Squad.focus */
+  /** 正在打的：玩家（或身边没玩家时打它的宝宝） */
   private[world] var focus: Option[ActorId] = None
   /** 上次换目标的时刻 */
   private[world] var focusSince: Millis = Millis.zero
+  /** 开打时的警戒中心（往前冲的定在开打的地方，BotAi.watch）；没目标时为空 */
+  private[world] var ground: Option[Cell] = None
+
+  /** 放下目标（改了打法，如守岗改回防） */
+  private[world] def forget(): Unit =
+    focus = None
+    ground = None

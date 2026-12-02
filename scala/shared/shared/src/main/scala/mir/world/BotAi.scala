@@ -16,15 +16,14 @@ import mir.rules.SkillCost
  * 人机怎么打（#1440）：每个人机隔 BotTactics.ThinkMs 想一次，用和真人一样的规则出手（Combat.attack / Combat.cast、PlayerOps.useItem、
  * Placement.move），所以伤害、冷却、耗蓝、护身符、施法动作都和玩家一样，不作弊。
  *
- * 选目标（用户 11-29 15:52 补充「尽量不被遛、只打人」）：
- *  - 一组共用一个目标（Squad.focus），只挑玩家：身边 AggroRange 格内的、或 Grudge.Ms（30 秒）内打过组里谁的（宝宝打的算它的主人；
- *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，用户 12-01 同意：以前看一眼就忘，现在 30 秒内都会找回打它的人）；
- *    先挑残血的，再按法师、带宝宝的道士、其他；
- *  - 锁定后不轻易换：目标跑远了接着追，被别人打也不换；只有目标死了、离开本图、进了安全区才放下（隐身骗不了人机：原版隐身只骗怪，
+ * 选目标（#1593 起卧龙山庄、试炼房、攻沙巴克共用一套，各处只是参数不同：BotOrder.watch；见 watch）：
+ *  - 各自选，不按组共享：警戒中心 guard 格内的玩家都打；自己或身边 help 格内的人机挨打就记仇，追到离警戒中心 guard + 施法距离；
+ *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，30 秒内都记得；先挑残血的，再按法师、带宝宝的道士、其他（targetOrder）；
+ *  - 锁定后不轻易换：被别人打也不换；目标死了、离开本图、进了安全区、出了范围才放下（隐身骗不了人机：原版隐身只骗怪，
  *    用户 12-02 #1561 定人机照样看得见隐身的玩家；人机的骷髅神兽是怪，照原版看不见，MonsterAi），
  *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
  *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
- *  - 卧龙山庄守站点的人机不按组共享，各自选（警戒范围 + 身边人机挨打一起记仇，#1591），见 watch。
+ *  - 没目标时干什么是另一层（idle）：守着的回站点闲逛，往前冲的沿路点走（攻沙巴克冲皇宫、回防）。
  *
  * 打法（用户 12-02 #1562 简化成三职业各几条，攻沙巴克和试炼房一样）：
  *  - 战士：追着人砍（人穿怪走，不讲走位），烈火好了贴身砸；身边两个以上敌人开半月、刺杀位出刀、隔两三格直线时野蛮冲撞；
@@ -33,7 +32,7 @@ import mir.rules.SkillCost
  *    目标没中毒就下毒；其余时间灵魂火符砸人。
  *  - 法师道士够不着（超出施法距离）就走过去；蓝不够放招了就走上去用手砍（closeIn）。不退步拉距离、不躲火墙（三职业都不躲）。
  * 血低于一半喝慢回的药，低于两成用万年雪霜，蓝少喝蓝药；这张图不许喝的不带（试炼房只带蓝药，#1562）；药喝完了也不逃，打到死（#1519）。
- * 没目标时跟着组里第一个人，第一个人回本组地盘。
+ * 没目标时跟着组里第一个人，第一个人守着的回站点、往前冲的沿路点走（idle）。
  * 人机不进安全区、不踩传送点（allowed）。
  */
 object BotAi:
@@ -46,11 +45,7 @@ object BotAi:
   def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
       mind.nextThink = w.now + ThinkMs + w.rngOf.random(ThinkJitterMs)
-      val focus = squad.order match
-        case BotOrder.Hold(post, leash, _, Reprisal.Watch(help)) => watch(w, p, mind, post, leash, help)
-        case _ =>
-          decide(w, p, squad, mates)
-          squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
+      val focus = watch(w, p, mind, squad.order)
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(t => Engaged(t.id, w.now))
       drink(w, p, mind, squad.thirst)
@@ -62,7 +57,7 @@ object BotAi:
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
       if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(ThinkJitterMs)
 
-  // ---------------- 选目标（全组一起） ----------------
+  // ---------------- 选目标（各自选，#1593） ----------------
 
   /**
    * 能当目标的：活着、在本图、不在安全区的真人玩家或真人的宝宝，而且是我的敌人
@@ -71,33 +66,36 @@ object BotAi:
   private def valid(w: World, me: Player, t: Actor): Boolean =
     !t.dead && w.present(t) && !w.justice.inSafeZone(t) && w.justice.personOf(t).isDefined && w.isEnemy(me, t)
 
-  private def near(members: Vector[Player], a: Actor, r: Int): Boolean = members.exists(_.cell.chebyshev(a.cell) <= r)
-
-  /** 这组的打法让不让打 t（#1441）：守岗的只打离岗位近的，往前冲的只打身边的 */
-  private def reaches(squad: Squad, members: Vector[Player], t: Actor): Boolean = squad.order match
-    case BotOrder.Roam                    => true
-    case BotOrder.Hold(post, leash, _, _) => post.chebyshev(t.cell) <= leash
-    case BotOrder.March(_, _, reach, _)   => near(members, t, reach)
-
   /** 30 秒内打过 bodies 里谁（含他们的宝宝）的：人或宝宝 */
   private def hitters(w: World, bodies: Vector[Player]): Vector[Actor] =
     (bodies ++ bodies.flatMap(_.pets.flatMap(w.actor))).flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
 
   /**
-   * 各自选目标（卧龙山庄守站点的人机，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
-   *  - 警戒：离站点 leash 格内的玩家都打；
-   *  - 仇恨：自己和身边 help 格内的人机（含它们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离站点 leash + 施法距离以内就追着打；
-   *  - 目标出了上面的范围（离开警戒圈且不记仇，或跑出 leash + 施法距离）就放下、回站点。
-   * 先挑、换目标的规矩同组的（BotTactics：先残血再按职业；锁定后过了冷却、身边有更残的才换）；身边一个能打的人都没有时打正在打我们的宝宝。
+   * 警戒中心：守着的地方（站点、岗位、试炼房的刷出点、皇宫中心）；往前冲的跟着自己走，开打后定在开打那一刻站的地方
+   * （记仇的追到离那儿 guard + 施法距离，跑远了放下、回到路上接着走，不被遛离路线，#1593）。
    */
-  private def watch(w: World, me: Player, mind: BotMind, post: Cell, leash: Int, help: Int): Option[Actor] =
-    val chase   = leash + SpellRules.CastRange
+  private def center(me: Player, mind: BotMind, order: BotOrder): Cell = order match
+    case BotOrder.Hold(post, _, _)     => post
+    case BotOrder.March(_, _, _, _)    => mind.ground.getOrElse(me.cell)
+
+  /**
+   * 选目标（三处共用，#1593；原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
+   *  - 警戒：离警戒中心 guard 格内的玩家都打；
+   *  - 仇恨：自己和身边 help 格内的人机（含它们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离警戒中心 guard + 施法距离以内就追着打；
+   *  - 目标出了上面的范围（离开警戒圈且不记仇，或跑出 guard + 施法距离）就放下：守着的回去、往前冲的接着走。
+   * 先挑、换目标（BotTactics）：先残血再按职业；锁定后过了冷却、身边有更残的才换；身边一个能打的人都没有时打正在打我们的宝宝。
+   */
+  private def watch(w: World, me: Player, mind: BotMind, order: BotOrder): Option[Actor] =
+    val at      = center(me, mind, order)
+    val guard   = order.watch.guard
+    val chase   = order.watch.chase
+    val help    = order.watch.help
     val allies  = w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help => b: Player }.toVector
-    val hitters = BotAi.hitters(w, allies)
+    val hitters = BotAi.hitters(w, (me +: allies).distinctBy(_.id))
     val grudge  = hitters.flatMap(w.justice.ownerOf).map(_.id).toSet
     def eligible(t: Actor): Boolean =
-      val d = post.chebyshev(t.cell)
-      valid(w, me, t) && (d <= leash || (d <= chase && w.justice.ownerOf(t).exists(o => grudge(o.id))))
+      val d = at.chebyshev(t.cell)
+      valid(w, me, t) && (d <= guard || (d <= chase && w.justice.ownerOf(t).exists(o => grudge(o.id))))
     val people = w.players.filter(eligible).toVector
     val pets   = hitters.collect { case m: Monster if eligible(m) => m }
     def set(t: Actor): Option[Actor] =
@@ -111,48 +109,20 @@ object BotAi:
           people.find(q => q.id != t.id && q.cell.chebyshev(me.cell) <= SwitchNear && lowHp(q) && !lowHp(t))
         ).flatten
         switchTo.fold(Some(t))(set)
-      case Some(t) => best(Vector(me), people).fold(Some(t))(set)
-      case None    => best(Vector(me), people).orElse(pets.headOption).flatMap(set)
+      case Some(t) => best(me, people).fold(Some(t))(set)
+      case None    => best(me, people).orElse(pets.headOption).flatMap(set)
     if picked.isEmpty then mind.focus = None
+    mind.ground = picked.map(_ => at)
     picked
-
-  private def decide(w: World, me: Player, squad: Squad, members: Vector[Player]): Unit =
-    if squad.decidedAt != w.now then
-      squad.decidedAt = w.now
-      def near(a: Actor, r: Int) = BotAi.near(members, a, r)
-      def valid(t: Actor) = BotAi.valid(w, me, t) && reaches(squad, members, t)
-      // 30 秒内打过组里谁的（组里道士的宝宝挨打也算，卧龙山庄用户 12-02 #1570 定「宝宝也算进全组仇恨」）
-      val hitters  = BotAi.hitters(w, members)
-      val avengers = hitters.flatMap(w.justice.ownerOf).distinctBy(_.id).filter(q => valid(q) && near(q, HelpRange))
-      val nearby   = w.players.filter(q => valid(q) && near(q, AggroRange)).toVector
-      val people   = (avengers ++ nearby).distinctBy(_.id)
-      val pets     = hitters.collect { case m: Monster if valid(m) => m }
-      def set(t: Actor): Unit =
-        if !squad.focus.contains(t.id) then
-          squad.focus = Some(t.id)
-          squad.focusSince = w.now
-      squad.focus.flatMap(w.actor).filter(valid) match
-        case Some(t: Player) =>
-          // 锁定了人：过了冷却、身边有更残的人才换
-          if w.now - squad.focusSince >= SwitchCooldownMs then
-            people.find(q => q.id != t.id && near(q, SwitchNear) && lowHp(q) && !lowHp(t)).foreach(set)
-        case Some(_) =>
-          // 打着宝宝：一有人就换去打人
-          best(members, people).foreach(set)
-        case None =>
-          best(members, people).orElse(pets.headOption) match
-            case Some(t) => set(t)
-            case None    => squad.focus = None
 
   private def lowHp(a: Actor): Boolean = a.hp * Percent.Whole < a.maxHp * SwitchLowHpPct
 
-  /** 按 bot-tactics.tsv 的 targetOrder 逐条比（BotTactics.preyRank；内置：先残血，再法师、带宝宝的道士、其他），都一样按离组里最近的人的距离 */
-  private def best(members: Vector[Player], people: Vector[Player]): Option[Player] =
+  /** 按 bot-tactics.tsv 的 targetOrder 逐条比（BotTactics.preyRank；内置：先残血，再法师、带宝宝的道士、其他），都一样按离我的距离 */
+  private def best(me: Player, people: Vector[Player]): Option[Player] =
     import scala.math.Ordering.Implicits.seqOrdering
     val order = TargetOrder
     def rank(q: Player): Vector[Boolean] = preyRank(order, lowHp(q), q.job, q.pets.nonEmpty)
-    def dist(q: Player): Int = members.map(_.cell.chebyshev(q.cell)).minOption.getOrElse(Int.MaxValue)
-    people.minByOption(q => (rank(q), dist(q)))
+    people.minByOption(q => (rank(q), me.cell.chebyshev(q.cell)))
 
   // ---------------- 喝药 ----------------
 
@@ -305,9 +275,9 @@ object BotAi:
       p.busyUntil = w.now + StuckWaitMs
 
   /**
-   * 没目标：组里第一个人按这组的打法走，其他人跟着第一个人。
-   *  - 闲逛、守岗：回地盘或岗位（Squad.home），在 HomeLeash 格内偶尔走两步（地盘没挑出来就原地闲逛）；
-   *  - 往前冲（#1441）：走向下一个路点，到了 2 格内就换下一个；路点走完就走到通往目的图的门旁边（Bots.breach 把人送过去）。
+   * 没目标（优先级低于打人，#1593）：组里第一个人按这组的打法走，其他人跟着第一个人。
+   *  - 守着（Hold）：回站点、岗位或刷出点，在 HomeLeash 格内偶尔走两步；
+   *  - 往前冲（March，#1441）：走向下一个路点，到了 2 格内就换下一个；路点走完就走到通往目的图的门旁边（Bots.breach 把人送过去）。
    */
   private def idle(w: World, p: Player, squad: Squad, mates: Vector[Player]): Unit =
     val rng: Rng = w.rngOf
@@ -325,14 +295,12 @@ object BotAi:
             if p.cell.chebyshev(next) <= WaypointReach then squad.order = m.copy(waypoints = rest)
             else approach(w, p, next)
           case BotOrder.March(Nil, to, _, _) => toGate(w, p, to)
-          case _ =>
-            squad.home match
-              case Some(home) if p.cell.chebyshev(home) > BotSquads.HomeLeash => approach(w, p, home)
-              case home =>
-                if rng.random(Percent.Whole) < WanderPct then
-                  val d    = Dir.fromCode(rng.random(Dir.values.length))
-                  val next = p.cell.step(d)
-                  if walkable(w, p)(next) && home.forall(_.chebyshev(next) <= BotSquads.HomeLeash) then w.grid.move(p, d, run = false): Unit
+          case BotOrder.Hold(home, _, _) =>
+            if p.cell.chebyshev(home) > BotSquads.HomeLeash then approach(w, p, home)
+            else if rng.random(Percent.Whole) < WanderPct then
+              val d    = Dir.fromCode(rng.random(Dir.values.length))
+              val next = p.cell.step(d)
+              if walkable(w, p)(next) && home.chebyshev(next) <= BotSquads.HomeLeash then w.grid.move(p, d, run = false): Unit
 
   /** 走到通往 to 那张图的最近一扇门旁边 */
   private def toGate(w: World, p: Player, to: MapId): Unit =

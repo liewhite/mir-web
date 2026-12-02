@@ -12,7 +12,7 @@ enum BotPrey(val label: String):
   case Warrior   extends BotPrey("战士")
 
 /**
- * 人机打法参数表 bot-tactics.tsv（#1575，#1572 第 3 批）：键值表（读法见 KeyValueSchema），人机的反应快慢、找人和换目标的范围、
+ * 人机打法参数表 bot-tactics.tsv（#1575，#1572 第 3 批）：键值表（读法见 KeyValueSchema），人机的反应快慢、换目标、
  * 喝药门槛、走位的距离、学会的技能等级。打法本身（先做什么后做什么）在 mir.world.BotAi，各档的等级、药量、掉率在 bots.tsv。
  * #1580 起也放挑目标的先后（targetOrder）和包裹里带的药、符、药粉是哪种物品（带几个在 bots.tsv，试炼房的回魔药在 trial.tsv）。
  * 规则代码经 mir.rules.BotTactics / BotSquads 现查 `Tuning.current.botTactics(BotParams.键)`，换表后在场的人机下一次想事情就按新数
@@ -21,8 +21,6 @@ enum BotPrey(val label: String):
 object BotParams extends KeyValueSchema("bot-tactics.tsv"):
   val botThinkMs          = int("botThinkMs", 50, 10_000)
   val botThinkJitterMs    = int("botThinkJitterMs", 1, 10_000)
-  val aggroRange       = int("aggroRange", 0, 50)
-  val helpRange        = int("helpRange", 0, 50)
   val switchCooldownMs = long("switchCooldownMs", 0, 600_000)
   val switchNear       = int("switchNear", 0, 50)
   val switchLowHpPct   = int("switchLowHpPct", 0, 100)

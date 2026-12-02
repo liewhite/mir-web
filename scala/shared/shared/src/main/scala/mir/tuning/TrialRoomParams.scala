@@ -12,6 +12,8 @@ import mir.data.Catalog
 object TrialRoomParams extends KeyValueSchema("trial-room.tsv"):
   val entry       = cell("entry")
   val foeAt       = cell("foeAt")
+  /** 对手人机警戒离刷出点多远（#1593） */
+  val foeGuard    = int("foeGuard", 1, 200)
   val leaveMs     = long("leaveMs", 0, 600_000)
   val warnMs      = long("warnMs", 0, 3_600_000L)
   val holdExtraMs = long("holdExtraMs", 0, 600_000)

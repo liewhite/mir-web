@@ -24,6 +24,8 @@ object SiegeParams extends KeyValueSchema("siege.tsv"):
   val postLeash   = int("postLeash", 1, 100)
   val marchReach  = int("marchReach", 1, 100)
   val palaceLeash = int("palaceLeash", 1, 200)
+  /** 人机挨打叫帮手的范围（#1593，原 bot-tactics.tsv 的 helpRange） */
+  val botHelpRange = int("botHelpRange", 0, 50)
   /** 诱惑来的宝宝许不许进战场（#1580，原写在代码里：不许，#1441） */
   val tamedPets   = flag("tamedPets")
 

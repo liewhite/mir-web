@@ -50,10 +50,14 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     "durationMs" -> "1800000", "holdMs" -> "60000", "botsPerPerson" -> "2",
     "attackStart" -> "675,333", "defendStart" -> "12,13", "palaceHeart" -> "12,14",
     "approach" -> "669,327 662,320 647,299 636,280", "posts" -> "662,320 647,299 636,280",
-    "postLeash" -> "12", "marchReach" -> "6", "palaceLeash" -> "40"
+    "postLeash" -> "12", "marchReach" -> "6", "palaceLeash" -> "40",
+    // #1593：原 bot-tactics.tsv 的 helpRange（数没变）
+    "botHelpRange" -> "15"
   )
   private val Since1580 = Set("tamedPets", "randomMove", "drugs")
-  private val oldRoom = Map("entry" -> "11,22", "foeAt" -> "19,14", "leaveMs" -> "30000", "warnMs" -> "60000", "holdExtraMs" -> "30000")
+  private val oldRoom = Map("entry" -> "11,22", "foeAt" -> "19,14", "leaveMs" -> "30000", "warnMs" -> "60000", "holdExtraMs" -> "30000",
+    // #1593 加：对手人机警戒整间房（之前是见人就打、锁定不放）
+    "foeGuard" -> "33")
   private val oldAi = Map(
     "thinkBaseMs" -> "100", "thinkJitterMs" -> "100", "thinkSeizedMs" -> "200", "keepTargetRange" -> "14", "monsterSearch" -> "7",
     "guardSearch" -> "6", "petSearch" -> "8", "petLeash" -> "20", "petFollowGap" -> "2", "struckSwitchOdds" -> "6", "wanderPct" -> "4",
@@ -136,9 +140,9 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
         Claim.HoldMs == 6000L, Engaged.HoldMs == 3000L, Grudge.Ms == 30_000L,
         SiegeRules.GraceMs == 3000L, SiegeRules.AttackStart == Cell(675, 333), SiegeRules.DefendStart == Cell(12, 13),
         SiegeRules.PalaceHeart == Cell(12, 14), SiegeRules.Approach == List(Cell(669, 327), Cell(662, 320), Cell(647, 299), Cell(636, 280)),
-        SiegeRules.Posts == List(Cell(662, 320), Cell(647, 299), Cell(636, 280)), SiegeRules.PostLeash == 12, SiegeRules.MarchReach == 6,
+        SiegeRules.Posts == List(Cell(662, 320), Cell(647, 299), Cell(636, 280)), SiegeRules.PostLeash == 12, SiegeRules.MarchReach == 6, SiegeRules.HelpRange == 15,
         SiegeRules.PalaceLeash == 40, SiegeRules.fallBack(Cell(662, 320)) == List(Cell(647, 299), Cell(636, 280)),
-        TrialRules.Entry == Cell(11, 22), TrialRules.FoeAt == Cell(19, 14), TrialRules.LeaveMs == 30_000L, TrialRules.WarnMs == 60_000L,
+        TrialRules.Entry == Cell(11, 22), TrialRules.FoeAt == Cell(19, 14), TrialRules.FoeGuard == 33, TrialRules.LeaveMs == 30_000L, TrialRules.WarnMs == 60_000L,
         TrialRules.HoldGraceMs == 60_000L,
         World.ViewRange == 14, World.CorpseMs == 10_000L, World.ItemKeepMs == 600_000L, World.DropSearchRadius == 3,
         Roster.PetSearchRadius == 12, MonsterAi.PetLeash == 20, SpellRules.rushPushTwoLevel == 3,

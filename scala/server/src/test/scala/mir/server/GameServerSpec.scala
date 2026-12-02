@@ -230,12 +230,13 @@ object GameServerSpec extends ZIOSpecDefault:
       val rules  = mir.rules.SiegeRules
       val city   = f.maps.get(rules.CityMap).toOption.get
       val palace = f.maps.get(rules.PalaceMap).toOption.get
-      val inside = mir.world.BotOrder.Hold(rules.PalaceHeart, 40)
+      def watch(guard: Int) = mir.world.Watch(guard, rules.HelpRange)
+      val inside = mir.world.BotOrder.Hold(rules.PalaceHeart, watch(40))
       val crew   = Vector(GearTier.Woma -> Job.Warrior, GearTier.Woma -> Job.Wizard, GearTier.Woma -> Job.Taoist)
-      city.enlistBots(Banner.Attack, Vector(mir.world.SiegeSquad(0, crew, rules.AttackStart, mir.world.BotOrder.March(rules.Approach, rules.PalaceMap, rules.MarchReach, inside))))
+      city.enlistBots(Banner.Attack, Vector(mir.world.SiegeSquad(0, crew, rules.AttackStart, mir.world.BotOrder.March(rules.Approach, rules.PalaceMap, watch(rules.MarchReach), inside))))
       val post = rules.Posts.head
-      city.enlistBots(Banner.Defend, Vector(mir.world.SiegeSquad(1, crew, post, mir.world.BotOrder.Hold(post, rules.PostLeash,
-        Some(mir.world.BotOrder.March(rules.fallBack(post), rules.PalaceMap, rules.MarchReach, inside))))))
+      city.enlistBots(Banner.Defend, Vector(mir.world.SiegeSquad(1, crew, post, mir.world.BotOrder.Hold(post, watch(rules.PostLeash),
+        Some(mir.world.BotOrder.March(rules.fallBack(post), rules.PalaceMap, watch(rules.MarchReach), inside))))))
       // 守军先叫回防（不然两边在城门打起来），攻方跟在后面冲
       city.raiseAlarm()
       var t = 0L

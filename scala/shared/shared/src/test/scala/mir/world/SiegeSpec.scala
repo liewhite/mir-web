@@ -39,6 +39,12 @@ object SiegeSpec extends ZIOSpecDefault:
 
   private def bots(w: World): Vector[Player] = w.characters.collect { case b: Bot => b }
 
+  /** 攻沙巴克人机的警戒（#1593）：警戒 guard 格，叫帮手照 siege.tsv */
+  private def watch(guard: Int) = Watch(guard, SiegeRules.HelpRange)
+
+  /** 人机正在打谁 */
+  private def focus(w: World, b: Player): Option[ActorId] = w.bots.minds.get(b.id).flatMap(_.focus)
+
   private def human(name: String, banner: Option[Banner]) =
     Look.Human(name, Job.Warrior, Sex.Male, 1, None, None, banner = banner)
   private def bot(banner: Option[Banner]) =
@@ -126,7 +132,7 @@ object SiegeSpec extends ZIOSpecDefault:
       val w = world(f)
       w.monsters.foreach(w.remove)
       val post = Cell(60, 60)
-      w.enlistBots(Banner.Defend, Vector(SiegeSquad(0, Vector(GearTier.Zuma -> Job.Warrior, GearTier.Zuma -> Job.Wizard, GearTier.Zuma -> Job.Taoist), post, BotOrder.Hold(post, SiegeRules.PostLeash))))
+      w.enlistBots(Banner.Defend, Vector(SiegeSquad(0, Vector(GearTier.Zuma -> Job.Warrior, GearTier.Zuma -> Job.Wizard, GearTier.Zuma -> Job.Taoist), post, BotOrder.Hold(post, watch(SiegeRules.PostLeash)))))
       val passer = join(w, "路人", Cell(62, 60))
       val far    = join(w, "远客", Cell(60 + SiegeRules.PostLeash + 5, 60))
       f.of = Map("远客" -> Banner.Attack)
@@ -142,8 +148,8 @@ object SiegeSpec extends ZIOSpecDefault:
       val f      = Flags()
       val city   = world(f, SiegeRules.CityMap, 700, 400)
       val palace = World(catalog, catalog.map(SiegeRules.PalaceMap).get, Terrain.open(23, 27), Rng.seeded(5), UidSource.counter(3_000_000), Millis(0), muster = f)
-      val heart  = BotOrder.Hold(SiegeRules.PalaceHeart, 40)
-      city.enlistBots(Banner.Attack, Vector(SiegeSquad(0, Vector(GearTier.Woma -> Job.Warrior), Cell(633, 278), BotOrder.March(Nil, SiegeRules.PalaceMap, SiegeRules.MarchReach, heart))))
+      val heart  = BotOrder.Hold(SiegeRules.PalaceHeart, watch(40))
+      city.enlistBots(Banner.Attack, Vector(SiegeSquad(0, Vector(GearTier.Woma -> Job.Warrior), Cell(633, 278), BotOrder.March(Nil, SiegeRules.PalaceMap, watch(SiegeRules.MarchReach), heart))))
       val awake = city.awake && !city.hasPlayers
       val leaving = (0 until 200).iterator.map { _ =>
         city.tick(city.now + 50)
@@ -156,12 +162,74 @@ object SiegeSpec extends ZIOSpecDefault:
         palace.census == Map(Banner.Attack -> 1), city.census.isEmpty
       )
     },
+    test("守岗的人机挨打一起记仇（#1593，同卧龙山庄）：警戒圈外放冷箭的，身边的人机都追打他") {
+      val f = Flags()
+      val w = world(f)
+      w.monsters.foreach(w.remove)
+      val post = Cell(60, 60)
+      w.enlistBots(Banner.Defend, Vector(SiegeSquad(0, Vector(GearTier.Zuma -> Job.Warrior, GearTier.Zuma -> Job.Wizard, GearTier.Zuma -> Job.Taoist), post, BotOrder.Hold(post, watch(SiegeRules.PostLeash)))))
+      val sniper = join(w, "冷箭", Cell(60 + SiegeRules.PostLeash + 4, 60))
+      f.of = Map("冷箭" -> Banner.Attack)
+      run(w, 500)
+      val calm = bots(w).forall(focus(w, _).isEmpty)
+      val wiz  = bots(w).find(_.job == Job.Wizard).get
+      w.vitals.strike(Some(sniper), wiz, Blow(Defence.Pierce, 1)): Unit
+      run(w, 1000)
+      assertTrue(calm, bots(w).forall(focus(w, _).contains(sniper.id)))
+    },
+    test("往皇宫冲的人机（#1593）：路上身边 marchReach 格内有对面的人就停下打，离路远的不理；人走了接着沿路点冲") {
+      val f = Flags()
+      val w = world(f)
+      w.monsters.foreach(w.remove)
+      val heart = BotOrder.Hold(SiegeRules.PalaceHeart, watch(40))
+      // 路点隔 15 格（真战场的路点隔十几到二十几格）
+      val route = List(Cell(35, 60), Cell(50, 60), Cell(65, 60), Cell(80, 60), Cell(95, 60))
+      w.enlistBots(Banner.Attack, Vector(SiegeSquad(0, Vector(GearTier.Woma -> Job.Warrior), Cell(20, 60),
+        BotOrder.March(route, SiegeRules.PalaceMap, watch(SiegeRules.MarchReach), heart))))
+      val b       = bots(w).head
+      val foe     = join(w, "守军", Cell(33, 61))
+      val aside   = join(w, "旁观", Cell(30, 60 + SiegeRules.MarchReach + 10))
+      f.of = Map("守军" -> Banner.Defend, "旁观" -> Banner.Defend)
+      // 玩家自己回血快，看这段时间里最低的血
+      val low = (0L until 10_000L by 50L).foldLeft(foe.hp) { (m, _) => run(w, 50); m min foe.hp }
+      val fought = focus(w, b).contains(foe.id) && low < 100_000 && b.cell.chebyshev(foe.cell) <= 2
+      w.grid.teleportActor(foe, Cell(33, 110))
+      run(w, 20_000)
+      assertTrue(fought, aside.hp == aside.maxHp, focus(w, b).isEmpty, b.cell.x > 45)
+    },
+    test("往皇宫冲的人机挨了打（#1593）：追打的人到开打处 marchReach + 施法距离，再远就放下，回到路上接着冲") {
+      val f = Flags()
+      val w = world(f)
+      w.monsters.foreach(w.remove)
+      val heart = BotOrder.Hold(SiegeRules.PalaceHeart, watch(40))
+      val route = List(Cell(50, 60), Cell(65, 60), Cell(80, 60), Cell(95, 60))
+      w.enlistBots(Banner.Attack, Vector(SiegeSquad(0, Vector(GearTier.Woma -> Job.Warrior), Cell(40, 60),
+        BotOrder.March(route, SiegeRules.PalaceMap, watch(SiegeRules.MarchReach), heart))))
+      val b   = bots(w).head
+      val foe = join(w, "守军", b.cell.step(Dir.Down))
+      f.of = Map("守军" -> Banner.Defend)
+      run(w, 100) // 插上旗
+      w.vitals.strike(Some(foe), b, Blow(Defence.Pierce, 1)): Unit
+      run(w, 500)
+      val ground = w.bots.minds(b.id).ground
+      val chase  = Watch(SiegeRules.MarchReach, 0).chase
+      // 拉到开打处警戒圈外、追打范围内：照追
+      ground.foreach(g => w.grid.teleportActor(foe, Cell(g.x, g.y + chase - 2)))
+      run(w, 1000)
+      val kept = focus(w, b).contains(foe.id)
+      // 拉出追打范围：放下，接着往路点冲
+      ground.foreach(g => w.grid.teleportActor(foe, Cell(g.x, g.y + chase + 6)))
+      run(w, 1000)
+      val dropped = focus(w, b).isEmpty
+      run(w, 8000)
+      assertTrue(ground.isDefined, kept, dropped, ground.exists(g => b.cell.x > g.x + 10))
+    },
     test("攻方进了皇宫：守外围的人机改成沿路回防") {
       val f    = Flags()
       val w    = world(f)
       val post = Cell(60, 60)
-      val back = BotOrder.March(List(Cell(70, 70)), SiegeRules.PalaceMap, SiegeRules.MarchReach, BotOrder.Hold(SiegeRules.PalaceHeart, 40))
-      w.enlistBots(Banner.Defend, Vector(SiegeSquad(0, Vector(GearTier.Woma -> Job.Warrior), post, BotOrder.Hold(post, 12, Some(back)))))
+      val back = BotOrder.March(List(Cell(70, 70)), SiegeRules.PalaceMap, watch(SiegeRules.MarchReach), BotOrder.Hold(SiegeRules.PalaceHeart, watch(40)))
+      w.enlistBots(Banner.Defend, Vector(SiegeSquad(0, Vector(GearTier.Woma -> Job.Warrior), post, BotOrder.Hold(post, watch(12), Some(back)))))
       val b = bots(w).head
       w.raiseAlarm()
       run(w, 3000)

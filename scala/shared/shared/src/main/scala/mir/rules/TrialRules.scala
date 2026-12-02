@@ -87,6 +87,8 @@ object TrialRules:
   /** 挑战者进房的落点、人机刷出的地方（试炼房借竞技场 0137 的地图，两处都在中间那块空地上） */
   def Entry: Cell = k(TrialRoomParams.entry)
   def FoeAt: Cell = k(TrialRoomParams.foeAt)
+  /** 对手人机警戒离刷出点这么多格内的人（现在整间房），挨打记仇的追到再远一个施法距离（#1593，mir.world.Watch） */
+  def FoeGuard: Int = k(TrialRoomParams.foeGuard)
 
   /** 结束后送回哪儿：地图表 tables/maps.tsv 的「试炼出口」（#1544；现在是盟重试炼使者（356,343）旁边） */
   def ExitMap: MapId = mir.tuning.Tuning.current.maps.trialExitMap

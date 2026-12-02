@@ -21,9 +21,9 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       kv.find((k, _) => cells.head == k).fold(line)((k, v) => (Array(k, v) ++ cells.drop(2)).mkString("\t"))
     }.mkString("\n"))
 
-  /** 搬表前 BotSquads、BotTactics、BotAi、Bots 里写死的数（键 → 值） */
+  /** 搬表前 BotSquads、BotTactics、BotAi、Bots 里写死的数（键 → 值）；aggroRange、helpRange #1593 删了（警戒、叫帮手的范围改在各玩法的表） */
   private val oldBot = Map(
-    "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "aggroRange" -> 10, "helpRange" -> 15, "switchCooldownMs" -> 10_000,
+    "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "switchCooldownMs" -> 10_000,
     "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
     "regroup" -> 6, "homeLeash" -> 8, "botWanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
     "runBeyond" -> 2, "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6
@@ -56,7 +56,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     test("规则读到的数和搬表前一样") {
       import BotTactics.*
       assertTrue(
-        (ThinkMs, ThinkJitterMs, AggroRange, HelpRange, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 10, 15, 10_000L, 2, 30),
+        (ThinkMs, ThinkJitterMs, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 10_000L, 2, 30),
         (PotionHpPct, UrgentHpPct, ManaPct, PotionGapMs, Regroup, WanderPct) == (50, 20, 30, 1500L, 6, 5),
         (WideHitFoes, RushMinDist, RushMaxDist, RunBeyond, MarchKeepUp, WaypointReach, StuckWaitMs, PathNodes, SpawnSpread) ==
           (2, 2, 3, 2, 2, 2, 200, 2000, 6),
@@ -75,27 +75,27 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     },
     test("换表后规则立刻读新值，换回来复原") {
       val edited = Tables.decode(
-        setKeys(BotParams.File, "aggroRange" -> "12", "skillLevel" -> "2", "switchCooldownMs" -> "5000", "rushMaxDist" -> "4") ++
+        setKeys(BotParams.File, "switchNear" -> "3", "skillLevel" -> "2", "switchCooldownMs" -> "5000", "rushMaxDist" -> "4") ++
           Map(AutoParams.File -> setKeys(AutoParams.File, "huntRadius" -> "10", "healRetryExtraMs" -> "100", "randomRetryMs" -> "30000")(AutoParams.File))
       ).toOption.get
-      def snapshot = (BotTactics.AggroRange, BotSquads.SkillLevel, BotTactics.SwitchCooldownMs, BotTactics.RushMaxDist,
+      def snapshot = (BotTactics.SwitchNear, BotSquads.SkillLevel, BotTactics.SwitchCooldownMs, BotTactics.RushMaxDist,
         AutoRules.HuntRadius, AutoRules.HealRetryMs - SpellRules.HealingDelayMs, AutoRules.RandomRetryMs)
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before == (10, 3, 10_000L, 3, 8, 400, 60_000),
-        during == (12, 2, 5000L, 4, 10, 100, 30_000),
+        before == (2, 3, 10_000L, 3, 8, 400, 60_000),
+        during == (3, 2, 5000L, 4, 10, 100, 30_000),
         snapshot == before
       )
     },
     test("坏表整份不要：缺键、超范围、冲撞最近大于最远") {
       def drop(k: String)(t: String) = t.split("\n", -1).filterNot(_.startsWith(k + "\t")).mkString("\n")
-      val missing = errs(good.updated(BotParams.File, drop("aggroRange")(good(BotParams.File))))
+      val missing = errs(good.updated(BotParams.File, drop("switchNear")(good(BotParams.File))))
       val auto    = errs(good.updated(AutoParams.File, drop("huntRadius")(good(AutoParams.File))))
       val range   = errs(setKeys(BotParams.File, "skillLevel" -> "4"))
       val rush    = errs(setKeys(BotParams.File, "rushMinDist" -> "5"))
       assertTrue(
-        missing.exists(_.contains("bot-tactics.tsv：缺键 aggroRange")),
+        missing.exists(_.contains("bot-tactics.tsv：缺键 switchNear")),
         auto.exists(_.contains("auto.tsv：缺键 huntRadius")),
         range.exists(_.contains("bot-tactics.tsv")),
         rush.exists(_.contains("rushMinDist"))

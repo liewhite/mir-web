@@ -6,7 +6,7 @@ import mir.protocol.{ServerMsg, SiegeView, Tone}
 import mir.rules.SiegeRules
 import mir.siege.{Battle, Siege, Verdict}
 import mir.social.Letter
-import mir.world.{BotOrder, Place, SiegeSquad, World}
+import mir.world.{BotOrder, Place, SiegeSquad, Watch, World}
 
 import scala.collection.mutable
 
@@ -57,18 +57,19 @@ final class SiegeHall(siege: Siege, maps: Maps):
       val letters = members.flatMap((n, _) => text.map(t => Letter(n, ServerMsg.Notice(t, Tone.System))))
       (letters, members.map(_._2.world.mapId).toSet + city.mapId + palace.mapId)
 
-  /** 人机的组：守方守外围岗位（叫回防时沿路进皇宫），攻方从城门外往皇宫冲；到了皇宫都守着正中。 */
+  /** 人机的组：守方守外围岗位（叫回防时沿路进皇宫），攻方从城门外往皇宫冲；到了皇宫都守着正中。警戒和卧龙山庄、试炼房同一套（#1593），范围见 SiegeRules。 */
   private def squads(bots: Banner, battle: Battle): Vector[SiegeSquad] =
-    val inPalace = BotOrder.Hold(SiegeRules.PalaceHeart, leash = SiegeRules.PalaceLeash)
+    def watch(guard: Int) = Watch(guard, SiegeRules.HelpRange)
+    val inPalace = BotOrder.Hold(SiegeRules.PalaceHeart, watch(SiegeRules.PalaceLeash))
     battle.recruits.groupBy(_.squad).toVector.sortBy(_._1).map { (key, rs) =>
       val members = rs.map(r => r.tier -> r.job)
       bots match
         case Banner.Defend =>
           val post = SiegeRules.Posts(key % SiegeRules.Posts.size)
-          val back = BotOrder.March(SiegeRules.fallBack(post), SiegeRules.PalaceMap, SiegeRules.MarchReach, inPalace)
-          SiegeSquad(key, members, post, BotOrder.Hold(post, SiegeRules.PostLeash, Some(back)))
+          val back = BotOrder.March(SiegeRules.fallBack(post), SiegeRules.PalaceMap, watch(SiegeRules.MarchReach), inPalace)
+          SiegeSquad(key, members, post, BotOrder.Hold(post, watch(SiegeRules.PostLeash), Some(back)))
         case Banner.Attack =>
-          SiegeSquad(key, members, SiegeRules.AttackStart, BotOrder.March(SiegeRules.Approach, SiegeRules.PalaceMap, SiegeRules.MarchReach, inPalace))
+          SiegeSquad(key, members, SiegeRules.AttackStart, BotOrder.March(SiegeRules.Approach, SiegeRules.PalaceMap, watch(SiegeRules.MarchReach), inPalace))
     }
 
   /** 每步（换图处理完之后）：出局、回防、胜负、给参战者发这一场的样子。返回要发的消息。 */

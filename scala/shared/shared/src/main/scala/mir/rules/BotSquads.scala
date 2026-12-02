@@ -72,10 +72,7 @@ object BotTactics:
   /** 反应延迟：每次想下一步至少隔这么久（毫秒），再加 0～ThinkJitterMs−1 的随机 */
   def ThinkMs: Int       = k(BotParams.botThinkMs)
   def ThinkJitterMs: Int = k(BotParams.botThinkJitterMs)
-  /** 主动找玩家的范围（格，切比雪夫）；同组有人锁定了谁，组里的人不管多远都去 */
-  def AggroRange: Int = k(BotParams.aggroRange)
-  /** 挨打后来帮忙：同组在这么远内的都改打那个人 */
-  def HelpRange: Int = k(BotParams.helpRange)
+  // 警戒和叫帮手的范围各处不同（#1593，mir.world.Watch）：卧龙山庄在 manor.tsv / manor-spots.tsv，攻沙巴克在 siege.tsv，试炼房在 trial-room.tsv
   /** 换目标的冷却（毫秒）：锁定后这么久内不换（目标死了、离开、进安全区除外），防止玩家轮流上去拉仇恨遛它 */
   def SwitchCooldownMs: Long = k(BotParams.switchCooldownMs)
   /** 身边这么近、血比例低于 SwitchLowHpPct 的另一个玩家，过了冷却可以改打他 */

@@ -43,7 +43,7 @@ object SiegeRules:
   def DefendStart: Cell = k(SiegeParams.defendStart)
   /** 皇宫里人机守着、攻进来的人机奔去的地方 */
   def PalaceHeart: Cell = k(SiegeParams.palaceHeart)
-  /** 在皇宫里的人机打离皇宫中心多远的敌人 */
+  /** 在皇宫里的人机警戒离皇宫中心多远（见 PostLeash） */
   def PalaceLeash: Int = k(SiegeParams.palaceLeash)
 
   /** 从城门到皇宫门口的路点（城门洞、城门里、城内大道、皇宫门前），人机攻城、守军回防都沿它走，最后从皇宫门进去 */
@@ -51,10 +51,13 @@ object SiegeRules:
 
   /** 守外围的岗位（用户 17:33：先守城门、城内要道，有敌人进了皇宫就进皇宫回防），一组人机占一个，轮着排；都是路点之一 */
   def Posts: List[Cell] = k(SiegeParams.posts)
-  /** 守岗的人机只打离岗位这么近的敌人，追远了就回去（格，切比雪夫） */
+  /**
+   * 人机的警戒（#1593，和卧龙山庄、试炼房同一套 mir.world.Watch）：守岗的警戒离岗位 PostLeash 格，往皇宫冲的警戒身边 MarchReach 格
+   * （开打后定在开打的地方），皇宫里的警戒离皇宫中心 PalaceLeash 格；挨打记仇的追到再远一个施法距离；身边 HelpRange 格内的人机挨打一起记仇。
+   */
   def PostLeash: Int = k(SiegeParams.postLeash)
-  /** 往皇宫冲的人机只打身边这么近的敌人（边打边冲，不追远） */
   def MarchReach: Int = k(SiegeParams.marchReach)
+  def HelpRange: Int = k(SiegeParams.botHelpRange)
 
   /** 从岗位 post 回防皇宫要走的路点（岗位之后的路点） */
   def fallBack(post: Cell): List[Cell] = Approach.dropWhile(_ != post).drop(1)
