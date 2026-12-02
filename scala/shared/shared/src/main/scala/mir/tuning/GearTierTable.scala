@@ -36,6 +36,6 @@ object GearTierTable extends TableOf[GearTierTable]:
         case None => Some(s"$File：物品表 ${ItemTable.File} 里没有物品「${n.value}」")
         case Some(d) =>
           d.kind match
-            case ItemKind.Equip(_) => None
+            case ItemKind.Equip(_, _) => None
             case _                 => Some(s"$File：「${n.value}」不是装备，不能入档")
     }

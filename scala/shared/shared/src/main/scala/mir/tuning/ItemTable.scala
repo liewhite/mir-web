@@ -1,7 +1,7 @@
 package mir.tuning
 
 import mir.core.ItemName
-import mir.data.{Catalog, ItemDef, ItemKind, Requirement, ScrollEffect, Span}
+import mir.data.{Catalog, EquipPower, ItemDef, ItemKind, Requirement, ScrollEffect, Span}
 import mir.model.{EquipSlot, Job, PoisonKind, RepairKind}
 
 /**
@@ -50,6 +50,10 @@ object ItemTable extends TableOf[ItemTable]:
   private val Level  = IntIn(0, 1000)
   private val LevelWord = "(\\d+)级".r
   private val Count     = IntIn(1, 10_000)
+  /** 「经验 N」：1～20 亿 */
+  private object Exp:
+    def unapply(w: String): Option[Long] = Sheet.intText(w).filter(v => v >= 1 && v <= 2_000_000_000L)
+  private val Powers: Map[String, EquipPower] = EquipPower.values.map(p => p.label -> p).toMap
   private val CountWord = "(\\d+)个".r
 
   private val Scrolls: Map[String, ScrollEffect] = Map(
@@ -75,14 +79,16 @@ object ItemTable extends TableOf[ItemTable]:
     case List("护身符")                                                  => Some(ItemKind.Amulet(None))
     case List("药粉", "绿毒")                                            => Some(ItemKind.Amulet(Some(PoisonKind.Green)))
     case List("药粉", "红毒")                                            => Some(ItemKind.Amulet(Some(PoisonKind.Red)))
-    case List(slot) if Slots.contains(slot)                              => Some(ItemKind.Equip(Slots(slot)))
+    case slot :: powers if Slots.contains(slot) && powers.forall(Powers.contains) && powers.distinct == powers =>
+      Some(ItemKind.Equip(Slots(slot), powers.map(Powers).toSet))
+    case List("经验", Exp(n))                                             => Some(ItemKind.ExpOrb(n))
     case List("材料")                                                    => Some(ItemKind.Material)
     case List("其他")                                                    => Some(ItemKind.Other)
     case _                                                               => None
 
   private val KindHelp =
     s"药 回血 N 回魔 N [一次回满]、卷轴 ${Scrolls.keys.mkString("|")}、技能书 战士|法师|道士|不限职业 N级、捆装 物品名 N个、护身符、药粉 绿毒、药粉 红毒、" +
-      s"${Slots.keys.mkString("、")}、材料、其他"
+      s"${Slots.keys.mkString("、")}（后面可加本领：${Powers.keys.mkString("、")}）、经验 N、材料、其他"
 
   private val SpanText = "(0|[1-9][0-9]{0,5})-(0|[1-9][0-9]{0,5})".r
 

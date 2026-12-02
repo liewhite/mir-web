@@ -1,0 +1,5 @@
+# 卧龙山庄（#1570，用户 12-02 定，原版卧龙山庄的简化版：去掉挖尸体收费那部分）：在盟重找「卧龙笔记」交门票进山庄，一路打道法战三人一组的人机，最里面是卧龙庄主。
+# 规矩在 mir/rules/ManorRules.scala、mir/world/Manor.scala；各档人机在 manor-ranks.tsv、穿什么在 manor-outfits.tsv、站哪在 manor-spots.tsv。
+# 键由代码认，不能增删、改名；改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启。
+# 「说明」「备注」两列只给人看：备注写谁定的、哪天、哪个 issue（改值时把新决定补进去）。
+键	值	说明	备注

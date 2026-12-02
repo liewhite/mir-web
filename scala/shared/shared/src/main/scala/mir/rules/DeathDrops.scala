@@ -13,6 +13,9 @@ object DeathDrops:
 
   extension (d: DeathDrop)
     /** 包裹里的这一件掉不掉 */
-    def bagDrops(using rng: Rng): Boolean = d.bagPerTenThousand > 0 && rng.random(10_000) < d.bagPerTenThousand
+    def bagDrops(using rng: Rng): Boolean = hits(d.bagPerTenThousand)
     /** 身上的这一件掉不掉 */
-    def wornDrops(using rng: Rng): Boolean = d.wornPerTenThousand > 0 && rng.random(10_000) < d.wornPerTenThousand
+    def wornDrops(using rng: Rng): Boolean = hits(d.wornPerTenThousand)
+
+  /** 万分之 perTenThousand 的机会，这一掷中没中（卧龙山庄的火龙珠也用，#1570） */
+  def hits(perTenThousand: Int)(using rng: Rng): Boolean = perTenThousand > 0 && rng.random(10_000) < perTenThousand

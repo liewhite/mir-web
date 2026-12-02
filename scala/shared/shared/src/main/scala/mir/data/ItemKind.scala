@@ -30,16 +30,24 @@ enum ItemKind:
   case Book(job: Option[Job], level: Int)
   /** 捆装：拆成 count 个 content（几个写在物品表的类别里，#1582） */
   case Bundle(content: ItemName, count: Int)
-  case Equip(slots: List[EquipSlot])
+  /** 能穿戴的装备：能放哪些装备位，powers 是戴着就有的本领（麻痹戒指，#1570） */
+  case Equip(slots: List[EquipSlot], powers: Set[EquipPower] = Set.empty)
   /** 护身符（poison 为空）、灰色药粉（绿毒）、黄色药粉（红毒）：可戴左手镯位，放包裹里也能用（#1202） */
   case Amulet(poison: Option[PoisonKind])
+  /** 双击得 exp 经验（火龙珠，#1570） */
+  case ExpOrb(exp: Long)
   case Material
   case Other
+
+/** 装备戴着就有的本领（物品表「类别」列装备位名后面写的，#1570）。 */
+enum EquipPower(val label: String):
+  /** 麻痹（原版麻痹戒指 RING_MAKESTONE_ITEM）：近身砍中有机会让对方麻痹，几率和秒数在 combat.tsv（mir.rules.Paralysis） */
+  case Paralyze extends EquipPower("麻痹")
 
 object ItemKind:
   /** 能放哪些装备位（不能穿戴的为空）。 */
   def slots(k: ItemKind): List[EquipSlot] = k match
-    case Equip(s)  => s
+    case Equip(s, _) => s
     case Amulet(_) => List(EquipSlot.BraceletL)
     case _         => Nil
 
@@ -48,8 +56,8 @@ object ItemKind:
    * 装备（每件持久不同）、矿石等材料（纯度不同）和其他都不叠。
    */
   def stacks(k: ItemKind): Boolean = k match
-    case Potion(_, _, _) | Scroll(_) | Book(_, _) | Bundle(_, _) | Amulet(_) => true
-    case Equip(_) | Material | Other                                    => false
+    case Potion(_, _, _) | Scroll(_) | Book(_, _) | Bundle(_, _) | Amulet(_) | ExpOrb(_) => true
+    case Equip(_, _) | Material | Other                                             => false
 
   def stacks(d: ItemDef): Boolean = stacks(d.kind)
 
@@ -64,11 +72,12 @@ object ItemKind:
   /** 自动捡物的分类（#1178）。 */
   def pickupKind(d: ItemDef): PickupKind = d.kind match
     case Potion(_, _, _) | Bundle(_, _) => PickupKind.Potion
-    case Equip(_)                     => PickupKind.Equip
+    case Equip(_, _)                  => PickupKind.Equip
     case Book(_, _)                   => PickupKind.Book
     case Amulet(_)                    => PickupKind.Amulet
     case Scroll(_)                    => PickupKind.Scroll
     case Material                     => PickupKind.Material
+    case ExpOrb(_)                    => PickupKind.Other
     case Other if d.mode == MeatMode  => PickupKind.Material
     case Other                        => PickupKind.Other
 

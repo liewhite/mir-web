@@ -173,23 +173,34 @@ sealed abstract class Player(
   def brawler: Boolean = statuses.has(StatusKind.Brawler)
   /** PK 身份（名字颜色） */
   def standing: PkStanding = Pk.standing(pkPoints, brawler)
+  /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570） */
+  def scalePct: Int = Look.FullScale
   def look: Look   =
-    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, banner)
+    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, banner, scalePct)
 
   def skill(id: SkillId): Option[LearnedSkill] = skills.find(_.id == id)
   def knows(s: Skill): Boolean                 = skill(s.id).isDefined
   /** 学会的等级，没学会为 0 */
   def skillLevel(s: Skill): Int                = skill(s.id).fold(0)(_.level)
 
-/** 真人玩家。 */
-final class Person(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis)
+/** 真人玩家；account 是登录的账号（服务端进图时给，本机模式为空；卧龙山庄没开放时按它放行，#1570）。 */
+final class Person(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis, val account: Option[String] = None)
     extends Player(id, charName, job, sex, hair, cell, dir, now):
   def pilot: Pilot = Pilot.Person
 
-/** 人机（#1440）：长得和玩家一样，算怪（阵营 Side.Bots）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。 */
+/**
+ * 人机（#1440）：长得和玩家一样，算怪（阵营 Side.Bots）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。
+ * gait、scale：卧龙山庄的人机按档位另有走跑快慢和画面放大（#1570，manor-ranks.tsv）；别的人机照玩家。
+ */
 final class Bot(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis)
     extends Player(id, charName, job, sex, hair, cell, dir, now) with Claimable:
   def pilot: Pilot = Pilot.Bot
+  private[world] var gait: Option[Gait] = None
+  private[world] var scale: Int         = Look.FullScale
+  override def scalePct: Int            = scale
+
+/** 走一步、跑一次（两格）的时长（毫秒）：人机按档位改快慢用（#1570） */
+final case class Gait(walkMs: Int, runMs: Int)
 
 /** 玩家最近一次对 target 出手的时刻（见 Player.engaged）。 */
 final case class Engaged(target: ActorId, at: Millis):

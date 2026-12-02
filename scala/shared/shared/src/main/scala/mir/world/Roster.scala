@@ -10,10 +10,11 @@ final class Roster(w: World):
 
   /**
    * 玩家进图：位置用存档里的格子（被占就找附近空格）。返回他在本图的对象编号。
+   * account 是登录的账号（卧龙山庄没开放时按它放行，#1570）；本机模式、测试为空。
    * 数据表里已不存在的物品、技能丢掉（旧存档不会把游戏弄坏）。
    */
-  def join(data: CharacterData, carried: Carried = Carried()): ActorId =
-    val p = place(data, carried, w.muster.bannerOf(data.name))(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now))
+  def join(data: CharacterData, carried: Carried = Carried(), account: Option[String] = None): ActorId =
+    val p = place(data, carried, w.muster.bannerOf(data.name))(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now, account))
     w.trials.arrive(p)
     p.id
 

@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.{Anchor, RefuseKind, Tone}
-import mir.rules.{Durability, Pace, Rates, Rng, Rules, SwordRules}
+import mir.rules.{Durability, Pace, Paralysis, Rates, Rng, Rules, SwordRules}
 import mir.model.Skill
 import mir.world.skills.{Effect, SkillHandlers, SpellCtx}
 import mir.rules.SkillCost
@@ -117,8 +117,8 @@ object Combat:
    * 一刀：扣防御（刺杀隔一格的那下不扣）。aim 是判命中用的准确，None 必中
    * （本服改：烈火那一刀必中，用户 11-30 #1473；原版烈火照样判准确/敏捷）。
    */
-  private def physicalHit(w: World, p: Player, t: Actor, power: Int, ignoreArmor: Boolean, aim: Option[Int]): Unit =
-    w.vitals.strike(Some(p), t, Blow(if ignoreArmor then Defence.Pierce else Defence.Armor, power, accuracy = aim)): Unit
+  private def physicalHit(w: World, p: Player, t: Actor, power: Int, ignoreArmor: Boolean, aim: Option[Int]): StrikeResult =
+    w.vitals.strike(Some(p), t, Blow(if ignoreArmor then Defence.Pierce else Defence.Armor, power, accuracy = aim))
 
   private def resolveHit(w: World, p: Player, dir: Dir, style: HitStyle, target: Option[Actor]): Unit =
     given rng: Rng = w.rngOf
@@ -134,19 +134,25 @@ object Combat:
       case HitStyle.Wide => w.vitals.spendMp(p, SwordRules.WideHitMp)
       case _             => ()
     val aim = Some(p.stats.hit)
-    target.foreach(physicalHit(w, p, _, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)))
+    target.foreach { t =>
+      physicalHit(w, p, t, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)) match
+        // 麻痹戒指（#1570，原版 AttackSuccess）：砍中主目标、砍出伤害才判
+        case StrikeResult.Wounded(_) if !t.dead && Paralysis.wears(p.worn.values, w.catalog.item) && Paralysis.strikes =>
+          MonsterAi.paralyze(w, t, Paralysis.ms)
+        case _ => ()
+    }
     if style == HitStyle.Long then
       // 刺杀：隔一格的目标威力按等级打折、不扣防御（SkillAttackDamage + AttackDirect）
       val lp = SwordRules.longPower(power, p.skillLevel(Skill.LongHit))
       w.occupants(p.cell.step(dir, 2)).filter(w.harms(p, _)).foreach { t2 =>
-        if lp > 0 then physicalHit(w, p, t2, lp, ignoreArmor = true, aim)
+        if lp > 0 then physicalHit(w, p, t2, lp, ignoreArmor = true, aim): Unit
         train(w, p, Skill.LongHit.id, 1)
       }
     if style == HitStyle.Wide then
       // 半月：身边一圈（除了正前方）都打到（哪几个方向、先后在 skills.tsv 的 wideHitTurns）
       val pw = SwordRules.widePower(power, p.skillLevel(Skill.WideHit))
       SwordRules.wideFlanks(dir).foreach { d =>
-        w.occupants(p.cell.step(d)).filter(w.harms(p, _)).foreach(physicalHit(w, p, _, pw, ignoreArmor = false, aim))
+        w.occupants(p.cell.step(d)).filter(w.harms(p, _)).foreach(physicalHit(w, p, _, pw, ignoreArmor = false, aim): Unit)
       }
       train(w, p, Skill.WideHit.id, 1)
     // 练剑术、攻杀计数（PlayObject.Attack.cs:360、943）

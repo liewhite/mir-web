@@ -129,6 +129,7 @@ final class World(
   private[world] val quarry: Quarry             = Quarry(this)
   private[world] val bots: Bots                 = Bots(this)
   private[world] val trials: Trials             = Trials(this)
+  private[world] val manor: Manor               = Manor(this)
 
   // 对外（服务端、测试）开放的查询和进出图
   export grid.{occupant, occupants, canEnter, walkableFor, freeCellNear, randomSpot}
@@ -346,9 +347,11 @@ final class World(
     characters.foreach(vitals.recalc)
     monsters.filter(m => m.master.isDefined && !m.dead).foreach(MonsterAi.petPace)
     spawner.retune()
+    manor.retune()
 
   /** 视野重来：玩家同图传送后，进图消息之后重新发身边的一切。 */
   private[world] def resetView(p: Player): Unit = visibility.restart(p.id)
 
-  // 开图：放 NPC、守卫（放在类的最后，字段都已初始化）
+  // 开图：放 NPC、守卫，卧龙山庄放人机（放在类的最后，字段都已初始化）
   spawner.open()
+  manor.open()

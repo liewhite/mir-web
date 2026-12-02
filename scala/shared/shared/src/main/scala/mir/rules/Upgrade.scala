@@ -32,13 +32,13 @@ object Upgrade:
     val (label, pick) = mainStat(w.job)
     def total(e: ItemEffects): Int = { val s = pick(e); s.lo + s.hi }
     d.kind match
-      case ItemKind.Equip(slots) if !dressSex(d).exists(_ != w.sex) =>
+      case ItemKind.Equip(slots, _) if !dressSex(d).exists(_ != w.sex) =>
         val mine = total(ItemEffects.of(d, bonus))
         // 每个能放的位置上现在那件：(名字, 主属性)；空位 (None, 0)
         val occupied = slots.map(s => w.worn.get(s).flatMap(it => lookup(it.name).map(it -> _)) match
           case None => Some(None -> 0)
           case Some((it, cd)) => cd.kind match
-            case ItemKind.Equip(_) => Some(Some(it.name) -> (if it.dura > 0 then total(ItemEffects.of(cd, it.bonus)) else 0))
+            case ItemKind.Equip(_, _) => Some(Some(it.name) -> (if it.dura > 0 then total(ItemEffects.of(cd, it.bonus)) else 0))
             case _                 => None // 护身符、毒粉占着的手镯位
         ).flatten
         occupied.minByOption(_._2).map((over, theirs) => Gain(label, over, mine - theirs)).filter(_.amount > 0)

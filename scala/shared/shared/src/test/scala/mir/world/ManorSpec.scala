@@ -1,0 +1,225 @@
+package mir.world
+
+import mir.core.*
+import mir.data.*
+import mir.model.*
+import mir.protocol.*
+import mir.rules.{Drugs, ManorRules, Paralysis, RandomMove, Rng, SpellRules, TamedBan}
+import mir.terrain.Terrain
+import mir.testkit.TestFiles
+import mir.tuning.{Builtin, ManorSpot, ManorSpotTable, Tables, Tuning}
+import zio.test.*
+
+/** 卧龙山庄（#1570）：卧龙笔记收门票放人、开关和放行账号、开图按表放各组人机、全组仇恨和追出地盘回来、死了补齐、掉火龙珠、图里的规矩、麻痹戒指、火龙珠。 */
+object ManorSpec extends ZIOSpecDefault:
+  private lazy val catalog: Catalog =
+    Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
+
+  private lazy val manorDef = catalog.map(ManorRules.map).get
+  private val town = MapId("3")
+
+  private def open(id: MapId, seed: Long = 1): World =
+    val md = catalog.map(id).get
+    World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
+
+  /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots */
+  private def tables(manorEdits: (String, String)*)(spots: Option[Vector[ManorSpot]] = None): Tables =
+    val text = manorEdits.foldLeft(Builtin.files("manor.tsv")) { case (t, (k, v)) =>
+      t.split("\n").map(l => if l.startsWith(s"$k\t") then (k :: v :: l.split("\t").toList.drop(2)).mkString("\t") else l).mkString("\n")
+    }
+    val t = Tables.decode(Builtin.files.updated("manor.tsv", text)).fold(e => throw new AssertionError(e.mkString("；")), identity)
+    spots.fold(t)(s => t.updated(ManorSpotTable)(ManorSpotTable(s)))
+
+  private def join(w: World, name: String, at: Cell, account: Option[String] = None, level: Int = 50, job: Job = Job.Warrior): Player =
+    val d = CharacterData.newbie(catalog, name, job, Sex.Male, UidSource.counter(name.hashCode.abs.toLong * 1000))
+    val p = w.player(w.join(d.copy(place = Place(w.mapId, at), level = level), Carried(), account)).get
+    p.stats = p.stats.copy(maxHp = 10_000_000)
+    p.hp = 10_000_000
+    p.arrivedAt = Millis(-mir.rules.Pk.ArrivalGraceMs)
+    p
+
+  private def run(w: World, ms: Long, step: Long = 50): Unit = (0L until ms by step).foreach { _ =>
+    w.tick(w.now + step)
+    w.flush(): Unit
+  }
+
+  private def bots(w: World): Vector[Bot] = w.characters.collect { case b: Bot => b }
+
+  /** 一个护卫站点（一组道法战三人） */
+  private val oneGuard = Some(Vector(ManorSpot("护卫", Cell(100, 100), 12, 1)))
+
+  def spec = suite("卧龙山庄（#1570）")(
+    test("游戏数据和表：山庄图、小地图、盟重卧龙笔记；各站点在图内，庄主穿星王套和麻痹戒指") {
+      val lord = ManorRules.outfit("庄主", Job.Warrior).get.on(Sex.Male)
+      assertTrue(
+        manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
+        catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 1,
+        Tables.check(Tables.builtin, catalog).isEmpty,
+        ManorRules.spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 4, "庄主" -> 1),
+        ManorRules.jobs("长老") == List(Job.Warrior, Job.Wizard, Job.Taoist), ManorRules.jobs("庄主") == List(Job.Warrior),
+        lord.get(EquipSlot.RingR).contains(ItemName("麻痹戒指")), lord.get(EquipSlot.Weapon).contains(ItemName("星王圣剑")),
+        catalog.item(ItemName("火龙珠")).exists(_.kind == ItemKind.ExpOrb(100_000_000L))
+      )
+    },
+    test("卧龙笔记：没开放时只放行表里的账号；够 45 级、交 100 万门票传到入口") {
+      Tuning.withTables(tables()()) {
+        val w   = open(town)
+        val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Manor => n }.get
+        def tryIn(p: Player): Vector[String] =
+          w.handle(p.id, GameCmd.EnterManor(npc.id))
+          w.flush().messages.getOrElse(p.id, Vector.empty).collect { case ServerMsg.Refused(why, _) => why }
+        val stranger = join(w, "路人", npc.cell.step(Dir.Down), Some("someone"))
+        stranger.gold = Gold(2_000_000)
+        val low = join(w, "小号", npc.cell.step(Dir.Left), Some("liewhite2"), level = 44)
+        low.gold = Gold(2_000_000)
+        val poor = join(w, "穷人", npc.cell.step(Dir.Right), Some("LieWhite"))
+        poor.gold = Gold(999_999)
+        val me = join(w, "我", npc.cell.step(Dir.Up), Some("liewhite"))
+        me.gold = Gold(1_500_000)
+        val r1 = tryIn(stranger)
+        val r2 = tryIn(low)
+        val r3 = tryIn(poor)
+        w.handle(me.id, GameCmd.EnterManor(npc.id))
+        val out = w.flush()
+        val went = out.departures.find(_.player == me.id)
+        assertTrue(
+          r1.exists(_.contains("还没开放")), r2.exists(_.contains("45 级")), r3.exists(_.contains("金币不够")),
+          went.exists(d => d.to == Place(manorDef.id, Cell(215, 206))), me.gold == Gold(500_000)
+        )
+      }
+    },
+    test("开关打开后谁都能进") {
+      Tuning.withTables(tables("manorOpen" -> "1")()) {
+        val w   = open(town)
+        val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Manor => n }.get
+        val p   = join(w, "路人", npc.cell.step(Dir.Down), None)
+        p.gold = Gold(1_000_000)
+        w.handle(p.id, GameCmd.EnterManor(npc.id))
+        assertTrue(w.flush().departures.exists(_.player == p.id), p.gold == Gold.zero)
+      }
+    },
+    test("开图按表放人机：名字、等级、穿戴、放大倍数和走跑快慢照各档；包裹里只带慢回的药") {
+      val w  = open(manorDef.id)
+      val bs = bots(w)
+      val lord   = bs.find(_.charName == "卧龙庄主").get
+      val elder  = bs.find(_.charName == "卧龙长老【道】").get
+      val guard  = bs.find(_.charName == "卧龙护卫【战】").get
+      val bagged = elder.bag.flatten.map(_.name).toSet
+      assertTrue(
+        bs.size == (8 + 6 + 4 + 4) * 3 + 1,
+        lord.level == 80, lord.scalePct == 150, lord.gait.contains(Gait(450, 450)),
+        lord.worn.get(EquipSlot.RingR).map(_.name).contains(ItemName("麻痹戒指")),
+        lord.look.asInstanceOf[Look.Human].scale == 150,
+        guard.level == 45, guard.scalePct == 100, elder.level == 60,
+        bagged.contains(ItemName("强效金创药")), !bagged.contains(ItemName("万年雪霜")),
+        elder.bag.flatten.find(_.name == ItemName("强效金创药")).exists(_.count == 9999),
+        elder.pets.nonEmpty
+      )
+    },
+    test("一个挨打全组都打他；人跑出地盘就放下目标回去") {
+      Tuning.withTables(tables()(oneGuard)) {
+        val w  = open(manorDef.id)
+        val bs = bots(w)
+        val p  = join(w, "勇士", Cell(100, 125)) // 离站点 25 格，不在任何人机的视线里
+        run(w, 2_000)
+        val calm = bs.forall(b => w.bots.squadOf(b).forall(_.focus.isEmpty))
+        w.grid.teleportActor(p, Cell(100, 111))
+        val one = bs.head
+        w.vitals.strike(Some(p), one, Blow(Defence.Pierce, 1)): Unit
+        run(w, 1_000)
+        val all = bs.forall(b => w.bots.squadOf(b).flatMap(_.focus).contains(p.id))
+        w.grid.teleportActor(p, Cell(100, 140))
+        run(w, 2_000)
+        val dropped = bs.forall(b => w.bots.squadOf(b).forall(_.focus.isEmpty))
+        assertTrue(calm, all, dropped)
+      }
+    },
+    test("一组死光：归属者拿经验，过 15 分钟整组补齐") {
+      Tuning.withTables(tables()(oneGuard)) {
+        val w  = open(manorDef.id)
+        val p  = join(w, "勇士", Cell(100, 140))
+        val bs = bots(w)
+        val lv = p.level
+        val ex = p.exp.value
+        bs.foreach { b =>
+          w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
+          w.vitals.damage(b, b.hp, Some(p.id))
+        }
+        val gained = p.level > lv || p.exp.value > ex
+        run(w, 14 * 60_000, 1_000)
+        val before = bots(w).count(!_.dead)
+        run(w, 2 * 60_000, 1_000)
+        val after = bots(w).filter(!_.dead)
+        assertTrue(bs.forall(_.dead), gained, before == 0, after.size == 3, after.forall(_.cell.chebyshev(Cell(100, 100)) <= 12))
+      }
+    },
+    test("打死庄主：身上每件 5% 掉，火龙珠必掉一颗，带归属者的保护") {
+      Tuning.withTables(tables()(Some(Vector(ManorSpot("庄主", Cell(75, 75), 12, 1))))) {
+        val w    = open(manorDef.id)
+        val p    = join(w, "勇士", Cell(75, 100))
+        val lord = bots(w).head
+        w.vitals.strike(Some(p), lord, Blow(Defence.Pierce, 1)): Unit
+        w.vitals.damage(lord, lord.hp, Some(p.id))
+        val orbs = w.groundItems.collect { case g @ GroundItem(_, _, Loot.Item(it), _, _) if it.name == ManorRules.fireOrb => g }
+        assertTrue(lord.dead, orbs.size == 1, orbs.forall(_.warden.contains("勇士")))
+      }
+    },
+    test("图里的规矩：不能喝一次回满的药、不能随机传送、诱惑来的宝宝不许进") {
+      val w = open(manorDef.id)
+      val p = join(w, "勇士", Cell(30, 30))
+      val sun = w.newItem(ItemName("太阳水")).get
+      val red = w.newItem(ItemName("金创药(中量)")).get
+      p.bag(0) = Some(sun)
+      p.bag(1) = Some(red)
+      p.hp = 100
+      w.handle(p.id, GameCmd.UseItem(sun.uid))
+      val refused = w.flush().messages.getOrElse(p.id, Vector.empty).collect { case ServerMsg.Refused(why, _) => why }
+      w.handle(p.id, GameCmd.UseItem(red.uid))
+      w.flush(): Unit
+      assertTrue(
+        Drugs.at(manorDef) == DrugRule.NoInstant, refused.exists(_.contains("一次回满")), p.potions.nonEmpty, p.bag(0).isDefined,
+        RandomMove.scrollRefusal(manorDef, true).contains(RandomMove.ManorRefusal), RandomMove.spaceMoveRefusal(manorDef).isDefined,
+        SpellRules.tamedBan(false, manorDef).contains(TamedBan.Manor), SpellRules.tamedBan(false, catalog.map(town).get).isEmpty
+      )
+    },
+    test("人机不满血就喝药（不看门槛）") {
+      Tuning.withTables(tables()(oneGuard)) {
+        val w = open(manorDef.id)
+        join(w, "旁观", Cell(100, 140))
+        val b = bots(w).find(_.job == Job.Warrior).get
+        b.hp = b.maxHp * 8 / 10 // 照 bot-tactics.tsv 的门槛（一半）不会喝
+        run(w, 1_800) // 两次喝药至少隔 1.5 秒（从 0 算起）
+        assertTrue(b.potions.nonEmpty)
+      }
+    },
+    test("火龙珠：双击得 1 亿经验，用掉一颗") {
+      val w   = open(town)
+      val p   = join(w, "勇士", Cell(300, 300), level = 40)
+      val orb = w.newItem(ItemName("火龙珠")).get.copy(count = 2)
+      p.bag(0) = Some(orb)
+      w.handle(p.id, GameCmd.UseItem(orb.uid))
+      w.flush(): Unit
+      assertTrue(p.level > 40, p.bag(0).exists(_.count == 1))
+    },
+    test("麻痹戒指：戴着砍中有机会让对方麻痹，不戴不会") {
+      def paralyzedHits(ring: Boolean): Int =
+        val w = open(town, seed = 5)
+        w.monsters.filter(_.master.isEmpty).foreach(w.remove)
+        val p = join(w, "勇士", Cell(300, 300))
+        if ring then p.worn(EquipSlot.RingL) = w.newItem(ItemName("麻痹戒指")).get
+        p.stats = p.stats.copy(dc = Span(60, 60), hit = 100)
+        val md = catalog.monster(MonsterName("沃玛卫士")).get
+        val m  = w.spawner.spawnMonster(md, None, Cell(301, 300), 0).get
+        (1 to 60).count { _ =>
+          m.statuses.remove(StatusKind.Paralyzed) // 先清掉上一下的麻痹
+          p.busyUntil = Millis.zero
+          Combat.attack(w, p, Dir.Right): Unit
+          val stunned = m.statuses.has(StatusKind.Paralyzed)
+          run(w, 100)
+          m.hp = m.maxHp
+          stunned
+        }
+      val with_ = paralyzedHits(true)
+      assertTrue(with_ > 0, with_ < 60, paralyzedHits(false) == 0, Paralysis.odds == 5, Paralysis.ms == 5000)
+    }
+  )

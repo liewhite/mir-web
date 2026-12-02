@@ -122,10 +122,10 @@ final class ItemMenuWindow(ui: ClassicUi) extends Window:
 object ItemMenuWindow:
   /** 物品菜单里「使用」按钮叫什么；没法直接用的没有 */
   def useLabel(k: ItemKind): Option[String] = k match
-    case ItemKind.Potion(_, _, _) | ItemKind.Scroll(_) => Some("使用")
+    case ItemKind.Potion(_, _, _) | ItemKind.Scroll(_) | ItemKind.ExpOrb(_) => Some("使用")
     case ItemKind.Book(_, _)                           => Some("学习")
     case ItemKind.Bundle(_, _)                          => Some("拆开")
-    case ItemKind.Equip(_)                             => Some("穿戴")
+    case ItemKind.Equip(_, _)                             => Some("穿戴")
     case ItemKind.Amulet(_)                            => Some("装备")
     case ItemKind.Material | ItemKind.Other            => None
 

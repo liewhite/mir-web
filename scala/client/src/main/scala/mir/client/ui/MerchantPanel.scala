@@ -5,7 +5,7 @@ import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
+import mir.rules.{Charges, Durability, ManorRules, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
 enum MerchantMode:
@@ -60,6 +60,12 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       s"${d.name}：\\欢迎光临，买卖武器或者升级手上的武器（每次 ${WeaponRefine.Price} 金币）？\\升级时包裹里的${WeaponRefine.BlackIron.value}和首饰我会全部收走。\\<购买物品/@buy>   <出售物品/@sell>   <升级武器/@upgrade>${repairText(d)}\\<离开/@exit>"
     case MerchantService.Shop =>
       s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${repairText(d)}\\ \\<离开/@exit>"
+    case MerchantService.Manor =>
+      val rules = List(
+        Option.when(ManorRules.randomMoveBarred)("不能随机传送"),
+        Option.when(ManorRules.drugs != mir.data.DrugRule.Any)(ManorRules.drugs.label)
+      ).flatten
+      s"${d.name}：\\卧龙山庄里是卧龙庄主的人马，道法战三人一组，\\越往里越强，最里面是庄主本人。\\门票 ${ManorRules.fee.value} 金币，${ManorRules.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}\\ \\<进入卧龙山庄/@manor>   <离开/@exit>"
     case MerchantService.Trial =>
       val tiers = GearTier.values.map(t => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
       // 件数按 trial.tsv（#1522）：各档一样就写几件，不一样写「几件」，选了档的确认框里有准数
@@ -133,6 +139,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     list.reset()
     modeOf(cmd) match
       case None if cmd == "@upgrade" => session.foreach(refine)
+      case None if cmd == "@manor" =>
+        session.foreach(s => ui.send(GameCmd.EnterManor(s.npc)))
+        close()
       case None if cmd.startsWith(TrialLink) =>
         cmd.stripPrefix(TrialLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(trial(_, t)))
       case None => close()

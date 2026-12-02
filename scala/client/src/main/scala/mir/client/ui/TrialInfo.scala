@@ -45,6 +45,7 @@ object TrialInfo:
       case DrugRule.Any      => ""
       case DrugRule.ManaOnly => "（回血的药不许喝，人机也只带魔法药）"
       case DrugRule.Banned   => "（人机也不带药）"
+      case DrugRule.NoInstant => "（一次回满的药不许喝，人机也不带）"
     rule.inRoom + (if long then more else "")
 
   /** 打赢必得什么（trial.tsv 的「必掉」）：多数档一样的写在前面，不一样的档括号里补上，如「祝福油（终极档是超级祝福油）」 */

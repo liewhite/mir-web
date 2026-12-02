@@ -91,6 +91,7 @@ final class Placement(w: World):
       relocate(a, path.last)
       a.dir = dir
       val dur = a match
+        case b: Bot     => b.gait.fold(if run then Pace.RunMs else Pace.WalkMs)(g => if run then g.runMs else g.walkMs)
         case _: Player  => if run then Pace.RunMs else Pace.WalkMs
         case m: Monster => monsterMoveMs(m)
         case _: Npc     => Pace.WalkMs

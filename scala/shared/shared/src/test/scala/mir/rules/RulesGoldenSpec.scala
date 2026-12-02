@@ -52,7 +52,7 @@ object RulesGoldenSpec extends ZIOSpecDefault:
   /** 单机版没有 1.80 才有的腰带、靴子位（#1311、#1312），也没有勋章格（#1332），这几类不比。 */
   private val scalaOnly = Set(EquipSlot.Belt, EquipSlot.Boots, EquipSlot.Medal)
   private def compared(d: ItemDef): Boolean = d.kind match
-    case ItemKind.Equip(slots) => !slots.exists(scalaOnly)
+    case ItemKind.Equip(slots, _) => !slots.exists(scalaOnly)
     case _                     => true
 
   /** 把 ItemKind 写成对照值里的 JSON 形状，好直接比。 */
@@ -73,11 +73,12 @@ object RulesGoldenSpec extends ZIOSpecDefault:
         obj("scroll", "effect" -> Json.Str(name))
       case ItemKind.Book(j, level) => obj("book", "job" -> Json.Num(j.fold(-1)(_.code)), "level" -> Json.Num(level))
       case ItemKind.Bundle(of, _)  => obj("bundle", "of" -> Json.Str(of.value))
-      case ItemKind.Equip(slots)   => obj("equip", "slots" -> Json.Arr(slots.map(s => Json.Str(s.key))*))
+      case ItemKind.Equip(slots, _)   => obj("equip", "slots" -> Json.Arr(slots.map(s => Json.Str(s.key))*))
       case ItemKind.Amulet(p) =>
         obj("amulet", "poison" -> Json.Num(p.fold(0) { case PoisonKind.Green => 1; case PoisonKind.Red => 2 }))
       case ItemKind.Material => obj("material")
       case ItemKind.Other    => obj("other")
+      case ItemKind.ExpOrb(_) => obj("other") // 单机版没有火龙珠（#1570）
 
   private def goldenRequirement(r: Requirement): Json =
     val stat = r match

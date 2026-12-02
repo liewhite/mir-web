@@ -102,9 +102,9 @@ final case class GuardDef(monster: MonsterName, map: MapId, x: Int, y: Int, dire
 object GuardDef:
   given JsonCodec[GuardDef] = DeriveJsonCodec.gen
 
-/** 商人做什么：卖东西、仓库、武器升级、试炼房（#1515，本服加）。 */
+/** 商人做什么：卖东西、仓库、武器升级、试炼房（#1515，本服加）、卧龙山庄门口（卧龙笔记，#1570，本服加）。 */
 enum MerchantService:
-  case Shop, Storage, WeaponUpgrade, Trial
+  case Shop, Storage, WeaponUpgrade, Trial, Manor
 
 object MerchantService:
   given JsonCodec[MerchantService] = EnumCodec.byName(
@@ -114,6 +114,7 @@ object MerchantService:
       case Storage       => "storage"
       case WeaponUpgrade => "weapon-upgrade"
       case Trial         => "trial"
+      case Manor         => "manor"
     }
   )
 

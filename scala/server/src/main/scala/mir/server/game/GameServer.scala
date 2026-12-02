@@ -384,7 +384,7 @@ final class GameServer(
       case Some((p, w)) =>
         if p != data.landing then System.err.println(s"角色 ${o.id} 去不了 ${data.landing}，改到 $p")
         o.map = w.mapId
-        o.actor = w.join(data.copy(place = p), carried)
+        o.actor = w.join(data.copy(place = p), carried, Some(o.conn.link.account.name))
         byActor((w.mapId, o.actor)) = o.id
         touched += w.mapId
       case None =>

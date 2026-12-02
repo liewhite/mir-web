@@ -209,6 +209,8 @@ enum GameCmd:
    * 和服务端此刻算出的不一样（包裹变了）就拒绝，免得收走玩家没看到的东西。
    */
   case EnterTrial(npc: ActorId, tier: GearTier, foe: Job, jewels: Set[ItemUid])
+  /** 卧龙笔记：交门票进卧龙山庄（#1570，规则见 ManorRules） */
+  case EnterManor(npc: ActorId)
 
   // ---- 交易（#1222，原版 CM_DEALTRY / DEALADDITEM / DEALDELITEM / DEALCHGGOLD / DEALEND / DEALCANCEL） ----
   /** 请求和相邻的玩家交易；对方 30 秒内也对我点「交易」就打开交易窗口 */

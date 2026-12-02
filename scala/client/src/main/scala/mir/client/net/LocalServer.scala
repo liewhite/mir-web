@@ -154,7 +154,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     val gear = catalog.items.filter(it => it.id >= 2000).map(_.name.value)
     val worn = List(EquipSlot.Dress -> armor, EquipSlot.Weapon -> weapon, EquipSlot.Medal -> medal) ++
       gear.filter(n => n.startsWith(set)).flatMap { n =>
-        catalog.item(ItemName(n)).map(_.kind).collect { case mir.data.ItemKind.Equip(s :: _) => s -> n }
+        catalog.item(ItemName(n)).map(_.kind).collect { case mir.data.ItemKind.Equip(s :: _, _) => s -> n }
       }.filterNot((s, _) => s == EquipSlot.Dress)
     val wornMap = worn.flatMap((s, n) => one(n).map(s -> _)).toMap
     val rest    = gear.filterNot(n => worn.exists(_._2 == n)).flatMap(one)

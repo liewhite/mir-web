@@ -196,11 +196,12 @@ object Describe:
         val one = catalog.bundleContent(d).fold("药")(x => s"「${x.name.value}」")
         List(Line(s"双击拆成 $n 个$one"), Line("并进包裹里同名的那叠，没有就占 1 格", Tint.Dim))
       case ItemKind.Amulet(poison) => amuletLines(poison, inst)
-      case ItemKind.Equip(slots) =>
+      case ItemKind.Equip(slots, powers) =>
         val e = ItemEffects.of(d, inst.flatMap(_.bonus))
-        Line(s"装备位置：${slots.map(_.label).mkString("或")}", Tint.Dim) :: effectLines(e) ++ bonusLines(d, inst) ++
+        Line(s"装备位置：${slots.map(_.label).mkString("或")}", Tint.Dim) :: effectLines(e) ++ powerLines(powers) ++ bonusLines(d, inst) ++
           wearLines(d, slots, me) ++ durabilityLines(slots, inst) ++ pickaxeLines(d) ++
           compareWith.fold(Nil)((c, cb) => compareLines(e, ItemEffects.of(c, cb), c.name.value))
+      case ItemKind.ExpOrb(exp)               => List(Line(s"双击获得 $exp 经验"), Line("用掉一颗；经验够了会连升几级", Tint.Dim))
       case ItemKind.Material                  => oreLines(d, inst)
       case ItemKind.Other                     => Nil
     val titleText = if inst.exists(_.special) then s"${d.name.value}（极品）" else d.name.value
@@ -208,6 +209,13 @@ object Describe:
     title :: upgradeLines(upgrade) ++ body ++ List(
       Line(s"商店收购价 ${if Charges.perPiece(d) > 1 then Pricing.sellUnit(d) else Pricing.sell(d).toString} 金币", Tint.Gold)
     )
+
+  /** 装备戴着就有的本领（#1570）：数从规则现算 */
+  private def powerLines(powers: Set[mir.data.EquipPower]): List[Line] =
+    powers.toList.sortBy(_.ordinal).map {
+      case mir.data.EquipPower.Paralyze =>
+        Line(s"麻痹：近身砍中对方时 1/${mir.rules.Paralysis.odds} 机会让对方麻痹 ${mir.rules.Paralysis.ms / 1000} 秒（不能动）", Tint.Good)
+    }
 
   /** 鹤嘴锄（#1286） */
   private def pickaxeLines(d: ItemDef): List[Line] =

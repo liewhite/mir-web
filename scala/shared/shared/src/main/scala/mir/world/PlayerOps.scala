@@ -5,7 +5,7 @@ import mir.data.{ItemDef, ItemKind, MerchantService, ScrollEffect}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, WorldParams}
-import mir.rules.{Drugs, Charges, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
+import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -59,6 +59,7 @@ object PlayerOps:
     case GameCmd.RefineWeapon(npc, weapon, materials) => result(w, p, refine(w, p, npc, weapon, materials))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
+    case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
     case GameCmd.DealPut(uid, n)        => w.trades.put(p, uid, n)
     case GameCmd.DealTake(uid)          => w.trades.take(p, uid)
@@ -265,7 +266,13 @@ object PlayerOps:
             p.skills += LearnedSkill(skill.id, 0, 0, key)
             w.vitals.recalc(p)
             w.out.notice(p, s"学会了 ${skill.name}", Tone.Good)
-        case ItemKind.Equip(_) | ItemKind.Amulet(_) => equip(w, p, uid, None)
+        case ItemKind.Equip(_, _) | ItemKind.Amulet(_) => equip(w, p, uid, None)
+        case ItemKind.ExpOrb(exp) =>
+          // 火龙珠（#1570）：双击得经验，用掉一颗
+          consumeOne(w, p, uid)
+          w.vitals.gainExp(p, Exp(exp))
+          w.out.checkpoint(p)
+          ok
         case ItemKind.Material | ItemKind.Other     => Left("这个东西不能直接使用")
     yield r
 
@@ -523,6 +530,22 @@ object PlayerOps:
       w.out.notice(p, s"交了门票（${ticket.pieces.map(_.name.value).mkString("、")}，${ticket.fee.value} 金币），进入试炼房", Tone.System)
       p.trial = Some(TrialPass(tier, foe, until))
       w.roster.transfer(p, Place(room, TrialRules.Entry))
+
+  /**
+   * 盟重卧龙笔记：交门票进卧龙山庄（#1570，规则见 ManorRules）。没开放时只放行表里的账号；够等级、金币够就扣门票传到山庄入口。
+   */
+  def enterManor(w: World, p: Player, npc: ActorId): Result =
+    val account = p match
+      case q: Person => q.account
+      case _: Bot    => None
+    for
+      _ <- npcFor(w, p, npc, _ == MerchantService.Manor)
+      _ <- ManorRules.refusal(account, p.level, p.gold).toLeft(())
+    yield
+      p.gold = p.gold - ManorRules.fee
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"交了门票 ${ManorRules.fee.value} 金币，进入卧龙山庄", Tone.System)
+      w.roster.transfer(p, Place(ManorRules.map, ManorRules.entry))
 
   /**
    * 升级手上的武器（#1286，规则见 WeaponRefine）：收钱和包裹里全部黑铁矿石、首饰，当场定结果。

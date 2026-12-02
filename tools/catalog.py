@@ -21,8 +21,8 @@ CATALOG = ROOT / "ref/Mir176/content/catalog.json"
 SPAWNS = ROOT / "tables/spawns.tsv"
 MONSTERS = ROOT / "tables/monsters.tsv"
 EXTRA_DIR = Path(__file__).resolve().parent / "data"
-# 地图文件：1.76 客户端素材，1.80 官方客户端镜像 qigedashen/mir2-1.80-mirror 的 Map（只放本机，不进仓库）
-MAP_DIRS = [ROOT / "raw/m176/Map", ROOT / "raw/c180/Map"]
+# 地图文件：1.76 客户端素材，1.80 官方客户端镜像 qigedashen/mir2-1.80-mirror 的 Map，卧龙山庄 hero1.map（私服包 SD180mir2，#1569）（只放本机，不进仓库）
+MAP_DIRS = [ROOT / "raw/m176/Map", ROOT / "raw/c180/Map", ROOT / "raw/hero"]
 
 _UNIQUE = {"maps": "id"}
 # 不再从补充表来的键 -> 现在写在哪（#1528、#1520、#1540、#1541）

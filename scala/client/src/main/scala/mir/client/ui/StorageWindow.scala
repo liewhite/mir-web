@@ -69,7 +69,7 @@ object StorageWindow:
     m.view.storage.toVector.flatMap { it =>
       catalog.item(it.name).map { d =>
         val dura = d.kind match
-          case ItemKind.Equip(_) => s"${Durability.shown(it.dura)}/${Durability.shown(it.duraMax)}"
+          case ItemKind.Equip(_, _) => s"${Durability.shown(it.dura)}/${Durability.shown(it.duraMax)}"
           case _                 => "-"
         val label = if it.count > 1 then s"${it.name.value} ×${it.count}" else it.name.value
         MenuRow(label, dura, "", d, Some(it), MenuAction("取回", () => withdraw(it)))

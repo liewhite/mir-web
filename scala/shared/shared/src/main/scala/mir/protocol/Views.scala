@@ -22,7 +22,9 @@ enum Look:
       /** 谁在操控：真人或人机（#1440），阵营从它推（见 side） */
       pilot: Pilot = Pilot.Person,
       /** 攻沙巴克里站哪边（#1441），不参战为空：见 hostile */
-      banner: Option[Banner] = None
+      banner: Option[Banner] = None,
+      /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570）；只改画法，不改占格 */
+      scale: Int = Look.FullScale
   )
   /** 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人和实际攻防（野怪没有）；mood 是被定住/发狂（名字变色） */
   case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], mood: Mood = Mood.Calm)
@@ -86,6 +88,9 @@ object PetView:
 
 object Look:
   given JsonCodec[Look] = DeriveJsonCodec.gen
+
+  /** 原大（Human.scale 的单位：百分数） */
+  val FullScale = 100
 
   /**
    * 长这样的 a 会不会把长这样的 b 当目标：a 的阵营见了 b 的阵营就打（有方向，敌我表 Side.stance）、b 露在外面。

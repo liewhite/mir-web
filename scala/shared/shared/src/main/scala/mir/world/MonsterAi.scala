@@ -346,7 +346,7 @@ object MonsterAi:
       case _         => ()
 
   /** 麻痹（原版 STONE 状态）：这段时间不能动。 */
-  private def paralyze(w: World, t: Actor, ms: Int): Unit =
+  private[world] def paralyze(w: World, t: Actor, ms: Int): Unit =
     w.conditions.paralyze(t, ms)
     t match
       case p: Player => w.out.notice(p, s"你被麻痹了（${ms / 1000} 秒）", mir.protocol.Tone.Bad)

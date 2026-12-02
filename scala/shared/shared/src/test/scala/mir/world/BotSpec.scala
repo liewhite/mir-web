@@ -24,7 +24,7 @@ object BotSpec extends ZIOSpecDefault:
   /** 在 at 附近放一组 tier 档的人机（战法道各一，死了给经验、掉身上装备），返回这一组 */
   private def squad(w: World, tier: GearTier, at: Cell): Vector[Player] =
     val before = bots(w).map(_.id).toSet
-    w.bots.muster(BotSquads.squadJobs.map(tier -> _), at, Spoils.Worn)
+    w.bots.muster(BotSquads.squadJobs.map(tier -> _), at, Spoils.Worn(_))
     bots(w).filterNot(b => before(b.id))
 
   private def run(w: World, ms: Long): Unit = (0L until ms by 50L).foreach { _ =>

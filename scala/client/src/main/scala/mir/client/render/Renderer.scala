@@ -274,7 +274,24 @@ final class Renderer(
       sprites.sprite("magic", 3890 + ((s.local / 100).toLong % 3).toInt).foreach(sp => lighter(blit(sp, dx + sp.ox, dy + sp.oy)))
     body.filter(_ => !a.dead).map(b => Hit(a.id, dx + b.ox, dy + b.oy, b.w, b.h, row, b))
 
+  /**
+   * 人物放大（卧龙山庄越往里的人机越大，#1570）：以脚下（格子中心）为原点按 h.scale 缩放身子、头发、武器、刀光，只改画法；
+   * 点选的范围仍按原大算。
+   */
   private def drawHuman(a: ActorView, h: Look.Human, now: Millis, dx: Double, dy: Double): Option[Sprite] =
+    if h.scale == Look.FullScale then drawHumanBody(a, h, now, dx, dy)
+    else
+      val k  = h.scale.toDouble / Look.FullScale
+      val px = dx + UnitX / 2
+      val py = dy + UnitY / 2
+      ctx.save()
+      ctx.translate(px, py)
+      ctx.scale(k, k)
+      ctx.translate(-px, -py)
+      try drawHumanBody(a, h, now, dx, dy)
+      finally ctx.restore()
+
+  private def drawHumanBody(a: ActorView, h: Look.Human, now: Millis, dx: Double, dy: Double): Option[Sprite] =
     val frame  = Frames.human(a.action, a.dir, now, a.dead)
     val sex    = h.sex.code
     val dress  = h.dress.flatMap(catalog.item).fold(0)(_.shape) * 2 + sex
@@ -353,17 +370,22 @@ final class Renderer(
           ctx.beginPath()
           ctx.ellipse(x, y + UnitY / 2, 22, 10, 0, 0, math.Pi * 2)
           ctx.stroke()
-        nameOf(a, targeted || s.hovered.contains(a.id), s.options).foreach((name, color) => text(name, x, y - 66, color))
+        // 放大的人物（#1570）名字、血条跟着抬高
+        val lift = a.look match
+          case h: Look.Human => math.round((h.scale - Look.FullScale) * HeadHeight.toDouble / Look.FullScale).toDouble
+          case _             => 0.0
+        val top = y - lift
+        nameOf(a, targeted || s.hovered.contains(a.id), s.options).foreach((name, color) => text(name, x, top - 66, color))
         if s.options.showHpBars && !a.look.isInstanceOf[Look.Npc] then
           val ratio = if a.maxHp.value <= 0 then 0.0 else math.max(0.0, math.min(1.0, a.hp.value.toDouble / a.maxHp.value))
           ctx.fillStyle = "rgba(0,0,0,.6)"
-          ctx.fillRect(x - 16, y - 62, 32, 4)
+          ctx.fillRect(x - 16, top - 62, 32, 4)
           // 血条：野怪和人机（含人机的宝宝，#1445）红，玩家、宝宝、NPC 绿
           ctx.fillStyle = a.look match
             case Look.Monster(_, _, None, _) => "#e74c3c"
             case l if l.controller.contains(Pilot.Bot) => "#e74c3c"
             case _                           => "#2ecc71"
-          ctx.fillRect(x - 16, y - 62, math.round(32 * ratio).toDouble, 4)
+          ctx.fillRect(x - 16, top - 62, math.round(32 * ratio).toDouble, 4)
     }
     if s.options.showItemNames then
       s.ground.foreach { g =>
@@ -432,6 +454,8 @@ object Renderer:
   /** 高物件可能从屏幕下方很远的格子往上画 */
   val LongRows = 22
   val WideCols = 10
+  /** 人物从脚到头顶约多高（像素）：放大的人物（#1570）名字血条多抬 (倍数 − 1) × 这么多 */
+  val HeadHeight = 60
   val Font      = "12px \"PingFang SC\",\"Microsoft YaHei\",sans-serif"
   val FloatFont = "bold 14px sans-serif"
   /** 极品的名字颜色（地上、说明标题，#1191）：亮青色，和普通装备的金黄、杂物的白分开 */

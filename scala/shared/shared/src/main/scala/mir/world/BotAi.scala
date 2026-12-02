@@ -49,7 +49,7 @@ object BotAi:
       val focus = squad.focus.flatMap(w.actor).filter(t => valid(w, p, t) && reaches(squad, mates, t))
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(t => Engaged(t.id, w.now))
-      drink(w, p, mind)
+      drink(w, p, mind, squad.thirst)
       if w.now >= p.busyUntil then
         p.job match
           case Job.Warrior => warrior(w, p, squad, focus, mates)
@@ -80,8 +80,9 @@ object BotAi:
       squad.decidedAt = w.now
       def near(a: Actor, r: Int) = BotAi.near(members, a, r)
       def valid(t: Actor) = BotAi.valid(w, me, t) && reaches(squad, members, t)
-      // 30 秒内打过组里谁的
-      val hitters = members.flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
+      // 30 秒内打过组里谁的（组里道士的宝宝挨打也算，卧龙山庄用户 12-02 #1570 定「宝宝也算进全组仇恨」）
+      val bodies  = members ++ members.flatMap(_.pets.flatMap(w.actor))
+      val hitters = bodies.flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
       val avengers = hitters.flatMap(w.justice.ownerOf).collect { case q: Player if valid(q) && near(q, HelpRange) => q }
       val nearby   = w.players.filter(q => valid(q) && near(q, AggroRange)).toVector
       val people   = (avengers ++ nearby).distinctBy(_.id)
@@ -127,16 +128,22 @@ object BotAi:
       }
     }.map(_.uid)
 
-  /** 该喝就喝：血先（急救药、慢回的红药），血不用喝或没有能喝的红药再看蓝（试炼房只带蓝药，#1562） */
-  private def drink(w: World, p: Player, mind: BotMind): Unit =
+  /**
+   * 该喝就喝：血先（急救药、慢回的红药），血不用喝或没有能喝的红药再看蓝（试炼房只带蓝药，#1562）。
+   * Thirst.Full（卧龙山庄，#1570）：不满血就喝红药、不满蓝就喝蓝药（没在回的时候），不看门槛。
+   */
+  private def drink(w: World, p: Player, mind: BotMind, thirst: Thirst): Unit =
     if w.now - mind.lastPotion >= PotionGapMs then
       val healing = p.potions.exists(_.hpPerTick > 0)
       val manaing = p.potions.exists(_.mpPerTick > 0)
+      val (hpLine, mpLine) = thirst match
+        case Thirst.Tactics => (PotionHpPct, ManaPct)
+        case Thirst.Full    => (Percent.Whole, Percent.Whole)
       val forHp =
         if hpPct(p) < UrgentHpPct then potion(w, p)(k => k.instant && k.hp > 0).orElse(Option.when(!healing)(potion(w, p)(k => !k.instant && k.hp > 0)).flatten)
-        else if hpPct(p) < PotionHpPct && !healing then potion(w, p)(k => !k.instant && k.hp > 0)
+        else if p.hp * Percent.Whole < p.maxHp * hpLine && !healing then potion(w, p)(k => !k.instant && k.hp > 0)
         else None
-      def forMp = Option.when(p.mp * Percent.Whole < p.stats.maxMp * ManaPct && !manaing)(potion(w, p)(k => !k.instant && k.mp > 0)).flatten
+      def forMp = Option.when(p.mp * Percent.Whole < p.stats.maxMp * mpLine && !manaing)(potion(w, p)(k => !k.instant && k.mp > 0)).flatten
       val pick = forHp.orElse(forMp)
       pick.foreach { uid =>
         if PlayerOps.useItem(w, p, uid).isRight then mind.lastPotion = w.now

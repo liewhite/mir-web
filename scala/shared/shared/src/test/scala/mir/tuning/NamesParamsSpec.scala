@@ -66,7 +66,8 @@ object NamesParamsSpec extends ZIOSpecDefault:
   private def oldRank(lowHp: Boolean, job: Job, pets: Boolean): (Boolean, (Boolean, Boolean)) =
     (!lowHp, (job != Job.Wizard, !(job == Job.Taoist && pets)))
 
-  private def maps: List[MapDef] = catalog.data.maps
+  /** 搬表前就有的图（卧龙山庄 #1570 是之后加的，规矩另在 ManorSpec 测） */
+  private def maps: List[MapDef] = catalog.data.maps.filterNot(mir.rules.ManorRules.isManor)
   private def items = Tuning.current.items.all
 
   def spec = suite("非数字的可调项搬进表（#1580）")(
