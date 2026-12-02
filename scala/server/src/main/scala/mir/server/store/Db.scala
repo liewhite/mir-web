@@ -5,7 +5,7 @@ import java.sql.{Connection, DriverManager, PreparedStatement, ResultSet}
 import scala.util.Using
 
 /**
- * SQLite 数据库：账号、角色、全服物品编号、留言板、停服快照、boss 归属记录。一个文件 DATA_DIR/mir.db。
+ * SQLite 数据库：账号、角色、全服物品编号、留言板、停服快照。一个文件 DATA_DIR/mir.db。
  *
  * - 一条连接，所有访问串行（synchronized）：用的人少，游戏线程和 HTTP 线程偶尔才查一次，没必要上连接池。
  * - WAL 模式：服务端在跑时也能用命令行开号（另一个进程），互不锁死。
@@ -114,16 +114,6 @@ object Db:
         |  data TEXT NOT NULL,
         |  saved_at INTEGER NOT NULL
         |)""".stripMargin
-    ),
-    // boss 归属记录（#1555，排行页的 boss 榜）：boss 死时拿到归属的角色名；只记真有归属的，人机也照记（排行时只认库里的角色）
-    List(
-      """CREATE TABLE boss_kills(
-        |  id INTEGER PRIMARY KEY,
-        |  monster TEXT NOT NULL,
-        |  owner TEXT NOT NULL,
-        |  at INTEGER NOT NULL
-        |)""".stripMargin,
-      "CREATE INDEX boss_kills_at ON boss_kills(at)"
     )
   )
 

@@ -21,10 +21,6 @@ final class Characters(db: Db):
   def list(account: AccountId): List[StoredChar] =
     rows("SELECT id, account_id, data FROM characters WHERE account_id = ? AND deleted_at IS NULL ORDER BY id", account.value)
 
-  /** 全部没删的角色（排行页用，#1555）。查库在锁里，解 JSON 在锁外。 */
-  def all(): List[StoredChar] =
-    rows("SELECT id, account_id, data FROM characters WHERE deleted_at IS NULL ORDER BY id")
-
   def get(id: CharId): Option[StoredChar] =
     rows("SELECT id, account_id, data FROM characters WHERE id = ? AND deleted_at IS NULL", id.value).headOption
 
