@@ -164,11 +164,12 @@ object TuningSpec extends ZIOSpecDefault:
         typo.contains("pets.tsv：神兽1 在怪物表里会变身，这里没写它变成什么（「变身成」）")
       )
     },
-    test("怪物类别（#1539）：不死 151 种、动物 5 种（照原版数据表 Undead、Race 51～53 填，#1539、#1540 搬表时逐只和原数据比对过）") {
+    test("怪物类别（#1539）：照原版数据表 Undead、Race 51～53 填（#1539、#1540 搬表时逐只和原数据比对过；#1552 起不数总数，加怪不用改这里）") {
       val all = Tables.builtin.monsters.rows.values.map(_.defn).toList
+      def kind(n: String) = Tables.builtin.monsters.rows(MonsterName(n)).defn.kind
       assertTrue(
-        all.size == 231,
-        all.count(_.kind == mir.model.MonsterKind.Undead) == 151,
+        List("稻草人", "骷髅", "沃玛教主", "僵尸10", "红野猪", "祖玛雕像").forall(kind(_) == mir.model.MonsterKind.Undead),
+        List("半兽人", "触龙神", "楔蛾").forall(kind(_) != mir.model.MonsterKind.Undead),
         all.filter(_.kind == mir.model.MonsterKind.Animal).map(_.name.value).toSet == Set("鸡", "鹿", "羊", "狼", "护卫")
       )
     },
@@ -249,7 +250,6 @@ object TuningSpec extends ZIOSpecDefault:
       def kindErr(cell: String) = errs(items(swap("金创药(小量)")(_.replace("药 回血 20 回魔 0", cell))))
       val loaded  = Tables.load(items(swap("龙之戒指")(_.replace("龙之戒指", "龙之戒指X"))), catalog).left.getOrElse(Nil)
       assertTrue(
-        catalog.items.size == 264 + 42 + 20 + 1, // 1.76 + 1.80 新装备（#1312）+ 荣誉勋章 20 种（#1332）+ 超级祝福油（#1515）
         catalog.items.map(_.id).distinct.size == catalog.items.size,
         titan.price == 15000, Pricing.buy(titan) == 15000, Pricing.sell(titan) == 7500,
         Pricing.sell(dragon) == dragon.price / 2,
@@ -387,7 +387,7 @@ object TuningSpec extends ZIOSpecDefault:
         walks("祖玛教主 赤月恶魔 暗之赤月恶魔") == List(300, 0, 0)
       )
     },
-    test("爆率表（#1520）：211 种怪有掉落（原版数据 230 种里守卫、城墙、宝宝等 19 种没东西掉），怪名、物品、地图、图名写错整份不要") {
+    test("爆率表（#1520）：怪名、物品、地图、图名写错整份不要") {
       val d = Tables.builtin.drops
       def drops(edit: String => String) = good.updated(DropTable.File, edit(good(DropTable.File)))
       val typo = Tables.load(drops(_ + "鸡\t*\t\t鸡腿\t1/2\t1\t1\n沃玛教猪\t*\t\t肉\t1/2\t1\t1\n鸡\tXX9\t\t肉\t1/2\t1\t1\n鸡\t0 1\t比奇省 银杏山谷\t肉\t1/2\t1\t1\n"), catalog).left.getOrElse(Nil)
@@ -396,13 +396,13 @@ object TuningSpec extends ZIOSpecDefault:
       assertTrue(
         moved.exists(_.contains("祖玛教主 单写了地图 D514，但它不刷在那张图")),
         moved.exists(_.contains("祖玛教主 刷在 D515，表里既没有这张图的行也没有 * 行")),
-        d.monsters.size == 211,
+        d.monsters.nonEmpty, // 不数有掉落的怪有几种（#1552，加怪不用改这里）；刷怪表和爆率表对不对得上由 Tables.load 整份校验
         d.monsters.keys.forall(catalog.monster(_).isDefined),
         typo.exists(_.contains("没有物品「鸡腿」")), typo.exists(_.contains("没有怪「沃玛教猪」")), typo.exists(_.contains("没有地图「XX9」")),
         typo.exists(_.contains("地图 1 叫「"))  // 图名对不上（#1536 起图名是校验的列）
       )
     },
-    test("刷怪表（#1528）：原样导出 game.json 的 2738 个刷怪点（12-02 魔龙血域加暗之魔龙教主，现 2739 个）；列名、空格子、超范围、图和怪写错、图名对不上都不要，和爆率表对不上也不要") {
+    test("刷怪表（#1528）：12-01 原样导出 game.json 的刷怪点（#1552 起不数总数，加刷怪点不用改这里）；列名、空格子、超范围、图和怪写错、图名对不上都不要，和爆率表对不上也不要") {
       val t        = Tables.builtin.spawns
       val badCol   = errs(spawns(_.replace("\t刷新分钟\t", "\t刷新\t")))
       val cells    = errs(spawns(_ + "D515\t\t\t1\t1\t0\t0\t1441\t\n"))
@@ -410,7 +410,6 @@ object TuningSpec extends ZIOSpecDefault:
       // 祖玛教主在爆率表只单写了刷它的几张图、没有 * 行：刷到别的图上就什么都不掉，整份不要
       val stray    = Tables.load(spawns(_ + "D514\t\t祖玛教主\t1\t1\t0\t1\t30\t\n"), catalog).left.getOrElse(Nil)
       assertTrue(
-        t.rows.size == 2739, t.rows.map(_.map).distinct.size == 190,
         t.on(mir.core.MapId("D515")).map(s => (s.monster.value, s.count, s.minutes)) == Vector(("角蝇", 2, 16), ("祖玛教主", 1, 30)),
         badCol.exists(_.contains("列名要是")),
         cells.exists(_.contains("「怪名」是空的")), cells.exists(_.contains("「数量」：0 超出允许范围")),
@@ -634,8 +633,8 @@ object TuningSpec extends ZIOSpecDefault:
         errs("城市\t图外\t2\t\t7000\t1\t\n").exists(_.contains("在图 2 外")),
         errs("城市\t图名\t2\t盟重省\t1\t1\t\n").exists(_.contains("地图 2 叫「毒蛇山谷」")),
         errs("城市\t多列\t0\t\t1\t1\t是\t\n").exists(_.contains("有 8 格")), // 「有boss照列」列 #1536 删了
-        // 内置菜单：12-01 从 game.json 原样导出的 120 条
-        Tables.builtin.teleports.rows.size == 120
+        // 内置菜单（12-01 从 game.json 导出，之后手改）：不数条数（#1552），只要解得开
+        Tables.builtin.teleports.rows.nonEmpty
       )
     },
     test("地图表（#1544）：内置表的安全区、攻沙、试炼出口、图鉴和搬表前代码里的一样；换表后规则立刻读新值") {
