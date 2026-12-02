@@ -885,21 +885,27 @@ object WorldSpec extends ZIOSpecDefault:
           AutoRules.pickPotion(pots.take(1), PotionTier.Rescue, _.hp).isEmpty
         )
       },
-      test("宝宝换图带着身板：血、攻击、防御、魔防都还原（#1209）") {
+      test("诱惑宝宝换图带着血量，身板按现在的怪物表那行（#1209；#1588 起身上被改过的身板换图后回到表里的数，血按比例）") {
         val s    = sim()
         val p    = join(s.w, "甲", Cell(30, 30))
         val pet  = put(s.w, "蛤蟆", Cell(31, 30))
-        val body = mir.rules.PetBody(500, Span(20, 30), Span(11, 12), Span(13, 14))
+        val row  = mir.rules.PetBody.of(pet.defn)
         pet.adopt(p)
         p.pets += pet.id
-        s.w.vitals.shape(pet, body, Some(321))
+        pet.hp = row.hp / 2
+        val hp   = pet.hp
+        val twin = put(s.w, "蛤蟆", Cell(32, 30))
+        twin.adopt(p)
+        p.pets += twin.id
+        // 身上被改过的身板（旧表收服的那种）：上限翻倍、血正好一半
+        s.w.vitals.shape(twin, row.copy(hp = row.hp * 2, ac = Span(11, 12)), Some(2 * hp))
         s.w.handle(p.id, GameCmd.Teleport(TeleportRef("城市", "比奇省")))
         s.flush()
         val d   = s.departures.find(_.player == p.id).get
         val s2  = sim(testMap.copy(id = MapId("U")))
         val p2  = s2.w.player(s2.w.join(d.data.copy(place = Place(s2.w.mapId, Cell(30, 30))), d.carried)).get
-        val got = p2.pets.flatMap(s2.w.actor).collectFirst { case m: Monster => m }
-        assertTrue(got.map(_.body).contains(body), got.map(_.hp).contains(321), got.map(_.ac).contains(Span(11, 12)))
+        val got = p2.pets.flatMap(s2.w.actor).collect { case m: Monster => m }.toList
+        assertTrue(got.size == 2, got.forall(_.body == row), got.forall(_.hp == hp), hp > 0)
       },
       test("窄通道里宝宝多：上线时附近放不下的往远处放、再放不下叠在主人脚下，一只不丢并记日志（#1402）") {
         // 60×5 的图只有 y=2 一行能走：主人两边 12 格内共 24 个空格，30 只宝宝里 6 只要叠在主人脚下

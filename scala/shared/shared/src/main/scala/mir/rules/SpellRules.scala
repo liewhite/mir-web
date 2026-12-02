@@ -14,14 +14,14 @@ final case class PoisonDose(secs: Int, power: Int)
 final case class PetBody(hp: Int, dc: Span, ac: Span, mac: Span)
 
 object PetBody:
-  /** 数据表原样的身板（野怪、收服的宝宝） */
+  /** 怪物表原样的身板（野怪；收服的宝宝也跟着现查的那行，#1588） */
   def of(d: MonsterDef): PetBody = PetBody(d.hp, d.dc, d.ac, d.mac)
 
 /**
  * 召唤宝宝的加成：主人这个召唤技能的等级、道术上限。宝宝换形态（神兽变身）时按新形态的数据表底数重算身板，
  * 跟着主人换图带走。
  * 用户 11-28 在 #1406 定：跟着主人现在的技能等级和道术上限变（换装、升级、技能升级时重算，涨跌都跟，血按比例保留），
- * 不再像 #1209 那样定死在召唤那一刻；见 Vitals.refreshSummons。
+ * 不再像 #1209 那样定死在召唤那一刻；见 Vitals.refreshPets。
  */
 final case class Summoning(level: Int, scMax: Int):
   def body(d: MonsterDef): PetBody = SpellRules.summonedBody(d, level, scMax)

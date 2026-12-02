@@ -420,26 +420,26 @@ final class Vitals(w: World):
     p.stats = base.copy(ac = p.buffedAc(base.ac), mac = p.buffedMac(base.mac))
     p.hp = math.min(p.hp, p.stats.maxHp)
     p.mp = math.min(p.mp, p.stats.maxMp)
-    refreshSummons(p)
+    refreshPets(p)
 
   /**
-   * 召唤的宝宝跟着主人现在的召唤技能等级和道术上限变（用户 11-28 #1406 定，涨跌都跟）：加成变了就按当前形态重算身板、
-   * 走路出手节奏，血按比例保留；没变不动。诱惑来的（summoning = None）不管。属性重算（recalc）和宝宝跟主人进图时调。
-   * 加成没变但成长表（pets.tsv）换了时身板也会不同：换表后 World.retune 走 recalc 到这里，按新表重算；
-   * 怪物表（monsters.tsv）里这种怪的那行改了也按现查的新行重算（#1586：形态、行为一起换，本领变了的重置本领状态）。
+   * 宝宝跟着现在的表和主人变，召唤的和诱惑来的同一套（用户 12-02 #1572、#1588 定：尽量一致、跟表走）：
+   *  - 形态、行为现查怪物表（monsters.tsv）的那一行（#1586；宝宝身上存的是召出、收服或上次重算那一刻的那行），本领变了的重置本领状态；
+   *  - 身板：召唤的按主人现在的召唤技能等级和道术上限、成长表（pets.tsv）算（用户 11-28 #1406 定，涨跌都跟）；
+   *    诱惑来的就是怪物表那一行的血攻防（#1588：存档里收服时的身板不再定死，旧档上线、换图时被纠正）。
+   * 有变化才动：血按比例保留，走路出手节奏重定。属性重算（recalc，含换表后 World.retune）和宝宝跟主人进图时调。
    */
-  private[world] def refreshSummons(p: Player): Unit =
+  private[world] def refreshPets(p: Player): Unit =
     p.pets.flatMap(w.actor).foreach {
       case m: Monster if !m.dead =>
-        for
-          was   <- m.summoning
-          breed <- SpellRules.breedOf(m.defn.name)
-          now    = Summoning(p.skill(SpellRules.skillOf(breed).id).fold(was.level)(_.level), p.stats.sc.hi)
-          // 现查怪物表（#1586）：换表改了这种怪的属性、行为，在场的宝宝跟上（宝宝身上存的是召出那一刻的那行）
-          defn   = w.catalog.monster(m.defn.name).getOrElse(m.defn)
-          body   = now.body(defn)
-          if now != was || body != m.body || defn != m.defn
-        do
+        val defn = w.catalog.monster(m.defn.name).getOrElse(m.defn)
+        // 召唤的：现在的加成（品种查不到时保持原加成）；诱惑来的：None
+        val now = m.summoning.map { was =>
+          SpellRules.breedOf(m.defn.name).fold(was)(breed =>
+            Summoning(p.skill(SpellRules.skillOf(breed).id).fold(was.level)(_.level), p.stats.sc.hi))
+        }
+        val body = now.fold(PetBody.of(defn))(_.body(defn))
+        if now != m.summoning || body != m.body || defn != m.defn then
           val ratio = m.hp.toDouble / math.max(1, m.maxHp)
           if defn != m.defn then
             val extrasChanged = defn.behavior.extras != m.behavior.extras
@@ -447,8 +447,10 @@ final class Vitals(w: World):
             if extrasChanged then
               given mir.rules.Rng = w.rngOf
               m.extras = m.behavior.extras.flatMap(ExtraState.initial(_, m.defn.name, w.now)).toVector
-          m.summoning = Some(now)
-          m.petLevel = now.level
+          now.foreach { s =>
+            m.summoning = Some(s)
+            m.petLevel = s.level
+          }
           MonsterAi.petPace(m)
           shape(m, body, Some(math.max(1, math.round(body.hp * ratio).toInt)))
       case _ => ()

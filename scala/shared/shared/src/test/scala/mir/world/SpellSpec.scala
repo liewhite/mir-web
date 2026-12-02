@@ -635,6 +635,56 @@ object SpellSpec extends ZIOSpecDefault:
         (m.body, m.hit, m.defn) == before
       )
     },
+    test("换怪物表（#1588）：World.retune 后在场的诱惑宝宝按现查的怪物表那行重算血攻防、准确，血按比例保留；换回来复原") {
+      import mir.tuning.{Builtin, MonsterTable, Tables, Tuning}
+      val s   = sim()
+      val p   = caster(s, Job.Wizard, List(20))
+      val cat = put(s, "多钩猫", Cell(33, 30))
+      cat.adopt(p); p.pets += cat.id; cat.petLevel = 3
+      MonsterAi.petPace(cat)
+      cat.hp = cat.maxHp / 2
+      val before = (cat.body, cat.hit, cat.defn)
+      val lines  = Builtin.files(MonsterTable.File).split("\n", -1)
+      val header = lines.find(_.startsWith("怪名\t")).get.split("\t", -1)
+      val (hpCol, hitCol, dcCol) = (header.indexOf("血"), header.indexOf("准确"), header.indexOf("攻上限"))
+      val edited = Builtin.files.updated(MonsterTable.File, lines.map { l =>
+        val c = l.split("\t", -1)
+        if c.head == "多钩猫" then
+          c.updated(hpCol, (c(hpCol).toInt * 2).toString).updated(hitCol, "77").updated(dcCol, (c(dcCol).toInt + 5).toString).mkString("\t")
+        else l
+      }.mkString("\n"))
+      val during = Tuning.withTables(Tables.decode(edited).fold(e => throw AssertionError(e.mkString("；")), identity)) {
+        s.w.retune()
+        (cat.body, cat.hp, cat.hit, PetBody.of(s.w.catalog.monster(cat.defn.name).get))
+      }
+      s.w.retune()
+      val (bodyDuring, hpDuring, hitDuring, want) = during
+      assertTrue(
+        bodyDuring == want,
+        bodyDuring.hp == before._1.hp * 2,
+        bodyDuring.dc.hi == before._1.dc.hi + 5,
+        math.abs(hpDuring - bodyDuring.hp / 2) <= 1,
+        hitDuring == 77, before._2 != 77,
+        cat.summoning.isEmpty,
+        (cat.body, cat.hit, cat.defn) == before
+      )
+    },
+    test("存档里诱惑宝宝的身板是旧表的（#1588）：上线放出来时按现在的怪物表那行，血按比例保留") {
+      val s    = sim()
+      val p    = caster(s, Job.Wizard, List(20))
+      val data = s.w.leave(p.id).get
+      val now  = PetBody.of(catalog.monster(MonsterName("多钩猫")).get)
+      val old  = PetBody(now.hp * 4, Span(now.dc.lo + 30, now.dc.hi + 30), Span(9, 9), Span(9, 9))
+      val s2   = sim(2)
+      val p2   = s2.w.player(s2.w.join(data.copy(pets = List(PetData(MonsterName("多钩猫"), now.hp * 2, old, 2))))).get
+      val m    = p2.pets.flatMap(s2.w.actor).collectFirst { case m: Monster => m }.get
+      assertTrue(
+        m.body == now,
+        math.abs(m.hp - now.hp / 2) <= 1,
+        m.petLevel == 2,
+        m.summoning.isEmpty
+      )
+    },
     test("换技能表（#1581）：World.retune 后在场的召唤骷髅、诱惑来的宝宝按新表定走路出手间隔；换回来复原") {
       import mir.tuning.{Builtin, SkillParams, Tables, Tuning}
       val s = sim()
