@@ -217,14 +217,14 @@ object Pilot:
     }
 
   /**
-   * 血少自动随机（#1482）：喝完药血还低于设定就用一张随机传送卷飞走，不要求开着自动打怪；安全区里不飞。
+   * 血少自动随机（#1482）：喝完药血还低于设定就用一张随机传送卷飞走，不要求开着自动打怪；安全区里、不许随机的图（试炼房等，#1560）不飞。
    * 刚喝了救急药的等它回到血上再看。飞完隔 FleeGapMs 才会再飞；没卷提示一次，RandomRetryMs 后再试。
    */
   private def flee(s: Sight, t: Turn): Turn =
     val pct = s.view.settings.fleeHpPercent
     val low = s.view.stats.exists(st => st.hp.value * 100 < st.stats.maxHp * pct)
     val rescuing = t.m.lastRescue.exists(s.now - _ < EchoMs)
-    if pct <= 0 || !low || s.now < t.m.fleeNextAt || rescuing || s.inSafeZone(s.me.cell) then t
+    if pct <= 0 || !low || s.now < t.m.fleeNextAt || rescuing || s.inSafeZone(s.me.cell) || s.randomRefusal.isDefined then t
     else
       randomScroll(s) match
         case Some(uid) =>
@@ -316,14 +316,16 @@ object Pilot:
   /**
    * 自动随机（#1350）：开着自动打怪和自动随机、没怪可打也没东西可捡，且落地、上次出手、亲手走动之后都已静下 RandomQuietMs，
    * 就用一张随机传送卷（只剩卷包就先拆一包）。站在安全区里不飞（城里买东西时别把人飞走），但自己飞来刚好落进安全区的接着飞。
-   * 没卷提示一次，RandomRetryMs 后再试；这张图不让随机由服务端回的 Refused 停下（refused）。
+   * 没卷提示一次，RandomRetryMs 后再试；不许随机的图（Sight.randomRefusal，试炼房等 #1560）不飞、不提示，
+   * 万一服务端还是回了 Refused 由 refused 停下。
    */
   private def autoRandom(s: Sight, t: Turn): Turn =
     def quiet(at: Millis): Boolean = s.now - at >= AutoRules.RandomQuietMs
     val set = s.view.settings
     val flewHere = t.m.flewAt.exists(f => s.arrivedAt >= f && s.arrivedAt - f <= FlightEchoMs)
     val ready = set.autoHunt && set.autoRandom && s.now >= t.m.flyPausedUntil && t.m.flewAt.forall(s.now - _ >= EchoMs) &&
-      quiet(s.arrivedAt) && quiet(t.m.manualUntil) && s.revealedAt.forall(quiet) && (!s.inSafeZone(s.me.cell) || flewHere)
+      quiet(s.arrivedAt) && quiet(t.m.manualUntil) && s.revealedAt.forall(quiet) && (!s.inSafeZone(s.me.cell) || flewHere) &&
+      s.randomRefusal.isEmpty
     if !ready then t
     else
       randomScroll(s) match

@@ -58,7 +58,7 @@ final class Placement(w: World):
 
   /**
    * 本图随机一格能站的（MapRandomMove 的取格）。只管取格，地图的 NORANDOMMOVE 标记由各用处自己判
-   * （随机传送卷看数值表 randomScrollAnywhere，瞬息移动照旧不许）。
+   * （哪些图不许见 mir.rules.RandomMove）。
    */
   def randomSpot(using rng: Rng): Either[String, Cell] =
     Iterator.fill(RandomSpotTries)(Cell(rng.random(w.terrain.width), rng.random(w.terrain.height)))

@@ -64,8 +64,8 @@ object TrialSpec extends ZIOSpecDefault:
     def where(name: String): Option[World] = worlds.values.find(_.players.exists(_.charName == name))
     def me(name: String): Player = where(name).flatMap(_.players.find(_.charName == name)).get
 
-    def join(name: String, at: Cell, sex: Sex = Sex.Male): Player =
-      val d = CharacterData.newbie(catalog, name, Job.Warrior, sex, UidSource.counter(name.hashCode.abs.toLong * 1000))
+    def join(name: String, at: Cell, sex: Sex = Sex.Male, job: Job = Job.Warrior): Player =
+      val d = CharacterData.newbie(catalog, name, job, sex, UidSource.counter(name.hashCode.abs.toLong * 1000))
       val p = town.player(town.join(d.copy(place = Place(town.mapId, at)))).get
       p.bag.indices.foreach(p.bag(_) = None)
       p.belt.indices.foreach(p.belt(_) = None)
@@ -76,9 +76,9 @@ object TrialSpec extends ZIOSpecDefault:
   private def master(s: Sim): Npc = s.town.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Trial => n }.get
 
   /** 站在试炼使者旁边、包裹里 5 件祖玛档装备（含头盔；另多一个极品力量戒指）和一瓶药，160 万金币 */
-  private def ready(s: Sim, name: String = "甲"): (Player, Npc, Vector[ItemInstance]) =
+  private def ready(s: Sim, name: String = "甲", job: Job = Job.Warrior): (Player, Npc, Vector[ItemInstance]) =
     val n = master(s)
-    val p = s.join(name, n.cell.step(Dir.Down))
+    val p = s.join(name, n.cell.step(Dir.Down), job = job)
     val fancy = s.item("力量戒指").copy(bonus = Some(ItemBonus.Gear(dc = 1)))
     val set = Vector(s.item("裁决之杖"), s.item("战神盔甲(男)"), s.item("黑铁头盔"), s.item("绿色项链"), fancy, s.item("力量戒指"))
     (set :+ s.item("金创药(小量)")).zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
@@ -93,8 +93,8 @@ object TrialSpec extends ZIOSpecDefault:
   private def foes(w: World): Vector[Player] = w.characters.collect { case b: Bot => b }
 
   /** 进一间祖玛档、对手法师的试炼房，返回挑战者（在房里的那个）和房间 */
-  private def entered(s: Sim, name: String = "甲"): (Player, World) =
-    val (p, n, _) = ready(s, name)
+  private def entered(s: Sim, name: String = "甲", job: Job = Job.Warrior): (Player, World) =
+    val (p, n, _) = ready(s, name, job)
     p.level = 40 // 对手和挑战者同级（#1519）：新手 1 级的对手一碰就死
     s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, ticketOf(s, p)))
     val room = s.where(name).get
@@ -223,6 +223,30 @@ object TrialSpec extends ZIOSpecDefault:
       val pot = (me.bag.flatten ++ me.belt.flatten).find(_.name.value == "金创药(小量)").get
       val r = s.cmd(me, GameCmd.UseItem(pot.uid))
       assertTrue(refusal(r).contains("这里不能用药"), (me.bag.flatten ++ me.belt.flatten).exists(_.uid == pot.uid))
+    },
+    test("房里不能随机传送（#1560）：随机传送卷被拒、不扣卷、人不动，数值表放开随机卷也不管用；瞬息移动同样不许") {
+      val s = Sim()
+      val (me, room) = entered(s, job = Job.Wizard)
+      val scroll = s.item("随机传送卷")
+      me.bag(me.bag.indexWhere(_.isEmpty)) = Some(scroll)
+      val at = me.cell
+      val r = s.cmd(me, GameCmd.UseItem(scroll.uid))
+      s.run(500)
+      me.skills += LearnedSkill(SkillId(21), 3, 0, None)
+      me.mp = 1000
+      val c = s.cmd(me, GameCmd.Cast(SkillId(21), None, me.cell))
+      s.run(2000)
+      assertTrue(
+        Tables.builtin.rates.randomScrollAnywhere,
+        refusal(r).contains(mir.rules.RandomMove.TrialRefusal),
+        me.bag.flatten.exists(_.uid == scroll.uid),
+        s.where(me.charName).contains(room),
+        me.cell == at,
+        refusal(c).contains(mir.rules.RandomMove.TrialRefusal),
+        me.mp == 1000,
+        s.where(me.charName).contains(room),
+        me.cell == at
+      )
     },
     test("打赢：必得祝福油进包裹，记一条胜的日志；30 秒后送回盟重试炼使者旁边，对手清掉、房间空出来") {
       val s = Sim()

@@ -1,10 +1,9 @@
 package mir.world.skills
 
 import mir.core.*
-import mir.data.MapFlag
 import mir.protocol.Anchor
 import mir.protocol.Tone
-import mir.rules.{Pace, SpellRules, Watch}
+import mir.rules.{Pace, RandomMove, SpellRules, Watch}
 import mir.rules.Rng
 import mir.world.*
 import mir.world.Sounds.SpellPhase
@@ -107,20 +106,20 @@ object Wizard:
   /**
    * 瞬息移动：成功时传到当前地图的随机位置。
    * 有意偏离原版（MagSaceMove → MapRandomMove(HomeMap) 是传回回城点那张图，用户 11-24 定，#1177）；
-   * 带 NORANDOMMOVE 的图照原版随机传送卷的规矩不许用，不扣蓝（#1481 放开的只是随机传送卷，这里不跟）。
+   * 哪些图不许用见 RandomMove（带 NORANDOMMOVE 的图照原版、试炼房 #1560），不扣蓝（#1481 放开的只是随机传送卷，这里不跟）。
    */
   object SpaceMove extends SkillHandler:
     override val castFx = fx(1590)
     def cast(c: SpellCtx)(using rng: Rng): Effect =
       import c.*
-      if c.w.mapDef.has(MapFlag.NoRandomMove) then Effect.Fail("这张地图不能瞬息移动")
-      else
+      RandomMove.spaceMoveRefusal(c.w.mapDef).fold {
         if SpellRules.spaceMoveWorks(lv) then
           w.afterOn(p, Pace.SpellAnimMs) { p =>
             w.randomSpot.foreach(cell => w.roster.transfer(p, Place(w.mapId, cell)))
           }
         else w.out.notice(p, "瞬息移动失败", Tone.Bad)
         Effect.Cast
+      }(Effect.Fail(_))
 
   object MagicShield extends SkillHandler:
     override val castFx = Some(CastFx("magic", 3880, 10, 60))

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{ItemDef, ItemKind, MapFlag, MerchantService, ScrollEffect}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, Skill, SkillAim, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
+import mir.rules.{Charges, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, Skill, SkillAim, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
 
 /**
  * 玩家指令的执行：移动、攻击、施法、物品、NPC 买卖存取、设置、说话。
@@ -242,9 +242,8 @@ object PlayerOps:
           w.roster.transfer(p, CharacterData.start)
           ok
         case ItemKind.Scroll(ScrollEffect.Random) =>
-          // EatUseItems 2：原版带 NORANDOMMOVE 的图用不了，卷轴不消耗；本服数值表 randomScrollAnywhere 开着时所有图都能用（#1481）
-          val barred = w.mapDef.has(MapFlag.NoRandomMove) && !mir.tuning.Tuning.current.rates.randomScrollAnywhere
-          (if barred then Left("这张地图不能随机传送") else w.randomSpot(using w.rngOf)).map { c =>
+          // 用不了时卷轴不消耗（EatUseItems 2）；哪些图不许见 RandomMove（试炼房 #1560、NORANDOMMOVE 与 #1481）
+          RandomMove.scrollRefusal(w.mapDef).toLeft(()).flatMap(_ => w.randomSpot(using w.rngOf)).map { c =>
             consumeOne(w, p, uid)
             w.roster.transfer(p, Place(w.mapId, c))
           }
