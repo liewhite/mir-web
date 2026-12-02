@@ -1227,6 +1227,10 @@ object ClientSpec extends ZIOSpecDefault:
         Renderer.humanName(bot) == ("[人机]李四" -> Renderer.BotNameColor),
         Renderer.petName(pet, "骷髅") == ("[人机]骷髅(李四)" -> Renderer.BotNameColor),
         Renderer.petName(pet.copy(pilot = Pilot.Person), "骷髅") == ("骷髅(李四)" -> Renderer.PetNameColor),
+        // 卧龙山庄里人机不加前缀（#1570）
+        Renderer.humanName(bot, tagged = false) == ("李四" -> Renderer.BotNameColor),
+        Renderer.petName(pet, "骷髅", tagged = false) == ("骷髅(李四)" -> Renderer.BotNameColor),
+        !Renderer.botTagged(Some(mir.rules.ManorRules.map)), Renderer.botTagged(Some(MapId("3"))), Renderer.botTagged(None),
         !pkColors.contains(Renderer.BotNameColor) && Renderer.BotNameColor != Renderer.PetNameColor
       )
     }

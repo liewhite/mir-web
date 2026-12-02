@@ -375,7 +375,7 @@ final class Renderer(
           case h: Look.Human => math.round((h.scale - Look.FullScale) * HeadHeight.toDouble / Look.FullScale).toDouble
           case _             => 0.0
         val top = y - lift
-        nameOf(a, targeted || s.hovered.contains(a.id), s.options).foreach((name, color) => text(name, x, top - 66, color))
+        nameOf(a, targeted || s.hovered.contains(a.id), s.options, Renderer.botTagged(Some(s.map.id))).foreach((name, color) => text(name, x, top - 66, color))
         if s.options.showHpBars && !a.look.isInstanceOf[Look.Npc] then
           val ratio = if a.maxHp.value <= 0 then 0.0 else math.max(0.0, math.min(1.0, a.hp.value.toDouble / a.maxHp.value))
           ctx.fillStyle = "rgba(0,0,0,.6)"
@@ -419,14 +419,14 @@ final class Renderer(
       }
     }
 
-  private def nameOf(a: ActorView, targeted: Boolean, o: ViewOptions): Option[(String, String)] = a.look match
-    case h: Look.Human => Some(Renderer.humanName(h))
+  private def nameOf(a: ActorView, targeted: Boolean, o: ViewOptions, tagged: Boolean): Option[(String, String)] = a.look match
+    case h: Look.Human => Some(Renderer.humanName(h, tagged))
     case Look.Npc(ref) => catalog.merchant(ref).map(_.name -> "#7fdcff")
     case Look.Monster(kind, _, pet, mood) =>
       val base = catalog.displayName(kind).value
       // 名字颜色：宝宝绿（人机的宝宝跟主人用人机色，#1445）、发狂红（原版 0xF9）、被定住蓝紫（原版 0x7D，MonsterObject.GetChrColor）
       val tag = pet match
-        case Some(p) => Renderer.petName(p, base)
+        case Some(p) => Renderer.petName(p, base, tagged)
         case None =>
           mood match
             case Mood.Crazy  => base -> "#ff4040"
@@ -474,15 +474,23 @@ object Renderer:
   val BotNameColor = "#ff5cd6"
   val PetNameColor = "#9cff8a"
 
-  /** 玩家头顶的名字和颜色：真人按 PK 身份上色，人机加前缀用人机色 */
-  def humanName(h: Look.Human): (String, String) = h.pilot match
+  /**
+   * 玩家头顶的名字和颜色：真人按 PK 身份上色，人机加前缀用人机色。tagged 为假时人机不加前缀（只用人机色）：
+   * 卧龙山庄里（用户 12-03 #1570「山庄里不带人机前缀」，见 botTagged）。
+   */
+  def humanName(h: Look.Human, tagged: Boolean = true): (String, String) = h.pilot match
     case Pilot.Person => h.name -> pkColor(h.pk)
-    case Pilot.Bot    => s"$BotTag${h.name}" -> BotNameColor
+    case Pilot.Bot    => s"${tag(tagged)}${h.name}" -> BotNameColor
 
-  /** 宝宝头顶的名字和颜色：「怪名(主人名)」，人机的宝宝也加前缀、跟主人用人机色 */
-  def petName(p: PetView, kind: String): (String, String) = p.pilot match
+  /** 宝宝头顶的名字和颜色：「怪名(主人名)」，人机的宝宝也加前缀（tagged 同上）、跟主人用人机色 */
+  def petName(p: PetView, kind: String, tagged: Boolean = true): (String, String) = p.pilot match
     case Pilot.Person => p.label(kind) -> PetNameColor
-    case Pilot.Bot    => s"$BotTag${p.label(kind)}" -> BotNameColor
+    case Pilot.Bot    => s"${tag(tagged)}${p.label(kind)}" -> BotNameColor
+
+  private def tag(tagged: Boolean): String = if tagged then BotTag else ""
+
+  /** 这张图上人机名字加不加「[人机]」：卧龙山庄里不加（#1570，名字本身是「卧龙长老【道】」这类） */
+  def botTagged(map: Option[MapId]): Boolean = !map.contains(mir.rules.ManorRules.map)
 
   /** 玩家名字颜色按 PK 身份（#1225，原版 btPKFlagNameColor $2F 灰、btPKLevel1NameColor $FB 黄、btPKLevel2NameColor $F9 红） */
   def pkColor(s: PkStanding): String = s match

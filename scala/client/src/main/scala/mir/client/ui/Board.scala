@@ -249,7 +249,7 @@ final class Board(ui: ClassicUi):
     for
       id   <- ui.client.locked
       a    <- ui.client.actor(id)
-      base <- targetCard(a.look, m.actor.id)
+      base <- targetCard(a.look, m.actor.id, Renderer.botTagged(m.view.map))
     do
       val side = a.look match
         case _: Look.Human => base.copy(friend = !ui.client.canAttack(a))
@@ -333,9 +333,9 @@ final class Board(ui: ClassicUi):
    * 信息卡的标题和文字行；野怪按怪物表显示攻防和经验，宝宝显示服务端发来的实际攻防（#1232，召唤的按技能等级和道术放大过），
    * 自己召唤的再提醒属性跟着自己的道术和技能等级变（#1406）。
    */
-  private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
+  private def targetCard(look: Look, me: ActorId, tagged: Boolean): Option[TargetCard] = look match
     case h: Look.Human if h.pilot == Pilot.Bot =>
-      Some(TargetCard(s"${Renderer.humanName(h)._1}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
+      Some(TargetCard(s"${Renderer.humanName(h, tagged)._1}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
     case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
       ui.catalog.monster(m.kind).map { d =>
@@ -346,7 +346,7 @@ final class Board(ui: ClassicUi):
           case Some(pet) =>
             val resummon = pet.master == me && SpellRules.isSummoned(m.kind)
             TargetCard(
-              s"${Renderer.petName(pet, kind)._1}  ${d.level} 级",
+              s"${Renderer.petName(pet, kind, tagged)._1}  ${d.level} 级",
               friend = pet.pilot == Pilot.Person, // 人机的宝宝是敌人（#1445）
               stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
             )
