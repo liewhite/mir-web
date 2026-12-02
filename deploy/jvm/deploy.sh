@@ -27,6 +27,7 @@
 #   MIR_HEALTH_URL     在服务器上检查服务起来没有的地址（和 /etc/mir176.env 的 HOST、PORT 一致）
 #   MIR_TRIAL_PORT     试启动用的本地端口（默认 18177，要空着）
 #   MIR_JAVA_HOME      本机 JDK 21 的目录
+#   MIR_ASSETS_OK=1    素材同步会让玩家重下超过 MIR_ASSETS_LIMIT_MB（默认 20）时仍照常部署（确认是有意换的素材），见 asset-diff.sh（#1595）
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 H=${MIR_DEPLOY_HOST:-mir}
@@ -98,6 +99,8 @@ exec 9>/tmp/mir176-deploy.lock
 "$FLOCK" -w 1800 9 || { echo "等别的部署超过 30 分钟，先看 pgrep -fl deploy/jvm/deploy.sh"; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 echo "== 部署 $(git log --oneline -1)"
+# 素材同步会让哪些目录的版本变、玩家要重下多少（#1595）：超过上限先停下，确认过加 MIR_ASSETS_OK=1；--dry-run 不连服务器，不查
+if [[ $MODE != --dry-run ]]; then deploy/jvm/asset-diff.sh || { echo "素材检查没过，没打包、没动服务器"; exit 1; }; fi
 
 echo "== 打包"
 (cd scala && sbt -batch server/assembly client/fullLinkJS)

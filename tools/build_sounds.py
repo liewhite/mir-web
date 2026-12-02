@@ -10,7 +10,8 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from build_assets import OUT, bump_version
+import outfile
+from build_assets import OUT
 
 ROOT = Path(__file__).resolve().parent.parent
 WAV = ROOT / "raw/m176/Wav"
@@ -48,8 +49,7 @@ def main() -> None:
         ok = list(ex.map(lambda kv: (kv[0], convert(kv[1], DST / f"{kv[0]}.m4a", "48k")), es.items()))
         bgm = list(ex.map(lambda kv: (kv[0], convert(WAV / kv[1], DST / f"bgm_{kv[0]}.m4a", "64k")), BGM.items()))
     ids = sorted(i for i, good in ok if good)
-    (DST / "index.json").write_text(json.dumps({"ids": ids, "bgm": [k for k, good in bgm if good]}))
-    bump_version()
+    outfile.write_text(DST / "index.json", json.dumps({"ids": ids, "bgm": [k for k, good in bgm if good]}))
     print(f"sounds {len(ids)}/{len(es)}, bgm {bgm}")
 
 

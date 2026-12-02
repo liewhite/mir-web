@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import outfile
 from atlas import write_block
 from catalog import load_catalog, map_file
 from wemade import MapFile, open_library
@@ -99,7 +100,7 @@ def write_map_bin(name: str, m: MapFile) -> None:
         t(object_areas(m)).tobytes(), t(m.anim_frame).tobytes(), t(m.anim_tick).tobytes(),
         t(m.door_index).tobytes(), t(m.door_offset).tobytes(), t(m.light).tobytes(),
     ]
-    (out / f"{name}.bin").write_bytes(b"".join(parts))
+    outfile.write_bytes(out / f"{name}.bin", b"".join(parts))
 
 
 def map_object_needs(m: MapFile) -> dict[str, set[int]]:
@@ -151,7 +152,7 @@ def _render_ground(args):
                 if not f.empty:
                     im = Image.fromarray(f.rgba, "RGBA")
                     canvas.paste(im, ((x - x0) * UNITX, (y - y0) * UNITY), im)
-    canvas.save(out / f"{bx}_{by}.webp", quality=82, method=4)
+    outfile.save_image(canvas, out / f"{bx}_{by}.webp", quality=82, method=4)
     return 1
 
 
@@ -233,13 +234,22 @@ def _write_lib_block(args):
 def rebuild_block(lib_name: str, frame: int) -> None:
     """只重建某一帧所在的块（修补素材后用）。"""
     _write_lib_block((lib_name, frame // block_size(lib_name)))
-    bump_version()
 
 
-def bump_version() -> None:
-    """素材版本号：网页按它给素材 URL 加 ?v=，改了素材浏览器才会重新下载。"""
-    import time
-    (OUT / "version.json").write_text(json.dumps({"v": int(time.time())}))
+def report_changed(since: float) -> None:
+    """列出这次真改了文件的素材目录（#1595）：每个目录的素材版本只在这里列出的目录变，部署后玩家要重下这些目录。
+    素材版本由服务端开服时按文件名、大小、修改时刻现算（AssetVersion.scala），管线不再写 version.json。"""
+    changed: dict[str, int] = {}
+    for p in OUT.rglob("*"):
+        if p.is_file() and p.stat().st_mtime >= since:
+            d = str(p.parent.relative_to(OUT))
+            changed[d] = changed.get(d, 0) + 1
+    if not changed:
+        print("素材没有变化（各目录版本不变）")
+        return
+    print(f"改了文件的素材目录 {len(changed)} 个（部署后这些目录的版本变，玩家要重下）：")
+    for d, n in sorted(changed.items()):
+        print(f"  {d}: {n} 个文件")
 
 
 def build_libs(needs: dict[str, set[int]]) -> None:
@@ -263,6 +273,8 @@ def main() -> None:
     ap.add_argument("--only", choices=["maps", "libs", "ground"])
     ap.add_argument("--maps", help="只做这些地图（逗号分开的地图编号）：加新图时用，不删旧素材")
     args = ap.parse_args()
+    import time
+    started = time.time()
     catalog = load_catalog()
     maps = game_maps(catalog)
     if args.maps:
@@ -302,7 +314,7 @@ def main() -> None:
         build_ground(assets)
     if args.only is None and not args.maps:
         prune_stale(set(assets))
-    bump_version()
+    report_changed(started)
 
 
 if __name__ == "__main__":

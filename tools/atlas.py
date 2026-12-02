@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import outfile
 from wemade import Frame
 
 PAGE = 2048
@@ -66,7 +67,7 @@ def write_block(lib, palette: np.ndarray, out_dir: Path, start: int, size: int) 
     block = start // size
     meta: list = [0] * size
     if not placed:
-        (out_dir / f"{block}.json").write_text(json.dumps({"pages": 0, "frames": meta}, separators=(",", ":")))
+        outfile.write_text(out_dir / f"{block}.json", json.dumps({"pages": 0, "frames": meta}, separators=(",", ":")))
         return 0
     pages = _shelf_pack(placed)
     for pg, (pw, ph) in enumerate(pages):
@@ -79,14 +80,14 @@ def write_block(lib, palette: np.ndarray, out_dir: Path, start: int, size: int) 
             im = Image.fromarray(canvas, "P")
             im.putpalette(palette[:, :3].reshape(-1).tolist())
             im.info["transparency"] = 0
-            im.save(out_dir / f"{block}_{pg}.png", optimize=True, transparency=0)
+            outfile.save_image(im, out_dir / f"{block}_{pg}.png", optimize=True, transparency=0)
         else:
             canvas = np.zeros((ph, pw, 4), np.uint8)
             for p in on_page:
                 canvas[p.y:p.y + p.frame.h, p.x:p.x + p.frame.w] = p.frame.rgba
-            Image.fromarray(canvas, "RGBA").save(out_dir / f"{block}_{pg}.png", optimize=True)
+            outfile.save_image(Image.fromarray(canvas, "RGBA"), out_dir / f"{block}_{pg}.png", optimize=True)
     for p in placed:
         f = p.frame
         meta[p.i] = [p.page, p.x, p.y, f.w, f.h, f.x, f.y]
-    (out_dir / f"{block}.json").write_text(json.dumps({"pages": len(pages), "frames": meta}, separators=(",", ":")))
+    outfile.write_text(out_dir / f"{block}.json", json.dumps({"pages": len(pages), "frames": meta}, separators=(",", ":")))
     return len(placed)

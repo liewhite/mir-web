@@ -8,7 +8,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from build_assets import OUT, bump_version, game_maps
+import outfile
+from build_assets import OUT, game_maps
 from catalog import load_catalog
 from monsters import ACT
 
@@ -79,9 +80,8 @@ def main() -> None:
     }
     out = OUT / "data"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "game.json").write_text(json.dumps(game, ensure_ascii=False, separators=(",", ":")))
-    bump_version()
-    print("game.json", (out / "game.json").stat().st_size, "bytes;",
+    wrote = outfile.write_text(out / "game.json", json.dumps(game, ensure_ascii=False, separators=(",", ":")))
+    print("game.json" if wrote else "game.json 没变（没重写）", (out / "game.json").stat().st_size, "bytes;",
           {k: len(v) for k, v in game.items() if isinstance(v, (list, dict))})
 
 
