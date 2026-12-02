@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.data.ItemKind
-import mir.rules.{BotSquads, DrugRule, Rates, Rng, Skill, SpellRules, Ward}
+import mir.rules.{BotSquads, DrugRule, Rates, Rng, Skill, SpellRules, TrialRules, Ward}
 
 import scala.collection.mutable
 
@@ -19,10 +19,11 @@ final class Bots(w: World):
 
   /**
    * 一个人机位：现在占着它的人机（死了的尸体也算，直到清掉）；spoils：死了给什么；
-   * level：刷出来几级（试炼房跟挑战者一样，别的照 bots.tsv 那一档）
+   * level：刷出来几级（试炼房跟挑战者一样，别的照 bots.tsv 那一档）；
+   * supplies：包裹里带的药、符和药粉（试炼房照 TrialRules.foeSupplies，别的照 bots.tsv 那一档）
    */
-  private final class Seat(val slot: BotSquads.Slot, val squad: Squad, val spoils: Spoils, val level: Int):
-    def this(slot: BotSquads.Slot, squad: Squad) = this(slot, squad, Spoils.Worn, slot.rules.level)
+  private final class Seat(val slot: BotSquads.Slot, val squad: Squad, val spoils: Spoils, val level: Int, val supplies: List[(ItemName, Int)]):
+    def this(slot: BotSquads.Slot, squad: Squad) = this(slot, squad, Spoils.Worn, slot.rules.level, BotSquads.supplies(slot.rules, slot.job))
     var bot: Option[Bot]             = None
     var corpseGoneAt: Option[Millis] = None
 
@@ -73,16 +74,23 @@ final class Bots(w: World):
 
   /**
    * 放一组不带旗的人机（Roam：在 at 一带转、见人就打）：recruits 是各人的档位和职业，刷在 at 附近，死了不重刷；
-   * spoils 定死了给什么，level 不给就照 bots.tsv 那一档。组号接着本图已有的往下编（名字里的「·N」不重）。
+   * spoils 定死了给什么，level 不给就照 bots.tsv 那一档，supplies 不给就带 bots.tsv 那一档的药和符。
+   * 组号接着本图已有的往下编（名字里的「·N」不重）。
    */
-  private[world] def muster(recruits: List[(GearTier, Job)], at: Cell, spoils: Spoils, level: Option[Int] = None): Unit =
+  private[world] def muster(
+      recruits: List[(GearTier, Job)],
+      at: Cell,
+      spoils: Spoils,
+      level: Option[Int] = None,
+      supplies: (GearTier, Job) => List[(ItemName, Int)] = (t, j) => BotSquads.supplies(BotSquads.tierOf(t), j)
+  ): Unit =
     val key = squads.map(_.key).maxOption.fold(0)(_ + 1)
     val q   = Squad(key, None, BotOrder.Roam)
     q.home = Some(at)
     squads += q
     recruits.foreach { (tier, job) =>
       val slot = BotSquads.Slot(tier, key, job)
-      val s    = Seat(slot, q, spoils, level.getOrElse(slot.rules.level))
+      val s    = Seat(slot, q, spoils, level.getOrElse(slot.rules.level), supplies(tier, job))
       seats += s
       spawn(s, at)
     }
@@ -92,7 +100,7 @@ final class Bots(w: World):
    * 在那一带转、见人就打；死了不重刷，不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
    */
   private[world] def challenge(tier: GearTier, job: Job, level: Int, at: Cell): Unit =
-    muster(List(tier -> job), at, Spoils.Trial, Some(level))
+    muster(List(tier -> job), at, Spoils.Trial, Some(level), TrialRules.foeSupplies)
 
   /** 试炼收场：对手人机连宝宝清掉 */
   private[world] def dismissTrial(): Unit =
@@ -195,7 +203,7 @@ final class Bots(w: World):
     def allowed(name: ItemName): Boolean = w.catalog.item(name).forall(_.kind match
       case k: ItemKind.Potion => drugs.permits(k)
       case _                  => true)
-    BotSquads.supplies(slot.rules, slot.job).filter((name, _) => allowed(name)).zipWithIndex.foreach { case ((name, count), i) =>
+    s.supplies.filter((name, _) => allowed(name)).zipWithIndex.foreach { case ((name, count), i) =>
       if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
     }
     p.skills ++= BotSquads.skills(slot.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, BotSquads.SkillLevel, 0, None))

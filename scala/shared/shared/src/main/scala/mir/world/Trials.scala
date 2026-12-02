@@ -113,7 +113,7 @@ final class Trials(w: World):
     w.bots.challenge(t.tier, t.foe, p.level, TrialRules.FoeAt)
     bout = Some(Bout(p, t))
     val left = ((t.until - w.now) + 59_999) / 60_000 max 1 // 向上取整：刚进房时说「10 分钟」
-    w.out.notice(p, s"试炼开始：对手是${t.tier.label}档${t.foe.label}人机，打倒它就赢。限时约 $left 分钟，房里不能用药；用回城卷可以随时认输离开。", Tone.System)
+    w.out.notice(p, s"试炼开始：对手是${t.tier.label}档${t.foe.label}人机，打倒它就赢。限时约 $left 分钟，房里只能喝魔法药；用回城卷可以随时认输离开。", Tone.System)
 
   /** 每次 tick：快到时提醒，到时送走（死着的先回城复活），打赢的过 LeaveMs 送走。 */
   private[world] def run(): Unit = bout.foreach { b =>

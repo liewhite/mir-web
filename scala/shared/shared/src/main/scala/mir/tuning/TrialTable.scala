@@ -9,9 +9,10 @@ import mir.model.GearTier
  * - pieces：门票里要交几件本档装备（#1522 起进表，原为代码常量 5）；
  * - prize：打赢必得的东西；
  * - upgradePerMille：打赢后另得一件高一档装备的机会（千分之几）；
- * - limitMs：限时。
+ * - limitMs：限时；
+ * - foeManaPotions：对手人机带几瓶强效魔法药（只管试炼房，攻沙巴克照 bots.tsv；用户 12-02 #1566 定要够打满限时）。
  */
-final case class TrialTier(fee: Gold, pieces: Int, prize: ItemName, upgradePerMille: Int, limitMs: Long)
+final case class TrialTier(fee: Gold, pieces: Int, prize: ItemName, upgradePerMille: Int, limitMs: Long, foeManaPotions: Int)
 
 /** 试炼房表 trial.tsv：纵轴装备档位（五档都要写），横轴各项数。 */
 final case class TrialTable(rows: Map[GearTier, TrialTier]):
@@ -26,7 +27,8 @@ object TrialTable:
   private val PrizeCol   = "必掉"
   private val UpgradeCol = "高一档装备掉率%"
   private val LimitCol   = "限时分钟"
-  private val Columns    = Vector(TierCol, FeeCol, PiecesCol, PrizeCol, UpgradeCol, LimitCol)
+  private val ManaCol    = "人机强效魔法药"
+  private val Columns    = Vector(TierCol, FeeCol, PiecesCol, PrizeCol, UpgradeCol, LimitCol, ManaCol)
 
   def decode(s: Sheet): Either[List[String], TrialTable] =
     val r = Reader()
@@ -50,7 +52,8 @@ object TrialTable:
             pieces = r.take(Sheet.int(row, File, PiecesCol, 1, 40), 1L).toInt,
             prize = ItemName(row(PrizeCol)),
             upgradePerMille = upgrade,
-            limitMs = r.take(Sheet.int(row, File, LimitCol, 1, 120), 1L) * 60_000L
+            limitMs = r.take(Sheet.int(row, File, LimitCol, 1, 120), 1L) * 60_000L,
+            foeManaPotions = r.take(Sheet.int(row, File, ManaCol, 0, 1000), 0L).toInt
           ))
     }.toMap
     GearTier.values.filterNot(rows.contains).foreach(t => r.fail(s"$File：缺档位 ${t.label}"))

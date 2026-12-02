@@ -154,7 +154,7 @@ object TrialSpec extends ZIOSpecDefault:
         foe.head.job == Job.Wizard,
         foe.head.level == 37, // 和挑战者同级（#1519），不看 bots.tsv 那一档
         foe.head.worn.get(EquipSlot.Weapon).map(_.name.value).contains("骨玉权杖"),
-        foe.head.bag.flatten.map(i => i.name.value -> i.count).toList == List("强效魔法药" -> 8), // 祖玛档带 8 瓶（bots.tsv）
+        foe.head.bag.flatten.map(i => i.name.value -> i.count).toList == List("强效魔法药" -> 300), // 试炼房带 trial.tsv 的 300 瓶（#1566），不看 bots.tsv
         s.rooms.busy(room.now) == 1
       )
     },
@@ -255,7 +255,23 @@ object TrialSpec extends ZIOSpecDefault:
       foe.mp = 1
       s.run(2000)
       val left = foe.bag.flatten.find(_.name.value == "强效魔法药").map(_.count).getOrElse(0)
-      assertTrue(left < 8)
+      assertTrue(left < 300)
+    },
+    test("试炼房的法师人机蓝药够打满限时（#1566）：对着站桩的挑战者放 9 分半冰咆哮，药还没喝完、还放得出冰咆哮") {
+      val s = Sim()
+      val (me, room) = entered(s)
+      val foe = foes(room).head
+      def potions = foe.bag.flatten.find(_.name.value == "强效魔法药").map(_.count).getOrElse(0)
+      (1 to 57).foreach { _ =>
+        me.hp = me.stats.maxHp // 挑战者一直站着挨打
+        s.run(10_000)
+      }
+      assertTrue(
+        s.where("甲").contains(room), foe.hp > 0,
+        potions > 0,                // 没喝完（实测 9 分半喝掉约 160 瓶）
+        potions < 300 - 100,        // 一直在放冰咆哮、一直在喝
+        foe.mp >= 42                // 还放得出冰咆哮
+      )
     },
     test("房里不能随机传送（#1560）：随机传送卷被拒、不扣卷、人不动，数值表放开随机卷也不管用；瞬息移动同样不许") {
       val s = Sim()
@@ -436,7 +452,8 @@ object TrialSpec extends ZIOSpecDefault:
         dec(none).left.exists(_.exists(_.contains("门票装备件数"))),
         bad != text, none != text,
         Tuning.current.trials(GearTier.Zuma).upgradePerMille == 200,
-        GearTier.values.forall(Tuning.current.trials(_).pieces == 5)
+        GearTier.values.forall(Tuning.current.trials(_).pieces == 5),
+        GearTier.values.forall(Tuning.current.trials(_).foeManaPotions == 300) // 用户 12-02 #1566：蓝够打满限时
       )
     }
   )
