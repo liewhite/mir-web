@@ -402,7 +402,7 @@ object TuningSpec extends ZIOSpecDefault:
         typo.exists(_.contains("地图 1 叫「"))  // 图名对不上（#1536 起图名是校验的列）
       )
     },
-    test("刷怪表（#1528）：原样导出 game.json 的 2738 个刷怪点；列名、空格子、超范围、图和怪写错、图名对不上都不要，和爆率表对不上也不要") {
+    test("刷怪表（#1528）：原样导出 game.json 的 2738 个刷怪点（12-02 魔龙血域加暗之魔龙教主，现 2739 个）；列名、空格子、超范围、图和怪写错、图名对不上都不要，和爆率表对不上也不要") {
       val t        = Tables.builtin.spawns
       val badCol   = errs(spawns(_.replace("\t刷新分钟\t", "\t刷新\t")))
       val cells    = errs(spawns(_ + "D515\t\t\t1\t1\t0\t0\t1441\t\n"))
@@ -410,7 +410,7 @@ object TuningSpec extends ZIOSpecDefault:
       // 祖玛教主在爆率表只单写了刷它的几张图、没有 * 行：刷到别的图上就什么都不掉，整份不要
       val stray    = Tables.load(spawns(_ + "D514\t\t祖玛教主\t1\t1\t0\t1\t30\t\n"), catalog).left.getOrElse(Nil)
       assertTrue(
-        t.rows.size == 2738, t.rows.map(_.map).distinct.size == 190,
+        t.rows.size == 2739, t.rows.map(_.map).distinct.size == 190,
         t.on(mir.core.MapId("D515")).map(s => (s.monster.value, s.count, s.minutes)) == Vector(("角蝇", 2, 16), ("祖玛教主", 1, 30)),
         badCol.exists(_.contains("列名要是")),
         cells.exists(_.contains("「怪名」是空的")), cells.exists(_.contains("「数量」：0 超出允许范围")),
