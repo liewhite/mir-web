@@ -491,6 +491,43 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.run(5000)
         assertTrue(once, twice, scrolls == 1)
       },
+      test("血少自动随机：一直挨打、每秒喝一口太阳水也回不上来就飞；一口药能回到线上就不飞（#1600）") {
+        def setup(hp: Int): (Rig, Player) =
+          val r = Rig()
+          val p = r.join(tough = false)
+          noRegen(p)
+          p.stats = p.stats.copy(maxHp = 1000)
+          p.hp = hp
+          (0 until 3).foreach(i => p.bag(i) = Some(ItemInstance(ItemUid(800L + i), ItemName("随机传送卷"), 1, 1)))
+          (3 until 20).foreach(i => p.bag(i) = r.w.newItem(ItemName("太阳水")))
+          // 救急线高于随机线（线上多数人这样设）：以前刚喝过救急药 1.5 秒内不飞，每秒一口就永远不飞
+          r.settings(_.copy(autoHpPercent = 0, rescueHpPercent = 60, fleeHpPercent = 40, autoMpPercent = 0))
+          (r, p)
+        def scrolls(p: Player) = p.bag.flatten.count(_.name == ItemName("随机传送卷"))
+        def suns(p: Player)    = p.bag.flatten.count(_.name == ItemName("太阳水"))
+        // 每 50 毫秒掉 10 血（每秒 200），太阳水一口 30：血一路往下掉
+        val (r1, p1) = setup(500)
+        val took = r1.until(6000) {
+          p1.hp = (p1.hp - 10) max 1
+          scrolls(p1) < 3
+        }
+        val fled = scrolls(p1) == 2 && p1.cell != Cell(30, 30) && suns(p1) < 17
+        // 不挨打、血 38% 略低于随机线：这口太阳水喝下去 41%，不飞，接着喝到救急线以上
+        val (r2, p2) = setup(380)
+        r2.run(3000)
+        assertTrue(fled, took < 3000, scrolls(p2) == 3, p2.cell == Cell(30, 30), p2.hp >= 440)
+      },
+      test("血少自动随机：身上只有卷包时拆开后不等 3 秒，2 秒内飞走（#1600）") {
+        val r = Rig()
+        val p = r.join()
+        noRegen(p)
+        p.bag(0) = Some(ItemInstance(ItemUid(900L), ItemName("随机传送卷包"), 1, 1))
+        p.hp = p.stats.maxHp / 5
+        r.settings(_.copy(fleeHpPercent = 30))
+        val took = r.until(5000)(p.cell != Cell(30, 30))
+        val left = (p.belt.iterator ++ p.bag.iterator).flatten.find(_.name == ItemName("随机传送卷")).map(_.count)
+        assertTrue(took <= 2000, left.contains(5))
+      },
       test("自动随机：只剩卷包就先拆开再飞；什么都没有就提示一次、过一会儿再试（#1350）") {
         val r = Rig()
         val p = r.join()

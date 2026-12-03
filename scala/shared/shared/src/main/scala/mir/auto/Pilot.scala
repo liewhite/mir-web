@@ -58,8 +58,8 @@ final case class Pilot(
     manualUntil: Millis = Millis.zero,
     /** 上次自动喝普通药 */
     lastPotion: Option[Millis] = None,
-    /** 上次自动喝救急药（#1482，和普通药分开计） */
-    lastRescue: Option[Millis] = None,
+    /** 上次自动喝救急药（#1482，和普通药分开计）和那口药喝下去预计的血量（#1600） */
+    lastRescue: Option[RescueSip] = None,
     /** 每个自动技能上次尝试的时刻（不管成没成，隔一会儿再试），以及持续施法放不出来停下的时刻 */
     tried: Map[Skill, Millis] = Map.empty,
     /** 持续施法最近亲手用的攻击技能：自动打怪、还手时接着用它（#1308） */
@@ -90,6 +90,12 @@ final case class Pilot(
 
   /** 换了图（含同图传送）、死了：手上的事都放下 */
   def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, collecting = Map.empty, awaiting = None, castSent = None)
+
+/**
+ * 一口救急药：什么时刻喝的、喝下去预计到多少血（当时的血 + 药量）。
+ * 服务端回音（EchoMs）到之前客户端看到的还是喝之前的血，这段时间按预计的血判断要不要再喝红药、要不要飞（#1600）。
+ */
+final case class RescueSip(at: Millis, hpAfter: Int)
 
 object Pilot:
   import AutoRules.{CastRetryMs, HealBelowPercent, HealRetryMs, ReHideAfterMs}
@@ -203,16 +209,18 @@ object Pilot:
       val have = carried(s).collect { case (uid, _, k: ItemKind.Potion) if drugs.permits(k) => uid -> k }
       def low(cur: Int, max: Int, pct: Int): Boolean = pct > 0 && cur * 100 < max * pct
       def since(at: Option[Millis], ms: Long): Boolean = at.forall(s.now - _ >= ms)
-      val rescue = Option.when(since(t.m.lastRescue, AutoRules.RescueGapMs) && low(st.hp.value, st.stats.maxHp, set.rescueHpPercent))(
+      val rescue = Option.when(since(t.m.lastRescue.map(_.at), AutoRules.RescueGapMs) && low(st.hp.value, st.stats.maxHp, set.rescueHpPercent))(
         AutoRules.pickPotion(have, PotionTier.Rescue, _.hp)
       ).flatten
-      val t1 = rescue.fold(t)(uid => t.say(Order.Use(uid, quiet = true)).mind(_.copy(lastRescue = Some(s.now))))
-      // 救急药一口就回（服务端 useItem 照药上写的量回）：这一步刚喝的按药量算；前几帧喝的血还没传回来，红药等回音再看
-      val hpNow = st.hp.value + rescue.flatMap(uid => have.collectFirst { case (`uid`, k) => k.hp }).getOrElse(0)
-      val rescuing = rescue.isEmpty && !since(t.m.lastRescue, EchoMs)
+      val t1 = rescue.fold(t) { uid =>
+        val after = st.hp.value + have.collectFirst { case (`uid`, k) => k.hp }.getOrElse(0)
+        t.say(Order.Use(uid, quiet = true)).mind(_.copy(lastRescue = Some(RescueSip(s.now, after))))
+      }
+      // 救急药一口就回（服务端 useItem 照药上写的量回）：回音到之前按预计的血算，喝完还低再喝红药
+      val hpNow = hpSeen(s, t1.m, st.hp.value)
       if !since(t1.m.lastPotion, AutoRules.PotionGapMs) then t1
       else
-        val hp = Option.when(!rescuing && low(hpNow, st.stats.maxHp, set.autoHpPercent))(AutoRules.pickPotion(have, PotionTier.Regular, _.hp)).flatten
+        val hp = Option.when(low(hpNow, st.stats.maxHp, set.autoHpPercent))(AutoRules.pickPotion(have, PotionTier.Regular, _.hp)).flatten
         val mp = Option.when(low(st.mp.value, st.stats.maxMp, set.autoMpPercent))(
           AutoRules.pickPotion(have, PotionTier.Regular, _.mp).orElse(AutoRules.pickPotion(have, PotionTier.Rescue, _.mp))
         ).flatten
@@ -221,19 +229,27 @@ object Pilot:
     }
 
   /**
+   * 刚喝的救急药还没传回来时（EchoMs 内）按那口药预计的血算，免得血还没到就误判；过了回音就看真实血量。
+   * 每口药按喝时的真实血量重算预计值，所以一直喝也不会一直按老的预计值算（#1600）。
+   */
+  private def hpSeen(s: Sight, m: Pilot, hp: Int): Int =
+    m.lastRescue.filter(r => s.now - r.at < EchoMs).fold(hp)(r => hp max r.hpAfter)
+
+  /**
    * 血少自动随机（#1482）：喝完药血还低于设定就用一张随机传送卷飞走，不要求开着自动打怪；安全区里、不许随机的图（试炼房等，#1560）不飞。
-   * 刚喝了救急药的等它回到血上再看。飞完隔 FleeGapMs 才会再飞；没卷提示一次，RandomRetryMs 后再试。
+   * 刚喝了救急药的按那口药预计的血算：喝了也回不到线上就同一步飞，能回到线上就等下一口药再看（#1600：以前刚喝过就一律不飞，
+   * 救急药每秒一口时永远不飞）。飞完隔 FleeGapMs 才会再飞；身上只有卷包时拆包后只等回音就用卷（#1600）；没卷提示一次，RandomRetryMs 后再试。
    */
   private def flee(s: Sight, t: Turn): Turn =
     val pct = s.view.settings.fleeHpPercent
-    val low = s.view.stats.exists(st => st.hp.value * 100 < st.stats.maxHp * pct)
-    val rescuing = t.m.lastRescue.exists(s.now - _ < EchoMs)
-    if pct <= 0 || !low || s.now < t.m.fleeNextAt || rescuing || s.inSafeZone(s.me.cell) || s.randomRefusal.isDefined then t
+    val low = s.view.stats.exists(st => hpSeen(s, t.m, st.hp.value) * 100 < st.stats.maxHp * pct)
+    if pct <= 0 || !low || s.now < t.m.fleeNextAt || s.inSafeZone(s.me.cell) || s.randomRefusal.isDefined then t
     else
       randomScroll(s) match
-        case Some(uid) =>
+        case Some(Flight(uid, unpack)) =>
+          val gap = if unpack then EchoMs else AutoRules.FleeGapMs.toLong
           t.act(Order.Use(uid, quiet = false))
-            .mind(_.copy(fleeNextAt = s.now + AutoRules.FleeGapMs, chore = Chore.Idle, awaiting = Some(Echo.Flee -> s.now)))
+            .mind(_.copy(fleeNextAt = s.now + gap, chore = Chore.Idle, awaiting = Some(Echo.Flee -> s.now)))
         case None =>
           t.say(Order.Warn(s"血少自动随机没飞：包里没有随机传送卷（${AutoRules.RandomRetryMs / 1000} 秒后再试）"))
             .mind(_.copy(fleeNextAt = s.now + AutoRules.RandomRetryMs))
@@ -333,7 +349,7 @@ object Pilot:
     if !ready then t
     else
       randomScroll(s) match
-        case Some(uid) => t.act(Order.Use(uid, quiet = false)).mind(_.copy(flewAt = Some(s.now), awaiting = Some(Echo.Random -> s.now)))
+        case Some(Flight(uid, _)) => t.act(Order.Use(uid, quiet = false)).mind(_.copy(flewAt = Some(s.now), awaiting = Some(Echo.Random -> s.now)))
         case None =>
           t.say(Order.Warn(s"自动随机停了：包里没有随机传送卷（${AutoRules.RandomRetryMs / 1000} 秒后再试）"))
             .mind(_.copy(flyPausedUntil = s.now + AutoRules.RandomRetryMs))
@@ -511,12 +527,15 @@ object Pilot:
   private def carried(s: Sight): Vector[(ItemUid, ItemDef, ItemKind)] =
     (s.view.belt.iterator ++ s.view.bag.iterator).flatten.flatMap(it => s.catalog.item(it.name).map(d => (it.uid, d, d.kind))).toVector
 
+  /** 要用的随机卷：unpack = 是卷包（这一下只是拆开，回音到了才有散卷） */
+  private final case class Flight(uid: ItemUid, unpack: Boolean)
+
   /** 身上的随机传送卷；没有就取一包随机传送卷包（用它就是拆开） */
-  private def randomScroll(s: Sight): Option[ItemUid] =
+  private def randomScroll(s: Sight): Option[Flight] =
     val flies = ItemKind.Scroll(ScrollEffect.Random)
     val have  = carried(s)
-    have.collectFirst { case (uid, _, k) if k == flies => uid }
-      .orElse(have.collectFirst { case (uid, d, _) if s.catalog.bundleContent(d).exists(_.kind == flies) => uid })
+    have.collectFirst { case (uid, _, k) if k == flies => Flight(uid, unpack = false) }
+      .orElse(have.collectFirst { case (uid, d, _) if s.catalog.bundleContent(d).exists(_.kind == flies) => Flight(uid, unpack = true) })
 
   /** 身上带的药粉（左手镯位和包裹，还有次数的）是哪几种毒 */
   private def powders(s: Sight): Set[PoisonKind] =
