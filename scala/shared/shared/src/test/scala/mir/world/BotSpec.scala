@@ -374,6 +374,29 @@ object BotSpec extends ZIOSpecDefault:
         run(w, 4000)
         assertTrue(mended, b.statuses.has(StatusKind.ArmorUp), b.statuses.has(StatusKind.MagicArmorUp))
       },
+      test("道士人机被人一直打：辅助和攻击轮流，不连放两次辅助、一直加血不还手（用户 12-03 #1604）") {
+        val w = world(other)
+        val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
+        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.level = 40
+        w.bots.challenge(GearTier.Zuma, Job.Taoist, 40, Cell(52, 50))
+        val b = bots(w).head
+        val support = Set(Skill.Healing, Skill.HolyArmor, Skill.SoulShield, Skill.SummonSkeleton, Skill.SummonShinsu)
+        val attack  = Set(Skill.Poisoning, Skill.SoulFireBall)
+        val byEffect = (support ++ attack).flatMap(s => catalog.skill(s.id).map(_.effect -> s)).toMap
+        // 每一下施法动作（开始时刻不同的算一下）对应的技能；血一直压在六成（被人一直打着，一次治愈回不满）
+        val casts = scala.collection.mutable.LinkedHashMap.empty[Long, Skill]
+        chase(w, p, b, 15_000, () => {
+          if b.hp > b.maxHp * 6 / 10 then b.hp = b.maxHp * 6 / 10
+          val a = b.action
+          if a.kind == ActKind.Spell then a.spellEffect.flatMap(byEffect.get).foreach(s => casts(a.startedAt.value) = s)
+        }): Unit
+        val seq = casts.values.toList
+        val twice = seq.zip(seq.drop(1)).count((a, b) => support(a) && support(b))
+        assertTrue(
+          byEffect.size == (support ++ attack).size, seq.count(_ == Skill.Healing) >= 2, seq.count(attack) >= 2, twice == 0
+        )
+      },
       test("被战士一直追着贴身砍：法师、道士人机不会只顾着退，照样还手（玩家抓不到「只退不打」的死循环）") {
         val hits = List(Job.Wizard, Job.Taoist).map { job =>
           val w = world(other)

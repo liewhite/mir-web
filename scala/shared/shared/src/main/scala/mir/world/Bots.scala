@@ -391,6 +391,8 @@ final class BotMind(born: Millis):
   private[world] var focusSince: Millis = Millis.zero
   /** 开打时的警戒中心（往前冲的定在开打的地方，BotAi.watch）；没目标时为空 */
   private[world] var ground: Option[Cell] = None
+  /** 道士上一招放的是辅助（补召、加血、加防、加魔防），有目标时下一招要先攻击（BotAi.taoist，用户 12-03 #1604） */
+  private[world] var owesAttack: Boolean = false
 
   /** 放下目标（改了打法，如守岗改回防） */
   private[world] def forget(): Unit =

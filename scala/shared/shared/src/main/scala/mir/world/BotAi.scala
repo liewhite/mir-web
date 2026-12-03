@@ -29,7 +29,8 @@ import mir.rules.SkillCost
  *  - 战士：追着人砍（人穿怪走，不讲走位），烈火好了贴身砸；身边两个以上敌人开半月、刺杀位出刀、隔两三格直线时野蛮冲撞；
  *  - 法师：魔法盾破了就重开；冰咆哮砸目标；
  *  - 道士：宝宝死了先补召（开局就带满，Bots.escort）；组里（试炼房只有自己）没满血、也没在治愈回血的加血；没神圣战甲术、幽灵盾的补上；
- *    目标没中毒就下毒；其余时间灵魂火符砸人。
+ *    目标没中毒就下毒；其余时间灵魂火符砸人。有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（下毒、火符，没蓝走上去砍），
+ *    攻击放出去后才再轮到辅助（用户 12-03 #1604：被人一直打时一次治愈回不满血，原来会一直加血不还手）；没目标时照旧连着补辅助。
  *  - 法师道士够不着（超出施法距离）就走过去；蓝不够放招了就走上去用手砍（closeIn）。不退步拉距离、不躲火墙（三职业都不躲）。
  * 血低于一半喝慢回的药，低于两成用万年雪霜，蓝少喝蓝药；这张图不许喝的不带（试炼房只带蓝药，#1562）；药喝完了也不逃，打到死（#1519）。
  * 没目标时跟着组里第一个人，第一个人守着的回站点、往前冲的沿路点走（idle）。
@@ -53,7 +54,7 @@ object BotAi:
         p.job match
           case Job.Warrior => warrior(w, p, squad, focus, mates)
           case Job.Wizard  => wizard(w, p, squad, focus, mates)
-          case Job.Taoist  => taoist(w, p, squad, focus, mates)
+          case Job.Taoist  => taoist(w, p, mind, squad, focus, mates)
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
       if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(ThinkJitterMs)
 
@@ -212,9 +213,9 @@ object BotAi:
       case None => idle(w, p, squad, mates)
       case Some(t) =>
         if p.cell.chebyshev(t.cell) > SpellRules.CastRange then approach(w, p, t.cell)
-        else if !cast(w, p, Skill.IceStorm, Some(t)) then closeIn(w, p, t)
+        else if !cast(w, p, Skill.IceStorm, Some(t)) then closeIn(w, p, t): Unit
 
-  private def taoist(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
+  private def taoist(w: World, p: Player, mind: BotMind, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
     // 宝宝死了先补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）
     def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
@@ -222,20 +223,23 @@ object BotAi:
     val hurt     = mates.filter(m => inRange(m) && m.mending.isEmpty && m.hp < m.maxHp).minByOption(m => m.hp.toDouble / m.maxHp)
     val bare     = mates.find(m => inRange(m) && !m.statuses.has(StatusKind.ArmorUp))
     val unwarded = mates.find(m => inRange(m) && !m.statuses.has(StatusKind.MagicArmorUp))
-    val support =
+    // 有目标且上一招是辅助：这一招轮到攻击，不补辅助（#1604）
+    val support = !(mind.owesAttack && focus.isDefined) && (
       (have(SpellRules.SkeletonPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonSkeleton, None)) ||
         (have(SpellRules.ShinsuPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonShinsu, None)) ||
         hurt.exists(m => cast(w, p, Skill.Healing, Some(m))) ||
         bare.exists(m => cast(w, p, Skill.HolyArmor, Some(m))) ||
-        unwarded.exists(m => cast(w, p, Skill.SoulShield, Some(m)))
-    if !support then focus match
+        unwarded.exists(m => cast(w, p, Skill.SoulShield, Some(m))))
+    if support then mind.owesAttack = true
+    else focus match
       case None => idle(w, p, squad, mates)
       case Some(t) =>
         if p.cell.chebyshev(t.cell) > SpellRules.CastRange then approach(w, p, t.cell)
         else
           val done =
-            (Amulets.canAddPoison(w, p, t) && cast(w, p, Skill.Poisoning, Some(t))) || cast(w, p, Skill.SoulFireBall, Some(t))
-          if !done then closeIn(w, p, t)
+            (Amulets.canAddPoison(w, p, t) && cast(w, p, Skill.Poisoning, Some(t))) || cast(w, p, Skill.SoulFireBall, Some(t)) ||
+              closeIn(w, p, t)
+          if done then mind.owesAttack = false
 
   // ---------------- 出手与走位 ----------------
 
@@ -273,11 +277,16 @@ object BotAi:
   /**
    * 法师道士这一下没放出招：贴身就砍；蓝不够放本职业的攻击技能了就走上去砍（用户 12-02 #1562）。
    * 有蓝只是冷却、施法间隔没到（#1525 起放完魔法 0.6 秒就能走、0.8 秒才能再放）就站着等下一招。
+   * 砍了一刀返回 true（道士的辅助、攻击轮流把它算一招攻击，#1604）。
    */
-  private def closeIn(w: World, p: Player, t: Actor): Unit =
-    if w.now >= p.busyUntil && w.now >= p.spellUntil then
-      if p.cell.chebyshev(t.cell) <= 1 then swing(w, p, t)
-      else if outOfMana(w, p) then approach(w, p, t.cell)
+  private def closeIn(w: World, p: Player, t: Actor): Boolean =
+    val ready = w.now >= p.busyUntil && w.now >= p.spellUntil
+    if ready && p.cell.chebyshev(t.cell) <= 1 then
+      swing(w, p, t)
+      true
+    else
+      if ready && outOfMana(w, p) then approach(w, p, t.cell)
+      false
 
   /** 蓝不够放本职业的攻击技能了（法师冰咆哮、道士灵魂火符）；战士或没学这招的算没蓝 */
   private def outOfMana(w: World, p: Player): Boolean =
