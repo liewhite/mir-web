@@ -114,8 +114,7 @@ object TuningSpec extends ZIOSpecDefault:
         "将军" -> ("卧龙将军", 50, 2_000_000L, 200, 15, 110, 560, 560, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
         "护法" -> ("卧龙护法", 55, 5_000_000L, 100, 15, 120, 520, 520, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
         "长老" -> ("卧龙长老", 60, 20_000_000L, 50, 15, 130, 480, 480, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
-        "庄主" -> ("卧龙庄主", 80, 100_000_000L, 20, 60, 150, 450, 450, true, List(Job.Warrior)),  // 补齐分钟 12-03 #1627 改 60
-        "星王长老" -> ("星王长老", 80, 100_000_000L, 20, 60, 150, 450, 450, true, List(Job.Wizard, Job.Taoist))
+        "庄主" -> ("卧龙庄主", 80, 100_000_000L, 20, 60, 150, 450, 450, true, List(Job.Warrior, Job.Wizard, Job.Taoist))  // 12-03 #1627：补齐 60 分钟；星王长老并进来成三个庄主
       )
       // 合并前 ManorRules.nameOf：一组几个职业的加「【职业第一个字】」
       def oldManorName(name: String, job: Job, size: Int) = if size > 1 then s"$name【${job.label.take(1)}】" else name
@@ -135,7 +134,7 @@ object TuningSpec extends ZIOSpecDefault:
           r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 600, 500, 500) && r.thirst == BotThirst.Tactics && r.gait.isEmpty &&
             r.scalePct == 100 && r.outfit == g.label && r.jobs == Job.values.toList && Job.values.forall(j => r.nameOf(j) == s"${g.label}${j.label}·1"))
       }
-      assertTrue(manorSame, trialSame, t.rows.size == 11)
+      assertTrue(manorSame, trialSame, t.rows.size == 10) // 12-03 #1627 星王长老并进庄主
     },
     test("宝宝成长：和迁移前的 SpellRules.StandardGrowth（骷髅）、Rates.shinsuGrowth（神兽、白虎）一样") {
       val t        = Tables.builtin.pets
@@ -623,7 +622,7 @@ object TuningSpec extends ZIOSpecDefault:
           Job.values.forall(j => Sex.values.forall(s => worn(m, j, s) == worn(t, j, s)))),
         worn("长老", Job.Warrior, Sex.Male)(EquipSlot.Helmet) == "圣龙盔",
         worn("庄主", Job.Warrior, Sex.Male) == king,
-        worn("星王长老", Job.Wizard, Sex.Female)(EquipSlot.Dress) == "星王魔衣(女)", worn("星王长老", Job.Taoist, Sex.Male)(EquipSlot.Weapon) == "星王道剑",
+        worn("庄主", Job.Wizard, Sex.Female)(EquipSlot.Dress) == "星王魔衣(女)", worn("庄主", Job.Taoist, Sex.Male)(EquipSlot.Weapon) == "星王道剑",
         BotSquads.supplies(BotSquads.rank("试炼沃玛").get, Job.Taoist).map((n, k) => (n.value, k)) ==
           List("强效魔法药" -> 300, "护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500)
       )

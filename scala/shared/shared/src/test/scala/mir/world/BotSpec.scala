@@ -122,8 +122,8 @@ object BotSpec extends ZIOSpecDefault:
       val bs = crew(w, "护卫", Cell(50, 50)) ++ crew(w, "庄主", Cell(50, 50)) ++ squad(w, GearTier.Woma, Cell(50, 50))
       assertTrue(
         bots(empty).isEmpty,
-        bs.map(_.charName) == Vector("卧龙护卫【战】", "卧龙护卫【法】", "卧龙护卫【道】", "卧龙庄主", "沃玛战士·1", "沃玛法师·1", "沃玛道士·1"),
-        bs.take(3).forall(_.level == 45), bs(3).level == 80, bs.drop(4).forall(_.level == 35),
+        bs.map(_.charName) == Vector("卧龙护卫【战】", "卧龙护卫【法】", "卧龙护卫【道】", "卧龙庄主【战】", "卧龙庄主【法】", "卧龙庄主【道】", "沃玛战士·1", "沃玛法师·1", "沃玛道士·1"),
+        bs.take(3).forall(_.level == 45), bs.slice(3, 6).forall(_.level == 80), bs.drop(6).forall(_.level == 35),
         bs.forall(b => b.worn.contains(EquipSlot.Weapon) && b.worn.contains(EquipSlot.Dress) && b.hp == b.maxHp),
         w.players.isEmpty, !w.hasPlayers
       )

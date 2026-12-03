@@ -76,11 +76,10 @@ object ManorSpec extends ZIOSpecDefault:
         manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
         catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 1,
         Tables.check(Tables.builtin, catalog).isEmpty,
-        spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "星王长老" -> 1, "庄主" -> 1),
+        spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "庄主" -> 1),
         spots.forall(_.route.isEmpty), Tuning.current.botSpots.rows.forall(_.map == manorDef.id),
-        rank("长老").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), rank("庄主").jobs == List(Job.Warrior),
-        rank("星王长老").jobs == List(Job.Wizard, Job.Taoist),
-        BotSquads.outfit(rank("星王长老"), Job.Wizard, Sex.Female).get(EquipSlot.Weapon).contains(ItemName("星王魔剑")),
+        rank("长老").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), rank("庄主").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), // 12-03 #1627 庄主和星王长老并成三个庄主
+        BotSquads.outfit(rank("庄主"), Job.Wizard, Sex.Female).get(EquipSlot.Weapon).contains(ItemName("星王魔剑")),
         lord.get(EquipSlot.RingR).contains(ItemName("麻痹戒指")), lord.get(EquipSlot.Weapon).contains(ItemName("星王圣剑")),
         catalog.item(ItemName("火龙珠")).exists(_.kind == ItemKind.ExpOrb(100_000_000L))
       )
@@ -125,13 +124,13 @@ object ManorSpec extends ZIOSpecDefault:
     test("开图按表放人机：名字、等级、穿戴、放大倍数和走跑快慢照各档；包裹里只带慢回的药") {
       val w  = open(manorDef.id)
       val bs = bots(w)
-      val lord   = bs.find(_.charName == "卧龙庄主").get
+      val lord   = bs.find(_.charName == "卧龙庄主【战】").get
       val elder  = bs.find(_.charName == "卧龙长老【道】").get
       val guard  = bs.find(_.charName == "卧龙护卫【战】").get
-      val star   = bs.find(_.charName == "星王长老【道】").get
+      val star   = bs.find(_.charName == "卧龙庄主【道】").get
       val bagged = elder.bag.flatten.map(_.name).toSet
       assertTrue(
-        bs.size == (8 + 6 + 4 + 3) * 3 + 2 + 1,
+        bs.size == (8 + 6 + 4 + 3) * 3 + 3,
         star.level == 80, star.worn.get(EquipSlot.Weapon).map(_.name).contains(ItemName("星王道剑")),
         lord.level == 80, lord.scalePct == 150, lord.gait.contains(Gait(450, 450)),
         lord.worn.get(EquipSlot.RingR).map(_.name).contains(ItemName("麻痹戒指")),
@@ -239,9 +238,10 @@ object ManorSpec extends ZIOSpecDefault:
         val w      = open(manorDef.id)
         val opened = w.flush().chronicle
         val p      = join(w, "勇士", Cell(75, 100))
-        val lord   = bots(w).find(_.charName == "卧龙庄主").get
+        // 12-03 #1627 起庄主一组三个（战法道），三个都打死
+        val lords  = Vector("卧龙庄主【战】", "卧龙庄主【法】", "卧龙庄主【道】")
         val guard  = bots(w).find(_.charName.startsWith("卧龙护卫")).get
-        Vector(lord, guard).foreach { b =>
+        (lords.map(n => bots(w).find(_.charName == n).get) :+ guard).foreach { b =>
           w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
           w.vitals.damage(b, b.hp, Some(p.id))
         }
@@ -255,13 +255,13 @@ object ManorSpec extends ZIOSpecDefault:
         }
         val slain = died.collect { case e: Chronicle.GarrisonSlain => e }
         assertTrue(
-          opened == Vector(Chronicle.GarrisonMustered(Cell(75, 75), Vector("卧龙庄主"))),
-          slain.size == 1,
+          opened == Vector(Chronicle.GarrisonMustered(Cell(75, 75), lords)),
+          slain.map(_.name) == lords,
           slain.forall(e =>
-            e.name == "卧龙庄主" && e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.contains(Orb) && e.refillAt.contains(due)
+            e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.contains(Orb) && e.refillAt.contains(due)
           ),
-          dead == Vector(GarrisonSpot("卧龙庄主", Cell(75, 75), Vector(GarrisonMember("卧龙庄主", None)), Some(due))),
-          later.collect { case e: Chronicle.GarrisonMustered => e } == Vector(Chronicle.GarrisonMustered(Cell(75, 75), Vector("卧龙庄主"))),
+          dead == Vector(GarrisonSpot("庄主", Cell(75, 75), lords.map(GarrisonMember(_, None)), Some(due))),
+          later.collect { case e: Chronicle.GarrisonMustered => e } == Vector(Chronicle.GarrisonMustered(Cell(75, 75), lords)),
           w.garrisonSpots.flatMap(_.members).forall(_.alive.isDefined),
           w.garrisonSpots.forall(_.refillAt.isEmpty)
         )

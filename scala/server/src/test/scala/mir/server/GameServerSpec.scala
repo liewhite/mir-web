@@ -424,8 +424,8 @@ object GameServerSpec extends ZIOSpecDefault:
         before.linesIterator.contains("牛魔王 牛魔寺庙大厅(D2079) (52,51)：没人进过这张图，有人进图就刷"),
         before.linesIterator.contains("虎卫 虎卫堂(1002) (13,14)：没人进过这张图，有人进图就刷"), // #1404
         before.linesIterator.contains("鹰卫 丛林迷宫(12) (175,246)：没人进过这张图，有人进图就刷"),
-        before.linesIterator.contains("卧龙庄主 卧龙山庄(HERO1) (78,50)：没人进过这张图，有人进图就刷"),
-        before.linesIterator.contains("星王长老 卧龙山庄(HERO1) (78,50)：没人进过这张图，有人进图就刷"),
+        before.linesIterator.contains("庄主 卧龙山庄(HERO1) (78,50)：没人进过这张图，有人进图就刷"), // 12-03 #1627 起三个庄主一组，名字带职业，标题用名号
+        !before.contains("星王长老 卧龙山庄"),
         !before.contains("卧龙护卫"),
         manor(elders, due.value - 30 * 60_000L) ==
           "星王长老 卧龙山庄(HERO1) (78,50)：活着 1/2：星王长老【法】 (79,51) 血 10/20；缺的 最早 11-25 14:00 补齐（还有 30 分钟；到点这组还在打人就等打完）",

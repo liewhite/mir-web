@@ -25,11 +25,11 @@ object BotDropTableSpec extends ZIOSpecDefault:
    * 原写法 ManorRules.orbs = 必掉 + (DeathDrops.hits(掉率) ? 1 : 0)。
    */
   private val before = Map(
-    "护卫" -> (100, 0), "将军" -> (100, 0), "护法" -> (100, 0), "长老" -> (100, 0), "庄主" -> (100, 1), "星王长老" -> (100, 0)
+    "护卫" -> (100, 0), "将军" -> (100, 0), "护法" -> (100, 0), "长老" -> (100, 0), "庄主" -> (100, 1)
   )
 
   def spec = suite("人机爆率表（#1625）")(
-    test("内置表：卧龙山庄各档掉火龙珠的掉法和搬家前一样（必掉几颗 + 一次 1/100 掉一颗）；另外各档 1/5 掉祝福油、庄主和星王长老必掉超级祝福油（#1627），别的档不另掉") {
+    test("内置表：卧龙山庄各档掉火龙珠的掉法和搬家前一样（必掉几颗 + 一次 1/100 掉一颗）；另外各档 1/5 掉祝福油、庄主（三个，含原星王长老）必掉超级祝福油（#1627），别的档不另掉") {
       val t = Tables.builtin.botDrops
       val Oil      = ItemName("祝福油")
       val SuperOil = ItemName("超级祝福油")
@@ -37,7 +37,7 @@ object BotDropTableSpec extends ZIOSpecDefault:
         val lines           = t.on(rank).filter(_.item == Orb)
         val (always, maybe) = lines.partition(_.odds == DropOdds.Always)
         val others          = t.on(rank).filterNot(_.item == Orb).map(l => (l.item, l.odds, l.amount, l.rolls))
-        val superOil        = if Set("庄主", "星王长老")(rank) then List((SuperOil, DropOdds.Always, 1, 1)) else Nil
+        val superOil        = if rank == "庄主" then List((SuperOil, DropOdds.Always, 1, 1)) else Nil
         rank -> (
           others == (Oil, DropOdds(1, 5), 1, 1) :: superOil &&
             always.map(l => l.amount * l.rolls).sum == sure &&
