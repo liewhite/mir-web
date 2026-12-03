@@ -34,6 +34,7 @@ final class GroupWindow(ui: ClassicUi) extends ToggleWindow:
     if ui.isPressed(allow) then g.img(Gfx.Main, 121, allow.x, allow.y)
     else if group.allowGroup then g.img(Gfx.Main, 122, allow.x, allow.y)
     drawMembers(o, group)
+    if ui.options.showMates && group.members.size > 1 then drawPlaces(m, Rect(o.x, o.y, sw, sh))
     ui.button(Button(Rect(o.x + 22, o.y + 203, 72, 19), () => create(m, group), img = Some(123)))
     ui.button(Button(Rect(o.x + 97, o.y + 203, 72, 19), () => add(m, group), img = Some(124)))
     ui.button(Button(Rect(o.x + 172, o.y + 203, 72, 19), () => remove(m, group), img = Some(125)))
@@ -67,6 +68,30 @@ final class GroupWindow(ui: ClassicUi) extends ToggleWindow:
         ui.hit(r) { picked = if picked.contains(name) then None else Some(name) }
       }
 
+  /**
+   * 队友在哪（#1621，原版没有）：窗口右边（放不下就左边）一块，按名单顺序列出别的队员在哪张图哪一格（服务端约每秒报一次）。
+   * 原版窗口底图里名字排两列、写不下坐标，所以另放一块。
+   */
+  private def drawPlaces(m: Me, win: Rect): Unit =
+    val rows = m.view.group.members.filterNot(_ == m.name).map { n =>
+      n -> m.view.mates.find(_.name == n).fold("（位置还没报来）")(Mates.where(_, ui.catalog))
+    }
+    val nameW  = rows.map((n, _) => g.width(n)).maxOption.getOrElse(0.0)
+    val placeW = rows.map((_, p) => g.width(p)).maxOption.getOrElse(0.0)
+    val w      = PlacePad * 2 + nameW + PlaceGap + placeW
+    val h      = PlacePad * 2 + PlaceRowH * (rows.size + 1)
+    val right  = win.x + win.w + PlaceGap
+    val x      = if right + w <= ui.W - ui.safe.right then right else math.max(ui.safe.left, win.x - PlaceGap - w)
+    val box    = Rect(x, win.y, w, h)
+    ui.area(box)
+    g.frame(box, "rgba(10,7,3,.85)", "#c9a060")
+    g.text("队友在哪", box.x + PlacePad, box.y + PlacePad, "#ffe08a", bold = true)
+    rows.zipWithIndex.foreach { case ((n, p), i) =>
+      val y = box.y + PlacePad + PlaceRowH * (i + 1)
+      g.text(n, box.x + PlacePad, y, Mates.Color)
+      g.text(p, box.x + PlacePad + nameW + PlaceGap, y, "#c0c0c0")
+    }
+
   private def create(m: Me, group: GroupView): Unit =
     if group.members.isEmpty then ask("新建小组：输入对方的名字", lockedName(m))(n => ui.social(SocialCmd.CreateGroup(n)))
     else ui.message("你已经在小组里了。", mir.protocol.Tone.Bad)
@@ -88,6 +113,11 @@ final class GroupWindow(ui: ClassicUi) extends ToggleWindow:
     ui.client.locked.flatMap(ui.client.actor).map(_.look).collect { case h: Look.Human if h.name != m.name => h.name }
 
 object GroupWindow:
+  /** 队友位置那一块：内边距、行高、名字和位置之间（也是和窗口之间）的空隙 */
+  private val PlacePad  = 8.0
+  private val PlaceRowH = 16.0
+  private val PlaceGap  = 10.0
+
   /** 第 i 个成员名字的位置（相对窗口）：队长一行，其余两列 */
   def memberAt(i: Int): (Double, Double) =
     if i == 0 then (28.0, 80.0) else (28.0 + ((i - 1) % 2) * 100, 96.0 + ((i - 1) / 2) * 16)

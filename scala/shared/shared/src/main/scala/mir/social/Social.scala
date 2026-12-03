@@ -51,6 +51,7 @@ final class Social(ledger: GuildLedger = GuildLedger.Off, saved: Seq[GuildRecord
   private val groups  = Groups(book)
   private val friends = Friends(book)
   private val guilds  = Guilds(book, ledger, saved)
+  private val radar   = MateRadar()
 
   def mates(name: String): Vector[String] = groups.mates(name)
 
@@ -68,6 +69,13 @@ final class Social(ledger: GuildLedger = GuildLedger.Off, saved: Seq[GuildRecord
 
   /** 每步调：行会的邀请过期、行会战到点，交出世界那边建会、宣战要发的消息 */
   def tick(now: Millis): Vector[Letter] = guilds.tick(now)
+
+  /**
+   * 每步调（#1621）：到点就把队友在哪发给小组里的每个人（变了才发）；where 查在线角色在哪张图哪一格，由服务端接上。
+   * 放在世界推进之后调，报的是这一步走完、换完图的位置。
+   */
+  def mateRadar(now: Millis, where: String => Option[(mir.core.MapId, mir.core.Cell)]): Vector[Letter] =
+    radar.sweep(now, groups.all, where)
 
   /** 删角色前（#1603）：行会掌门人不让删，成员从行会里去掉 */
   def forget(name: String): Either[String, Vector[Letter]] = guilds.forget(name)

@@ -101,6 +101,9 @@ object SettingRow:
       LocalToggle("地上物品显示名字", _.showItemNames, (o, v) => o.copy(showItemNames = v)),
       LocalToggle("比身上强的装备名字换色（粉紫）", _.upgradeHint, (o, v) => o.copy(upgradeHint = v)),
       LocalToggle("怪物显示名字", _.showMonsterNames, (o, v) => o.copy(showMonsterNames = v)),
+      LocalToggle(
+        "显示队友位置（小地图、大地图上橙点是同图队友，不论多远；组队窗口旁写每人在哪张图哪一格）",
+        _.showMates, (o, v) => o.copy(showMates = v)),
       LocalToggle("音效", _.soundOn, (o, v) => o.copy(soundOn = v)),
       LocalToggle("背景音乐", _.musicOn, (o, v) => o.copy(musicOn = v))
     ),

@@ -34,6 +34,9 @@ object MiniMark:
 final class MiniMap(ui: ClassicUi):
   import ui.{catalog, g}
 
+  /** 队友标记多大（界面像素，比人的蓝点大一圈） */
+  private val MateSize = 4.0
+
   /** 0 关、1 半透明、2 不透明 */
   private var mode = 1
 
@@ -82,6 +85,15 @@ final class MiniMap(ui: ClassicUi):
       .toSeq
       .sortBy(_._2.ordinal)
       .foreach(mark.tupled)
+    // 队友（#1621）：同图的不论多远都画，出了小地图这一块的贴在边上（看得出在哪个方向）
+    if ui.options.showMates then
+      val r = MateSize * k / 2
+      Mates.onMap(m, ui.client.actors).foreach { (_, c) =>
+        val (px, py) = pos(c)
+        val cx       = math.max(box.x + r, math.min(box.x + box.w - r, px + 1))
+        val cy       = math.max(box.y + r, math.min(box.y + box.h - r, py + 1))
+        g.circle(cx, cy, r, Mates.Color, Some(Mates.Outline))
+      }
     if (scalajs.js.Date.now() / 300).toLong % 2 == 0 then dot(me, "#fff", 3)
     ui.ctl.intent match
       case mir.client.game.Intent.GoTo(r) => dot(r.dest, "#ff0", 3)

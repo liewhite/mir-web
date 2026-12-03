@@ -12,4 +12,6 @@ object SocialParams extends KeyValueSchema("social.tsv"):
   val friendsMax      = int("friendsMax", 1, 1_000)
   val whisperMaxChars = int("whisperMaxChars", 1, 1_000)
   val sayMaxChars     = int("sayMaxChars", 1, 1_000)
+  /** 队友位置（#1621）多久报一次 */
+  val matePlacesEveryMs = int("matePlacesEveryMs", 200, 60_000)
 

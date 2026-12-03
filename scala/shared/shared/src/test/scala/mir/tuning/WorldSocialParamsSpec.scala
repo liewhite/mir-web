@@ -115,7 +115,9 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     test("内置键值表的键和值和搬表前代码里写死的一样") {
       assertTrue(
         tsvValues(PkParams.File) == oldPk, PkParams.keyNames.toSet == oldPk.keySet,
-        tsvValues(SocialParams.File) == oldSocial, SocialParams.keyNames.toSet == oldSocial.keySet,
+        // #1621 加的队友位置周期不是搬表前的值，单判
+        tsvValues(SocialParams.File) - "matePlacesEveryMs" == oldSocial, SocialParams.keyNames.toSet - "matePlacesEveryMs" == oldSocial.keySet,
+        tsvValues(SocialParams.File)("matePlacesEveryMs") == "1000",
         // #1580 加的诱惑宝宝、随机传送、许喝药几个键在 NamesParamsSpec 比对
         tsvValues(SiegeParams.File) -- Since1580 == oldSiege, SiegeParams.keyNames.toSet -- Since1580 == oldSiege.keySet,
         tsvValues(TrialRoomParams.File) -- Since1580 == oldRoom, TrialRoomParams.keyNames.toSet -- Since1580 == oldRoom.keySet,

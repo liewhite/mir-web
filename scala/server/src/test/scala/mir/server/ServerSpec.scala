@@ -294,6 +294,9 @@ object ServerSpec extends ZIOSpecDefault:
         c.send(SocialCmd.CreateGroup("阿乙"))
         val cg = c.await("阿甲的小组") { case ServerMsg.Group(g) if g.members.nonEmpty => g.members }
         val dg = d.await("阿乙的小组") { case ServerMsg.Group(g) if g.members.nonEmpty => g.members }
+        // 队友位置（#1621）：隔着地图也报，只报别人
+        val cSees = c.await("阿甲收到队友位置") { case ServerMsg.MatePlaces(p) if p.nonEmpty => p.map(x => x.name -> x.map) }
+        val dSees = d.await("阿乙收到队友位置") { case ServerMsg.MatePlaces(p) if p.nonEmpty => p.map(_.name) }
         d.send(SocialCmd.GroupSay("集合"))
         val heard = c.await("队伍聊天") { case ServerMsg.Chat(from, text, ChatKind.Group) => s"$from:$text" }
         // 阿乙掉线：只剩一人，小组解散；阿乙再上线时允许组队还开着（存档了）
@@ -304,12 +307,13 @@ object ServerSpec extends ZIOSpecDefault:
         d2.await("LoggedIn") { case ServerMsg.LoggedIn(_, _, _, _) => () }
         d2.send(SessionCmd.EnterGame(dChar))
         val back = d2.await("重新上线的组队状态") { case ServerMsg.Group(g) => g }
-        (start, notAllowed, cg, dg, heard, back)
-      }.map { case (start, notAllowed, cg, dg, heard, back) =>
+        (start, notAllowed, cg, dg, heard, back, cSees, dSees)
+      }.map { case (start, notAllowed, cg, dg, heard, back, cSees, dSees) =>
         assertTrue(
           start == GroupView(), notAllowed.contains("没有允许组队"),
           cg == List("阿甲", "阿乙"), dg == cg, heard == "阿乙:集合",
-          back == GroupView(allowGroup = true)
+          back == GroupView(allowGroup = true),
+          cSees == List("阿乙" -> MapId("0")), dSees == List("阿甲")
         )
       }
     },

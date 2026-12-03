@@ -131,6 +131,10 @@ final class GameServer(
   private def locate(name: String): Option[siegeHall.Whereabouts] =
     online.values.find(_.name == name).flatMap(o => maps.opened(o.map).map(siegeHall.Whereabouts(_, o.actor)))
 
+  /** 按名字找在线角色在哪张图哪一格（队友位置 #1621） */
+  private def spot(name: String): Option[(MapId, Cell)] =
+    online.values.find(_.name == name).flatMap(o => maps.opened(o.map).flatMap(_.actor(o.actor)).map(a => (o.map, a.currentCell)))
+
   /** 在线角色的账号名（日志用） */
   private def accountOf(charName: String): Option[String] =
     online.values.find(_.name == charName).map(_.conn.link.account.name)
@@ -177,6 +181,7 @@ final class GameServer(
       enter(o, d.data, d.carried)
     })
     guard("攻沙巴克")(post(siegeHall.step(now, locate)))
+    guard("队友位置")(post(social.mateRadar(now, spot)))
     if now - lastSave >= saveEveryMs then
       lastSave = now
       online.values.foreach(o => snapshot(o).foreach(save(o.id, _)))

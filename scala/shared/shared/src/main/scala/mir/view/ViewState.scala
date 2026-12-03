@@ -32,6 +32,8 @@ final case class ViewState(
     attackMode: AttackMode = AttackMode.Peace,
     /** 组队状态（#1220；换图不清） */
     group: GroupView = GroupView(),
+    /** 队友在哪（#1621；换图不清，组队状态变了只留还在队里的） */
+    mates: List[MatePlace] = Nil,
     /** 好友名单（#1221） */
     friends: List[FriendView] = Nil,
     /** 交易窗口（#1222；换图时清掉：人一走服务端就取消了） */
@@ -73,7 +75,8 @@ final case class ViewState(
     case ServerMsg.Settings(s)              => copy(settings = s)
     case ServerMsg.PetMode(m)               => copy(petMode = m)
     case ServerMsg.AttackMode(m)            => copy(attackMode = m)
-    case ServerMsg.Group(g)                 => copy(group = g)
+    case ServerMsg.Group(g)                 => copy(group = g, mates = mates.filter(p => g.has(p.name)))
+    case ServerMsg.MatePlaces(p)            => copy(mates = p)
     case ServerMsg.Friends(f)               => copy(friends = f)
     case ServerMsg.Guild(g)                 => copy(guild = g)
     case ServerMsg.Deal(d)                  => copy(deal = d)

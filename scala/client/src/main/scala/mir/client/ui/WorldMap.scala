@@ -9,7 +9,7 @@ import mir.model.Pilot
 
 /**
  * 全景地图（#1195，原版没有，原版只有右上角的局部小地图）：整张小地图图片等比缩放摆满屏幕，标出自己、正在去的路、
- * 商人（带名字）、出口（去哪张图）、视野里的怪和人；点图上哪儿就自动寻路走过去并关掉窗口。点右上角小地图或按 M 开关。
+ * 商人（带名字）、出口（去哪张图）、视野里的怪和人、同图的队友（不论远近，带名字和坐标，#1621）；点图上哪儿就自动寻路走过去并关掉窗口。点右上角小地图或按 M 开关。
  */
 final class WorldMap(ui: ClassicUi) extends ToggleWindow:
   import WorldMap.*
@@ -76,8 +76,11 @@ final class WorldMap(ui: ClassicUi) extends ToggleWindow:
     val exitNames                 = gates.flatMap(named)
     val (bigExits, roomExits)     = exitNames.partition(_._3)
     def mark(c: Cell, t: String, color: String) = Mark(fit.toScreen(c), t, color)
+    // 队友（#1621）：同图的不论多远都画，名字和坐标最先摆
+    val mates = if ui.options.showMates then Mates.onMap(m, ui.client.actors) else Nil
     val marks =
-      bigExits.map((e, t, _) => mark(e.at, s"→$t", ExitColor)) ++
+      mates.map((n, c) => mark(c, s"$n ${c.x},${c.y}", Mates.Color)) ++
+        bigExits.map((e, t, _) => mark(e.at, s"→$t", ExitColor)) ++
         shops.map(d => mark(d.at, d.name, NpcColor)) ++
         roomExits.map((e, t, _) => mark(e.at, t, ExitColor))
     placeLabels(marks, fit.rect, t => g.width(t) * s, 14 * s, 6 * s).foreach((mk, r) => label(mk.text, r.x, r.y, mk.color))
@@ -91,6 +94,10 @@ final class WorldMap(ui: ClassicUi) extends ToggleWindow:
           case Look.Monster(_, _, Some(_), _) => dot(a.cell, "#6cf", 2.5)
           case _: Look.Human                  => dot(a.cell, "#39f", 3)
           case _                              => dot(a.cell, "#f33", 2.5)
+    }
+    mates.foreach { (_, c) =>
+      val p = fit.toScreen(c)
+      g.circle(p.x, p.y, 4.5 * s, Mates.Color, Some(Mates.Outline))
     }
     if (scalajs.js.Date.now() / 300).toLong % 2 == 0 then dot(me, "#fff", 4.5)
     else dot(me, "#fff", 3.5)

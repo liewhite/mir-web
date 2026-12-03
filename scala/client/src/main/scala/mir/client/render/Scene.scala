@@ -14,7 +14,9 @@ final case class ViewOptions(
     soundOn: Boolean = true,
     musicOn: Boolean = false,
     /** 电脑上用原版鼠标操作（#1353，默认开）；关掉用摇杆、攻击键、技能环。触屏设备不看它（见 ControlMode） */
-    classicControls: Boolean = true
+    classicControls: Boolean = true,
+    /** 队友位置（#1621，原版没有，默认开）：小地图、大地图画同图的队友，组队窗口旁写每人在哪 */
+    showMates: Boolean = true
 )
 
 object ViewOptions:

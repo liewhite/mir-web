@@ -169,6 +169,8 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.Chat("小明", "集合", ChatKind.Group),
     ServerMsg.Group(GroupView(allowGroup = true, members = List("小明", "小红"))),
     ServerMsg.Group(GroupView()),
+    ServerMsg.MatePlaces(List(MatePlace("小红", MapId("D001"), Cell(12, 34)))),
+    ServerMsg.MatePlaces(Nil),
     ServerMsg.Whisper("小红", "在吗", WhisperWay.Received),
     ServerMsg.Whisper("小红", "在", WhisperWay.Sent),
     ServerMsg.Friends(List(FriendView("小红", true), FriendView("小刚", false))),

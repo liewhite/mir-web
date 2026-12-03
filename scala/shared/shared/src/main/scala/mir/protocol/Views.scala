@@ -299,6 +299,12 @@ final case class GroupView(allowGroup: Boolean = false, members: List[String] = 
 object GroupView:
   given JsonCodec[GroupView] = DeriveJsonCodec.gen
 
+/** 一个队友现在在哪（#1621，原版没有）：名字、所在的图、格子。不管多远、在不在同一张图都报。 */
+final case class MatePlace(name: String, map: MapId, at: Cell)
+
+object MatePlace:
+  given JsonCodec[MatePlace] = DeriveJsonCodec.gen
+
 /** 头顶、查看装备里显示的行会名和头衔（#1603）。 */
 final case class GuildTag(guild: String, title: String):
   /** 原版 GetShowName 的第二行：行会名[头衔] */

@@ -434,6 +434,11 @@ enum ServerMsg:
   case Chat(from: String, text: String, kind: ChatKind)
   /** 自己的组队状态变了（进游戏时也发一次，换图不变） */
   case Group(group: GroupView)
+  /**
+   * 队友在哪（#1621，原版没有）：组队期间每隔 social.tsv 的 matePlacesEveryMs 发一次全队别的在线成员的图和格子（不含自己，变了才发）。
+   * 页面据此在小地图、大地图上画同图的队友（不论远近），组队窗口旁写每人在哪张图哪一格。
+   */
+  case MatePlaces(places: List[MatePlace])
   /** 攻沙巴克（#1441）这一场在我眼里的样子：参战期间变了才发，出局、结束后发空 */
   case Siege(siege: Option[SiegeView])
   /** 私聊（#1221）：peer 是对方（收到时是发的人，发出时是收的人） */
