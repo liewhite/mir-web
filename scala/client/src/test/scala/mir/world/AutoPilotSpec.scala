@@ -491,7 +491,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.run(5000)
         assertTrue(once, twice, scrolls == 1)
       },
-      test("血少自动随机：一直挨打、每秒喝一口太阳水也回不上来就飞；一口药能回到线上就不飞（#1600）") {
+      test("血少自动随机和喝药各管各的：一直挨打、每秒喝一口太阳水，血一低于随机线就飞（#1600）") {
         def setup(hp: Int): (Rig, Player) =
           val r = Rig()
           val p = r.join(tough = false)
@@ -512,10 +512,10 @@ object AutoPilotSpec extends ZIOSpecDefault:
           scrolls(p1) < 3
         }
         val fled = scrolls(p1) == 2 && p1.cell != Cell(30, 30) && suns(p1) < 17
-        // 不挨打、血 38% 略低于随机线：这口太阳水喝下去 41%，不飞，接着喝到救急线以上
-        val (r2, p2) = setup(380)
+        // 血 50%：在救急线下、随机线上，只喝药不飞
+        val (r2, p2) = setup(500)
         r2.run(3000)
-        assertTrue(fled, took < 3000, scrolls(p2) == 3, p2.cell == Cell(30, 30), p2.hp >= 440)
+        assertTrue(fled, took < 3000, scrolls(p2) == 3, p2.cell == Cell(30, 30), suns(p2) < 17)
       },
       test("血少自动随机：身上只有卷包时拆开后不等 3 秒，2 秒内飞走（#1600）") {
         val r = Rig()

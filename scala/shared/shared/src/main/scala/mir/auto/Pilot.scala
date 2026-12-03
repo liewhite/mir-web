@@ -229,7 +229,7 @@ object Pilot:
     }
 
   /**
-   * 刚喝的救急药还没传回来时（EchoMs 内）按那口药预计的血算，免得血还没到就误判；过了回音就看真实血量。
+   * 喝红药前看的血：刚喝的救急药还没传回来时（EchoMs 内）按那口药预计的血算，免得救急药够了还多喝一口红药；过了回音就看真实血量。
    * 每口药按喝时的真实血量重算预计值，所以一直喝也不会一直按老的预计值算（#1600）。
    */
   private def hpSeen(s: Sight, m: Pilot, hp: Int): Int =
@@ -237,12 +237,12 @@ object Pilot:
 
   /**
    * 血少自动随机（#1482）：喝完药血还低于设定就用一张随机传送卷飞走，不要求开着自动打怪；安全区里、不许随机的图（试炼房等，#1560）不飞。
-   * 刚喝了救急药的按那口药预计的血算：喝了也回不到线上就同一步飞，能回到线上就等下一口药再看（#1600：以前刚喝过就一律不飞，
-   * 救急药每秒一口时永远不飞）。飞完隔 FleeGapMs 才会再飞；身上只有卷包时拆包后只等回音就用卷（#1600）；没卷提示一次，RandomRetryMs 后再试。
+   * 只看现在的血，和喝药各管各的（用户 12-03 #1600 定：以前刚喝过救急药就等它回到血上再看，救急药每秒一口时永远不飞）。
+   * 飞完隔 FleeGapMs 才会再飞；身上只有卷包时拆包后只等回音就用卷（#1600）；没卷提示一次，RandomRetryMs 后再试。
    */
   private def flee(s: Sight, t: Turn): Turn =
     val pct = s.view.settings.fleeHpPercent
-    val low = s.view.stats.exists(st => hpSeen(s, t.m, st.hp.value) * 100 < st.stats.maxHp * pct)
+    val low = s.view.stats.exists(st => st.hp.value * 100 < st.stats.maxHp * pct)
     if pct <= 0 || !low || s.now < t.m.fleeNextAt || s.inSafeZone(s.me.cell) || s.randomRefusal.isDefined then t
     else
       randomScroll(s) match
