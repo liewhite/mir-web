@@ -40,8 +40,8 @@ trait Sight:
   /** 这张图不许用随机传送卷的原因（mir.rules.RandomMove，如试炼房 #1560）；自动随机、血少自动随机在这种图上不去试 */
   def randomRefusal: Option[String]
 
-/** 玩家亲手在做的事（客户端操作层的意图）：挂机让着它，不走动、不找怪。 */
+/** 玩家亲手在做的事（客户端操作层的意图）：挂机让着它，不走动、不找怪、不放自动技能（#1609）。 */
 enum Hand:
   case Free
-  /** 在走、对话、挖矿、亲手打怪；foe 是亲手在打的目标（自动施毒补它的毒） */
-  case Busy(foe: Option[ActorId])
+  /** 在走、对话、挖矿、亲手打怪 */
+  case Busy
