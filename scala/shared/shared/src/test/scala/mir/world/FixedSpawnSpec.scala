@@ -17,21 +17,21 @@ object FixedSpawnSpec extends ZIOSpecDefault:
 
   private val jungle = MapId("12")
   private val center = Cell(175, 246)
-  // 用户 12-03 #1614 定固定刷 5 个：正中心 + 四个象限中心附近各一个
-  private val spots = Set(center, Cell(85, 128), Cell(262, 125), Cell(87, 375), Cell(262, 375))
+  // 用户 12-03 #1614 定固定刷 5 个；#1619 改成都在正中心原位置、挨着排一排不重叠
+  private val spots = (173 to 177).map(Cell(_, center.y)).toSet
 
-  def spec = suite("丛林迷宫鹰卫固定位置刷（#1403 正中心，#1614 加到 5 个）")(
-    test("刷怪表：5 个鹰卫刷怪点（正中心附近 (175,246) + 四个象限），各 1 只、半径 2、刷新 15 分钟（原表 60，用户 11-30 改，#1451）") {
+  def spec = suite("丛林迷宫鹰卫固定位置刷（#1403 正中心，#1614 加到 5 个，#1619 5 个挨着刷在正中心）")(
+    test("刷怪表：5 个鹰卫刷怪点 (173..177,246) 挨着一排，各 1 只、范围 0、刷新 15 分钟（原表 60，用户 11-30 改，#1451）") {
       val eagles = mir.tuning.Tables.builtin.spawns.on(jungle).filter(_.monster == MonsterName("鹰卫"))
       val map    = catalog.map(jungle).getOrElse(throw new AssertionError("没有丛林迷宫"))
       assertTrue(
         eagles.map(_.at).toSet == spots,
         eagles.size == spots.size,
-        eagles.forall(e => e.radius == 2 && e.count == 1 && e.minutes == 15),
+        eagles.forall(e => e.radius == 0 && e.count == 1 && e.minutes == 15),
         math.abs(center.x - map.width / 2) <= 5 && math.abs(center.y - map.height / 2) <= 5
       )
     },
-    test("开图后 5 个鹰卫各刷在自己刷点两格以内") {
+    test("开图后 5 个鹰卫正好刷在这 5 格上，不重叠") {
       val map     = catalog.map(jungle).getOrElse(throw new AssertionError("没有丛林迷宫"))
       val terrain = Terrain.fromFlags(map.width, map.height, Array.fill[Byte](map.width * map.height)(0))
       val w       = World(catalog, map, terrain, Rng.seeded(3), UidSource.counter(1_000_000), Millis(0))
@@ -41,7 +41,7 @@ object FixedSpawnSpec extends ZIOSpecDefault:
       val eagles = w.monsters.filter(_.defn.name == MonsterName("鹰卫"))
       assertTrue(
         eagles.size == spots.size,
-        spots.forall(s => eagles.exists(m => math.abs(m.cell.x - s.x) <= 2 && math.abs(m.cell.y - s.y) <= 2))
+        eagles.map(_.cell).toSet == spots
       )
     }
   )
