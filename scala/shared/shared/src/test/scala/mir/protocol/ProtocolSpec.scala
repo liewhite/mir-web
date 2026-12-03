@@ -234,6 +234,22 @@ object ProtocolSpec extends ZIOSpecDefault:
       val old = """{"autoPickup":true,"pickupValuableOnly":true,"autoHpPercent":55}""".fromJson[CharSettings]
       assertTrue(old == Right(CharSettings(autoHpPercent = 55)), old.exists(_.pickupKinds == PickupKind.values.toSet))
     },
+    test("#1628 前的设置（没有 smallSpecial）读出来「自动捡小极品」开着，关了的原样读回") {
+      val old = """{"autoPickup":true,"pickupTiers":{"warrior":"Zuma","wizard":"Redmoon","taoist":"Off"}}""".fromJson[CharSettings]
+      val off = CharSettings(smallSpecial = false)
+      assertTrue(old.exists(s => s.smallSpecial && s.pickupTiers.warrior == PickupFloor.Zuma), off.toJson.fromJson[CharSettings] == Right(off))
+    },
+    test("极品附加合计（#1628）：武器攻魔道准攻速相加、减速扣分、强度幸运不算；防具五栏相加；达到 auto.tsv 的门槛才算小极品") {
+      import mir.rules.AutoRules
+      assertTrue(
+        ItemBonus.Weapon(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3).points == 5,
+        ItemBonus.Weapon(dc = 2, attackSpeed = -1).points == 1,
+        ItemBonus.Gear(ac = 1, mac = 1, dc = 1, mc = 1, sc = 1).points == 5,
+        AutoRules.smallSpecial(Some(ItemBonus.Gear(dc = 1, sc = 1))) == Some(2),
+        AutoRules.smallSpecial(Some(ItemBonus.Weapon(strength = 3))).isEmpty,
+        AutoRules.smallSpecial(None).isEmpty
+      )
+    },
     test("#1301 前的旧设置（没有档位）一次性升级：打开自动捡、勾上装备、三个职业都赤月；新存档原样读回") {
       val old      = """{"autoPickup":false,"pickupKinds":["Gold","Potion"],"autoHpPercent":55}""".fromJson[CharSettings]
       val upgraded = old.exists(s => s.autoPickup && s.pickupKinds == Set(PickupKind.Gold, PickupKind.Potion, PickupKind.Equip) &&

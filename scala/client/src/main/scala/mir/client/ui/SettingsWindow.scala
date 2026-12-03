@@ -31,9 +31,10 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
       g.text(t.label, r.x + 14, r.y + 4, if t == tab then "#ffe08a" else "#c0c0c0", bold = t == tab)
       ui.hit(r) { tab = t }
     }
-    val rowH = 19.0
-    val mid  = (rowH - 14) / 2
     val rows = SettingRow.tabs.collectFirst { case (t, rows) if t == tab => rows }.getOrElse(Nil).filter(_.shown(m.view.settings, ui.touch))
+    // 行高最多 19；挂机页行多（#1628 加了小极品，14 行）时压小一点，最后一行不压底下的说明和关闭按钮
+    val rowH = math.min(19.0, (sh - 40 - 34) / rows.size.max(1))
+    val mid  = (rowH - 14) / 2
     rows.zipWithIndex.foreach { (row, i) =>
       val ly = o.y + 40 + i * rowH
       /** 画一个勾选框加文字，点整段切换；返回占了多宽。 */
@@ -84,7 +85,7 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
             g.text(floor.label, sx(i) + 9, ly + mid + 1, if on then "#ffe08a" else "#909090", bold = i == at)
             ui.hit(Rect(sx(i) - 8, ly, TierGap, rowH - 1))(ui.send(GameCmd.UpdateSettings(s.copy(pickupTiers = s.pickupTiers.updated(job, floor)))))
           }
-          // 行尾说明：本职业那行注明通用装备也按它，别的职业的第一行注明比身上强的照捡（一行放不下两句）
+          // 行尾说明：本职业那行注明通用装备也按它
           val note = SettingRow.tierNote(job, m.job)
           val end  = sx(stops.size - 1) + 9 + g.width(stops.last.label) + 10
           note.foreach(g.text(_, end, ly + mid + 1, "#c0c0c0"))

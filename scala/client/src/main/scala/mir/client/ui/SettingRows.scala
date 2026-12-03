@@ -49,12 +49,11 @@ object SettingRow:
   val AutoPlayNote = "挂机要游戏页面开着：电脑切到后台照常挂，手机锁屏、电脑睡眠、断线时停下（喝药也停）"
 
   /**
-   * 捡装备表某一行的行尾说明（#1485，一行放不下两句，分在两行）：自己职业那行注明通用装备也按它，
-   * 别的职业里排在前面的那行注明比身上强的不管档位都捡（用户 11-25 定，Pilot.worth）。
+   * 捡装备表某一行的行尾说明（#1485）：自己职业那行注明通用装备也按它。
+   * （#1628 去掉了别的职业行上的「比身上强的不管档位都捡」，那条规则换成了「自动捡小极品」开关。）
    */
   def tierNote(row: Job, me: Job): Option[String] =
-    if row == me then Some("本职业，通用的也按这行")
-    else Option.when(Job.values.find(_ != me).contains(row))("比身上强的不管档位都捡")
+    Option.when(row == me)("本职业，通用的也按这行")
 
   /** 百分比一次调多少、最大多少 */
   val PercentStep = 5
@@ -91,6 +90,9 @@ object SettingRow:
       GameTier("战士装备：", Job.Warrior),
       GameTier("法师装备：", Job.Wizard),
       GameTier("道士装备：", Job.Taoist),
+      GameToggle(
+        s"自动捡小极品（极品附加比普通的高 ${AutoRules.SmallSpecialMinPoints} 点以上：聊天栏提示，开着总开关就不管档位都捡）",
+        _.smallSpecial, (s, v) => s.copy(smallSpecial = v)),
       GamePercent("血低于多少喝普通红药（金创药，慢慢回）", _.autoHpPercent, (s, v) => s.copy(autoHpPercent = v)),
       GamePercent("血低于多少喝救急药（太阳水类，一口回）", _.rescueHpPercent, (s, v) => s.copy(rescueHpPercent = v)),
       GamePercent("血低于多少用随机卷飞走（安全区不飞）", _.fleeHpPercent, (s, v) => s.copy(fleeHpPercent = v)),

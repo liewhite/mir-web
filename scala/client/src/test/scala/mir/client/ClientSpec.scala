@@ -1038,7 +1038,17 @@ object ClientSpec extends ZIOSpecDefault:
       drop(4, "裁决之杖")
       got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.Off, taoist = PickupFloor.All))))
       drop(5, "屠龙")
-      assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)"))
+      // 小极品（#1628）：附加合计 ≥ 2 不管档位都提示，入档的合成一句；1 点、关了开关不提示
+      def special(id: Int, n: String, b: ItemBonus) =
+        got(ServerMsg.GroundAppear(GroundView(GroundId(id), Cell(12, 34), GroundThing.Item(ItemName(n), Some(b)))))
+      special(6, "铁剑", ItemBonus.Weapon(dc = 1, hit = 1))
+      special(7, "铁剑", ItemBonus.Weapon(dc = 1))
+      got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.All, taoist = PickupFloor.All))))
+      special(8, "炼狱", ItemBonus.Weapon(dc = 3))
+      got(ServerMsg.Settings(CharSettings(smallSpecial = false)))
+      special(9, "铁剑", ItemBonus.Weapon(dc = 2))
+      assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)",
+        "[极品] 铁剑（高 2 点）在 (12,34)", "[极品] 炼狱（沃玛，高 3 点）在 (12,34)"))
     },
     test("服务端换的数值表页面解不开（页面旧了）：接着用手上的表，提示刷新；和手上一样的不提示（#1584）") {
       var notes = Vector.empty[(String, Tone)]

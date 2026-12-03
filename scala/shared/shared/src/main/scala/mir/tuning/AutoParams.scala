@@ -27,4 +27,6 @@ object AutoParams extends KeyValueSchema("auto.tsv"):
   val autoPathNodes        = int("autoPathNodes", 10, 100_000)
   val lootRadius       = int("lootRadius", 0, 30)
   val fightBackRange   = int("fightBackRange", 1, 30)
+  // #1628
+  val smallSpecialMinPoints = int("smallSpecialMinPoints", 1, 255)
 

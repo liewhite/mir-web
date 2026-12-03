@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{Drugs, AutoRules, GearTiers, PotionTier, Room, SpellRules, Upgrade}
+import mir.rules.{Drugs, AutoRules, GearTiers, PotionTier, Room, SpellRules}
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
@@ -396,7 +396,8 @@ object Pilot:
 
   /**
    * 自动捡物要不要这件：捡得起（保护期内只有归属者和队友）、设置里勾了这一类，且包裹放得下。装备还要过它所属职业那一行的
-   * 档位门槛（#1301、#1485，GearTiers.picks）；但比身上同部位那件强的（Upgrade.gain）不管什么档都捡（用户 11-25 定）。
+   * 档位门槛（#1301、#1485，GearTiers.picks）；开了「自动捡小极品」时，小极品（AutoRules.smallSpecial）不管档位、不管勾没勾
+   * 「装备」都捡（#1628，用户 12-03 定；同时去掉了 11-25 定的「比身上强的不管档位都捡」）。
    */
   private def worth(s: Sight, g: GroundView): Boolean =
     val set = s.view.settings
@@ -404,12 +405,12 @@ object Pilot:
       case GroundThing.Coins(_) => set.pickupKinds(PickupKind.Gold)
       case GroundThing.Item(name, bonus) =>
         (for
-          (job, sex) <- body(s)
-          d          <- s.catalog.item(name)
+          job <- myJob(s)
+          d   <- s.catalog.item(name)
         yield
-          val kind = ItemKind.pickupKind(d)
-          def upgrade = Upgrade.gain(Upgrade.Wearer(job, sex, s.view.worn), d, bonus, s.catalog.item).isDefined
-          set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTiers, job) || upgrade) &&
+          val kind    = ItemKind.pickupKind(d)
+          def special = set.smallSpecial && AutoRules.smallSpecial(bonus).isDefined
+          (set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTiers, job)) || special) &&
             Room.has(s.view.bag, s.view.belt, d)
         ).getOrElse(false))
 
@@ -577,8 +578,8 @@ object Pilot:
   /** 别人（怪、人）站着的格子 */
   private def occupied(s: Sight, c: Cell): Boolean = s.actors.exists(a => a.cell == c && !a.dead && a.id != s.me.id)
 
-  private def body(s: Sight): Option[(Job, Sex)] = s.me.look match
-    case h: Look.Human => Some(h.job -> h.sex)
+  private def myJob(s: Sight): Option[Job] = s.me.look match
+    case h: Look.Human => Some(h.job)
     case _             => None
 
   private def myName(s: Sight): String = s.me.look match

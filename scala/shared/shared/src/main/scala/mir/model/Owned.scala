@@ -36,6 +36,14 @@ enum ItemBonus:
    */
   case Gear(ac: Int = 0, mac: Int = 0, dc: Int = 0, mc: Int = 0, sc: Int = 0)
 
+  /**
+   * 比同名普通件高几点（#1628 小极品用）：各项附加属性点数相加。武器算攻击、魔法、道术、准确、攻速（减速是负数，扣分），
+   * 强度只管少磨持久、祝福油的幸运诅咒不是爆出来的，都不算；防具首饰五栏都算。
+   */
+  def points: Int = this match
+    case w: Weapon => w.dc + w.mc + w.sc + w.hit + w.attackSpeed
+    case g: Gear   => g.ac + g.mac + g.dc + g.mc + g.sc
+
 object ItemBonus:
   given JsonCodec[ItemBonus] = DeriveJsonCodec.gen
 
@@ -71,6 +79,11 @@ final case class CharSettings(
     autoPickup: Boolean = true,
     /** 自动捡哪几类（#1178；存档里没有这个字段时全捡） */
     pickupKinds: Set[PickupKind] = PickupKind.values.toSet,
+    /**
+     * 小极品（#1628，用户 12-03 加，默认开；存档里没有这个字段时按开）：地上装备的极品附加合计达到 auto.tsv 的 smallSpecialMinPoints
+     * 就在聊天栏提示；开着自动捡总开关时不管档位、不管勾没勾「装备」都捡（见 mir.rules.AutoRules.smallSpecial）。
+     */
+    smallSpecial: Boolean = true,
     /**
      * 自动捡装备的最低档位，按装备归哪个职业各一挡（#1485，用户 11-30 定做成「职业 × 档位」矩阵；#1301 起是不分职业的一条滑条，
      * 默认赤月）：只捡这一档及以上的装备（档位、装备归哪个职业见 mir.rules.GearTiers），别的种类不受影响。

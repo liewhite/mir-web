@@ -695,16 +695,25 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val names = p.bag.flatten.map(_.name.value).toSet
         assertTrue(picked.forall(names), !left.exists(names), r.w.groundItems.size == left.size)
       },
-      test("比身上强的装备不管档位都自动捡（#1301，用户定）") {
+      test("比身上强的不再不管档位捡；小极品（附加合计 ≥ 2 点）不管档位、不管勾没勾装备都捡，关了开关不捡（#1628）") {
         val r = Rig()
         val p = r.join() // 战士，换上木剑（新人自带铁剑，#1310）
         r.w.newItem(ItemName("木剑")).foreach(p.worn(EquipSlot.Weapon) = _)
-        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupTiers = PickupTiers.uniform(PickupFloor.Redmoon)))
-        r.drop("铁剑", Cell(32, 30))
-        r.drop("魔法长袍(男)", Cell(28, 30))
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet - PickupKind.Equip,
+          pickupTiers = PickupTiers.uniform(PickupFloor.Redmoon), smallSpecial = false))
+        def special(n: String, b: ItemBonus, at: Cell): Unit =
+          r.w.dropAt(at, Loot.Item(r.w.newItem(ItemName(n)).get.copy(bonus = Some(b))))
+        r.drop("铁剑", Cell(32, 30))                                       // 比木剑强，但没到档
+        special("青铜剑", ItemBonus.Weapon(dc = 1, hit = 1), Cell(28, 30))  // 合计 2：小极品
+        special("青铜头盔", ItemBonus.Gear(ac = 2), Cell(30, 32))          // 合计 2：小极品
+        special("短剑", ItemBonus.Weapon(dc = 2, attackSpeed = -1), Cell(30, 28)) // 减速扣分，合计 1
+        special("古铜戒指", ItemBonus.Gear(ac = 1), Cell(31, 31))           // 合计 1
         r.run(8000)
+        val off = r.w.groundItems.size == 5
+        r.settings(_.copy(smallSpecial = true))
+        r.run(10000)
         val names = p.bag.flatten.map(_.name.value).toSet
-        assertTrue(names("铁剑"), !names("魔法长袍(男)"), r.w.groundItems.size == 1)
+        assertTrue(off, names("青铜剑"), names("青铜头盔"), !names("铁剑"), !names("短剑"), !names("古铜戒指"), r.w.groundItems.size == 3)
       },
       test("走到格子上只捡勾了的种类，同一格叠着的装备留在地上（#1235）；别人保护期内的不去捡（#1158）") {
         val r = Rig()

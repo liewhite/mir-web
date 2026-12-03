@@ -37,7 +37,9 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "autoPotionGapMs" -> 1500, "rescueGapMs" -> 1000,
     // #1582 从 Pilot 搬进来的
     "manualQuietMs" -> 1000, "echoMs" -> 1500, "flightEchoMs" -> 3000, "lookEveryMs" -> 200, "castEchoLagMs" -> 200,
-    "huntTries" -> 3, "autoPathNodes" -> 3000, "lootRadius" -> 6, "fightBackRange" -> 3
+    "huntTries" -> 3, "autoPathNodes" -> 3000, "lootRadius" -> 6, "fightBackRange" -> 3,
+    // #1628 新加（用户 12-03 定）
+    "smallSpecialMinPoints" -> 2
   )
 
   /** #1580 加进 bot-tactics.tsv 的非数字键（挑目标先后、带的物品），在 NamesParamsSpec 比对 */
@@ -69,7 +71,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
           (3000, 60_000, 10_000, 1000, 1500, 1000),
         AutoRules.HealRetryMs == SpellRules.HealingDelayMs + 400,
         (AutoRules.ManualQuietMs, AutoRules.EchoMs, AutoRules.FlightEchoMs, AutoRules.LookEveryMs, AutoRules.CastEchoLagMs) == (1000, 1500, 3000, 200, 200),
-        (AutoRules.HuntTries, AutoRules.PathNodes, AutoRules.LootRadius, AutoRules.FightBackRange) == (3, 3000, 6, 3)
+        (AutoRules.HuntTries, AutoRules.PathNodes, AutoRules.LootRadius, AutoRules.FightBackRange) == (3, 3000, 6, 3),
+        AutoRules.SmallSpecialMinPoints == 2
       )
     },
     test("改了写法的地方和原写法等价：性别 0 是男、共 2 种，方向共 8 个（掷骰的个数和顺序不变）") {

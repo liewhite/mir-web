@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.data.ItemKind
 import mir.tuning.{AutoParams, Tuning}
-import mir.model.Skill
+import mir.model.{ItemBonus, Skill}
 
 /**
  * 自动功能（设置里的开关，#1483 起由客户端 mir.auto.Pilot 执行）的门槛和间隔。设置窗的说明文字也从这里取，改了说明跟着变。
@@ -90,6 +90,16 @@ object AutoRules:
 
   /** 被打还手：打自己的敌人在这么多格以内才还手 */
   def FightBackRange: Int = k(AutoParams.fightBackRange)
+
+  /** 小极品（#1628）：极品附加合计至少这么多点 */
+  def SmallSpecialMinPoints: Int = k(AutoParams.smallSpecialMinPoints)
+
+  /**
+   * 这件地上装备算不算小极品（#1628，用户 12-03 定「比正常属性高 2 点以上提示并自动拾取」）：极品附加合计（ItemBonus.points）
+   * 达到 auto.tsv 的 smallSpecialMinPoints，返回合计点数。设置里开了「自动捡小极品」时聊天栏提示、不管档位自动捡。
+   */
+  def smallSpecial(bonus: Option[ItemBonus]): Option[Int] =
+    bonus.map(_.points).filter(_ >= SmallSpecialMinPoints)
 
   /**
    * 挑一瓶药（#1482）：只在这一档的药里（普通药慢慢回 / 救急药一口回）挑能回 amount 的、回得最多的。
