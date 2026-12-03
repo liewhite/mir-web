@@ -40,12 +40,12 @@ object ManorSpec extends ZIOSpecDefault:
   /** 山庄图上的一个守点站点 */
   private def spot(rank: String, at: Cell, range: Int = 12, groups: Int = 1): BotSpot = BotSpot(manorDef.id, "卧龙山庄", rank, at, range, groups, Nil)
 
-  /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots；各档奖励用 rewards */
-  private def tables(manorEdits: (String, String)*)(spots: Option[Vector[BotSpot]] = None): Tables =
+  /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots、人机档表再经 ranks 改；各档奖励用 rewards */
+  private def tables(manorEdits: (String, String)*)(spots: Option[Vector[BotSpot]] = None, ranks: String => String = identity): Tables =
     val text = manorEdits.foldLeft(Builtin.files("manor.tsv")) { case (t, (k, v)) =>
       t.split("\n").map(l => if l.startsWith(s"$k\t") then (k :: v :: l.split("\t").toList.drop(2)).mkString("\t") else l).mkString("\n")
     }
-    val files = Builtin.files.updated("manor.tsv", text).updated(BotRankTable.File, ranksWithRewards).updated(BotDropTable.File, botDrops)
+    val files = Builtin.files.updated("manor.tsv", text).updated(BotRankTable.File, ranks(ranksWithRewards)).updated(BotDropTable.File, botDrops)
     val t     = Tables.decode(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
     spots.fold(t)(s => t.updated(BotSpotTable)(BotSpotTable(s)))
 
@@ -221,6 +221,36 @@ object ManorSpec extends ZIOSpecDefault:
         val after = bots(w).filter(!_.dead)
         assertTrue(bs.forall(_.dead), gained, before == 0, after.size == 3, after.forall(_.cell.chebyshev(Cell(100, 100)) <= 12))
       }
+    },
+    test("换表改了一档的「一组」或名字模板：站点上的这组撤掉按新表满血重刷；没改的组原样接着用（#1629）") {
+      /** 护卫那一行的名字模板（第 2 列）、一组（第 3 列）换掉 */
+      def guards(name: String, jobs: String)(text: String): String =
+        text.split("\n").map { l =>
+          val c = l.split("\t", -1)
+          if c.head == "护卫" then c.updated(1, name).updated(2, jobs).mkString("\t") else l
+        }.mkString("\n")
+      val w = Tuning.withTables(tables()(oneGuard))(open(manorDef.id))
+      val hurt = bots(w).find(_.job == Job.Warrior).get
+      w.vitals.damage(hurt, 1, None)
+      val same = Tuning.withTables(tables()(oneGuard)) {
+        w.retune()
+        bots(w)
+      }
+      val solo = Tuning.withTables(tables()(oneGuard, guards("卧龙护卫【{职}】", "战士"))) {
+        w.retune()
+        bots(w)
+      }
+      val renamed = Tuning.withTables(tables()(oneGuard, guards("山庄卫兵【{职}】", "战士"))) {
+        w.retune()
+        run(w, 100)
+        bots(w)
+      }
+      assertTrue(
+        same.size == 3, same.exists(_ eq hurt), hurt.hp < hurt.stats.maxHp,
+        solo.map(_.charName) == Vector("卧龙护卫【战】"), !solo.exists(_ eq hurt), solo.forall(b => b.hp == b.stats.maxHp),
+        solo.forall(_.cell.chebyshev(Cell(100, 100)) <= 12),
+        renamed.map(_.charName) == Vector("山庄卫兵【战】"), w.garrisonSpots.isEmpty
+      )
     },
     test("打死庄主：身上每件 5% 掉，火龙珠必掉一颗，带归属者的保护") {
       Tuning.withTables(tables()(Some(Vector(spot("庄主", Cell(75, 75)))))) {

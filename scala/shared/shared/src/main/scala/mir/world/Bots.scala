@@ -87,15 +87,32 @@ final class Bots(w: World):
   /** 撤掉一组站点上的人机（换表删了那个站点） */
   private[world] def disband(tag: String): Unit = drop(_.squad.standing.exists(_.tag == tag))
 
-  /** 站点上的组改打法（换表改了范围、叫帮手范围、路线）：巡逻的路线变了就从头走 */
+  /**
+   * 换表后对着表再认一组站点上的人机：组成（档表「一组」的职业和先后、名字模板）和现查的表不一样了就整组撤掉、按新表马上重刷
+   * （在场的东西跟现查的表走，#1572、#1629）；一样就接着用，只改打法（范围、叫帮手范围、路线；巡逻的路线变了就从头走）。
+   */
   private[world] def regarrison(tag: String, order: BotOrder): Unit =
     garrisons.get(tag).foreach { q =>
-      if q.order != order then
-        (q.order, order) match
-          case (BotOrder.Patrol(was, _), BotOrder.Patrol(now, _)) if was == now => ()
-          case _                                                                 => q.leg = 0
-        q.order = order
+      q.standing.filter(_ => !matchesRank(q)).fold(reorder(q, order)) { st =>
+        disband(tag)
+        garrison(tag, q.rank, st.home, order)
+      }
     }
+
+  /** 这组的人机位和档表现在写的一样：职业一个个对得上（先后也算），在的人机名字是现在的名字模板 */
+  private def matchesRank(q: Squad): Boolean =
+    val mine = seats.filter(_.squad eq q).toList
+    BotSquads.rank(q.rank).exists { rk =>
+      mine.map(_.job) == rk.jobs && mine.forall(s => s.bot.forall(_.charName == rk.nameOf(s.job)))
+    }
+
+  /** 组成没变的组改打法：巡逻的路线变了就从头走 */
+  private def reorder(q: Squad, order: BotOrder): Unit =
+    if q.order != order then
+      (q.order, order) match
+        case (BotOrder.Patrol(was, _), BotOrder.Patrol(now, _)) if was == now => ()
+        case _                                                                 => q.leg = 0
+      q.order = order
 
   /** 这一组的档表那一档要不要盯（「boss报告」，#1620）：要盯就报一条给服务端记日志 */
   private def report(q: Squad)(e: => Chronicle): Unit =
