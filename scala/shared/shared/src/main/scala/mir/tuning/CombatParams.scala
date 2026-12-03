@@ -42,8 +42,8 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   val weaponWearPerHitMilli = int("weaponWearPerHitMilli", 0, 65_535)
 
   // ---------- 魔法躲避（#1608） ----------
-  /** 被魔法打中前躲开的机会 = 魔法躲避点数 ÷ 这个数（原版 Random(10)） */
-  val magicAvoidRollSize = int("magicAvoidRollSize", 1, 1_000)
+  /** 被魔法打中的概率 = (这个数%)^魔法躲避点数（用户 12-03 定 90） */
+  val magicAvoidKeepPct = int("magicAvoidKeepPct", 0, 100)
 
   // ---------- 麻痹戒指（#1570） ----------
   /** 戴麻痹戒指近身砍中时 1/这个数 的机会麻痹对方（原版 AttackPosionRate） */

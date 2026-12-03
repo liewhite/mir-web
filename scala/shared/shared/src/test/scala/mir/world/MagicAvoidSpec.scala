@@ -8,7 +8,7 @@ import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
 
-/** 魔法躲避（#1608）：被魔法（扣魔防的）打中前按点数整下躲开，每点 1/10、10 点全躲；物理攻击不受影响。 */
+/** 魔法躲避（#1608）：被魔法（扣魔防的）打中的概率 = 0.9^点数，没打中整下躲开；物理攻击不受影响。 */
 object MagicAvoidSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -36,17 +36,23 @@ object MagicAvoidSpec extends ZIOSpecDefault:
       val s = Sim(); val p = s.join("甲", Cell(30, 30)); tough(p, 0)
       assertTrue(p.magicAvoid == 0, dodges(s, p, Defence.MagicArmor, 300) == 0)
     },
-    test("10 点及以上：魔法全躲，不掉血") {
-      val s = Sim(); val p = s.join("甲", Cell(30, 30)); tough(p, 12)
-      val before = p.hp
-      assertTrue(dodges(s, p, Defence.MagicArmor, 300) == 300, p.hp == before)
+    test("1 点约 90%、10 点约 35% 被打中（不会全躲），躲开的那下不掉血") {
+      val n = 4000
+      def hitRate(avoid: Int): (Double, Boolean) =
+        val s = Sim(); val p = s.join("甲", Cell(30, 30)); tough(p, avoid)
+        val before = p.hp
+        val d = dodges(s, p, Defence.MagicArmor, n)
+        ((n - d).toDouble / n, before - p.hp == (n - d) * 10)
+      val (r1, ok1)   = hitRate(1)
+      val (r10, ok10) = hitRate(10)
+      val (r30, _)    = hitRate(30)
+      assertTrue(ok1, ok10, math.abs(r1 - 0.9) < 0.03, math.abs(r10 - 0.3487) < 0.03, r30 > 0.0)
     },
-    test("3 点：约 30% 躲开，躲开的那下不掉血") {
-      val s = Sim(); val p = s.join("甲", Cell(30, 30)); tough(p, 3)
-      val n = 2000
-      val before = p.hp
-      val d = dodges(s, p, Defence.MagicArmor, n)
-      assertTrue(d > n * 25 / 100, d < n * 35 / 100, before - p.hp == (n - d) * 10)
+    test("说明用的概率：0 点 100%、1 点 90%、2 点 81%、10 点约 34.9%") {
+      assertTrue(
+        Rules.magicHitChance(0) == 1.0, math.abs(Rules.magicHitChance(1) - 0.9) < 1e-9,
+        math.abs(Rules.magicHitChance(2) - 0.81) < 1e-9, math.abs(Rules.magicHitChance(10) - 0.3487) < 1e-4
+      )
     },
     test("物理攻击、刺杀、自爆不看魔法躲避") {
       val s = Sim(); val p = s.join("甲", Cell(30, 30)); tough(p, 10)
@@ -56,10 +62,10 @@ object MagicAvoidSpec extends ZIOSpecDefault:
         dodges(s, p, Defence.Blast, 100) == 0
       )
     },
-    test("穿装备算进玩家属性（真魂项链 2 点 = 20%），超过 10 点按 100% 算") {
+    test("穿装备算进玩家属性（真魂项链 2 点）") {
       val s = Sim(); val p = s.join("甲", Cell(30, 30))
       p.worn(EquipSlot.Necklace) = s.w.newItem(ItemName("真魂项链")).get
       s.w.vitals.recalc(p)
-      assertTrue(p.magicAvoid == 2, Rules.magicEvadeChance(2) == 0.2, Rules.magicEvadeChance(15) == 1.0)
+      assertTrue(p.magicAvoid == 2)
     }
   )

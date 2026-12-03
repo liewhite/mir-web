@@ -206,18 +206,20 @@ object Rules:
     !(attackerHit < rng.random(defenderAgility))
 
   /**
-   * 魔法躲避（#1608，用户 12-03 定做）：被魔法打中前判一次，躲开就这一下整下不吃。原版 MagicManager / ObjBase
-   * `Random(10) >= 魔法躲避` 才挨打，即每点 1/10、10 点起全躲（10 在 combat.tsv magicAvoidRollSize）。
+   * 魔法躲避（#1608，用户 12-03 定做、定公式）：被魔法打中前判一次，躲开就这一下整下不吃。
+   * 被打中的概率 = (magicAvoidKeepPct%)^点数（90% 时 0 点 100%、1 点 90%、2 点 81%、10 点约 35%）：
+   * 每点各掷一次，全部没躲开才挨打。原版 Random(10) >= 点数（每点 10%、10 点全躲），用户改成按点数连乘、永不全躲。
    * 原版人人自带 1 点，本服不加（怪没有这项属性，只有装备给的）。
    */
   def evadesMagic(points: Int)(using rng: Rng): Boolean =
-    points > 0 && rng.random(MagicAvoidRollSize) < points
+    !(0 until math.max(0, points)).forall(_ => rng.random(Percent.Whole) < MagicAvoidKeepPct)
 
-  def MagicAvoidRollSize: Int = c(CombatParams.magicAvoidRollSize)
+  /** 每点魔法躲避把被打中的概率乘上百分之几 */
+  def MagicAvoidKeepPct: Int = c(CombatParams.magicAvoidKeepPct)
 
-  /** 魔法躲避躲开的概率（给说明用）：min(1, 点数 ÷ magicAvoidRollSize) */
-  def magicEvadeChance(points: Int): Double =
-    math.min(1.0, math.max(0, points).toDouble / MagicAvoidRollSize)
+  /** 被魔法打中的概率（给说明用）：(magicAvoidKeepPct%)^点数 */
+  def magicHitChance(points: Int): Double =
+    math.pow(MagicAvoidKeepPct.toDouble / Percent.Whole, math.max(0, points).toDouble)
 
   /** 物理伤害被防御抵消后的值（BaseObject.GetHitStruckDamage）。 */
   def afterArmor(power: Int, ac: Span)(using Rng): Int = math.max(0, power - roll(ac))

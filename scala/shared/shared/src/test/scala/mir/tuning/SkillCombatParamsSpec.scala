@@ -67,8 +67,8 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "struckRegenMs" -> 5000, "struckRegenPct" -> 20, "petCalmMs" -> 5000, "petCalmRegenMs" -> 2000, "petCalmRegenPct" -> 10,
     "weaponWearOdds" -> 3, "weaponWearPerHitMilli" -> 1,
     "paralyzeRingOdds" -> 5, "paralyzeRingMs" -> 5000,
-    // #1608 新加（原版 Random(10)）
-    "magicAvoidRollSize" -> 10
+    // #1608 新加（用户 12-03 定 0.9^点数）
+    "magicAvoidKeepPct" -> 90
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */

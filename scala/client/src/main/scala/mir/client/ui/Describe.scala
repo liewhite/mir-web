@@ -30,9 +30,9 @@ object Describe:
   private def signed(n: Int): String = if n >= 0 then s"+$n" else s"$n"
 
   private val notYet = "（本服暂未生效）"
-  /** 魔法躲避的规则（#1608）：每点多少、几点全躲，按 combat.tsv 现算 */
+  /** 魔法躲避的规则（#1608）：按 combat.tsv 的 magicAvoidKeepPct 现算 */
   private def magicAvoidRule: String =
-    s"每点 ${pct(Rules.magicEvadeChance(1))} 机会整下躲开魔法伤害（技能、怪的魔法、火墙），${Rules.MagicAvoidRollSize} 点全躲"
+    s"被魔法伤害（技能、怪的魔法、火墙）打中的概率 = ${Rules.MagicAvoidKeepPct}% 的「全身魔法躲避」次方，没打中就整下躲开"
 
   /** 一件装备的效果，逐项写成说明：加多少，以及这一项在规则里怎么起作用。 */
   def effectLines(e: ItemEffects): List[Line] =
@@ -308,7 +308,7 @@ object Describe:
         Tint.Good
       )),
       Option.when(s.magicAvoid != 0)(Line(
-        s"魔法躲避 ${s.magicAvoid}：被魔法打中前有 ${pct(Rules.magicEvadeChance(s.magicAvoid))} 机会整下躲开（每点 ${pct(Rules.magicEvadeChance(1))}，${Rules.MagicAvoidRollSize} 点全躲）",
+        s"魔法躲避 ${s.magicAvoid}：被魔法打中的概率 ${pct(Rules.magicHitChance(s.magicAvoid))}（${Rules.MagicAvoidKeepPct}% 的 ${s.magicAvoid} 次方），其余整下躲开",
         Tint.Good
       )),
       Option.when(s.poisonAvoid != 0)(Line(s"毒物躲避 ${s.poisonAvoid}$notYet", Tint.Dim)),
