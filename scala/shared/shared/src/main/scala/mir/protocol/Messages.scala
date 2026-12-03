@@ -211,6 +211,10 @@ enum GameCmd:
   case EnterTrial(npc: ActorId, tier: GearTier, foe: Job, jewels: Set[ItemUid])
   /** 卧龙笔记：交门票进卧龙山庄（#1570，规则见 ManorRules） */
   case EnterManor(npc: ActorId)
+  /** 行会管理员：交建会的物品和金币建一个行会，自己当掌门人（#1603，原版 @@buildguildnow） */
+  case FoundGuild(npc: ActorId, name: String)
+  /** 行会管理员：掌门人交金币和另一个行会开行会战（#1603，原版 @@guildwar） */
+  case DeclareWar(npc: ActorId, guild: String)
 
   // ---- 交易（#1222，原版 CM_DEALTRY / DEALADDITEM / DEALDELITEM / DEALCHGGOLD / DEALEND / DEALCANCEL） ----
   /** 请求和相邻的玩家交易；对方 30 秒内也对我点「交易」就打开交易窗口 */
@@ -269,6 +273,26 @@ enum SocialCmd:
   case AddFriend(name: String)
   case RemoveFriend(name: String)
 
+  // ---- 行会（#1603，原版 CM_GUILD*；建会、宣战要找 NPC、花钱，是游戏指令 FoundGuild / DeclareWar） ----
+  /** 掌门人邀请在线的人入会，对方同意才进（原版 CM_GUILDADDMEMBER 要面对面） */
+  case GuildInvite(name: String)
+  /** 回答行会发来的邀请、结盟提议 */
+  case GuildReply(offer: GuildOffer, accept: Boolean)
+  /** 掌门人把人踢出行会；踢的是自己、行会只剩他一个时就是解散（原版 CM_GUILDDELMEMBER） */
+  case GuildExpel(name: String)
+  /** 不是掌门人的自己退出行会（原版 @退出行会） */
+  case GuildLeave
+  /** 掌门人改公告：一行一条（原版 CM_GUILDUPDATENOTICE） */
+  case GuildNotice(lines: List[String])
+  /** 掌门人改职位和头衔：原版的职位文本（「#职位号 <头衔>」一行，下面写这个职位的人，原版 CM_GUILDUPDATERANKINFO） */
+  case GuildRanks(text: String)
+  /** 行会聊天（原版「!~」开头）：发给本会在线的人 */
+  case GuildSay(text: String)
+  /** 掌门人提议和另一个行会结盟，对方在线的掌门人同意才结（原版 @联盟 要两个掌门人面对面） */
+  case GuildAlly(guild: String)
+  /** 掌门人解除和某个行会的联盟（原版 @取消联盟） */
+  case GuildBreakAlly(guild: String)
+
 object SocialCmd:
   given JsonCodec[SocialCmd] = DeriveJsonCodec.gen
 
@@ -281,10 +305,11 @@ object SiegeCmd:
 
 /**
  * 聊天框里打的一行字发成什么指令（原版 M2Server TPlayObject.ProcessUserLineMsg）：
- * 「/名字 内容」私聊，「!!」开头是队伍聊天，其余交给世界（「!」开头全图喊话由世界认）。
+ * 「/名字 内容」私聊，「!!」开头是队伍聊天，「!~」开头是行会聊天（#1603），其余交给世界（「!」开头全图喊话由世界认）。
  */
 object Speech:
   val GroupPrefix   = "!!"
+  val GuildPrefix   = "!~"
   val WhisperPrefix = "/"
 
   def command(text: String): ClientCmd =
@@ -292,6 +317,7 @@ object Speech:
       val (to, rest) = text.drop(WhisperPrefix.length).trim.span(!_.isWhitespace)
       SocialCmd.Whisper(to, rest.trim)
     else if text.startsWith(GroupPrefix) then SocialCmd.GroupSay(text.drop(GroupPrefix.length).trim)
+    else if text.startsWith(GuildPrefix) then SocialCmd.GuildSay(text.drop(GuildPrefix.length).trim)
     else GameCmd.Say(text)
 
   /**
@@ -308,6 +334,7 @@ object Speech:
       val gap  = rest.drop(lead + name).takeWhile(_.isWhitespace).length
       WhisperPrefix.length + lead + name + math.max(gap, 1) + t(mir.tuning.SocialParams.whisperMaxChars)
     else if text.startsWith(GroupPrefix) then GroupPrefix.length + t(mir.tuning.SocialParams.sayMaxChars)
+    else if text.startsWith(GuildPrefix) then GuildPrefix.length + t(mir.tuning.SocialParams.sayMaxChars)
     else t(mir.tuning.SocialParams.sayMaxChars)
 
   /** 私聊某人时聊天框里预填的字 */
@@ -413,6 +440,10 @@ enum ServerMsg:
   case Whisper(peer: String, text: String, way: WhisperWay)
   /** 好友名单和各自在线与否（进游戏、增删、好友上下线时发整份） */
   case Friends(friends: List[FriendView])
+  /** 自己所在的行会（#1603）：上线、行会里任何一项变了都发整份；不在行会里（含刚被踢、解散）为空 */
+  case Guild(guild: Option[GuildView])
+  /** 行会发来等我回答的邀请、结盟提议（#1603）：页面弹框问同不同意，回 SocialCmd.GuildReply */
+  case GuildOffered(offer: GuildOffer)
   /**
    * 全服公告（#1243）：管理员在服务器本机发（mir176ctl announce，如部署重启前通知），发给全部连接（选人画面的也发）。
    * 照原版 TUserEngine.SendBroadCastMsg(…, t_Notice)：聊天框里「〖公告〗内容」白字红底（调色板 $FF、$38）。

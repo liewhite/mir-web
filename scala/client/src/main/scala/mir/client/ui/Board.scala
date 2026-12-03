@@ -127,10 +127,10 @@ final class Board(ui: ClassicUi):
       g.text((i + 1).toString, r.x + 13, r.y + 19, "#fff", bold = true)
       ui.itemHit(r)(beltClicked(i, r))
     }
-    // 底栏小按钮：小地图、交易（#1222）、行会（还没做，只画样子）、组队、好友、退出
+    // 底栏小按钮：小地图、交易（#1222）、行会（#1603）、组队、好友、退出
     ui.button(Button(Rect(bx + 219, by + 104, 28, 13), () => ui.run(UiAction.MiniMap), img = Some(130), always = true))
     ui.button(Button(Rect(bx + 249, by + 104, 28, 13), () => ui.run(UiAction.Trade), img = Some(132), always = true))
-    ui.button(Button(Rect(bx + 279, by + 104, 28, 13), () => ui.message("还没有这个功能"), img = Some(134), always = true))
+    ui.button(Button(Rect(bx + 279, by + 104, 28, 13), () => ui.run(UiAction.Guild), img = Some(134), always = true))
     ui.button(Button(Rect(bx + 309, by + 104, 28, 13), () => ui.run(UiAction.Group), img = Some(128), always = true))
     friendsButton(Rect(bx + 339, by + 104, 28, 13))
     ui.button(Button(Rect(bx + 530, by + 104, 28, 13), () => ui.logout(), img = Some(136), always = true))
@@ -336,7 +336,7 @@ final class Board(ui: ClassicUi):
   private def targetCard(look: Look, me: ActorId, tagged: Boolean): Option[TargetCard] = look match
     case h: Look.Human if h.pilot == Pilot.Bot =>
       Some(TargetCard(s"${Renderer.humanName(h, tagged)._1}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
-    case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, Describe.pkStandingLine(h.pk).toList))
+    case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, h.guild.map(t => s"行会：${t.label}").toList ++ Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
       ui.catalog.monster(m.kind).map { d =>
         def stats(dc: Span, ac: Span, mac: Span) = s"攻击 ${dc.lo}-${dc.hi}  防御 ${ac.lo}-${ac.hi}  魔防 ${mac.lo}-${mac.hi}"

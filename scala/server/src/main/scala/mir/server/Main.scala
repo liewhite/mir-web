@@ -20,6 +20,7 @@ final class Store(val db: Db):
   val uids     = UidBlocks(db, chars)
   val board    = BoardStore(db)
   val frozen   = Snapshots(db)
+  val guilds   = GuildStore(db)
 
 object Store:
   def open(cfg: ServerConfig): ZIO[Scope, Throwable, Store] =
@@ -59,10 +60,10 @@ object Boot:
       stopT0   = java.util.concurrent.atomic.AtomicLong(0L)
       _       <- ZIO.addFinalizer(stopLog(stopT0, "网络已停，关库"))
       clock    = () => Millis(java.lang.System.currentTimeMillis())
-      social   = mir.social.Social()
+      social   = mir.social.Social(store.guilds, store.guilds.all())
       siege    = mir.siege.Siege()
       rooms    = mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data))
-      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, siege, rooms)
+      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, siege, rooms, social)
       game     = GameServer(catalog, maps, store.chars, store.uids, Some(Backups(store.db, cfg.backupDir)), clock,
                    idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social,
                    freezer = store.frozen,

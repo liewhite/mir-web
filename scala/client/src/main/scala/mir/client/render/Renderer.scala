@@ -375,7 +375,15 @@ final class Renderer(
           case h: Look.Human => math.round((h.scale - Look.FullScale) * HeadHeight.toDouble / Look.FullScale).toDouble
           case _             => 0.0
         val top = y - lift
-        nameOf(a, targeted || s.hovered.contains(a.id), s.options, Renderer.botTagged(Some(s.map.id))).foreach((name, color) => text(name, x, top - 66, color))
+        // 行会（#1603，原版 GetShowName）：名字下面一行「行会名[头衔]」，行会战时本会、联盟蓝色，敌对行会橙色
+        nameOf(a, targeted || s.hovered.contains(a.id), s.options, Renderer.botTagged(Some(s.map.id))).foreach { (name, color) =>
+          val c = s.ties.get(a.id).fold(color)(Renderer.tieColor)
+          Renderer.guildLine(a.look) match
+            case Some(line) =>
+              text(name, x, top - 66 - GuildLineH, c)
+              text(line, x, top - 66, c)
+            case None => text(name, x, top - 66, c)
+        }
         if s.options.showHpBars && !a.look.isInstanceOf[Look.Npc] then
           val ratio = if a.maxHp.value <= 0 then 0.0 else math.max(0.0, math.min(1.0, a.hp.value.toDouble / a.maxHp.value))
           ctx.fillStyle = "rgba(0,0,0,.6)"
@@ -491,6 +499,22 @@ object Renderer:
 
   /** 这张图上人机名字加不加「[人机]」：卧龙山庄里不加（#1570，名字本身是「卧龙长老【道】」这类） */
   def botTagged(map: Option[MapId]): Boolean = !map.contains(mir.rules.ManorRules.map)
+
+  /** 名字下面行会那一行的行高 */
+  val GuildLineH = 14
+
+  /** 真人玩家头顶的第二行：行会名[头衔]（#1603，原版 GetShowName）；没入会、人机、怪、NPC 没有 */
+  def guildLine(l: Look): Option[String] = l match
+    case h: Look.Human if h.pilot == Pilot.Person => h.guild.map(_.label)
+    case _                                        => None
+
+  /**
+   * 行会关系的名字颜色（#1603，原版 GetCharColor：btAllyAndGuildNameColor $B4、btWarGuildNameColor $45，
+   * 调色板 180 号蓝、69 号橙；照行会管理员的话「本会蓝色、敌人橘黄色」）
+   */
+  def tieColor(t: mir.model.GuildTie): String = t match
+    case mir.model.GuildTie.Same | mir.model.GuildTie.Ally => "#104ade"
+    case mir.model.GuildTie.War                            => "#ef6b00"
 
   /** 玩家名字颜色按 PK 身份（#1225，原版 btPKFlagNameColor $2F 灰、btPKLevel1NameColor $FB 黄、btPKLevel2NameColor $F9 红） */
   def pkColor(s: PkStanding): String = s match

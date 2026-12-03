@@ -70,7 +70,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val geared = if gear180 then gear180Of(mined) else mined
       val worn   = if wornOut then wornOutOf(geared) else geared
       val tried  = if trial then trialOf(worn) else worn
-      val data   = startAt.fold(tried)(p => tried.copy(place = p))
+      val guilded = if guildKit then guildKitOf(tried) else tried
+      val data   = startAt.fold(guilded)(p => guilded.copy(place = p))
       chars :+= CharSummary(id, name, job, sex, data.level) -> data
       deliver(ServerMsg.CharList(chars.map(_._1).toList))
     case SessionCmd.DeleteChar(id) =>
@@ -88,7 +89,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     case SessionCmd.Loaded(_, _) => () // 只给线上记日志
     case SessionCmd.Net(_, _)    => () // 只给线上记日志
 
-  /** 本机只有一个角色：组队、私聊、好友照同一套规则跑（别人总是「不在线」、查无此人），换图不变。 */
+  /** 本机只有一个角色：组队、私聊、好友、行会照同一套规则跑（别人总是「不在线」、查无此人），换图不变。 */
   private val society = mir.social.Social()
 
   private def social(s: SocialCmd): Unit = for
@@ -194,6 +195,22 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
     )
 
+  /**
+   * 地址带 &guildkit（#1603，本机看建行会、行会窗口用）：新建的角色生在盟重行会管理员身边，包裹里放建会物品，金币够建会。
+   * 本机只有自己：能建会、改公告职位、看行会窗口，别人都不在线。
+   */
+  private def guildKit: Boolean = dom.window.location.search.contains("guildkit")
+
+  private def guildKitOf(d: CharacterData): CharacterData =
+    val horn = catalog.item(ItemName(mir.rules.GuildRules.foundItem)).map(it => mir.model.ItemInstance.fresh(uids.next(), it))
+    val free = d.bag.indices.filter(d.bag(_).isEmpty)
+    val npc  = catalog.data.merchants.find(_.service == mir.data.MerchantService.Guild)
+    d.copy(
+      gold = Gold(mir.rules.GuildRules.foundGold + mir.rules.GuildRules.warGold),
+      bag = free.zip(horn.toList).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
+      place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
+    )
+
   private def enter(data: CharacterData, carried: Carried): Unit =
     world(data.place.map).recoverWith(_ => world(CharacterData.start.map)).foreach { w =>
       val place = if w.mapId == data.place.map then data.place else CharacterData.start
@@ -216,7 +233,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
           assets.bytes(s"map/${defn.asset}.bin").flatMap { buf =>
             Terrain.parseBin(new Int8Array(buf).toArray) match
               case Left(e)  => Future.failed(Exception(e))
-              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock, desk = trialRooms))
+              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock, desk = trialRooms, hall = society))
           }
     )
 
@@ -237,6 +254,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   }
 
   private def tick(): Unit = here.foreach { (w, me) =>
+    // 行会（#1603，本机只有自己：能建会、看行会窗口）
+    w.player(me).foreach(p => society.tick(clock).filter(_.to == p.charName).foreach(l => deliver(l.msg)))
     w.tick(clock)
     val out = w.flush()
     out.messages.get(me).foreach(_.foreach(deliver))

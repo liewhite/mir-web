@@ -58,6 +58,7 @@ object Pk:
    *  - 全体：都能打，队友、自己的宝宝也打得到（用户 11-29 定照原版，推翻 #1274 的「同队无条件互不伤害」）；
    *  - 和平：只打怪，玩家和任何人的宝宝都不打；
    *  - 编组：队友（和队友的宝宝）不打，别的都打；
+   *  - 行会（#1603，原版 HAM_GUILD）：本会和联盟行会的人（和他们的宝宝）不打，别的都打；
    *  - 善恶：自己不是红名只打红名，自己是红名只打不是红名的；
    *  - 自己的宝宝只有全体模式打得到。
    * 只管玩家和玩家一边（人、宝宝）之间；野怪、守卫任何模式都照打，安全区另看 SafeZone。
@@ -66,8 +67,9 @@ object Pk:
     case (AttackMode.All, _)                       => true
     case (_, Rival.Myself)                         => false
     case (AttackMode.Peace, _)                     => false
-    case (AttackMode.Group, Rival.Other(mate, _))  => !mate
-    case (AttackMode.RedWhite, Rival.Other(_, red)) => meRed != red
+    case (AttackMode.Group, Rival.Other(mate, _, _))  => !mate
+    case (AttackMode.Guild, Rival.Other(_, _, kin))   => !kin
+    case (AttackMode.RedWhite, Rival.Other(_, red, _)) => meRed != red
 
   def standing(points: Int, brawler: Boolean): PkStanding =
     if isRed(points) then PkStanding.Red
@@ -86,8 +88,8 @@ object Pk:
 enum Rival:
   /** 自己（打的是自己的宝宝） */
   case Myself
-  /** 别人：mate 同队，red 红名 */
-  case Other(mate: Boolean, red: Boolean)
+  /** 别人：mate 同队，red 红名，kin 本会或联盟行会的（#1603） */
+  case Other(mate: Boolean, red: Boolean, kin: Boolean = false)
 
 /**
  * 安全区（原版 InSafeZone：地图带 SAFE 标记，或离 StartPoint.txt 里的出生点横竖都不超过 Radius 格）。

@@ -15,6 +15,7 @@ final class Roster(w: World):
    */
   def join(data: CharacterData, carried: Carried = Carried(), account: Option[String] = None): ActorId =
     val p = place(data, carried, w.muster.bannerOf(data.name))(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now, account))
+    p.guild = w.hall.badge(p.charName)
     w.trials.arrive(p)
     p.id
 

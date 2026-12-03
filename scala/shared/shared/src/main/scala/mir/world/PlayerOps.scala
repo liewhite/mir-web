@@ -5,6 +5,7 @@ import mir.data.{ItemDef, ItemKind, MerchantService, ScrollEffect}
 import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, WorldParams}
+import mir.rules.GuildRules
 import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
 import mir.model.{Skill, SkillAim}
 
@@ -60,6 +61,8 @@ object PlayerOps:
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
+    case GameCmd.FoundGuild(npc, name)              => result(w, p, foundGuild(w, p, npc, name))
+    case GameCmd.DeclareWar(npc, guild)             => result(w, p, declareWar(w, p, npc, guild))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
     case GameCmd.DealPut(uid, n)        => w.trades.put(p, uid, n)
     case GameCmd.DealTake(uid)          => w.trades.take(p, uid)
@@ -123,7 +126,7 @@ object PlayerOps:
     for
       t <- w.player(target).filter(t => (t ne p) && p.cell.chebyshev(t.cell) <= World.ViewRange).toRight("看不到这个玩家")
       _ <- Either.cond(!t.dead, (), s"${t.charName}已经死了")
-    yield InspectView(t.charName, t.sex, t.hair, t.standing, t.worn.toMap)
+    yield InspectView(t.charName, t.sex, t.hair, t.standing, t.worn.toMap, t.guild)
 
   // ---------------- 移动 ----------------
 
@@ -546,6 +549,48 @@ object PlayerOps:
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交了门票 ${ManorRules.fee.value} 金币，进入卧龙山庄", Tone.System)
       w.roster.transfer(p, Place(ManorRules.map, ManorRules.entry))
+
+  /**
+   * 行会管理员建行会（#1603，原版 TGuildOfficial.ReQuestBuildGuild）：先看金币和包裹里的建会物品，再问行会那边能不能建（行会名、是不是已在行会里），
+   * 建成了才收钱收物（同一个线程里先后做，中间不会变）。人机不建。
+   */
+  def foundGuild(w: World, p: Player, npc: ActorId, name: String): Result =
+    val fee  = Gold(GuildRules.foundGold)
+    val item = ItemName(GuildRules.foundItem)
+    for
+      who  <- personal(p)
+      _    <- npcFor(w, p, npc, _ == MerchantService.Guild)
+      _    <- Either.cond(p.gold >= fee, (), s"建行会要 ${fee.value} 金币，你的不够")
+      horn <- p.bag.flatten.find(_.name == item).toRight(s"建行会要一个${item.value}，你的包裹里没有")
+      made <- w.hall.found(who.charName, name, w.now)
+    yield
+      p.gold = p.gold - fee
+      Inventory.take(p, horn.uid, Some(1), () => w.newUid())
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"交了${item.value}和 ${fee.value} 金币，行会 $made 建立了", Tone.Good)
+      w.out.checkpoint(p)
+
+  /**
+   * 行会管理员申请行会战（#1603，原版 TGuildOfficial.ReQuestGuildWar）：掌门人交金币，行会那边登记两会开战（已在打就重新计时），
+   * 登记成了才收钱。
+   */
+  def declareWar(w: World, p: Player, npc: ActorId, guild: String): Result =
+    val fee = Gold(GuildRules.warGold)
+    for
+      who <- personal(p)
+      _   <- npcFor(w, p, npc, _ == MerchantService.Guild)
+      _   <- Either.cond(p.gold >= fee, (), s"申请行会战要 ${fee.value} 金币，你的不够")
+      foe <- w.hall.declareWar(who.charName, guild, w.now)
+    yield
+      p.gold = p.gold - fee
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"交了 ${fee.value} 金币，和行会 $foe 的行会战已申请", Tone.System)
+      w.out.checkpoint(p)
+
+  /** 只有真人能做的事（行会） */
+  private def personal(p: Player): Either[String, Person] = p match
+    case q: Person => Right(q)
+    case _: Bot    => Left("人机不做这个")
 
   /**
    * 升级手上的武器（#1286，规则见 WeaponRefine）：收钱和包裹里全部黑铁矿石、首饰，当场定结果。

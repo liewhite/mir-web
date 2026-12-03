@@ -42,7 +42,8 @@ object WeaponRefine:
   def offeredBy(m: mir.data.MerchantDef): Boolean = m.service match
     case mir.data.MerchantService.WeaponUpgrade => true
     case mir.data.MerchantService.Shop          => m.itemModes.nonEmpty && m.itemModes.forall(econ(K.refineShopModes).contains)
-    case mir.data.MerchantService.Storage | mir.data.MerchantService.Trial | mir.data.MerchantService.Manor => false
+    case mir.data.MerchantService.Storage | mir.data.MerchantService.Trial | mir.data.MerchantService.Manor |
+        mir.data.MerchantService.Guild => false
 
   /** 一并收走的首饰：原版类型（StdMode）在这个名单里的（原版 LocalDB.pas ITEM_ACCESSORY；表 economy.tsv 的 refineJewelModes，#1580） */
   private def AccessoryModes: Set[Int] = econ(K.refineJewelModes)

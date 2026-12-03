@@ -25,6 +25,8 @@ enum UiAction:
   case Group
   /** 好友窗口（#1221） */
   case Friends
+  /** 行会窗口（#1603，底栏行会键） */
+  case Guild
   /** 和锁定或身边的玩家请求交易（#1222，底栏交易键） */
   case Trade
   /** 私聊：聊天框预填「/最近私聊的人 」（原版按「/」键） */
@@ -60,6 +62,7 @@ object UiAction:
       all(Bestiary, "g", "G") ++
       all(Group, "p", "P") ++
       all(Friends, "f", "F") ++
+      all(Guild, "u", "U") ++
       all(Whisper, "/") ++
       all(PetMode, "Ctrl+A") ++
       all(AttackMode, "Ctrl+H") ++
@@ -70,4 +73,4 @@ object UiAction:
     val move = mode match
       case ControlMode.Touch   => "WASD 跑(按住Shift走)  F1-F8 技能"
       case ControlMode.Classic => "左键走 右键跑  Shift+左键 强攻  F1-F8 技能(指向鼠标)"
-    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  G 图鉴  M 地图  P 组队  F 好友  Ctrl+A 宝宝休息  Ctrl+H 攻击模式  J 仓库  Esc 关闭")
+    List(s"$move  1-6 快捷栏  空格 捡取  回车 说话", "/ 私聊  T 传送  G 图鉴  M 地图  P 组队  F 好友  U 行会  Ctrl+A 宝宝休息  Ctrl+H 攻击模式  J 仓库  Esc 关闭")

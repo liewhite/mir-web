@@ -51,7 +51,8 @@ enum LinkEvent:
  * 按对象编号发给对应连接 → 把换图的玩家交给目的地图。
  * 存档时机：下线、换图、世界要求的存档点（升级、交易成交，Outbox.checkpoints）、每 30 秒全部在线角色；数据库每天备份一次。
  *
- * 组队、私聊、好友等社交指令（SocialCmd）跨地图，交给 `social`（mir.social.Social，和 Maps 里的世界共用同一个：世界经它查队友分经验）；
+ * 组队、私聊、好友、行会等社交指令（SocialCmd）跨地图，交给 `social`（mir.social.Social，和 Maps 里的世界共用同一个：世界经它查队友分经验、问行会）；
+ * 行会每步 tick 一次（邀请过期、行会战到点），删角色前问它（掌门人不让删）；
  * 上线、下线告诉它，存档时把它那边的社交偏好填进存档。
  *
  * 掉线超时（#1218）：手机锁屏、切后台、断网时浏览器不发关闭帧，服务端收不到 Closed，角色会一直挂着。
@@ -137,6 +138,8 @@ final class GameServer(
   /** 走一步。 */
   def step(): Unit =
     val now = clock()
+    // 行会（#1603）：先对时（这一步发的邀请按它算过期），邀请过期、行会战到点，发出上一步世界那边建会、宣战的消息
+    guard("行会")(post(social.tick(now)))
     Iterator.continually(inbox.poll()).takeWhile(_ != null).foreach(e => guard(s"处理 $e")(handle(e, now)))
     conns.values.filter(c => now - c.heardAt > idleTimeoutMs).toVector.foreach { c =>
       guard(s"掉线超时 ${c.link.id.value}") {
@@ -347,8 +350,16 @@ final class GameServer(
         chars.create(account.id, CharacterData.newbie(catalog, name.trim, job, sex, uids)).fold(refuse, _ => charList())
       case SessionCmd.DeleteChar(id) =>
         if online.contains(id) then refuse("角色在线，不能删除")
-        else if chars.delete(account.id, id) then charList()
-        else refuse("没有这个角色")
+        else
+          // 行会掌门人不让删，成员先从行会里去掉（#1603）
+          chars.get(id).filter(_.account == account.id).map(sc => social.forget(sc.data.name)) match
+            case None              => refuse("没有这个角色")
+            case Some(Left(why))   => refuse(why)
+            case Some(Right(news)) =>
+              if chars.delete(account.id, id) then
+                post(news)
+                charList()
+              else refuse("没有这个角色")
       case SessionCmd.EnterGame(id) =>
         sendTables(c)
         chars.get(id).filter(_.account == account.id) match

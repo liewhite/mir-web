@@ -217,7 +217,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
       val roomOut  = checkErrs(setKeys(TrialRoomParams.File, "foeAt" -> "999,14"))
       assertTrue(
         postOff.exists(_.contains("岗位 1,1 不在路点")), badCell.exists(_.contains("不是坐标")),
-        badMode.exists(_.contains("「红名」要是 全体、和平、编组、善恶 之一")), noBonus.exists(_.contains("至少要写 1 个")),
+        badMode.exists(_.contains("「红名」要是 全体、和平、编组、行会、善恶 之一")), noBonus.exists(_.contains("至少要写 1 个")),
         dupZuma.exists(_.contains("楔蛾 写了不止一次")), twoSword.exists(_.contains("「武器」写了 2 件")), bigBelt.exists(_.contains("快捷栏写了 7 格")),
         wornCnt.exists(_.contains("数量空着")), badFoot.exists(_.contains("「沙地」")),
         noMon.exists(_.contains("「不存在的怪」")), noItem.exists(_.contains("没有物品「不存在的腰带」")),

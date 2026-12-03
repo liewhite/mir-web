@@ -5,7 +5,7 @@ import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, ManorRules, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
+import mir.rules.{Charges, Durability, GuildRules, ManorRules, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
 enum MerchantMode:
@@ -66,6 +66,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
         Option.when(ManorRules.drugs != mir.data.DrugRule.Any)(ManorRules.drugs.label)
       ).flatten
       s"${d.name}：\\卧龙山庄里是卧龙庄主的人马，道法战三人一组，\\越往里越强，最里面是庄主本人。\\门票 ${ManorRules.fee.value} 金币，${ManorRules.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}\\ \\<进入卧龙山庄/@manor>   <离开/@exit>"
+    // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
+    case MerchantService.Guild =>
+      s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
     case MerchantService.Trial =>
       val tiers = GearTier.values.map(t => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
       // 件数按 trial.tsv（#1522）：各档一样就写几件，不一样写「几件」，选了档的确认框里有准数
@@ -139,6 +142,10 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     list.reset()
     modeOf(cmd) match
       case None if cmd == "@upgrade" => session.foreach(refine)
+      case None if cmd == "@buildguild" =>
+        session.foreach(s => ui.ask("建立行会：输入行会名（建好不能改）", "")(n => ui.send(GameCmd.FoundGuild(s.npc, n))))
+      case None if cmd == "@guildwar" =>
+        session.foreach(s => ui.ask("申请行会战：输入对方的行会名", "")(n => ui.send(GameCmd.DeclareWar(s.npc, n))))
       case None if cmd == "@manor" =>
         session.foreach(s => ui.send(GameCmd.EnterManor(s.npc)))
         close()

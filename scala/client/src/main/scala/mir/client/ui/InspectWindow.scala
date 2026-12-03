@@ -28,6 +28,8 @@ final class InspectWindow(ui: ClassicUi) extends Window:
     ui.area(Rect(o.x, o.y, Width, StateWindow.Height))
     g.img(Gfx.Main, 370, o.x, o.y)
     g.text(v.name, o.x + 116 - g.width(v.name) / 2, o.y + 23, Renderer.pkColor(v.pk), bold = true)
+    // 行会名[头衔]（#1603，原版 DUserState1 名字下面一行）
+    v.guild.foreach(t => g.text(t.label, o.x + 116 - g.width(t.label) / 2, o.y + 37, "#c0c0c0"))
     StateWindow.drawFigure(ui, o, v.sex, v.hair, v.worn)
     if ui.touch then
       v.worn.foreach { (slot, it) =>

@@ -49,4 +49,5 @@ object ChronicleLog:
     case DeathVerdict.Siege       => "攻沙巴克战死，不算 PK"
     case DeathVerdict.Murder      => "算谋杀（凶手 PK 值涨）"
     case DeathVerdict.SelfDefense => "死者先动手，凶手正当防卫"
+    case DeathVerdict.GuildWar    => "行会战，不算 PK"
     case DeathVerdict.Ordinary    => "不算 PK"

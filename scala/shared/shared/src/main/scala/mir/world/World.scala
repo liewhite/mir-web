@@ -57,6 +57,28 @@ object Company:
   val Alone: Company = _ => Nil
 
 /**
+ * 行会（#1603）在世界这边的样子：行会跨地图、存在服务端（mir.social.Guilds），世界只问「这个人在哪个行会、什么头衔」（头顶第二行、查看装备）、
+ * 「两个人什么关系」（行会攻击模式不打本会和联盟、行会战里互杀不算 PK），以及在行会管理员那里建会、宣战：
+ * 世界先查 NPC、金币和物品，再问行会这边能不能成（行会名、是不是掌门人……），成了（行会那边已经登记好并通知了会里的人）世界才收钱收物。
+ * 同一个线程里先后调，中间不会插进别的事。人按角色名认。
+ */
+trait GuildHall:
+  def badge(name: String): Option[GuildTag]
+  def tie(a: String, b: String): Option[GuildTie]
+  /** 建会：成了返回行会名 */
+  def found(chief: String, name: String, now: Millis): Either[String, String]
+  /** 掌门人 chief 向行会 foe 宣战（已在打就从现在起重新计时）：成了返回对方的行会名 */
+  def declareWar(chief: String, foe: String, now: Millis): Either[String, String]
+
+object GuildHall:
+  /** 没有行会这回事（测试） */
+  val Closed: GuildHall = new GuildHall:
+    def badge(name: String): Option[GuildTag]                          = None
+    def tie(a: String, b: String): Option[GuildTie]                    = None
+    def found(chief: String, name: String, now: Millis)                = Left("这里不能建行会")
+    def declareWar(chief: String, foe: String, now: Millis)            = Left("这里不能申请行会战")
+
+/**
  * 攻沙巴克（#1441）在世界这边的样子：一场跨盟重和皇宫两张图，归服务端的裁判（mir.siege.Siege），世界只问「这个真人现在站哪边」，
  * 每步开头照它给玩家插旗、拔旗（World.refreshBanners）。人机的旗是放出来时定的，不问它。
  */
@@ -100,7 +122,9 @@ final class World(
     private[world] val company: Company = Company.Alone,
     private[world] val muster: Muster = Muster.Nobody,
     /** 试炼房的门房（#1515，服务端全服一份；测试和没有试炼房的场合不开） */
-    private[world] val desk: TrialDesk = TrialDesk.Closed
+    private[world] val desk: TrialDesk = TrialDesk.Closed,
+    /** 行会（#1603，服务端全服一份，就是 company 那个 Social；测试和本机单人可以不开） */
+    private[world] val hall: GuildHall = GuildHall.Closed
 ):
   import World.*
   private[world] given Rng = rng
@@ -218,6 +242,7 @@ final class World(
     if to > clock then clock = to
     if awake then
       refreshBanners()
+      refreshGuilds()
       actorsNow.foreach(conditions.expire)
       hostility.refresh()
       val due = timers.filter(_.at <= clock).sortBy(t => (t.at.value, t.seq))
@@ -260,6 +285,10 @@ final class World(
         if now.isDefined then roster.parkTamed(p) else roster.releaseParked(p)
     }
     monsters.foreach(m => m.master.flatMap(player).foreach(o => m.banner = o.banner))
+
+  /** 真人的行会头衔照行会那边对一遍（#1603：入会、被踢、改头衔后头顶跟着变，变了由视野发出去） */
+  private[world] def refreshGuilds(): Unit =
+    players.foreach(p => p.guild = hall.badge(p.charName))
 
   /** 把本图的一个真人送到某处（攻沙巴克开打时传进战场）：同图直接挪，别的图经 Outbox.departures 交给服务端。 */
   def relocate(id: ActorId, to: Place): Unit =

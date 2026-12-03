@@ -1,8 +1,9 @@
 package mir.social
 
-import mir.model.SocialPrefs
+import mir.core.Millis
+import mir.model.{GuildTie, SocialPrefs}
 import mir.protocol.*
-import mir.world.Company
+import mir.world.{Company, GuildHall}
 
 import scala.collection.mutable
 
@@ -40,16 +41,36 @@ final class Book:
   def all: Iterable[(String, SocialPrefs)]          = prefs
 
 /**
- * 服务端的社交：牵涉别的在线玩家、不管在哪张图的事（组队、私聊、好友）。人按角色名字认（全服唯一）。
+ * 服务端的社交：牵涉别的在线玩家、不管在哪张图的事（组队、私聊、好友、行会 #1603）。人按角色名字认（全服唯一）。
  * 只在一个线程里用；每个操作返回要发出去的消息（Letter），由调用方送到连接。
- * 世界只经 Company.mates 查队友来分经验、判敌我。
+ * 世界经 Company.mates 查队友来分经验、判敌我，经 GuildHall 问行会头衔、关系和建会、宣战。
+ * 行会存在 ledger（服务端是 mir.db 的 guilds 表），开服时从 saved 读回来。
  */
-final class Social extends Company:
+final class Social(ledger: GuildLedger = GuildLedger.Off, saved: Seq[GuildRecord] = Nil) extends Company, GuildHall:
   private val book    = Book()
   private val groups  = Groups(book)
   private val friends = Friends(book)
+  private val guilds  = Guilds(book, ledger, saved)
 
   def mates(name: String): Vector[String] = groups.mates(name)
+
+  // ---- 行会（GuildHall，世界问的） ----
+  def badge(name: String): Option[GuildTag]                          = guilds.badge(name)
+  def tie(a: String, b: String): Option[GuildTie]                    = guilds.tie(a, b)
+  def found(chief: String, name: String, now: Millis): Either[String, String]    = guilds.found(chief, name, now)
+  def declareWar(chief: String, foe: String, now: Millis): Either[String, String] = guilds.declareWar(chief, foe, now)
+
+  /** 自己所在的行会（测试、本机） */
+  def guildView(name: String): Option[GuildView] = guilds.viewOf(name)
+
+  /** 全部行会（测试、管理用） */
+  def allGuilds: Iterable[GuildRecord] = guilds.all
+
+  /** 每步调：行会的邀请过期、行会战到点，交出世界那边建会、宣战要发的消息 */
+  def tick(now: Millis): Vector[Letter] = guilds.tick(now)
+
+  /** 删角色前（#1603）：行会掌门人不让删，成员从行会里去掉 */
+  def forget(name: String): Either[String, Vector[Letter]] = guilds.forget(name)
 
   /** 在线角色的社交偏好；不在线为空 */
   def prefsOf(name: String): Option[SocialPrefs] = book.get(name)
@@ -61,13 +82,13 @@ final class Social extends Company:
   def online(name: String, saved: SocialPrefs): Vector[Letter] =
     val fresh = !book.isOnline(name)
     book.enter(name, saved)
-    groups.online(name) ++ friends.online(name, announce = fresh)
+    groups.online(name) ++ friends.online(name, announce = fresh) ++ guilds.online(name)
 
   /** 下线：退出小组（队长下线全队解散），告诉加了他的人，忘掉偏好。调用方要先存档（取 prefsOf）再调它。 */
   def offline(name: String): Vector[Letter] =
     val left = groups.offline(name)
     book.leave(name)
-    (left ++ friends.offline(name)).filterNot(_.to == name)
+    (left ++ friends.offline(name) ++ guilds.offline(name)).filterNot(_.to == name)
 
   /** 全部小组（第一个是队长）：停服快照用（#1279） */
   def parties: Vector[Vector[String]] = groups.all
@@ -89,6 +110,9 @@ final class Social extends Company:
     case SocialCmd.Whisper(to, text)   => Whispers.send(me, to, text, dir.online)
     case SocialCmd.AddFriend(name)     => friends.add(me, name, dir.known)
     case SocialCmd.RemoveFriend(name)  => friends.remove(me, name)
+    case g @ (_: SocialCmd.GuildInvite | _: SocialCmd.GuildReply | _: SocialCmd.GuildExpel | SocialCmd.GuildLeave |
+        _: SocialCmd.GuildNotice | _: SocialCmd.GuildRanks | _: SocialCmd.GuildSay | _: SocialCmd.GuildAlly | _: SocialCmd.GuildBreakAlly) =>
+      guilds.handle(me, g, dir)
 
 object Social:
   def refuse(me: String, why: String): Vector[Letter] = Vector(Letter(me, ServerMsg.Refused(why)))

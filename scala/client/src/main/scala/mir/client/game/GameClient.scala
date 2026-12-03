@@ -173,8 +173,8 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       case ServerMsg.Miss(t)                => fx = fx.float(Floater(t, "MISS", FloatTone.Miss, local))
       case ServerMsg.Heal(t, n)             => if n > 0 then fx = fx.float(Floater(t, s"+$n", FloatTone.Heal, local))
       case ServerMsg.Chat(from, text, kind) =>
-        // 队伍聊天照原版只进聊天框（系统消息），不在头上冒字
-        if kind != ChatKind.Group then speaker(from).foreach(id => fx = fx.say(Bubble(id, text, local)))
+        // 队伍、行会聊天照原版只进聊天框（系统消息），不在头上冒字
+        if kind != ChatKind.Group && kind != ChatKind.Guild then speaker(from).foreach(id => fx = fx.say(Bubble(id, text, local)))
         ui.chat(from, text, kind)
       // 私聊照原版只进聊天框，不在头上冒字
       case ServerMsg.Whisper(peer, text, way) => ui.whisper(peer, text, way)
@@ -202,6 +202,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
         ui.died()
       case ServerMsg.NpcOpened(npc, ref)    => ui.npcOpened(npc, ref)
       case ServerMsg.Inspected(v)           => ui.inspected(v)
+      case ServerMsg.GuildOffered(o)        => ui.guildOffered(o)
       case ServerMsg.Deal(Some(d)) if before.deal.isEmpty => ui.dealOpened(d.partner)
       case ServerMsg.Kicked(why)            =>
         playing = None
@@ -342,7 +343,33 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    * 红名要主人在视野里才认得出（认不出当不是，服务端照样为准）。
    */
   private def modeAllows(me: ActorView, a: ActorView): Boolean =
-    Look.modeAllows(view.attackMode, me.id, me.look, a.id, a.look, view.group.members.contains, actor(_).map(_.look))
+    Look.modeAllows(view.attackMode, me.id, me.look, a.id, a.look, view.group.members.contains, kin, actor(_).map(_.look))
+
+  /** 和我同会或联盟的人（#1603，行会攻击模式不打）：看视野里同名玩家外观上的行会；不在视野的认不出，服务端照样为准 */
+  private def kin(name: String): Boolean =
+    view.guild.exists(g => view.actors.values.exists(_.look match
+      case h: Look.Human => h.name == name && h.guild.exists(t => g.kin(t.guild))
+      case _             => false))
+
+  /**
+   * 头顶名字按行会关系换色的玩家（#1603，原版 GetCharColor + GetGuildRelation）：自己的行会在打行会战时，
+   * 自己和对方都在安全区外、对方不是红名：本会、联盟的人蓝名，打着仗的行会的人橙名。没有行会战时不变色（同原版）。
+   */
+  private def guildTies: Map[ActorId, mir.model.GuildTie] =
+    (for
+      g   <- view.guild if g.wars.nonEmpty
+      me  <- self
+      map <- view.map if !mir.rules.SafeZone.covers(map, me.cell)
+    yield actors.iterator.flatMap { a =>
+      a.look match
+        case h: Look.Human if a.id != me.id && h.pilot == mir.model.Pilot.Person && h.pk != mir.rules.PkStanding.Red && !mir.rules.SafeZone.covers(map, a.cell) =>
+          h.guild.flatMap { t =>
+            if t.guild == g.name then Some(mir.model.GuildTie.Same)
+            else if g.allies.contains(t.guild) then Some(mir.model.GuildTie.Ally)
+            else Option.when(g.atWarWith(t.guild))(mir.model.GuildTie.War)
+          }.map(a.id -> _)
+        case _ => None
+    }.toMap).getOrElse(Map.empty)
 
   /** 自己人（治疗、加防的对象）：活着的别的玩家和宝宝，和服务端 SpellCtx.isFriend 同一条 Look.ally（人机一边、攻沙对面不算）。 */
   def isFriend(a: ActorView): Boolean =
@@ -389,7 +416,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       Scene(
         md, me, actors, view.ground.values, view.fields.values, fx, locked, hovered,
         meInvisible = view.status.invisibleUntil.exists(_ > now),
-        server = now, local = local, options = options, upgrades = groundUpgrades
+        server = now, local = local, options = options, upgrades = groundUpgrades, ties = guildTies
       )
 
   // ---------------- 发：走路 ----------------

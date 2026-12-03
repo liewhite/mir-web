@@ -373,11 +373,11 @@ object PkSpec extends ZIOSpecDefault:
       Combat.attack(s.w, a, Dir.Right)
       assertTrue(strikes, spared, groupPet, allPet, peacePet, b.hp < before._1, petB.hp < before._2)
     },
-    test("Ctrl+H 按 全体→和平→编组→善恶→全体 循环、提示原版文案；存档带着，旧存档和新角色是和平（#1438）") {
+    test("Ctrl+H 按 全体→和平→编组→行会→善恶→全体 循环、提示原版文案；存档带着，旧存档和新角色是和平（#1438、#1603）") {
       val s = sim()
       val a = join(s.w, "甲", Cell(30, 30))
       s.w.flush(): Unit
-      val seen = (1 to 4).toList.map { _ =>
+      val seen = (1 to 5).toList.map { _ =>
         s.w.handle(a.id, GameCmd.CycleAttackMode)
         val msgs = s.w.flush().messages.getOrElse(a.id, Vector.empty)
         (a.attackMode, msgs.collect { case ServerMsg.Notice(t, _) => t }, msgs.collect { case ServerMsg.AttackMode(m) => m })
@@ -389,8 +389,8 @@ object PkSpec extends ZIOSpecDefault:
         case _                => Left("不是对象")
       val fresh = CharacterData.newbie(catalog, "乙", Job.Warrior, Sex.Male, UidSource.counter(1))
       assertTrue(
-        seen.map(_._1) == List(AttackMode.Peace, AttackMode.Group, AttackMode.RedWhite, AttackMode.All),
-        seen.map(_._2) == List(List("[攻击模式: 和平攻击]"), List("[攻击模式: 编组攻击]"), List("[攻击模式: 善恶攻击]"), List("[攻击模式: 全体攻击]")),
+        seen.map(_._1) == List(AttackMode.Peace, AttackMode.Group, AttackMode.Guild, AttackMode.RedWhite, AttackMode.All),
+        seen.map(_._2) == List(List("[攻击模式: 和平攻击]"), List("[攻击模式: 编组攻击]"), List("[攻击模式: 行会攻击]"), List("[攻击模式: 善恶攻击]"), List("[攻击模式: 全体攻击]")),
         seen.map(_._3) == seen.map(x => List(x._1)),
         saved.attackMode == AttackMode.All, legacy.map(_.attackMode) == Right(AttackMode.Peace), fresh.attackMode == AttackMode.Peace
       )

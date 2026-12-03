@@ -1,0 +1,5 @@
+# 行会（#1603，用户 12-03 定「原版全套，不含攻城」）：建会的花费、人数上限、职位、行会战的费用和时长、邀请和结盟的等待时间。
+# 规矩在 mir/social/Guilds.scala、mir/rules/GuildRules.scala（照原版 M2Server Guild.pas、ObjPlay.pas、ObjNpc.pas TGuildOfficial 与默认配置 M2Share.g_Config）。
+# 键由代码认，不能增删、改名；改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启（已经超过新上限的行会不拆，只是加不进新人）。
+# 「说明」「备注」两列只给人看：备注写原版值和出处；本服改过的写谁定的、哪天、哪个 issue（改值时把新决定补进去）。
+键	值	说明	备注

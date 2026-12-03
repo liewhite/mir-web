@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.{Look, Tone}
-import mir.model.KillerKind
+import mir.model.{GuildTie, KillerKind}
 import mir.rules.{DeathDrops, Pk, SafeZone}
 
 /**
@@ -42,7 +42,18 @@ final class Justice(w: World):
    */
   private[world] def permits(p: Player, b: Actor): Boolean =
     val mates = w.company.mates(p.charName)
-    Look.modeAllows(p.attackMode, p.id, p.look, b.id, b.look, mates.contains, w.player(_).map(_.look))
+    Look.modeAllows(p.attackMode, p.id, p.look, b.id, b.look, mates.contains, kinOf(p), w.player(_).map(_.look))
+
+  /** 和 p 同会或联盟的人（#1603，行会攻击模式不打他们） */
+  private def kinOf(p: Player)(name: String): Boolean =
+    w.hall.tie(p.charName, name).exists(t => t == GuildTie.Same || t == GuildTie.Ally)
+
+  /**
+   * a、b 两个人在打行会战（#1603，原版 GetGuildRelation = 2：两会互相宣战、双方都在安全区外）：
+   * 这时互杀不加 PK 值（原版 guildwarkill）。
+   */
+  private def atWar(a: Player, b: Player): Boolean =
+    !inSafeZone(a) && !inSafeZone(b) && w.hall.tie(a.charName, b.charName).contains(GuildTie.War)
 
   private def justArrived(a: Actor): Boolean = a match
     case p: Player => w.now - p.arrivedAt < Pk.ArrivalGraceMs
@@ -83,7 +94,8 @@ final class Justice(w: World):
 
   /**
    * 玩家 v 死了（Vitals.kill 调，killer 是最后一下的来源）：
-   *  - 凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
+   *  - 两人的行会在打行会战、都在安全区外（#1603）：不算 PK；
+   *  - 否则凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
    *  - 不管谁杀的、红不红名：按地图 × 凶手类别（killerKind）查死亡掉落表掉东西（DeathDrops.slainBy，#1573、#1578；试炼房、带 FIGHT 的图（竞技场、城里店铺等室内图，#1587）表里写的不掉）。
    * 竞技地图里不算 PK（掉不掉照表）；攻沙巴克参战时（#1441）不算 PK、不掉东西。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
@@ -97,7 +109,11 @@ final class Justice(w: World):
         val person   = by.flatMap(personOf).filter(_.id != v.id)
         val murderer = person.filter(_ => !Pk.isRed(v.pkPoints))
         val verdict  = murderer.fold(DeathVerdict.Ordinary) { k =>
-          if Pk.isMurder(v.pkPoints, v.brawler) then
+          if atWar(v, k) then
+            w.out.notice(k, s"[行会战] 你杀了 ${v.charName}，不算 PK", Tone.Good)
+            w.out.notice(v, s"[行会战] 你被 ${k.charName} 杀了", Tone.Bad)
+            DeathVerdict.GuildWar
+          else if Pk.isMurder(v.pkPoints, v.brawler) then
             setPoints(k, k.pkPoints + Pk.KillPoints)
             w.out.notice(k, s"你犯了谋杀罪！！！PK 值 ${k.pkPoints}${standingNote(k.pkPoints)}", Tone.Bad)
             w.out.notice(v, s"你被 ${k.charName} 杀害了！！！", Tone.Bad)

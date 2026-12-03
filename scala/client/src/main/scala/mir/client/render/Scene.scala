@@ -42,5 +42,7 @@ final case class Scene(
     local: Double,
     options: ViewOptions,
     /** 地上比自己身上强的装备（名字换提升色，#1200） */
-    upgrades: Set[GroundId] = Set.empty
+    upgrades: Set[GroundId] = Set.empty,
+    /** 头顶名字按行会关系换色的玩家（#1603，见 GameClient.guildTies） */
+    ties: Map[ActorId, mir.model.GuildTie] = Map.empty
 )

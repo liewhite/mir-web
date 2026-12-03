@@ -311,6 +311,7 @@ object DebugHandle:
       sent = () => js.Array(client.recent.filterNot(_.isInstanceOf[mir.protocol.SessionCmd]).map(_.toString)*),
       group = () => ui.run(mir.client.ui.UiAction.Group),
       friends = () => ui.run(mir.client.ui.UiAction.Friends),
+      guild = () => ui.run(mir.client.ui.UiAction.Guild),
       trade = () => ui.run(mir.client.ui.UiAction.Trade),
       settings = () => ui.run(mir.client.ui.UiAction.Settings),
       /** 挂机这会儿在做什么（#1483） */

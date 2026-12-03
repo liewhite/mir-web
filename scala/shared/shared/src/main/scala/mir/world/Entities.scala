@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.{MerchantDef, MonsterDef, MonsterLook, Span}
 import mir.model.*
-import mir.protocol.{ActionView, FieldView, GroundThing, GroundView, Look, PetView}
+import mir.protocol.{ActionView, FieldView, GroundThing, GroundView, GuildTag, Look, PetView}
 import mir.rules.{Claim, PetBody, Pk, PkStanding, Stats, Summoning, Ward}
 import mir.model.Skill
 import mir.data.Behavior
@@ -175,8 +175,10 @@ sealed abstract class Player(
   def standing: PkStanding = Pk.standing(pkPoints, brawler)
   /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570） */
   def scalePct: Int = Look.FullScale
+  /** 行会名和头衔（#1603）：真人由 World.refreshGuilds 照行会（GuildHall）每步对一遍，人机没有 */
+  private[world] var guild: Option[GuildTag] = None
   def look: Look   =
-    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, banner, scalePct)
+    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, banner, scalePct, guild)
 
   def skill(id: SkillId): Option[LearnedSkill] = skills.find(_.id == id)
   def knows(s: Skill): Boolean                 = skill(s.id).isDefined

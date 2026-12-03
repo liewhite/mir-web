@@ -61,6 +61,8 @@ enum DeathVerdict:
   case Murder
   /** 死者是先动手的灰名，凶手正当防卫 */
   case SelfDefense
+  /** 两会在打行会战（#1603）：不算 PK，掉东西照死亡掉落表 */
+  case GuildWar
   /** 不是别的玩家杀的，或死者是红名（谁杀都不算） */
   case Ordinary
 

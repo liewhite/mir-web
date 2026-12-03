@@ -24,7 +24,9 @@ enum Look:
       /** 攻沙巴克里站哪边（#1441），不参战为空：见 hostile */
       banner: Option[Banner] = None,
       /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570）；只改画法，不改占格 */
-      scale: Int = Look.FullScale
+      scale: Int = Look.FullScale,
+      /** 行会名和头衔（#1603，原版名字下一行「行会名[头衔]」），没入会为空 */
+      guild: Option[GuildTag] = None
   )
   /** 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人和实际攻防（野怪没有）；mood 是被定住/发狂（名字变色） */
   case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], mood: Mood = Mood.Calm)
@@ -142,17 +144,17 @@ object Look:
 
   /**
    * 玩家 me 的攻击模式让不让打 b（玩家或宝宝，#1438，规则在 Pk.allows）：服务端 Justice.permits 和客户端锁定共用，
-   * 两边只各自提供队友名单（mate，按角色名）和按编号找人（lookOf：服务端找本图上的玩家，客户端找视野里的）。
+   * 两边只各自提供队友名单（mate，按角色名）、本会和联盟行会的人（kin，按角色名，#1603）和按编号找人（lookOf：服务端找本图上的玩家，客户端找视野里的）。
    * b 背后的人：玩家是他自己，宝宝是外观上的主人；红名看背后那人的外观，找不到（主人不在本图/视野）当不是红名。
    */
   def modeAllows(
       mode: AttackMode, meId: ActorId, me: Look, bId: ActorId, b: Look,
-      mate: String => Boolean, lookOf: ActorId => Option[Look]
+      mate: String => Boolean, kin: String => Boolean, lookOf: ActorId => Option[Look]
   ): Boolean =
     def red(l: Look) = l match
       case h: Human => h.pk == PkStanding.Red
       case _        => false
-    def other(id: ActorId, name: String) = if id == meId then Rival.Myself else Rival.Other(mate(name), lookOf(id).exists(red))
+    def other(id: ActorId, name: String) = if id == meId then Rival.Myself else Rival.Other(mate(name), lookOf(id).exists(red), kin(name))
     val rival = b match
       case h: Human   => other(bId, h.name)
       case m: Monster => m.pet.fold(Rival.Other(mate = false, red = false))(p => other(p.master, p.masterName))
@@ -218,9 +220,9 @@ object GroundView:
 
 /**
  * 查看别的玩家的装备（#1263，原版 SM_SENDUSERSTATE / TUserStateInfo）：点那一刻的快照——名字（按 PK 身份上色）、
- * 性别发型（画人形）、身上穿戴的各件（含极品附加、耐久），不含包裹。原版还有行会名，这里没有行会。
+ * 性别发型（画人形）、身上穿戴的各件（含极品附加、耐久），不含包裹；行会名和头衔（#1603，原版 GuildName / GuildRankName）。
  */
-final case class InspectView(name: String, sex: Sex, hair: Int, pk: PkStanding, worn: Map[EquipSlot, ItemInstance])
+final case class InspectView(name: String, sex: Sex, hair: Int, pk: PkStanding, worn: Map[EquipSlot, ItemInstance], guild: Option[GuildTag] = None)
 
 object InspectView:
   given JsonCodec[InspectView] = DeriveJsonCodec.gen
@@ -279,7 +281,8 @@ object RefuseKind:
 
 /** 聊天：普通说话（附近的人看到）、喊话（全图，原版「!」开头）、组队（全队不管在哪张图，原版「!!」开头，#1220）。 */
 enum ChatKind:
-  case Say, Shout, Group
+  /** Guild：行会聊天（#1603，原版「!~」开头） */
+  case Say, Shout, Group, Guild
 
 object ChatKind:
   given JsonCodec[ChatKind] = EnumCodec.byName(values, _.toString)
@@ -295,6 +298,69 @@ final case class GroupView(allowGroup: Boolean = false, members: List[String] = 
 
 object GroupView:
   given JsonCodec[GroupView] = DeriveJsonCodec.gen
+
+/** 头顶、查看装备里显示的行会名和头衔（#1603）。 */
+final case class GuildTag(guild: String, title: String):
+  /** 原版 GetShowName 的第二行：行会名[头衔] */
+  def label: String = s"$guild[$title]"
+
+object GuildTag:
+  given JsonCodec[GuildTag] = DeriveJsonCodec.gen
+
+/** 行会里一个人：名字、现在在不在线。 */
+final case class GuildMemberView(name: String, online: Boolean)
+
+object GuildMemberView:
+  given JsonCodec[GuildMemberView] = DeriveJsonCodec.gen
+
+/** 行会的一个职位：职位号（1 是掌门人，小的排前面）、头衔、这个职位上的人。 */
+final case class GuildRankView(rank: Int, title: String, members: List[GuildMemberView])
+
+object GuildRankView:
+  given JsonCodec[GuildRankView] = DeriveJsonCodec.gen
+
+/** 和哪个行会在打行会战、打到什么时候（服务端时钟）。 */
+final case class GuildWarView(foe: String, endsAt: Millis)
+
+object GuildWarView:
+  given JsonCodec[GuildWarView] = DeriveJsonCodec.gen
+
+/**
+ * 自己所在的行会（#1603，原版 SM_OPENGUILDDLG + SM_SENDGUILDMEMBERLIST）：行会名、我的职位和头衔、公告（一行一条）、
+ * 全部职位和成员（按职位号）、联盟行会、正在打的行会战。上线、任何一项变了（含成员上下线）都发整份。
+ */
+final case class GuildView(
+    name: String,
+    rank: Int,
+    title: String,
+    notice: List[String],
+    ranks: List[GuildRankView],
+    allies: List[String],
+    wars: List[GuildWarView]
+):
+  /** 我是掌门人（职位 1，原版 IsGuildMaster） */
+  def chief: Boolean = rank == mir.rules.GuildRules.ChiefRank
+  def members: List[GuildMemberView] = ranks.flatMap(_.members)
+  def has(who: String): Boolean = members.exists(_.name == who)
+  /** 这个行会是本会或联盟 */
+  def kin(guild: String): Boolean = guild == name || allies.contains(guild)
+  def atWarWith(guild: String): Boolean = wars.exists(_.foe == guild)
+
+object GuildView:
+  given JsonCodec[GuildView] = DeriveJsonCodec.gen
+
+/** 行会发来等我回答的事（#1603：原版要面对面当场成交，本服改成发邀请、对方点同意）。 */
+enum GuildOffer:
+  /** guild 的掌门人 from 邀请我入会 */
+  case Join(guild: String, from: String)
+  /** guild 的掌门人 from 提议和我的行会结盟（只发给我方在线的掌门人） */
+  case Ally(guild: String, from: String)
+
+  def guild: String
+  def from: String
+
+object GuildOffer:
+  given JsonCodec[GuildOffer] = DeriveJsonCodec.gen
 
 /** 好友名单上的一个人（#1221）：名字、现在在不在线。 */
 final case class FriendView(name: String, online: Boolean)

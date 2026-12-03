@@ -175,14 +175,15 @@ object Banner:
   given JsonCodec[Banner] = EnumCodec.byName(values, _.toString)
 
 /**
- * 攻击模式（#1438，用户 11-29 定照原版：原版 Ctrl+H 发 @AttackMode，ObjPlay.pas CmdChangeAttackMode 按 全体→和平→编组→善恶 循环；
- * 夫妻、师徒、行会三档本服没有这些关系，不做）。谁能打谁见 mir.rules.Pk.allows。存档，新角色和旧存档都是和平。
+ * 攻击模式（#1438，用户 11-29 定照原版：原版 Ctrl+H 发 @AttackMode，ObjPlay.pas CmdChangeAttackMode 按 全体→和平→编组→行会→善恶 循环；
+ * 夫妻、师徒两档本服没有这些关系，不做；行会档 #1603 加，原版 HAM_GUILD）。谁能打谁见 mir.rules.Pk.allows。存档，新角色和旧存档都是和平。
  * label 是切换后的系统提示里的名字（原版 sAttackModeOf*：「[攻击模式: 全体攻击]」），short 是界面按键上写的。
  */
 enum AttackMode(val label: String, val short: String):
   case All      extends AttackMode("全体攻击", "全体")
   case Peace    extends AttackMode("和平攻击", "和平")
   case Group    extends AttackMode("编组攻击", "编组")
+  case Guild    extends AttackMode("行会攻击", "行会")
   case RedWhite extends AttackMode("善恶攻击", "善恶")
 
   /** 按一下 Ctrl+H 换到的下一档（原版 Inc(m_btAttatckMode)，到头回全体） */
@@ -190,6 +191,13 @@ enum AttackMode(val label: String, val short: String):
 
 object AttackMode:
   given JsonCodec[AttackMode] = EnumCodec.byName(values, _.toString)
+
+/**
+ * 两个人的行会关系（#1603，原版 GetGuildRelation：1 同会、3 联盟、2 行会战，双方互相登记才算）：
+ * 行会攻击模式不打 Same、Ally；行会战（War）里互杀不算 PK，名字变色。不在同一类关系里的没有（None）。
+ */
+enum GuildTie:
+  case Same, Ally, War
 
 /** NPC 修理装备的两种做法（#1411，原版 @repair / @s_repair；价钱和效果见 mir.rules.Repair）。 */
 enum RepairKind(val label: String):

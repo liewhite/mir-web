@@ -36,6 +36,8 @@ final case class ViewState(
     friends: List[FriendView] = Nil,
     /** 交易窗口（#1222；换图时清掉：人一走服务端就取消了） */
     deal: Option[DealView] = None,
+    /** 自己所在的行会（#1603；换图不清） */
+    guild: Option[GuildView] = None,
     /** 攻沙巴克（#1441）：参战期间这一场的样子（换图不清：皇宫和盟重来回走） */
     siege: Option[SiegeView] = None,
     /** 服务端时钟与本地时钟之差（EnterMap / Pong 时更新由客户端算，这里只记服务端给的时刻） */
@@ -73,6 +75,7 @@ final case class ViewState(
     case ServerMsg.AttackMode(m)            => copy(attackMode = m)
     case ServerMsg.Group(g)                 => copy(group = g)
     case ServerMsg.Friends(f)               => copy(friends = f)
+    case ServerMsg.Guild(g)                 => copy(guild = g)
     case ServerMsg.Deal(d)                  => copy(deal = d)
     case ServerMsg.Siege(v)                 => copy(siege = v)
     case ServerMsg.Pong(_, server)          => copy(serverNow = Some(server))
@@ -80,7 +83,8 @@ final case class ViewState(
     case ServerMsg.LoggedIn(_, _, _, _) | ServerMsg.CharList(_) | ServerMsg.Kicked(_) | ServerMsg.Effect(_) | ServerMsg.Sound(_, _) |
         ServerMsg.Damage(_, _, _) | ServerMsg.Miss(_) | ServerMsg.Heal(_, _) | ServerMsg.MoveOk | ServerMsg.MoveDenied(_, _) |
         ServerMsg.Refused(_, _) | ServerMsg.Notice(_, _) | ServerMsg.LevelUp(_) | ServerMsg.Died | ServerMsg.Assailed(_) | ServerMsg.NpcOpened(_, _) |
-        ServerMsg.Chat(_, _, _) | ServerMsg.Whisper(_, _, _) | ServerMsg.Announce(_) | ServerMsg.Inspected(_) | ServerMsg.Tables(_) =>
+        ServerMsg.Chat(_, _, _) | ServerMsg.Whisper(_, _, _) | ServerMsg.Announce(_) | ServerMsg.Inspected(_) | ServerMsg.Tables(_) |
+        ServerMsg.GuildOffered(_) =>
       this
 
   def applyAll(msgs: Iterable[ServerMsg]): ViewState = msgs.foldLeft(this)(_.apply(_))

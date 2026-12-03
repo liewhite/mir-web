@@ -127,12 +127,14 @@ final class ClassicUi(
   val group    = GroupWindow(this)
   val friends  = FriendWindow(this)
   val deal     = DealWindow(this)
+  val guild    = GuildWindow(this)
+  val guildEdit = GuildEditWindow(this)
 
   /**
    * 全部窗口，从下到上：绘制顺序、点击叠放（后画的盖住先画的）、悬停说明、全部关闭都按它。
    * 新加窗口只要写一个 Window 实现、在这里排好位置。
    */
-  val windows: List[Window] = List(worldMap, merchant, storage, bag, inspect, state, settings, teleport, bestiary, group, friends, deal, keyDlg, quantity, itemMenu)
+  val windows: List[Window] = List(worldMap, merchant, storage, bag, inspect, state, settings, teleport, bestiary, group, friends, guild, deal, guildEdit, keyDlg, quantity, itemMenu)
 
   def options: ViewOptions = client.options
 
@@ -177,6 +179,10 @@ final class ClassicUi(
     case ChatKind.Shout => push(ChatLine(s"(!)$from：$text", "#ff0", "#00007b"))
     // 原版组队消息：前缀〖组队〗，字色 $C4、底色 $FF（调色板 196 号暗橄榄、255 号白）
     case ChatKind.Group => push(ChatLine(s"〖组队〗$from：$text", "#424a00", "#fff"))
+    // 行会聊天（#1603）：原版 btGuildMsgFColor $DB、btGuildMsgBColor $FF（调色板 219 号深绿、255 号白），另进行会窗口的聊天记录
+    case ChatKind.Guild =>
+      guild.heard(from, text)
+      push(ChatLine(s"〖行会〗$from：$text", "#005a00", "#fff"))
   /**
    * 私聊（#1221）：照原版，收到的是「名字=> 内容」蓝字白底（调色板 $FC、$FF），
    * 发出的是自己打的「/名字 内容」浅蓝字白底（调色板 180 号）。点这行就私聊回对方。
@@ -210,6 +216,20 @@ final class ClassicUi(
   def inspected(view: InspectView): Unit =
     itemMenu.close()
     inspect.open(view)
+  /**
+   * 行会的入会邀请、结盟提议（#1603）：聊天栏记一句，弹框问同不同意（点框外关掉 = 不回答，过一会儿作废）。
+   */
+  def guildOffered(offer: GuildOffer): Unit =
+    val text = offer match
+      case GuildOffer.Join(g, from) => s"$from 邀请你加入行会 $g"
+      case GuildOffer.Ally(g, from) => s"行会 $g 的掌门人 $from 提议和你的行会结盟"
+    message(text, Tone.Good)
+    val secs  = mir.rules.GuildRules.offerMs / 1000
+    val lines = List(Line(text), Line(s"$secs 秒内回答有效"))
+    itemMenu.show(ItemMenu(lines, List(
+      MenuAction("同意", () => social(SocialCmd.GuildReply(offer, accept = true))),
+      MenuAction("拒绝", () => social(SocialCmd.GuildReply(offer, accept = false)))
+    ), Rect(W / 2 - 150, 60, 300, 40)))
   /** 升级的提示服务端已经发了（Notice），这里不再重复 */
   def levelUp(level: Int): Unit = ()
   /** 死了：关掉窗口、弹「回城复活」（提示文字服务端发） */
@@ -254,6 +274,7 @@ final class ClassicUi(
     case UiAction.Bestiary       => itemMenu.close(); bestiary.toggle()
     case UiAction.Group          => itemMenu.close(); group.toggle()
     case UiAction.Friends        => itemMenu.close(); friends.toggle()
+    case UiAction.Guild          => itemMenu.close(); toggleGuild()
     case UiAction.Trade          => tryTrade()
     case UiAction.Whisper        => lastWhisper.fold(openChat(Speech.WhisperPrefix))(whisperTo)
     case UiAction.PetMode        => send(GameCmd.SetPetMode(client.view.petMode.toggled))
@@ -265,6 +286,12 @@ final class ClassicUi(
     case UiAction.CloseAll       => closeAll()
 
   def logout(): Unit = env.logout()
+
+  /** 行会窗口（#1603）：没入会时不开，提示怎么入会（原版「您还没有加入行会！」） */
+  private def toggleGuild(): Unit =
+    if guild.isOpen then guild.close()
+    else if client.view.guild.isEmpty then message("你还没有加入行会：去盟重的行会管理员那里建一个，或者请掌门人邀请你。", Tone.Bad)
+    else guild.show()
 
   /** 随身仓库（#1487）：打开时连包裹一起开、关掉商人（NPC 仓库和它是同一个，不同时开） */
   private def toggleStorage(): Unit =
