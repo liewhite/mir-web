@@ -179,13 +179,13 @@ final class Vitals(w: World):
   /** killer 是最后一下的来源（PK 算谁杀的）；怪的经验和掉落另按归属（Claim）给。 */
   private def kill(target: Actor, killer: Option[ActorId]): Unit =
     target.dead = true
+    w.grid.vacate(target) // 尸体不挡路（#1624）
     target.mending = None
     StatusKind.poisons.foreach(target.statuses.remove)
     w.grid.setAction(target, ActKind.Die, 1200)
     target match
       case m: Monster =>
         w.out.sound(m.cell, Sounds.monster(m.defn.appr, Sounds.MonsterCry.Die))
-        w.grid.vacate(m)
         m.removeAt = w.now + CorpseMs
         val owner = heldClaim(m).map(_._2).filter(_ => m.master.isEmpty)
         if Watch(m.defn.name) && m.master.isEmpty then

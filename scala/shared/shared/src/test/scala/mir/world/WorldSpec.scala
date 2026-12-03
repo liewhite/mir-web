@@ -1018,6 +1018,30 @@ object WorldSpec extends ZIOSpecDefault:
           s.w.walkableFor(q)(Cell(10, 12)) == false // 叠着玩家的格子别的玩家也进不去
         )
       },
+      test("尸体不挡路（#1624）：死了的玩家、怪让出格子，玩家能走上去、怪能走进去，寻路直穿；复活重新占格") {
+        val s = sim()
+        val p = join(s.w, "甲", Cell(10, 10))
+        val q = join(s.w, "乙", Cell(11, 10), tough = false)
+        val m = put(s.w, "蛤蟆", Cell(12, 10))
+        val n = put(s.w, "蛤蟆", Cell(14, 14))
+        s.flush()
+        s.w.vitals.damage(q, q.hp, None)
+        s.w.vitals.damage(m, m.hp, None)
+        val freed = q.dead && m.dead && s.w.occupants(Cell(11, 10)).isEmpty && s.w.occupants(Cell(12, 10)).isEmpty &&
+          s.w.canEnter(Cell(11, 10)) && s.w.walkableFor(n)(Cell(11, 10)) && s.w.walkableFor(p)(Cell(12, 10))
+        // 两具尸体上下夹着活怪成一条窄道：寻路从 (10,10) 到 (13,10) 直穿尸体 3 步（尸体挡路就得绕 5 步以上）
+        List(Cell(11, 9), Cell(11, 11), Cell(12, 9), Cell(12, 11)).foreach(put(s.w, "蛤蟆", _))
+        val straight = mir.terrain.Path.find(s.w.canEnter, Cell(10, 10), Cell(13, 10), 100, adjacent = false).exists(_.size == 3)
+        val walked   = s.cmd(p, GameCmd.Walk(Cell(10, 10), Dir.Right)).contains(ServerMsg.MoveOk) && p.cell == Cell(11, 10)
+        // 怪原地爬起（僵尸）重新占格
+        s.w.vitals.reviveMonster(m)
+        val monBack = s.w.occupants(Cell(12, 10)).map(_.id) == List(m.id)
+        // 玩家回城复活：不留在尸体那格，到了城里（在本图时）重新占格
+        s.cmd(q, GameCmd.Revive): Unit
+        val personBack = !q.dead && !s.w.occupants(Cell(11, 10)).exists(_.id == q.id) &&
+          (!s.w.present(q) || s.w.occupants(q.cell).exists(_.id == q.id))
+        assertTrue(freed, straight, walked, monBack, personBack)
+      },
       test("站在锁定的怪身上时，寻路「走到旁边」会先挪开一格") {
         val t    = Terrain.open(10, 10)
         val path = mir.terrain.Path.find(t.walkable, Cell(5, 5), Cell(5, 5), 100, adjacent = true)

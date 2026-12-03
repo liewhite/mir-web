@@ -12,6 +12,8 @@ import scala.collection.mutable
  * 改格子时同时维护占位表，旁人看到的变化由 Visibility 在 flush 时比出来。
  * 一格一般只站一个活的；例外是人物能穿怪（#1240）：玩家可以走进、停在怪（含宝宝）站的格子上，
  * 于是一格可能叠着几个，占位表按先来后到记下全部。怪、NPC 和被推的对象仍只进空格。
+ * 占位表只记活的：尸体（怪、人机、玩家）不挡路，谁都能走过、寻路不绕（#1624；原版 Envir.CanWalk 也跳过 m_boDeath）。
+ * 死时 Vitals.kill 让出格子，复活时（僵尸原地爬起、玩家回城）重新占上。
  */
 final class Placement(w: World):
   /** 格子下标 → 站在上面的对象（先来的在前）；只记有人的格子。 */
@@ -28,9 +30,11 @@ final class Placement(w: World):
   /** 站在这格上的（叠着几个时是先来的那个）。 */
   def occupant(c: Cell): Option[Actor] = occupants(c).headOption
 
+  /** 记下 a 站在它的格子上；死了的不记（尸体不占格）。 */
   private[world] def occupy(a: Actor): Unit =
-    val i = idx(a.cell)
-    occupancy(i) = occupancy.getOrElse(i, Nil).filterNot(_ == a.id) :+ a.id
+    if !a.dead then
+      val i = idx(a.cell)
+      occupancy(i) = occupancy.getOrElse(i, Nil).filterNot(_ == a.id) :+ a.id
 
   private[world] def vacate(a: Actor): Unit =
     val i = idx(a.cell)

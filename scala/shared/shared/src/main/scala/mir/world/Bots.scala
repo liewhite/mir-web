@@ -262,7 +262,6 @@ final class Bots(w: World):
   private[world] def slain(p: Bot, killer: Option[String]): Unit =
     byBot.get(p.id).foreach { seat =>
       val owner = w.vitals.claimant(p)
-      w.grid.vacate(p)
       val lost: Vector[ItemInstance] = seat.spoils match
         case Spoils.Worn(slot) =>
           val tier = slot.rules
