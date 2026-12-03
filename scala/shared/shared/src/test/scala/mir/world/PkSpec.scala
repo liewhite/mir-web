@@ -194,13 +194,13 @@ object PkSpec extends ZIOSpecDefault:
         case _                => Left("不是对象")
       assertTrue(decayed, saved.pkPoints == 200, legacy.map(_.pkPoints) == Right(0))
     },
-    test("死亡掉落表（#1573、#1578）：内置表普通图上凶手五类都是包裹每件 5%、身上每件 2%（用户 12-02 定不管被谁打死都掉）") {
+    test("死亡掉落表（#1573、#1578）：内置表普通图上凶手五类都是包裹每件 2%、身上每件 1%（用户 12-02 定不管被谁打死都掉，12-03 #1627 改 2%/1%）") {
       assertTrue(
-        KillerKind.values.toList.map(DeathDrops.slainBy(MapId("0"), _)).distinct == List(DeathDrop(bagPerTenThousand = 500, wornPerTenThousand = 200)),
+        KillerKind.values.toList.map(DeathDrops.slainBy(MapId("0"), _)).distinct == List(DeathDrop(bagPerTenThousand = 200, wornPerTenThousand = 100)),
         List(500, 250, 5, 0).map(DeathDrop.percentText) == List("5", "2.5", "0.05", "0")
       )
     },
-    test("被玩家、怪、守卫杀死、自己害死（#1474、#1573）：包裹每件约 5%、身上每件约 2% 掉在地上，红名白名一样") {
+    test("被玩家、怪、守卫杀死、自己害死（#1474、#1573）：包裹每件约 2%、身上每件约 1% 掉在地上（#1627），红名白名一样") {
       val s   = sim()
       val k   = join(s.w, "凶手", Cell(2, 2))
       val mob = put(s.w, "鸡", Cell(2, 5))
@@ -227,9 +227,9 @@ object PkSpec extends ZIOSpecDefault:
       val ground = s.w.groundItems.count { case GroundItem(_, _, Loot.Item(_), _, _) => true; case _ => false }
       assertTrue(
         victims.forall(_.dead), bagSlots == 46,
-        bagTotal >= 790, bagTotal <= 1050,  // 18400 件 × 5% = 920
-        wornTotal >= 55, wornTotal <= 125,  // 4400 件 × 2% = 88
-        byKiller.forall(_.map(bagLost).sum >= 150), // 每类 4600 件 × 5% = 230
+        bagTotal >= 300, bagTotal <= 440,  // 18400 件 × 2% = 368
+        wornTotal >= 22, wornTotal <= 70,  // 4400 件 × 1% = 44
+        byKiller.forall(_.map(bagLost).sum >= 60), // 每类 4600 件 × 2% = 92
         red.map(bagLost).sum > 0, white.map(bagLost).sum > 0,
         ground == bagTotal + wornTotal
       )

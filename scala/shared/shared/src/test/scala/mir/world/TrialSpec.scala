@@ -335,7 +335,7 @@ object TrialSpec extends ZIOSpecDefault:
     },
     test("死在房里不掉东西（#1578，死亡掉落表里试炼房写 0）；把试炼房那行去掉就照默认值掉") {
       // 默认值改成 100%：试炼房那行不管用就一定掉
-      val death  = mir.tuning.Builtin.files(mir.tuning.DeathDropTable.File).replace("\n*\t\t*\t5\t2\t", "\n*\t\t*\t100\t100\t")
+      val death  = mir.tuning.Builtin.files(mir.tuning.DeathDropTable.File).replace("\n*\t\t*\t2\t1\t", "\n*\t\t*\t100\t100\t")
       val files  = mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, death)
       val noKeep = files.updated(mir.tuning.DeathDropTable.File, death.linesIterator.filterNot(_.startsWith("SL")).mkString("\n"))
       def dieInRoom(files: Map[String, String]) =

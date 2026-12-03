@@ -29,13 +29,17 @@ object BotDropTableSpec extends ZIOSpecDefault:
   )
 
   def spec = suite("人机爆率表（#1625）")(
-    test("内置表：卧龙山庄各档掉火龙珠的掉法和搬家前一样（必掉几颗 + 一次 1/100 掉一颗），别的档不另掉") {
+    test("内置表：卧龙山庄各档掉火龙珠的掉法和搬家前一样（必掉几颗 + 一次 1/100 掉一颗）；另外各档 1/5 掉祝福油、庄主和星王长老必掉超级祝福油（#1627），别的档不另掉") {
       val t = Tables.builtin.botDrops
+      val Oil      = ItemName("祝福油")
+      val SuperOil = ItemName("超级祝福油")
       val perRank = before.map { case (rank, (perTenThousand, sure)) =>
-        val lines           = t.on(rank)
+        val lines           = t.on(rank).filter(_.item == Orb)
         val (always, maybe) = lines.partition(_.odds == DropOdds.Always)
+        val others          = t.on(rank).filterNot(_.item == Orb).map(l => (l.item, l.odds, l.amount, l.rolls))
+        val superOil        = if Set("庄主", "星王长老")(rank) then List((SuperOil, DropOdds.Always, 1, 1)) else Nil
         rank -> (
-          lines.forall(_.item == Orb) &&
+          others == (Oil, DropOdds(1, 5), 1, 1) :: superOil &&
             always.map(l => l.amount * l.rolls).sum == sure &&
             maybe.map(l => (l.odds.chance, l.amount, l.rolls)) == List((perTenThousand / 10_000.0, 1, 1))
         )
