@@ -82,11 +82,8 @@ final case class Pilot(
     /** 上一次发出后没等到回音的自动技能（服务端正忙丢掉了，或没符等静默不行）：再没回音就照原间隔重试 */
     unechoed: Set[Skill] = Set.empty
 ):
-  /** 玩家亲手走动、亲手打：挂机手上的事放下，静下 ManualQuietMs 前不自动走动、不放自动技能 */
+  /** 玩家亲手走动、亲手打：挂机手上的事放下，静下 ManualQuietMs 前不自动走动（自动技能不等，见 step） */
   def handMoved(now: Millis): Pilot = copy(chore = Chore.Idle, manualUntil = now + Pilot.ManualQuietMs, awaiting = None)
-
-  /** 玩家亲手放了技能：也算在操作，静下 ManualQuietMs 前不放自动技能；手上的事（持续施法）不放下 */
-  def handCast(now: Millis): Pilot = copy(manualUntil = now + Pilot.ManualQuietMs)
 
   /** 挨了 by 的打 */
   def struck(by: ActorId): Pilot = copy(hitBy = Some(by))
@@ -105,7 +102,7 @@ object Pilot:
 
   // 下面这些数在 auto.tsv（#1582），每次现查，页面收到新表马上按新数
 
-  /** 亲手操作（走、打、放技能）后多久不自动走动、不放自动技能 */
+  /** 亲手走动、亲手打后多久不自动走动（自动打怪、捡东西、随机） */
   def ManualQuietMs: Long = AutoRules.ManualQuietMs.toLong
 
   /**
@@ -142,8 +139,9 @@ object Pilot:
         castEcho(s, m.copy(collecting = m.collecting.filter((_, at) => s.now - at < EchoMs), awaiting = m.awaiting.filter((_, at) => s.now - at < EchoMs)))
       )
       val t1 = fireUp(s, flee(s, potions(s, t0)))
-      // 占动作的自动技能让着亲手操作（#1609）：操作时不放，静下来才补；喝药、开烈火、血少随机（捏张卷一下，不站桩）照旧
-      val t2 = if s.ready && !t1.acted && free(s, t1.m) then autoCast(s, t1) else t1
+      // 占动作的自动技能让着亲手操作（#1609）：动作空出来的这一帧玩家要用（hand 不是 Free）就给玩家，
+      // 玩家没要用就马上放，不等静下 ManualQuietMs（#1610）；喝药、开烈火、血少随机（捏张卷一下，不站桩）照旧
+      val t2 = if s.ready && !t1.acted && hand == Hand.Free then autoCast(s, t1) else t1
       val t3 = if s.ready && !t2.acted && hand == Hand.Free then chore(s, t2) else t2
       (t3.m, t3.orders)
 
@@ -443,7 +441,7 @@ object Pilot:
     AutoCast(Skill.Invisible, _.autoInvisible, () => CastRetryMs)(hideAgain)
   )
 
-  /** 自动技能：只在玩家没在操作时调（step 里判），所以这里不看亲手在做什么 */
+  /** 自动技能：只在玩家这一帧没要用动作时调（step 里判），所以这里不看亲手在做什么 */
   private def autoCast(s: Sight, t: Turn): Turn =
     autoCasts.iterator
       .filter(a => a.on(s.view.settings) && t.m.tried.get(a.skill).forall(s.now - _ >= a.retryMs()) && affordable(s, a.skill) == Right(true))
@@ -488,7 +486,7 @@ object Pilot:
 
   /**
    * 自动施毒（#1308）：挂机正在打的目标（自动打怪、还手、亲手起头的持续施法）在施法范围内，身上带的药粉里有它还没中的毒就放；
-   * 下哪种由施毒术自己挑（缺哪个补哪个）。亲手砍的不补：亲手在打就是在操作，自动技能不放（#1609）。
+   * 下哪种由施毒术自己挑（缺哪个补哪个）。亲手砍的不补：亲手按住攻击时动作都给亲手的刀，自动技能不放（#1609）。
    */
   private def unpoisonedFoe(s: Sight, m: Pilot): Option[(Option[ActorId], Cell)] =
     m.chore.foe.flatMap(actor(s, _))
@@ -502,7 +500,7 @@ object Pilot:
   private def shortOf(pet: MonsterName)(s: Sight, m: Pilot): Option[(Option[ActorId], Cell)] =
     if s.view.status.summoned.count(_ == pet) < SpellRules.SummonsEach then onSelf(s) else None
 
-  /** 自动隐身：没隐身、不在安全区（不白费护身符）、挂机没在打（亲手在做事时根本不放自动技能）、上次出手已过 ReHideAfterMs */
+  /** 自动隐身：没隐身、不在安全区（不白费护身符）、挂机没在打（亲手要用动作时根本不放自动技能）、上次出手已过 ReHideAfterMs */
   private def hideAgain(s: Sight, m: Pilot): Option[(Option[ActorId], Cell)] =
     val hidden = s.view.status.invisibleUntil.exists(_ > s.now)
     if !hidden && !s.inSafeZone(s.me.cell) && m.chore == Chore.Idle && s.revealedAt.forall(s.now - _ >= ReHideAfterMs) then onSelf(s)

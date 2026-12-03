@@ -282,7 +282,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val casts = r.sent.count { case GameCmd.Cast(id, _, _, true) => id == SkillId(26); case _ => false }
         assertTrue(p.settings.autoFireSword, idleReady, hurt, p.fireReady, casts == 2)
       },
-      test("自动技能让着亲手操作（#1609）：按住攻击打怪、推摇杆走时宝宝不满也不补召唤，刀和步不停；松手静下 1 秒才补齐") {
+      test("自动技能让着亲手操作（#1609）：按住攻击打怪、推摇杆走时宝宝不满也不补召唤，刀和步不停；松手后这一步走完马上补，不等 1 秒（#1610）") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(17), charm = true)
         val m = r.sturdy(Cell(31, 30))
@@ -291,46 +291,77 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.ctl.attack()
         r.settings(_.copy(autoSummonSkeleton = true, autoHunt = false))
         def strikes = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        def summons = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == SkillId(17); case _ => false }
         r.run(5000)
         val fighting   = r.ctl.intent == Intent.Fight(m.id)
         val noneInHand = p.pets.isEmpty && strikes >= 3
         r.ctl.stick(Dir.Left, run = false)
         r.run(4000)
-        val noneWalking = p.pets.isEmpty && p.cell.x <= 30 - 4000 / Pace.WalkMs + 1
+        val noneWalking = p.pets.isEmpty && summons == 0 && p.cell.x <= 30 - 4000 / Pace.WalkMs + 1
         r.ctl.stickReleased()
-        r.run(AutoRules.ManualQuietMs - 100)
-        val stillQuiet = p.pets.isEmpty
+        val took = r.until(3000)(summons > 0)
         r.until(10_000)(p.pets.flatMap(r.w.actor).count(!_.dead) == SpellRules.SummonsEach)
         val alive = p.pets.flatMap(r.w.actor).count(!_.dead)
-        assertTrue(fighting, noneInHand, noneWalking, stillQuiet, alive == SpellRules.SummonsEach)
+        assertTrue(fighting, noneInHand, noneWalking, took <= Pace.WalkMs, took < AutoRules.ManualQuietMs, alive == SpellRules.SummonsEach)
       },
-      test("自动治愈让着走路（#1609，以前道士边挨打边拉怪一半时间站着放治愈）：一直走着不放、步子不停，停下 1 秒后就治") {
+      test("自动治愈让着走路（#1609，以前道士边挨打边拉怪一半时间站着放治愈）：一直走着不放、步子不停，松开摇杆这一步走完马上治（#1610）") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(2), at = Cell(55, 30))
         noRegen(p)
         p.hp = 50_000
         r.ctl.stick(Dir.Left, run = false)
         r.settings(_.copy(autoHeal = true))
+        def heals = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == SkillId(2); case _ => false }
         r.run(4000)
-        val walked    = 55 - p.cell.x >= 4000 / Pace.WalkMs - 1
-        val noHeal    = p.mending.isEmpty && p.hp == 50_000
+        val walked = 55 - p.cell.x >= 4000 / Pace.WalkMs - 1
+        val noHeal = heals == 0 && p.mending.isEmpty && p.hp == 50_000
         r.ctl.stickReleased()
-        val took = r.until(3000)(p.mending.isDefined || p.hp > 50_000)
-        assertTrue(walked, noHeal, took >= AutoRules.ManualQuietMs - 100, took < AutoRules.ManualQuietMs + 1500)
+        val took   = r.until(3000)(heals > 0)
+        val healed = r.until(3000)(p.mending.isDefined || p.hp > 50_000) < 3000
+        assertTrue(walked, noHeal, took <= Pace.WalkMs, took < AutoRules.ManualQuietMs, healed)
       },
-      test("亲手放技能也算在操作（#1609）：一直亲手放火球时自动魔法盾不插进来，停手 1 秒后才开") {
+      test("一下一下点着砍（关了按住攻击）时，两刀之间没操作的那一下自动治愈马上插进来（#1610 用户接受的代价）") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(2))
+        noRegen(p)
+        val m = r.sturdy(Cell(31, 30))
+        r.settings(_.copy(stickyAttack = false))
+        r.run(100)
+        r.client.locked = Some(m.id)
+        r.ctl.attack()
+        r.run(50)
+        val struck = r.sent.exists { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        val idle   = r.ctl.intent == Intent.Idle
+        p.hp = 50_000
+        r.settings(_.copy(autoHeal = true))
+        val took = r.until(3000)(r.sent.exists { case GameCmd.Cast(id, _, _, _) => id == SkillId(2); case _ => false })
+        assertTrue(struck, idle, took < AutoRules.ManualQuietMs)
+      },
+      test("按了还没放的技能也算要用动作（#1609、#1610）：一直亲手放火球时自动魔法盾不插进来，停手后马上开") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(1, 31))
         val m = r.sturdy(Cell(34, 30))
         r.run(100)
         r.settings(_.copy(autoMagicShield = true))
+        def shields = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == SkillId(31); case _ => false }
+        def balls   = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == SkillId(1); case _ => false }
+        // 每帧记最后一个火球发出的时刻，量停手后魔法盾隔多久跟上
+        var clock    = 0
+        var lastBall = 0
+        def frame(): Unit =
+          val b = balls
+          r.run(50)
+          clock += 50
+          if balls > b then lastBall = clock
         val stop = (0 until 60).map { _ =>
           r.castAt(1, m)
-          r.run(50)
-          p.statuses.has(StatusKind.Shield)
+          frame()
+          shields > 0 || p.statuses.has(StatusKind.Shield)
         }
-        val took = r.until(4000)(p.statuses.has(StatusKind.Shield))
-        assertTrue(!stop.exists(identity), took >= AutoRules.ManualQuietMs - 100)
+        while clock < 8000 && shields == 0 do frame()
+        val gap = clock - lastBall
+        val on  = r.until(3000)(p.statuses.has(StatusKind.Shield)) < 3000
+        assertTrue(!stop.exists(identity), balls >= 3, shields == 1, gap < AutoRules.ManualQuietMs, on)
       },
       test("道士没护身符：自动加防、召唤、隐身不发，按住跑照样一直跑（#1511，以前反复发被拒的技能卡住走路）") {
         val r = Rig()

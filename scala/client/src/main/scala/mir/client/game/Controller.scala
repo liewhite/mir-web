@@ -56,8 +56,9 @@ enum LeftClick:
  * 输入意图 → 游戏指令。
  * 手机操作（用户 #1140）：摇杆走跑；点怪只锁定，攻击键/技能打锁定的目标；点 NPC 走过去对话；点地上物品走过去捡。
  * 挂机（自动喝药、打怪、捡物、还手、自动技能、持续施法，#1483 起在客户端算）每帧先于亲手的意图推进（mir.auto.Pilot）：
- * 喝药、开烈火、血少随机不让人，随时做；自动技能、自己打怪、捡东西、走动让着亲手的：玩家在操作时不做，静下 1 秒才接着来
- * （#1609，用户 12-03 定；之前 #1489 让自动技能排在亲手的一刀、一步前面，拉怪时被自动治愈卡住）。画面停了（页面在后台）由 Main 的后台节拍接着调 update（#1510）。
+ * 喝药、开烈火、血少随机不让人，随时做；自动技能让着亲手的：动作空出来的那一帧玩家要用（推着摇杆、按住攻击、按了还没放的技能）就给玩家，
+ * 没要用就马上放（#1610，用户 12-03 定；#1609 是静下 1 秒才放，再之前 #1489 让自动技能排在亲手的一刀、一步前面，拉怪时被自动治愈卡住）；
+ * 自己打怪、捡东西、走动在亲手走动、亲手打之后静下 1 秒才接着来（免得和摇杆抢方向）。画面停了（页面在后台）由 Main 的后台节拍接着调 update（#1510）。
  */
 final class Controller(client: GameClient):
   import Controller.*
@@ -130,10 +131,8 @@ final class Controller(client: GameClient):
     if !takesTurn(id) || client.self.exists(client.canSpell(_, now)) then fire(id, aim)
     else
       press match
-        case KeyPress.Fresh =>
-          queued = Some(Queued(id, aim, now))
-          // 按下了、等空下来放的也算在操作：别让自动技能抢在它前面（#1609）
-          client.pilot = client.pilot.handCast(now)
+        // 记着的技能也算玩家要用动作：空下来那一帧自动技能让它（见 autopilot，#1609、#1610）
+        case KeyPress.Fresh  => queued = Some(Queued(id, aim, now))
         case KeyPress.Repeat => ()
 
   /**
@@ -163,7 +162,7 @@ final class Controller(client: GameClient):
     for
       me    <- client.self if cell.isDefined
       skill <- Skill.of(id)
-    do client.pilot = Pilot.castByHand(ClientSight(client, me, client.serverNow), client.pilot, skill, target).handCast(client.serverNow)
+    do client.pilot = Pilot.castByHand(ClientSight(client, me, client.serverNow), client.pilot, skill, target)
 
   /** 触屏的目标：(对象, 发给服务端的格子)，没有对象时格子是自己脚下。 */
   private def autoAim(kind: SkillAim): (Option[ActorId], Option[Cell]) =
@@ -292,7 +291,7 @@ final class Controller(client: GameClient):
   def update(): Unit = client.self.filter(!_.dead).foreach { me =>
     val now = client.serverNow
     autopilot(me, now)
-    // 挂机只在玩家没操作时放自动技能（#1609）；放了动作节奏就占上了，这一帧刚按的技能、刚推的摇杆等它做完；self 可能变了，取最新的
+    // 挂机只在玩家这一帧没要用动作时放自动技能（#1610），放了动作节奏就占上了；玩家要用时挂机不占，下面亲手的技能、出刀、迈步接着做；self 可能变了，取最新的
     client.self.filter(!_.dead).foreach(castQueued(_, now))
     client.self.filter(!_.dead).foreach(byHand(_, now))
   }
@@ -350,15 +349,14 @@ final class Controller(client: GameClient):
             approach(me.cell, toward, adjacent = false)
 
   /**
-   * 挂机走一步（#1483）：亲手在做事（走、对话、挖矿、亲手打）时挂机放下手上的事；这些和亲手放技能（handCast）之后，
-   * 静下 1 秒（auto.tsv manualQuietMs）前不自动走动、不放自动技能（含召唤，#1609 取代 #1489 的「自动技能排在亲手前面」），
-   * 只喝药、开烈火、血少随机；闲着才自己放技能、打怪、捡东西、随机。
+   * 挂机走一步（#1483）。玩家这一帧要用动作（有亲手的意图：走、对话、挖矿、亲手打；或记着按了还没放的技能）时
+   * 不放自动技能、手上的事这一帧不做，只喝药、开烈火、血少随机；没要用就马上放自动技能（#1610）。
+   * 有亲手的意图还放下挂机手上的事，静下 1 秒（auto.tsv manualQuietMs）前不自动走动；只是记着技能不放下（持续施法放完它接着来）。
    */
   private def autopilot(me: ActorView, now: Millis): Unit =
-    val hand = intent match
-      case Intent.Idle => Hand.Free
-      case _           => Hand.Busy
-    if hand != Hand.Free then client.pilot = client.pilot.handMoved(now)
+    val acting = intent != Intent.Idle
+    val hand   = if acting || queued.isDefined then Hand.Busy else Hand.Free
+    if acting then client.pilot = client.pilot.handMoved(now)
     val (next, orders) = Pilot.step(ClientSight(client, me, now), client.pilot, hand)
     client.pilot = next
     orders.foreach(perform)
