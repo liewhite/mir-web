@@ -335,8 +335,8 @@ final class Board(ui: ClassicUi):
    */
   private def targetCard(look: Look, me: ActorId, tagged: Boolean): Option[TargetCard] = look match
     case h: Look.Human if h.pilot == Pilot.Bot =>
-      Some(TargetCard(s"${Renderer.humanName(h, tagged)._1}  ${h.job.label}", friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
-    case h: Look.Human => Some(TargetCard(s"${h.name}  ${h.job.label}", friend = true, h.guild.map(t => s"行会：${t.label}").toList ++ Describe.pkStandingLine(h.pk).toList))
+      Some(TargetCard(Board.humanTitle(h, tagged), friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
+    case h: Look.Human => Some(TargetCard(Board.humanTitle(h, tagged), friend = true, h.guild.map(t => s"行会：${t.label}").toList ++ Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
       ui.catalog.monster(m.kind).map { d =>
         def stats(dc: Span, ac: Span, mac: Span) = s"攻击 ${dc.lo}-${dc.hi}  防御 ${ac.lo}-${ac.hi}  魔防 ${mac.lo}-${mac.hi}"
@@ -441,3 +441,8 @@ object Board:
 
   /** 锁定信息卡的内容：friend 是自己人（绿框绿血条），lines 是血条下面的几行 */
   final case class TargetCard(title: String, friend: Boolean, lines: List[String])
+
+  /** 锁定人物（真人、人机）时信息卡的标题：「名字  职业  N 级」，跟怪的「名字  N 级」一样写在血条上方（#1623）；人机名字照画面上的写法带「[人机]」 */
+  def humanTitle(h: Look.Human, tagged: Boolean): String =
+    val name = if h.pilot == Pilot.Bot then Renderer.humanName(h, tagged)._1 else h.name
+    s"$name  ${h.job.label}  ${h.level} 级"

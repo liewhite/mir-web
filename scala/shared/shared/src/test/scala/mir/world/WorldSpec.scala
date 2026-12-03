@@ -606,8 +606,25 @@ object WorldSpec extends ZIOSpecDefault:
         val vb = s.views(b.id)
         assertTrue(
           va.actors.contains(b.id), vb.actors.contains(a.id),
-          va.actors(b.id).look == Look.Human("乙", Job.Warrior, Sex.Male, 1, Some(ItemName("铁剑")), Some(ItemName("布衣(男)"))),
+          va.actors(b.id).look == Look.Human("乙", Job.Warrior, Sex.Male, 1, Some(ItemName("铁剑")), Some(ItemName("布衣(男)")), level = b.level),
           s.consistent(a), s.consistent(b)
+        )
+      },
+      test("别人升级后旁人看到的等级跟着变（#1623：锁定信息卡写等级）") {
+        val s = sim()
+        val a = join(s.w, "甲", Cell(30, 30))
+        val b = join(s.w, "乙", Cell(33, 30))
+        s.flush()
+        val start  = a.level
+        val before = s.views(b.id).actors(a.id).look
+        s.w.vitals.gainExp(a, Rates.killExp(1_000_000, 1.0))
+        s.flush()
+        val after = s.views(b.id).actors(a.id).look
+        assertTrue(
+          before.asInstanceOf[Look.Human].level == start,
+          a.level > start,
+          after.asInstanceOf[Look.Human].level == a.level,
+          s.consistent(b)
         )
       },
       test("别人开魔法盾旁人看得见，后进视野的也看得见，到期一起消失（#1297）") {

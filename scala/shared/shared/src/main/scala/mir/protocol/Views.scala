@@ -26,7 +26,9 @@ enum Look:
       /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570）；只改画法，不改占格 */
       scale: Int = Look.FullScale,
       /** 行会名和头衔（#1603，原版名字下一行「行会名[头衔]」），没入会为空 */
-      guild: Option[GuildTag] = None
+      guild: Option[GuildTag] = None,
+      /** 等级：锁定别的人物时信息卡标题写「名字  职业  N 级」（#1623）；升级后 look 变了，Visibility 照常推 LookChanged */
+      level: Int = 1
   )
   /** 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人和实际攻防（野怪没有）；mood 是被定住/发狂（名字变色） */
   case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], mood: Mood = Mood.Calm)

@@ -181,7 +181,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.GuildOffered(GuildOffer.Join("天下", "小明")),
     ServerMsg.Chat("小明", "集合", ChatKind.Guild),
     ServerMsg.Inspected(InspectView("小红", Sex.Female, 1, mir.rules.PkStanding.Clean, Map.empty, Some(GuildTag("天下", "行会成员")))),
-    ServerMsg.Appear(ActorView(ActorId(105), Look.Human("小刚", Job.Taoist, Sex.Male, 1, None, None, guild = Some(GuildTag("天下", "掌门人"))), c1, Dir.Down, Hp(19), Hp(19), act, false)),
+    ServerMsg.Appear(ActorView(ActorId(105), Look.Human("小刚", Job.Taoist, Sex.Male, 1, None, None, guild = Some(GuildTag("天下", "掌门人")), level = 35), c1, Dir.Down, Hp(19), Hp(19), act, false)),
     ServerMsg.Siege(Some(SiegeView(Banner.Attack, t0 + 1_800_000, Some(t0 + 60_000), 3, 5))),
     ServerMsg.Siege(None),
     ServerMsg.Appear(ActorView(ActorId(104), Look.Human("赤月战士·1", Job.Warrior, Sex.Male, 1, None, None, pilot = Pilot.Bot, banner = Some(Banner.Defend)), c1, Dir.Down, Hp(19), Hp(19), act, false)),

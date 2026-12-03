@@ -1215,6 +1215,16 @@ object ClientSpec extends ZIOSpecDefault:
         after.contains("60"), after.contains(s"${"/甲 ".length + 80}")
       )
     },
+    test("锁定人物的信息卡标题写职业和等级（#1623）：真人「名字  职业  N 级」，人机带「[人机]」") {
+      import mir.client.ui.Board
+      val person = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, level = 35)
+      val bot    = person.copy(name = "李四", pilot = Pilot.Bot, job = Job.Taoist, level = 40)
+      assertTrue(
+        Board.humanTitle(person, tagged = true) == "张三  战士  35 级",
+        Board.humanTitle(bot, tagged = true) == "[人机]李四  道士  40 级",
+        Board.humanTitle(bot, tagged = false) == "李四  道士  40 级"
+      )
+    },
     test("人机名字（#1445）：加「[人机]」、用不同于任何 PK 身份和宝宝的颜色；它的宝宝跟主人；真人不变") {
       import mir.client.render.Renderer
       import mir.rules.PkStanding
