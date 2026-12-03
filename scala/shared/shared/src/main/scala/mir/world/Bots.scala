@@ -5,6 +5,7 @@ import mir.model.*
 import mir.data.ItemKind
 import mir.protocol.Look
 import mir.rules.{Drugs, BotSquads, BotTactics, Rng, SpellRules, TrialRules}
+import mir.tuning.{BotKin, Tuning}
 import mir.model.Skill
 
 import scala.collection.mutable
@@ -256,7 +257,7 @@ final class Bots(w: World):
 
   /**
    * 人机死了（Vitals.kill 调）：归属者拿经验（已含倍率；照打怪经验分给附近队友）、身上每件装备按掉率掉地上
-   * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），卧龙山庄的另掉火龙珠；尸体照怪的时长留着。
+   * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），另照人机爆率表掉火龙珠等（#1625）；尸体照怪的时长留着。
    * 守站点的组记下从什么时候起缺人（补齐从这时算）；「boss报告」档的报一条死亡日志（#1620）。killer：最后一下是谁打的（宝宝算主人）。
    */
   private[world] def slain(p: Bot, killer: Option[String]): Unit =
@@ -267,7 +268,7 @@ final class Bots(w: World):
           val tier = slot.rules
           owner.toVector.flatMap { o =>
             w.vitals.killExp(o, tier.exp)
-            w.vitals.shed(p, BotSquads.deathDrop(tier), Some(o.charName))
+            w.vitals.shed(p, BotSquads.deathDrop(tier), Some(o.charName)) ++ extras(BotKin.Siege(slot.tier), p, o)
           }
         case Spoils.Trial =>
           w.trials.foeDown()
@@ -278,10 +279,7 @@ final class Bots(w: World):
             rk <- mir.rules.ManorRules.rank(rank)
           yield
             w.vitals.killExp(o, rk.exp)
-            val worn = w.vitals.shed(p, mir.rules.ManorRules.deathDrop(rk), Some(o.charName))
-            val orbs = (1 to mir.rules.ManorRules.orbs(rk)).toVector.flatMap(_ => w.newItem(mir.rules.ManorRules.fireOrb))
-            orbs.foreach(it => w.dropAt(p.cell, Loot.Item(it), Some(o.charName)))
-            worn ++ orbs
+            w.vitals.shed(p, mir.rules.ManorRules.deathDrop(rk), Some(o.charName)) ++ extras(BotKin.Manor(rank), p, o)
           dropped.getOrElse(Vector.empty)
       p.claim = None
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
@@ -289,6 +287,11 @@ final class Bots(w: World):
       if q.standing.isDefined && q.vacantSince.isEmpty then q.vacantSince = Some(w.now)
       report(q)(Chronicle.ManorSlain(p.charName, p.cell, owner.map(_.charName), killer, lost.map(_.name), refillAt(q)))
     }
+
+  /** 身上装备之外另掉的：人机爆率表 bot-drops.tsv 这类人机的行（#1625），掷法同打怪、不限件数，给归属者 */
+  private def extras(kin: BotKin, p: Bot, owner: Player): Vector[ItemInstance] =
+    given Rng = w.rngOf
+    w.vitals.spill(Tuning.current.botDrops.on(kin), p.cell, owner, identity)
 
   /** 尸体清掉、换图：人和它的宝宝离开本图 */
   private def clear(p: Bot): Unit =
@@ -395,7 +398,8 @@ object BotOrder:
 
 /**
  * 人机死了给什么：Worn 照 bots.tsv 那一档（#1440）给归属者经验、身上每件按档位概率掉地上（slot 也是攻沙巴克换图时带着的人机位）；
- * Trial 是试炼房的对手（#1515），由 Trials 发奖励；Manor 是卧龙山庄的人机（#1570），按 manor-ranks.tsv 这一档给经验、掉装备和火龙珠。
+ * Trial 是试炼房的对手（#1515），由 Trials 发奖励；Manor 是卧龙山庄的人机（#1570），按 manor-ranks.tsv 这一档给经验、掉装备。
+ * Worn、Manor 另掉的（火龙珠等）照人机爆率表 bot-drops.tsv（#1625）。
  */
 enum Spoils:
   case Worn(slot: BotSquads.Slot)

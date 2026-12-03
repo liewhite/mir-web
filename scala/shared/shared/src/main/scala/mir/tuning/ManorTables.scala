@@ -1,12 +1,12 @@
 package mir.tuning
 
-import mir.core.{Cell, Exp, ItemName, MapId}
-import mir.data.{Catalog, DrugRule, ItemKind}
+import mir.core.{Cell, Exp, MapId}
+import mir.data.{Catalog, DrugRule}
 import mir.model.Job
 
 /**
  * 卧龙山庄（#1570，用户 12-02 定，简化版：去掉挖尸体收费）的规矩：键值表 manor.tsv（读法见 KeyValueSchema）。
- * 开关和放行账号、哪张图、入口、门票、进门等级、图里的规矩（随机传送、诱惑宝宝、许喝的药）、人机带的药量、火龙珠是哪件物品。
+ * 开关和放行账号、哪张图、入口、门票、进门等级、图里的规矩（随机传送、诱惑宝宝、许喝的药）、人机带的药量；人机另掉的火龙珠在 bot-drops.tsv（#1625）。
  * 各档人机在 manor-ranks.tsv、穿什么在 manor-outfits.tsv、站哪在 manor-spots.tsv。规则在 mir.rules.ManorRules、mir.world.Manor。
  * 规则代码现查 `Tuning.current(ManorParams)(ManorParams.键)`，换表即生效。
  */
@@ -28,8 +28,6 @@ object ManorParams extends KeyValueSchema("manor.tsv"):
   val supplyStock = int("manorSupplyStock", 1, 1_000_000)
   /** 一个人机挨打，身边这么多格内的人机一起记仇（#1591） */
   val helpRange = int("manorHelpRange", 1, 50)
-  /** 火龙珠是哪件物品（要在物品表里、类别是「经验 N」） */
-  val fireOrb   = word("manorFireOrb")
 
   def mapId(v: Values): MapId = MapId(v(map))
 
@@ -44,11 +42,7 @@ object ManorParams extends KeyValueSchema("manor.tsv"):
     val mapErrs = catalog.map(mapId(v)) match
       case None    => List(s"$file：manorMap「${v(map)}」游戏数据里没有这张图")
       case Some(m) => Option.when(v(entry).x >= m.width || v(entry).y >= m.height)(s"$file：manorEntry ${v(entry).x},${v(entry).y} 超出 ${m.id.value}（${m.width}×${m.height}）").toList
-    val orbErrs = t.items.item(ItemName(v(fireOrb))) match
-      case None                                    => List(s"$file：manorFireOrb「${v(fireOrb)}」物品表里没有")
-      case Some(d) if !d.kind.isInstanceOf[ItemKind.ExpOrb] => List(s"$file：manorFireOrb「${v(fireOrb)}」类别要是「经验 N」")
-      case Some(_)                                 => Nil
-    mapErrs ++ orbErrs
+    mapErrs
 
   /**
    * 线上换表不许改 manorMap（#1591）：旧图上的人机组不会撤、新图会照站点再刷一份，站点坐标也是对着旧图挑的。
@@ -60,7 +54,7 @@ object ManorParams extends KeyValueSchema("manor.tsv"):
 
 /**
  * 卧龙山庄的一档人机（manor-ranks.tsv 一行）：key 名号（护卫、将军……，别的两张表按它认）；name 头顶的名字（一组几个职业的再加「【战】」这类）；
- * 等级、打死给的经验（实际拿到的，不再乘倍率）、身上每件装备掉率和火龙珠掉率（万分之几）、火龙珠必掉几颗、一组死了多久补齐（毫秒）、
+ * 等级、打死给的经验（实际拿到的，不再乘倍率）、身上每件装备掉率（万分之几；另掉的火龙珠等在 bot-drops.tsv，#1625）、一组死了多久补齐（毫秒）、
  * 画面放大倍数和走跑快慢（用户 12-02 23:50：越往里越大越快，玩家遛不动）。
  */
 final case class ManorRank(
@@ -69,8 +63,6 @@ final case class ManorRank(
     level: Int,
     exp: Exp,
     wornDropPerTenThousand: Int,
-    orbPerTenThousand: Int,
-    orbsSure: Int,
     refillMs: Long,
     /** 画面放大（百分数，100 = 原大）：只改客户端画法，不改占格 */
     scalePct: Int,
@@ -92,15 +84,13 @@ object ManorRankTable extends TableOf[ManorRankTable]:
   private val LevelCol  = "等级"
   private val ExpCol    = "经验"
   private val DropCol   = "每件装备掉率%"
-  private val OrbCol    = "火龙珠掉率%"
-  private val SureCol   = "火龙珠必掉"
   private val RefillCol = "补齐分钟"
   private val ScaleCol  = "放大倍数"
   private val WalkCol   = "走一步毫秒"
   private val RunCol    = "跑一次毫秒"
   private val WatchCol  = "boss报告"
   private val Yes       = "是"
-  val Columns: Vector[String] = Vector(KeyCol, NameCol, LevelCol, ExpCol, DropCol, OrbCol, SureCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol)
+  val Columns: Vector[String] = Vector(KeyCol, NameCol, LevelCol, ExpCol, DropCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol)
 
   def decode(s: Sheet): Either[List[String], ManorRankTable] =
     val r = Reader()
@@ -116,8 +106,6 @@ object ManorRankTable extends TableOf[ManorRankTable]:
         level = int(row, LevelCol, 1, 1000).toInt,
         exp = Exp(int(row, ExpCol, 0, 2_000_000_000L)),
         wornDropPerTenThousand = r.take(Sheet.hundredths(row, File, DropCol, 0, 100), 0),
-        orbPerTenThousand = r.take(Sheet.hundredths(row, File, OrbCol, 0, 100), 0),
-        orbsSure = int(row, SureCol, 0, 100).toInt,
         refillMs = int(row, RefillCol, 1, 100_000) * ManorRankTable.MinuteMs,
         scalePct = r.take(Sheet.hundredths(row, File, ScaleCol, 0.5, 3), 1),
         walkMs = int(row, WalkCol, 100, 5000).toInt,

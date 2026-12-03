@@ -72,11 +72,5 @@ object ManorRules:
     val charms  = if job == Job.Taoist then List(item(BotParams.talisman), item(BotParams.greyPowder), item(BotParams.yellowPowder)) else Nil
     (potions ++ charms).map(_ -> n)
 
-  /** 死的时候身上每件按这一档的掉率掉（包裹不掉） */
+  /** 死的时候身上每件按这一档的掉率掉（包裹不掉）；另掉的（火龙珠等）在人机爆率表 bot-drops.tsv（#1625） */
   def deathDrop(rk: ManorRank): DeathDrop = DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = rk.wornDropPerTenThousand)
-
-  /** 火龙珠是哪件物品 */
-  def fireOrb: ItemName = ItemName(v(K.fireOrb))
-
-  /** 这一个死了掉几颗火龙珠：必掉的加上按掉率掷一次 */
-  def orbs(rk: ManorRank)(using Rng): Int = rk.orbsSure + (if DeathDrops.hits(rk.orbPerTenThousand) then 1 else 0)

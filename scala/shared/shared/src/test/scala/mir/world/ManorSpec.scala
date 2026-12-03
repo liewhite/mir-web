@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{Drugs, ManorRules, Paralysis, RandomMove, Rng, SpellRules, TamedBan}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{Builtin, ManorRankTable, ManorSpot, ManorSpotTable, Tables, Tuning}
+import mir.tuning.{BotDropTable, Builtin, ManorRankTable, ManorSpot, ManorSpotTable, Tables, Tuning}
 import zio.test.*
 
 /** 卧龙山庄（#1570）：卧龙笔记收门票放人、开关和放行账号、开图按表放各组人机、全组仇恨和追出地盘回来、死了补齐、掉火龙珠、图里的规矩、麻痹戒指、火龙珠。 */
@@ -23,16 +23,18 @@ object ManorSpec extends ZIOSpecDefault:
     World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
 
   /**
-   * 测奖励机制用的各档奖励（名号 → 经验、每件装备掉率%、火龙珠掉率%、火龙珠必掉）：不跟内置表走，
+   * 测奖励机制用的各档奖励（名号 → 经验、每件装备掉率%）和人机爆率表（庄主必掉一颗火龙珠）：不跟内置表走，
    * 内置表的值用户会改（12-03 #1607 测强度期间全设 0，#1611 改正式值）。
    */
-  private val rewards = Map("护卫" -> List("300000", "0.5", "0.2", "0"), "庄主" -> List("5000000", "5", "0", "1"))
+  private val rewards = Map("护卫" -> List("300000", "0.5"), "庄主" -> List("5000000", "5"))
+  private val Orb     = ItemName("火龙珠")
+  private val botDrops = List("场合\t人机\t物品\t掉率\t数量\t次数", "卧龙山庄\t庄主\t火龙珠\t1\t1\t1").mkString("", "\n", "\n")
 
   /** manor-ranks.tsv 里 rewards 列出的档换上测试用的奖励 */
   private def ranksWithRewards: String =
     Builtin.files(ManorRankTable.File).split("\n").map { l =>
       val c = l.split("\t", -1).toList
-      rewards.get(c.head).filter(_ => !l.startsWith("#")).fold(l)(r => (c.take(3) ++ r ++ c.drop(7)).mkString("\t"))
+      rewards.get(c.head).filter(_ => !l.startsWith("#")).fold(l)(r => (c.take(3) ++ r ++ c.drop(5)).mkString("\t"))
     }.mkString("\n")
 
   /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots；各档奖励用 rewards */
@@ -40,7 +42,7 @@ object ManorSpec extends ZIOSpecDefault:
     val text = manorEdits.foldLeft(Builtin.files("manor.tsv")) { case (t, (k, v)) =>
       t.split("\n").map(l => if l.startsWith(s"$k\t") then (k :: v :: l.split("\t").toList.drop(2)).mkString("\t") else l).mkString("\n")
     }
-    val files = Builtin.files.updated("manor.tsv", text).updated(ManorRankTable.File, ranksWithRewards)
+    val files = Builtin.files.updated("manor.tsv", text).updated(ManorRankTable.File, ranksWithRewards).updated(BotDropTable.File, botDrops)
     val t     = Tables.decode(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
     spots.fold(t)(s => t.updated(ManorSpotTable)(ManorSpotTable(s)))
 
@@ -220,7 +222,7 @@ object ManorSpec extends ZIOSpecDefault:
         val lord = bots(w).head
         w.vitals.strike(Some(p), lord, Blow(Defence.Pierce, 1)): Unit
         w.vitals.damage(lord, lord.hp, Some(p.id))
-        val orbs = w.groundItems.collect { case g @ GroundItem(_, _, Loot.Item(it), _, _) if it.name == ManorRules.fireOrb => g }
+        val orbs = w.groundItems.collect { case g @ GroundItem(_, _, Loot.Item(it), _, _) if it.name == Orb => g }
         assertTrue(lord.dead, orbs.size == 1, orbs.forall(_.warden.contains("勇士")))
       }
     },
@@ -248,7 +250,7 @@ object ManorSpec extends ZIOSpecDefault:
           opened == Vector(Chronicle.ManorMustered(Cell(75, 75), Vector("卧龙庄主"))),
           slain.size == 1,
           slain.forall(e =>
-            e.name == "卧龙庄主" && e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.contains(ManorRules.fireOrb) && e.refillAt.contains(due)
+            e.name == "卧龙庄主" && e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.contains(Orb) && e.refillAt.contains(due)
           ),
           dead == Vector(GarrisonSpot("卧龙庄主", Cell(75, 75), Vector(GarrisonMember("卧龙庄主", None)), Some(due))),
           later.collect { case e: Chronicle.ManorMustered => e } == Vector(Chronicle.ManorMustered(Cell(75, 75), Vector("卧龙庄主"))),

@@ -303,16 +303,25 @@ final class Vitals(w: World):
    * 金币、药和祝福油直接进归属者身上（DropRules.toOwner，#1328、#1389），包裹放不下的和其余物品掉地上。
    */
   private def dropLoot(m: Monster, owner: Player): Unit =
-    given rng: Rng = w.rngOf
+    given Rng = w.rngOf
+    spill(mir.tuning.Tuning.current.drops.on(m.defn.name, w.mapId), m.cell, owner, DropRules.cap): Unit
+
+  /**
+   * 按爆率表的行（drops.tsv 或人机爆率表 bot-drops.tsv，#1625）掷、给归属者：每行按次数掷，掷中的物品件交给 keep 筛（怪是 DropRules.cap，人机不限件数），
+   * 金币、药和祝福油直接进归属者身上，其余（和包裹放不下的）落在 at、带归属者的掉落保护。返回掉出的物品（不含金币）。
+   */
+  private[world] def spill(lines: List[mir.tuning.DropLine], at: Cell, owner: Player, keep: List[DropRules.Piece] => List[DropRules.Piece])(using
+      rng: Rng
+  ): Vector[ItemInstance] =
     val warden = Some(owner.charName)
-    val hits = DropRules.rolls(mir.tuning.Tuning.current.drops.on(m.defn.name, w.mapId)).filter(l => DropRules.hits(l.odds))
+    val hits = DropRules.rolls(lines).filter(l => DropRules.hits(l.odds))
     val (gold, items) = hits.partition(_.isGold)
     val coins = gold.flatMap { d =>
       val g = d.amount / Tuning.current.world(WorldParams.goldDropBaseDiv) + rng.random(d.amount)
       Option.when(g > 0)(Loot.Coins(Gold(g)))
     }
     val pieces = items.flatMap(d => w.catalog.item(d.item).toList.flatMap(DropRules.pieces(d, _)))
-    val things = DropRules.cap(pieces).map { p =>
+    val things = keep(pieces).map { p =>
       val fresh = ItemInstance.fresh(w.newUid(), p.item)
       // 可叠的一叠（#1159）：护身符、药粉的数量是次数（#1213）；不可叠的装备可能是极品
       val inst =
@@ -321,8 +330,9 @@ final class Vitals(w: World):
       Loot.Item(inst) -> DropRules.toOwner(p.item)
     }
     (coins.map(_ -> true) ++ things).foreach { (loot, toOwner) =>
-      if !(toOwner && PlayerOps.receive(w, owner, loot).isRight) then w.dropAt(m.cell, loot, warden)
+      if !(toOwner && PlayerOps.receive(w, owner, loot).isRight) then w.dropAt(at, loot, warden)
     }
+    things.toVector.collect { case (Loot.Item(it), _) => it }
 
   // ---------------- 回血回蓝、血上限 ----------------
 
