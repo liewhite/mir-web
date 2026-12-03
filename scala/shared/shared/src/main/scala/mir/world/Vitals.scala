@@ -207,7 +207,7 @@ final class Vitals(w: World):
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
         p.potions = Nil
-        w.bots.slain(p)
+        w.bots.slain(p, killer.flatMap(w.actor).flatMap(w.justice.ownerOf).map(_.charName))
         petsFollow(p)
       case p: Person =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)

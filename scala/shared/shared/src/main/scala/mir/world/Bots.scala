@@ -140,6 +140,7 @@ final class Bots(w: World):
     q.standing = Some(Standing(tag, refillMs))
     squads += q
     seat(q, home, recruits.map(_ -> spoils))
+    report(q)(Chronicle.ManorMustered(home, mates(q).map(_.charName)))
 
   /** 守站点的组（tag → 组），Manor 换表时对着表增删 */
   private[world] def garrisons: Map[String, Squad] = squads.flatMap(q => q.standing.map(_.tag -> q)).toMap
@@ -150,6 +151,41 @@ final class Bots(w: World):
   /** 守站点的组改站点、警戒范围和叫帮手范围（换表挪了站点、改了范围） */
   private[world] def regarrison(tag: String, home: Cell, watch: Watch): Unit =
     garrisons.get(tag).foreach(_.order = BotOrder.Hold(home, watch))
+
+  /**
+   * 卧龙山庄这一组的档位名号：只有 manor-ranks.tsv「boss报告」写了「是」的档才有（#1620），别的组和别的档为空。
+   */
+  private def watchedRank(q: Squad): Option[String] =
+    seats.find(_.squad eq q).map(_.spoils).collect { case Spoils.Manor(rank) if mir.rules.ManorRules.watched(rank) => rank }
+
+  /** 这一组要盯（watchedRank）就报一条给服务端记日志 */
+  private def report(q: Squad)(e: => Chronicle): Unit =
+    watchedRank(q).foreach(_ => w.out.chronicle(e))
+
+  /** 这一组最早几点补齐：死第一个人起过补齐时长（不缺人、或表里没这档了为空） */
+  private def refillAt(q: Squad): Option[Millis] =
+    for
+      st    <- q.standing
+      since <- q.vacantSince
+      ms    <- st.refillMs()
+    yield since + ms
+
+  /** 卧龙山庄「boss报告」档各组此刻的样子（管理命令「各 boss 现在怎样」查，#1620） */
+  private[world] def garrisonSpots: Vector[GarrisonSpot] =
+    squads.toVector.flatMap { q =>
+      for
+        rank <- watchedRank(q)
+        post <- BotOrder.anchor(q.order)
+      yield
+        val members = seats.toVector.filter(_.squad eq q).map { s =>
+          val alive = s.bot.filter(b => !b.dead && w.present(b))
+          GarrisonMember(
+            s.bot.map(_.charName).orElse(s.recruit().map(_.name)).getOrElse(rank),
+            alive.map(b => BossAlive(b.cell, b.hp, b.stats.maxHp))
+          )
+        }
+        GarrisonSpot(mir.rules.ManorRules.rank(rank).fold(rank)(_.name), post, members, refillAt(q))
+    }
 
   /**
    * 补齐（#1570，用户 12-02：一组死后 15 分钟补齐整组）：从死第一个人起过了 refillMs、而且这组没在打人（或已死光）时，
@@ -171,6 +207,7 @@ final class Bots(w: World):
         s.bot = None
         BotOrder.anchor(q.order).foreach(spawn(s, _))
       }
+      BotOrder.anchor(q.order).foreach(post => report(q)(Chronicle.ManorMustered(post, vacant.toVector.flatMap(_.bot).map(_.charName))))
   }
 
   // ---------------- 每步 ----------------
@@ -220,31 +257,38 @@ final class Bots(w: World):
   /**
    * 人机死了（Vitals.kill 调）：归属者拿经验（已含倍率；照打怪经验分给附近队友）、身上每件装备按掉率掉地上
    * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），卧龙山庄的另掉火龙珠；尸体照怪的时长留着。
-   * 守站点的组记下从什么时候起缺人（补齐从这时算）。
+   * 守站点的组记下从什么时候起缺人（补齐从这时算）；「boss报告」档的报一条死亡日志（#1620）。killer：最后一下是谁打的（宝宝算主人）。
    */
-  private[world] def slain(p: Bot): Unit =
+  private[world] def slain(p: Bot, killer: Option[String]): Unit =
     byBot.get(p.id).foreach { seat =>
       val owner = w.vitals.claimant(p)
       w.grid.vacate(p)
-      seat.spoils match
+      val lost: Vector[ItemInstance] = seat.spoils match
         case Spoils.Worn(slot) =>
           val tier = slot.rules
-          owner.foreach { o =>
+          owner.toVector.flatMap { o =>
             w.vitals.killExp(o, tier.exp)
-            w.vitals.shed(p, BotSquads.deathDrop(tier), Some(o.charName)): Unit
+            w.vitals.shed(p, BotSquads.deathDrop(tier), Some(o.charName))
           }
-        case Spoils.Trial => w.trials.foeDown()
+        case Spoils.Trial =>
+          w.trials.foeDown()
+          Vector.empty
         case Spoils.Manor(rank) =>
-          for
+          val dropped = for
             o  <- owner
             rk <- mir.rules.ManorRules.rank(rank)
-          do
+          yield
             w.vitals.killExp(o, rk.exp)
-            w.vitals.shed(p, mir.rules.ManorRules.deathDrop(rk), Some(o.charName)): Unit
-            (1 to mir.rules.ManorRules.orbs(rk)).foreach(_ => w.newItem(mir.rules.ManorRules.fireOrb).foreach(it => w.dropAt(p.cell, Loot.Item(it), Some(o.charName))))
+            val worn = w.vitals.shed(p, mir.rules.ManorRules.deathDrop(rk), Some(o.charName))
+            val orbs = (1 to mir.rules.ManorRules.orbs(rk)).toVector.flatMap(_ => w.newItem(mir.rules.ManorRules.fireOrb))
+            orbs.foreach(it => w.dropAt(p.cell, Loot.Item(it), Some(o.charName)))
+            worn ++ orbs
+          dropped.getOrElse(Vector.empty)
       p.claim = None
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
-      if seat.squad.standing.isDefined && seat.squad.vacantSince.isEmpty then seat.squad.vacantSince = Some(w.now)
+      val q = seat.squad
+      if q.standing.isDefined && q.vacantSince.isEmpty then q.vacantSince = Some(w.now)
+      report(q)(Chronicle.ManorSlain(p.charName, p.cell, owner.map(_.charName), killer, lost.map(_.name), refillAt(q)))
     }
 
   /** 尸体清掉、换图：人和它的宝宝离开本图 */

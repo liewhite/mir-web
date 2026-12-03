@@ -51,6 +51,9 @@ object ManorRules:
   /** 一档（名号）现在的数 */
   def rank(key: String): Option[ManorRank] = Tuning.current(ManorRankTable)(key)
 
+  /** 这一档列不列进 boss 现状和死亡、补齐日志（manor-ranks.tsv「boss报告」，#1620） */
+  def watched(key: String): Boolean = rank(key).exists(_.watched)
+
   /** 一档一组有哪几个职业（manor-outfits.tsv 写了的，战法道排） */
   def jobs(key: String): List[Job] = Tuning.current(ManorOutfitTable).jobs(key)
 

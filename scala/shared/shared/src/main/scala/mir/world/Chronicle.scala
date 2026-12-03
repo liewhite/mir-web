@@ -35,6 +35,13 @@ enum Chronicle:
    * 宝宝没丢，记下来是为了查「宝宝怎么跑到我身上了」和窄处宝宝太多的情况。
    */
   case PetStacked(master: String, pet: MonsterName, at: Cell)
+  /**
+   * 卧龙山庄 manor-ranks.tsv「boss报告」档的人机死了（#1620，如庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人）；
+   * lost 掉在地上的（身上装备和火龙珠）；refillAt 这组最早几点补齐（从组里死第一个人起算；到点时这组还在打人、或图上没人就往后推；表里没这档了为空）。
+   */
+  case ManorSlain(name: String, at: Cell, owner: Option[String], killer: Option[String], lost: Vector[ItemName], refillAt: Option[Millis])
+  /** 卧龙山庄「boss报告」档的一组刷出（#1620）：开图放好或死后补齐。post 站点中心，names 这次刷出来的人 */
+  case ManorMustered(post: Cell, names: Vector[String])
   /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */
   case TrialEnded(challenger: String, tier: mir.model.GearTier, foe: mir.model.Job, result: TrialResult, prizes: List[ItemName])
 
@@ -74,3 +81,12 @@ final case class BossSpot(monster: MonsterName, at: Cell, count: Int, alive: Vec
 
 /** 刷怪点刷出、还活着的一只 boss */
 final case class BossAlive(at: Cell, hp: Int, maxHp: Int)
+
+/**
+ * 卧龙山庄一组「boss报告」档的人机此刻的样子（管理命令查，#1620）。title 这档的名字（如「卧龙庄主」）；post 站点中心；
+ * members 组里每个人（名字，活着的坐标血量）；refillAt 缺人时最早几点补齐（不缺人、或表里没这档了为空）。
+ */
+final case class GarrisonSpot(title: String, post: Cell, members: Vector[GarrisonMember], refillAt: Option[Millis])
+
+/** 组里的一个人：alive 活着的样子，死了为空 */
+final case class GarrisonMember(name: String, alive: Option[BossAlive])

@@ -76,7 +76,9 @@ final case class ManorRank(
     scalePct: Int,
     /** 走一步、跑一次（两格）的时长（毫秒），玩家是 pace.tsv 的 walkMs、runMs */
     walkMs: Int,
-    runMs: Int
+    runMs: Int,
+    /** 列进 boss 现状和死亡、补齐日志（#1620，只管看得到） */
+    watched: Boolean
 )
 
 /** manor-ranks.tsv：一档一行（名号不重复）。 */
@@ -96,7 +98,9 @@ object ManorRankTable extends TableOf[ManorRankTable]:
   private val ScaleCol  = "放大倍数"
   private val WalkCol   = "走一步毫秒"
   private val RunCol    = "跑一次毫秒"
-  val Columns: Vector[String] = Vector(KeyCol, NameCol, LevelCol, ExpCol, DropCol, OrbCol, SureCol, RefillCol, ScaleCol, WalkCol, RunCol)
+  private val WatchCol  = "boss报告"
+  private val Yes       = "是"
+  val Columns: Vector[String] = Vector(KeyCol, NameCol, LevelCol, ExpCol, DropCol, OrbCol, SureCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol)
 
   def decode(s: Sheet): Either[List[String], ManorRankTable] =
     val r = Reader()
@@ -105,6 +109,7 @@ object ManorRankTable extends TableOf[ManorRankTable]:
     def int(row: Sheet.Row, col: String, lo: Long, hi: Long): Long = r.take(Sheet.int(row, File, col, lo, hi), lo)
     val rows = s.rows.map { row =>
       if row(KeyCol).isEmpty || row(NameCol).isEmpty then r.fail(s"$File 第 ${row.line} 行：名号、名字不能空着")
+      if !Set("", Yes)(row(WatchCol)) then r.fail(s"$File 第 ${row.line} 行：$WatchCol 要么空着、要么写「$Yes」，现在是「${row(WatchCol)}」")
       ManorRank(
         key = row(KeyCol),
         name = row(NameCol),
@@ -116,7 +121,8 @@ object ManorRankTable extends TableOf[ManorRankTable]:
         refillMs = int(row, RefillCol, 1, 100_000) * ManorRankTable.MinuteMs,
         scalePct = r.take(Sheet.hundredths(row, File, ScaleCol, 0.5, 3), 1),
         walkMs = int(row, WalkCol, 100, 5000).toInt,
-        runMs = int(row, RunCol, 100, 5000).toInt
+        runMs = int(row, RunCol, 100, 5000).toInt,
+        watched = row(WatchCol) == Yes
       )
     }
     if rows.isEmpty then r.fail(s"$File：至少要写一行")

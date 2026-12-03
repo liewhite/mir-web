@@ -161,6 +161,8 @@ final class World(
   export hostility.{allied, canAttack, harms, isEnemy}
   export roster.{join, leave, snapshot, carriedOf}
   export spawner.bossSpots
+  /** 卧龙山庄「boss报告」档各组的样子（#1620，管理命令查） */
+  def garrisonSpots: Vector[GarrisonSpot] = bots.garrisonSpots
   export visibility.{viewOf, visibleTo, fieldsVisibleTo}
 
   // ---------------- 查询 ----------------

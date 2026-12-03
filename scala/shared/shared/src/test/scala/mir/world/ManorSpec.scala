@@ -224,6 +224,39 @@ object ManorSpec extends ZIOSpecDefault:
         assertTrue(lord.dead, orbs.size == 1, orbs.forall(_.warden.contains("勇士")))
       }
     },
+    test("boss报告档（庄主）：开图、死了、补齐各报一条日志，现状列出这组（#1620）；没写 boss报告的档（护卫）不报") {
+      Tuning.withTables(tables()(Some(Vector(ManorSpot("庄主", Cell(75, 75), 12, 1), ManorSpot("护卫", Cell(100, 140), 12, 1))))) {
+        val w      = open(manorDef.id)
+        val opened = w.flush().chronicle
+        val p      = join(w, "勇士", Cell(75, 100))
+        val lord   = bots(w).find(_.charName == "卧龙庄主").get
+        val guard  = bots(w).find(_.charName.startsWith("卧龙护卫")).get
+        Vector(lord, guard).foreach { b =>
+          w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
+          w.vitals.damage(b, b.hp, Some(p.id))
+        }
+        val t0    = w.now
+        val due   = t0 + 120 * 60_000L
+        val died  = w.flush().chronicle
+        val dead  = w.garrisonSpots
+        val later = (0 until 121 * 60).flatMap { _ =>
+          w.tick(w.now + 1_000)
+          w.flush().chronicle
+        }
+        val slain = died.collect { case e: Chronicle.ManorSlain => e }
+        assertTrue(
+          opened == Vector(Chronicle.ManorMustered(Cell(75, 75), Vector("卧龙庄主"))),
+          slain.size == 1,
+          slain.forall(e =>
+            e.name == "卧龙庄主" && e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.contains(ManorRules.fireOrb) && e.refillAt.contains(due)
+          ),
+          dead == Vector(GarrisonSpot("卧龙庄主", Cell(75, 75), Vector(GarrisonMember("卧龙庄主", None)), Some(due))),
+          later.collect { case e: Chronicle.ManorMustered => e } == Vector(Chronicle.ManorMustered(Cell(75, 75), Vector("卧龙庄主"))),
+          w.garrisonSpots.flatMap(_.members).forall(_.alive.isDefined),
+          w.garrisonSpots.forall(_.refillAt.isEmpty)
+        )
+      }
+    },
     test("图里的规矩：不能喝一次回满的药、不能随机传送、诱惑来的宝宝不许进") {
       val w = open(manorDef.id)
       val p = join(w, "勇士", Cell(30, 30))

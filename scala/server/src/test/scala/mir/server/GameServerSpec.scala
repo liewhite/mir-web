@@ -9,7 +9,7 @@ import mir.server.game.{BossReport, ChronicleLog, Farewell, GameServer, Link, Li
 import mir.server.store.{Db, Freezer, Frozen, Snapshots}
 import mir.social.Social
 import mir.rules.PetBody
-import mir.world.{BossAlive, BossSpot, Carried, CharacterData, Place, Chronicle, DeathVerdict, Loot, PetData, Slayer}
+import mir.world.{BossAlive, BossSpot, GarrisonMember, GarrisonSpot, Carried, CharacterData, Place, Chronicle, DeathVerdict, Loot, PetData, Slayer}
 import zio.test.*
 
 import java.nio.file.{Files, Path, Paths}
@@ -480,11 +480,27 @@ object GameServerSpec extends ZIOSpecDefault:
       val spot  = BossSpot(MonsterName("牛魔王"), Cell(52, 51), 1, Vector.empty, Some(Millis(1_764_050_400_000L))) // 2025-11-25 14:00 北京时间
       val alive = spot.copy(alive = Vector(BossAlive(Cell(53, 50), 100, 200)))
       def status(s: BossSpot, now: Long) =
-        BossReport.status(catalog, id => Option.when(id == MapId("D2079"))(Vector(s)), Millis(now)).linesIterator.find(_.startsWith("牛魔王 牛魔寺庙大厅")).get // 幻境十层也刷牛魔王（#1317）
+        BossReport.status(catalog, id => Option.when(id == MapId("D2079"))(Vector(s)), None, Millis(now)).linesIterator.find(_.startsWith("牛魔王 牛魔寺庙大厅")).get // 幻境十层也刷牛魔王（#1317）
+      // 卧龙山庄 boss报告 档（#1620）：两人一组，一个活着、一个死了
+      val due = Millis(1_764_050_400_000L)
+      val elders = GarrisonSpot("星王长老", Cell(78, 50), Vector(GarrisonMember("星王长老【法】", Some(BossAlive(Cell(79, 51), 10, 20))), GarrisonMember("星王长老【道】", None)), Some(due))
+      def manor(g: GarrisonSpot, now: Long) =
+        BossReport.status(catalog, _ => None, Some(Vector(g)), Millis(now)).linesIterator.find(_.startsWith(g.title)).get
       assertTrue(
         before.linesIterator.contains("牛魔王 牛魔寺庙大厅(D2079) (52,51)：没人进过这张图，有人进图就刷"),
         before.linesIterator.contains("虎卫 虎卫堂(1002) (13,14)：没人进过这张图，有人进图就刷"), // #1404
         before.linesIterator.contains("鹰卫 丛林迷宫(12) (175,246)：没人进过这张图，有人进图就刷"),
+        before.linesIterator.contains("卧龙庄主 卧龙山庄(HERO1) (78,50)：没人进过这张图，有人进图就刷"),
+        before.linesIterator.contains("星王长老 卧龙山庄(HERO1) (78,50)：没人进过这张图，有人进图就刷"),
+        !before.contains("卧龙护卫"),
+        manor(elders, due.value - 30 * 60_000L) ==
+          "星王长老 卧龙山庄(HERO1) (78,50)：活着 1/2：星王长老【法】 (79,51) 血 10/20；缺的 最早 11-25 14:00 补齐（还有 30 分钟；到点这组还在打人就等打完）",
+        manor(elders.copy(members = elders.members.map(_.copy(alive = None))), due.value + 1) ==
+          "星王长老 卧龙山庄(HERO1) (78,50)：死了，到点了，等图上有人、这组没在打人时补齐",
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.ManorSlain("卧龙庄主", Cell(78, 51), Some("甲"), Some("乙"), Vector(ItemName("火龙珠")), Some(due)), _ => None) ==
+          "boss 死亡：卧龙庄主 卧龙山庄(HERO1) (78,51)，归属 甲，最后一下 乙，掉了：火龙珠，这组最早 11-25 14:00 补齐（到点这组还在打人、或图上没人就往后推）",
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.ManorMustered(Cell(78, 50), Vector("星王长老【法】", "星王长老【道】")), _ => None) ==
+          "boss 刷出：星王长老【法】、星王长老【道】 卧龙山庄(HERO1) 站点 (78,50)",
         ChronicleLog.line(catalog, MapId("1002"), Chronicle.BossTamed(MonsterName("虎卫"), Cell(13, 15), "甲", Some(Millis(1_764_050_400_000L))), n => Option.when(n == "甲")("alice")) ==
           "boss 被诱惑：虎卫 虎卫堂(1002) (13,15)，被 甲（账号 alice） 收成宝宝，下次刷新 11-25 14:00",
         status(spot, 1_764_050_400_000L - 30 * 60_000L) == "牛魔王 牛魔寺庙大厅(D2079) (52,51)：死了，11-25 14:00 刷（还有 30 分钟）",

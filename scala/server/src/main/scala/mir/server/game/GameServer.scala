@@ -275,7 +275,7 @@ final class GameServer(
       System.err.println(s"公告：$text（$sent）")
       AdminReply.Done(s"已$sent")
     case AdminCmd.Bosses() =>
-      AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), clock()))
+      AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), maps.opened(mir.rules.ManorRules.map).map(_.garrisonSpots), clock()))
     case AdminCmd.ReloadTables(dir, files) =>
       mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t) ++ mir.tuning.Tables.swapErrors(Tuning.current, t) match
         case Nil  => Right(t)
