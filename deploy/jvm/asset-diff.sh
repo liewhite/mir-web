@@ -22,13 +22,13 @@ if ! ssh "${H}" "test -d ${DST}"; then
   exit 0
 fi
 
-# 和 deploy.sh 同步素材那行同样的参数，只加 --dry-run；%i 是变化种类（>f 要传的文件、*deleting 要删的、cd+++ 新目录）
+# 和 deploy.sh 同步素材那行同样的参数，只加 --dry-run；%i 是变化种类（<f 要传到远端的文件（本机同步时是 >f）、*deleting 要删的、cd+++ 新目录）
 changes=$(rsync -az --delete --dry-run --out-format='%i %n' public/assets/ "${H}:${DST}/")
 
 # 新建的目录：里面的文件玩家从没缓存过，不算作废
 new_dirs=$(awk '$1 ~ /^cd\+/ { sub(/\/$/, "", $2); print $2 }' <<<"${changes}")
 # 有文件要传或要删的目录（根上的文件算 "."）
-touched=$(awk '$1 ~ /^>f/ || $1 == "*deleting" { n = $2; if (n ~ /\/$/) next; d = n; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."; print d }' <<<"${changes}" | sort -u)
+touched=$(awk '$1 ~ /^[<>]f/ || $1 == "*deleting" { n = $2; if (n ~ /\/$/) next; d = n; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."; print d }' <<<"${changes}" | sort -u)
 
 total_kb=0
 stale=()
@@ -40,7 +40,7 @@ while IFS= read -r d; do
   if grep -qxF "${d}" <<<"${new_dirs}"; then
     new_kb=$(( new_kb + kb ))
   else
-    n=$(awk -v d="${d}" '($1 ~ /^>f/ || $1 == "*deleting") { x = $2; if (sub(/\/[^\/]*$/, "", x) == 0) x = "."; if (x == d) c++ } END { print c + 0 }' <<<"${changes}")
+    n=$(awk -v d="${d}" '($1 ~ /^[<>]f/ || $1 == "*deleting") { x = $2; if (sub(/\/[^\/]*$/, "", x) == 0) x = "."; if (x == d) c++ } END { print c + 0 }' <<<"${changes}")
     stale+=("${d}	$(( kb / 1024 ))MB	${n} 个文件变")
     total_kb=$(( total_kb + kb ))
   fi
