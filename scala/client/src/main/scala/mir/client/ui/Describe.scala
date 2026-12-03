@@ -30,6 +30,9 @@ object Describe:
   private def signed(n: Int): String = if n >= 0 then s"+$n" else s"$n"
 
   private val notYet = "（本服暂未生效）"
+  /** 魔法躲避的规则（#1608）：每点多少、几点全躲，按 combat.tsv 现算 */
+  private def magicAvoidRule: String =
+    s"每点 ${pct(Rules.magicEvadeChance(1))} 机会整下躲开魔法伤害（技能、怪的魔法、火墙），${Rules.MagicAvoidRollSize} 点全躲"
 
   /** 一件装备的效果，逐项写成说明：加多少，以及这一项在规则里怎么起作用。 */
   def effectLines(e: ItemEffects): List[Line] =
@@ -49,7 +52,7 @@ object Describe:
       )),
       Option.when(e.luck != 0)(Line(s"幸运 +${e.luck}　全身幸运 L>0 时每次普攻、攻击魔法、道术有 1/(${Rules.LuckOddsBase}−L) 机会打出上限", Tint.Good)),
       Option.when(e.curse != 0)(Line(s"诅咒 +${e.curse}　抵消幸运；幸运为负时每次普攻、攻击魔法、道术有 1/(${Rules.LuckOddsBase}−|L|) 机会只打出下限", Tint.Bad)),
-      Option.when(e.magicAvoid != 0)(Line(s"魔法躲避 +${e.magicAvoid}$notYet", Tint.Dim)),
+      Option.when(e.magicAvoid != 0)(Line(s"魔法躲避 +${e.magicAvoid}　$magicAvoidRule", Tint.Good)),
       Option.when(e.poisonAvoid != 0)(Line(s"毒物躲避 +${e.poisonAvoid}$notYet", Tint.Dim)),
       Option.when(e.hpRegen != 0)(Line(s"体力恢复 +${e.hpRegen}　每 ${sec(Recovery.IntervalMs)}自然回血多 ${e.hpRegen} 点")),
       Option.when(e.mpRegen != 0)(Line(s"魔法恢复 +${e.mpRegen}　每 ${sec(Recovery.IntervalMs)}自然回蓝多 ${e.mpRegen} 点")),
@@ -304,7 +307,10 @@ object Describe:
         s"本服${job.label}加成：白送 ${bonus.hitSpeed} 档攻速（不穿攻速装 ${Rules.HitIntervalBaseMs} → ${Rules.hitInterval(0, job)} 毫秒一刀），和装备攻速叠加，上面已算进去",
         Tint.Good
       )),
-      Option.when(s.magicAvoid != 0)(Line(s"魔法躲避 ${s.magicAvoid}$notYet", Tint.Dim)),
+      Option.when(s.magicAvoid != 0)(Line(
+        s"魔法躲避 ${s.magicAvoid}：被魔法打中前有 ${pct(Rules.magicEvadeChance(s.magicAvoid))} 机会整下躲开（每点 ${pct(Rules.magicEvadeChance(1))}，${Rules.MagicAvoidRollSize} 点全躲）",
+        Tint.Good
+      )),
       Option.when(s.poisonAvoid != 0)(Line(s"毒物躲避 ${s.poisonAvoid}$notYet", Tint.Dim)),
       Some(Line("包裹、穿戴、武器都不限重量，包裹只看格子", Tint.Dim))
     ).flatten ++ pkLines(me.pkPoints)

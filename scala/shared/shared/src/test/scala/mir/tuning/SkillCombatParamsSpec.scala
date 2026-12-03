@@ -66,7 +66,9 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1584 从 rates.tsv 搬来（数没变）
     "struckRegenMs" -> 5000, "struckRegenPct" -> 20, "petCalmMs" -> 5000, "petCalmRegenMs" -> 2000, "petCalmRegenPct" -> 10,
     "weaponWearOdds" -> 3, "weaponWearPerHitMilli" -> 1,
-    "paralyzeRingOdds" -> 5, "paralyzeRingMs" -> 5000
+    "paralyzeRingOdds" -> 5, "paralyzeRingMs" -> 5000,
+    // #1608 新加（原版 Random(10)）
+    "magicAvoidRollSize" -> 10
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */

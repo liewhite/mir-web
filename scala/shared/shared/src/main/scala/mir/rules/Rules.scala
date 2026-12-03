@@ -205,6 +205,20 @@ object Rules:
   def hits(attackerHit: Int, defenderAgility: Int)(using rng: Rng): Boolean =
     !(attackerHit < rng.random(defenderAgility))
 
+  /**
+   * 魔法躲避（#1608，用户 12-03 定做）：被魔法打中前判一次，躲开就这一下整下不吃。原版 MagicManager / ObjBase
+   * `Random(10) >= 魔法躲避` 才挨打，即每点 1/10、10 点起全躲（10 在 combat.tsv magicAvoidRollSize）。
+   * 原版人人自带 1 点，本服不加（怪没有这项属性，只有装备给的）。
+   */
+  def evadesMagic(points: Int)(using rng: Rng): Boolean =
+    points > 0 && rng.random(MagicAvoidRollSize) < points
+
+  def MagicAvoidRollSize: Int = c(CombatParams.magicAvoidRollSize)
+
+  /** 魔法躲避躲开的概率（给说明用）：min(1, 点数 ÷ magicAvoidRollSize) */
+  def magicEvadeChance(points: Int): Double =
+    math.min(1.0, math.max(0, points).toDouble / MagicAvoidRollSize)
+
   /** 物理伤害被防御抵消后的值（BaseObject.GetHitStruckDamage）。 */
   def afterArmor(power: Int, ac: Span)(using Rng): Int = math.max(0, power - roll(ac))
 

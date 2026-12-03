@@ -21,7 +21,7 @@ final class Vitals(w: World):
   // ---------------- 挨打 ----------------
 
   /**
-   * 一下攻击的完整结算（所有攻击都走这里）：是不是敌人 → 命中 → 扣防/魔防 → damage（红毒、魔法盾、扣血）。
+   * 一下攻击的完整结算（所有攻击都走这里）：是不是敌人 → 命中 → 魔法躲避（只看扣魔防的，#1608） → 扣防/魔防 → damage（红毒、魔法盾、扣血）。
    * by 是攻击方，要还在这张图上、活着、打得了目标（canAttack：敌人、PK，或玩家亲手打守卫；范围攻击在调用方先按 harms 筛）；
    * None 是没有攻击方的伤害（冲撞撞墙自己挨的），不看敌我。
    */
@@ -30,7 +30,8 @@ final class Vitals(w: World):
       by.forall(b => w.present(b) && w.canAttack(b, target))
     if reachable then by.foreach(b => provokeGuard(target, b.id))
     if !reachable then StrikeResult.Ignored
-    else if blow.accuracy.exists(acc => !Rules.hits(acc, target.agility)) then
+    else if blow.accuracy.exists(acc => !Rules.hits(acc, target.agility)) ||
+        (blow.defence == Defence.MagicArmor && Rules.evadesMagic(target.magicAvoid)) then
       miss(target)
       StrikeResult.Dodged
     else
