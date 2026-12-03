@@ -183,10 +183,13 @@ object ManorSpec extends ZIOSpecDefault:
     },
     test("站点表：同一名号同一坐标写两行报错；线上换表不许改 manorMap（#1591）") {
       val spots = Builtin.files(ManorSpotTable.File)
-      val dup   = Tables.decode(Builtin.files.updated(ManorSpotTable.File, spots + "护卫\t177\t170\t12\t1\t\n"))
+      // 内置表第一个站点再写一遍（不点名坐标，站点重排时不用跟着改）
+      val first = spots.linesIterator.filterNot(_.startsWith("#")).drop(1).next()
+      val cols  = first.split('\t')
+      val dup   = Tables.decode(Builtin.files.updated(ManorSpotTable.File, spots + first + "\n"))
       val moved = tables("manorMap" -> "3")()
       assertTrue(
-        dup.left.exists(_.exists(e => e.contains("护卫 177,170 写了 2 行"))),
+        dup.left.exists(_.exists(e => e.contains(s"${cols(0)} ${cols(1)},${cols(2)} 写了 2 行"))),
         Tables.swapErrors(Tables.builtin, moved).exists(_.contains("manorMap")),
         Tables.swapErrors(Tables.builtin, tables("manorMinLevel" -> "50")()).isEmpty
       )
