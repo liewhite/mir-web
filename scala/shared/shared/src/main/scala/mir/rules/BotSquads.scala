@@ -93,8 +93,6 @@ object BotTactics:
   /** 战士和目标隔这么多格（含两端）、在一条直线上时放野蛮冲撞 */
   def RushMinDist: Int = k(BotParams.rushMinDist)
   def RushMaxDist: Int = k(BotParams.rushMaxDist)
-  /** 离要去的地方超过这么多格就跑（跑一下两格），近了就走 */
-  def RunBeyond: Int = k(BotParams.runBeyond)
   /** 往前冲时离领头的超过这么多格就先追上 */
   def MarchKeepUp: Int = k(BotParams.marchKeepUp)
   /** 往前冲时走到路点这么近就算到了，换下一个 */

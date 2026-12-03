@@ -35,7 +35,6 @@ object BotParams extends KeyValueSchema("bot-tactics.tsv"):
   val wideHitFoes      = int("wideHitFoes", 1, 8)
   val rushMinDist      = int("rushMinDist", 2, 20)
   val rushMaxDist      = int("rushMaxDist", 2, 20)
-  val runBeyond        = int("runBeyond", 1, 50)
   val marchKeepUp      = int("marchKeepUp", 1, 50)
   val waypointReach    = int("waypointReach", 0, 50)
   val stuckWaitMs      = int("stuckWaitMs", 0, 10_000)

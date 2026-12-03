@@ -40,9 +40,23 @@ object Terrain:
     def walkable(c: Cell): Boolean = inside(c) && (flag(c) & 1) == 0
     def flyable(c: Cell): Boolean  = inside(c) && (flag(c) & 2) == 0
 
-/** 八方向 A* 寻路（怪物追人绕障碍、玩家自动走到物品或目标旁）。 */
+/**
+ * 八方向 A* 寻路（怪物追人绕障碍、玩家自动走到物品或目标旁）。
+ * 一样短的路里挑拐弯少的、拐弯少的一样多再挑开头直行长的（#1622）：路的前两步同向才能跑（Stride），
+ * 不挑的话常给出「斜、直、斜、直」交替的路，一路只能走。按格记最好的一条（不按格 × 来向），是近似，不影响路最短。
+ */
 object Path:
-  private final case class Node(cell: Cell, g: Int, f: Int, parent: Option[Node])
+  /** 到这格的代价，按字典序比：步数、拐弯数、开头直行的步数（越长越好，所以取负）。 */
+  private final case class Cost(steps: Int, turns: Int, lead: Int)
+  private given Ordering[Cost] = Ordering.by(c => (c.steps, c.turns, -c.lead))
+
+  /** dir：走进这格的方向（起点没有） */
+  private final case class Node(cell: Cell, cost: Cost, f: Int, dir: Option[Dir], parent: Option[Node]):
+    /** 再朝 d 迈一步的代价 */
+    def next(d: Dir): Cost =
+      val turn = dir.exists(_ != d)
+      val lead = if cost.turns == 0 && !turn then cost.lead + 1 else cost.lead
+      Cost(cost.steps + 1, if turn then cost.turns + 1 else cost.turns, lead)
 
   /** 一次搜索的结果：到了的终点（没到为 None），和搜过的离终点最近的一格。 */
   private final case class Search(found: Option[Node], closest: Node)
@@ -67,25 +81,29 @@ object Path:
     search(canEnter, from, isGoal, h, maxNodes).found.map(unwind)
 
   private def search(canEnter: Cell => Boolean, from: Cell, isGoal: Cell => Boolean, h: Cell => Int, maxNodes: Int): Search =
-    val open    = mutable.PriorityQueue.empty[Node](using Ordering.by[Node, Int](n => -n.f))
-    val best    = mutable.HashMap(from -> 0)
-    val start   = Node(from, 0, h(from), None)
+    // 先挑估计总步数少的，一样少再挑拐弯少、开头直行长的，再挑走得远的（少搜浅处）；PriorityQueue 先出大的，所以取反
+    val open    = mutable.PriorityQueue.empty[Node](using Ordering.by[Node, (Int, Int, Int, Int)](n => (n.f, n.cost.turns, -n.cost.lead, -n.cost.steps)).reverse)
+    val zero    = Cost(0, 0, 0)
+    val best    = mutable.HashMap(from -> zero)
+    val start   = Node(from, zero, h(from), None, None)
     var closest = start
     var visited = 0
     var found   = Option.empty[Node]
     open.enqueue(start)
     while found.isEmpty && open.nonEmpty && visited < maxNodes do
       val cur = open.dequeue()
-      visited += 1
-      if isGoal(cur.cell) then found = Some(cur)
-      else
-        if h(cur.cell) < h(closest.cell) then closest = cur
-        for dir <- Dir.values do
-          val n = cur.cell.step(dir)
-          val g = cur.g + 1
-          if canEnter(n) && best.get(n).forall(_ > g) then
-            best(n) = g
-            open.enqueue(Node(n, g, g + h(n), Some(cur)))
+      // 后来又找到更好的路到这格，这一条已作废，不算搜过
+      if best.get(cur.cell).contains(cur.cost) then
+        visited += 1
+        if isGoal(cur.cell) then found = Some(cur)
+        else
+          if h(cur.cell) < h(closest.cell) then closest = cur
+          for dir <- Dir.values do
+            val n    = cur.cell.step(dir)
+            val cost = cur.next(dir)
+            if canEnter(n) && best.get(n).forall(b => summon[Ordering[Cost]].lt(cost, b)) then
+              best(n) = cost
+              open.enqueue(Node(n, cost, cost.steps + h(n), Some(dir), Some(cur)))
     Search(found, closest)
 
   private def unwind(n: Node): List[Dir] =

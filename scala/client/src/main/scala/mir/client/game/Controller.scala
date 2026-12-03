@@ -6,7 +6,7 @@ import mir.protocol.{ActorView, GameCmd, GroundView, Look, Tone}
 import mir.model.LearnedSkill
 import mir.rules.Pace
 import mir.model.{Skill, SkillAim, SkillUse}
-import mir.terrain.{MeleeReach, Path, Reach}
+import mir.terrain.{MeleeReach, Path, Reach, Stride}
 
 /** 玩家想做的事：输入只改意图，每帧在自己空闲时推进一步。 */
 enum Intent:
@@ -333,7 +333,7 @@ final class Controller(client: GameClient):
               client.attack(me.cell.dirTo(a.cell), Some(t))
               // 服务端「按住攻击」关着时只打一下
               if !client.view.settings.stickyAttack then intent = Intent.Idle
-          case Some(a) => follow(me.cell, a.cell, MeleeReach.path(reach, client.passable, ground, me.cell, a.cell, PathNodes))
+          case Some(a) => follow(MeleeReach.path(reach, client.passable, ground, me.cell, a.cell, PathNodes))
       // 被挤开、自动捡物走开了、换了武器：这个方向不再是矿壁就停
       case Intent.Dig(dir) if !client.rocksAround.contains(dir) => intent = Intent.Idle
       case Intent.Dig(dir) =>
@@ -366,7 +366,7 @@ final class Controller(client: GameClient):
     case Order.Use(uid, quiet)              => client.send(GameCmd.UseItem(uid, quiet))
     case Order.Strike(dir, target)          => client.attack(dir, Some(target))
     case Order.Cast(skill, target, cell, q) => client.cast(skill.id, target, cell, q)
-    case Order.Step(dir)                    => client.walk(dir, run = false): Unit
+    case Order.Step(stride)                 => client.walk(stride.dir, stride.run): Unit
     case Order.Collect(items)               => client.send(GameCmd.PickUpOnly(items))
     case Order.Warn(text)                   => client.ui.notice(text, Tone.Bad)
 
@@ -377,16 +377,15 @@ final class Controller(client: GameClient):
   /** 地形能走（刺杀隔的那格不能是墙） */
   private def ground: Cell => Boolean = c => client.map.exists(_.terrain.walkable(c))
 
-  /** 朝目标走一步（寻路绕开障碍，远就跑）。 */
+  /** 朝目标迈一下（寻路绕开障碍，能跑就跑）。 */
   private def approach(from: Cell, to: Cell, adjacent: Boolean): Unit =
-    follow(from, to, Path.find(client.passable, from, to, PathNodes, adjacent))
+    follow(Path.find(client.passable, from, to, PathNodes, adjacent))
 
-  /** 沿算好的路走一步；离 to 还远且前两步同向就跑；没路就停。 */
-  private def follow(from: Cell, to: Cell, path: Option[List[Dir]]): Unit =
-    path match
-      case Some(d1 :: d2 :: _) if d1 == d2 && from.chebyshev(to) > 3 => client.walk(d1, run = true): Unit
-      case Some(d :: _)                                               => client.walk(d, run = false): Unit
-      case _                                                          => intent = Intent.Idle
+  /** 沿算好的路迈一下（前两步同向就跑，否则走一格，与挂机、人机同一条 Stride，#1622）；没路就停。 */
+  private def follow(path: Option[List[Dir]]): Unit =
+    path.flatMap(Stride.along) match
+      case Some(s) => client.walk(s.dir, s.run): Unit
+      case None    => intent = Intent.Idle
 
 object Controller:
   /** 动作当中按的施法技能（见 queued） */

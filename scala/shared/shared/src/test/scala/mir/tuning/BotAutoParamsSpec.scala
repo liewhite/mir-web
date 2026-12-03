@@ -26,7 +26,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "switchCooldownMs" -> 10_000,
     "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
     "regroup" -> 6, "homeLeash" -> 8, "botWanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
-    "runBeyond" -> 2, "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6
+    "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6
   )
   /** 搬表前 AutoRules 里写死的数 */
   private val oldAuto = Map(
@@ -58,8 +58,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       assertTrue(
         (ThinkMs, ThinkJitterMs, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 10_000L, 2, 30),
         (PotionHpPct, UrgentHpPct, ManaPct, PotionGapMs, Regroup, WanderPct) == (50, 20, 30, 1500L, 6, 5),
-        (WideHitFoes, RushMinDist, RushMaxDist, RunBeyond, MarchKeepUp, WaypointReach, StuckWaitMs, PathNodes, SpawnSpread) ==
-          (2, 2, 3, 2, 2, 2, 200, 2000, 6),
+        (WideHitFoes, RushMinDist, RushMaxDist, MarchKeepUp, WaypointReach, StuckWaitMs, PathNodes, SpawnSpread) ==
+          (2, 2, 3, 2, 2, 200, 2000, 6),
         BotSquads.HomeLeash == 8, BotSquads.SkillLevel == 3,
         (AutoRules.CastRetryMs, AutoRules.HealBelowPercent, AutoRules.ReHideAfterMs, AutoRules.HuntRadius, AutoRules.RandomQuietMs) ==
           (3000, 70, 5000, 8, 3000),

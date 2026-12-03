@@ -8,7 +8,7 @@ import mir.rules.{Drugs, AutoRules, GearTiers, PotionTier, Room, SpellRules, Upg
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
-import mir.terrain.{MeleeReach, Path, Reach}
+import mir.terrain.{MeleeReach, Path, Reach, Stride}
 import mir.rules.SkillCost
 
 /** 挂机这一刻要发的指令：客户端照着发和手动操作同一条 GameCmd，服务端照常校验执行。 */
@@ -19,8 +19,8 @@ enum Order:
   case Strike(dir: Dir, target: ActorId)
   /** 放技能（quiet 同上） */
   case Cast(skill: Skill, target: Option[ActorId], cell: Cell, quiet: Boolean)
-  /** 走一步 */
-  case Step(dir: Dir)
+  /** 迈一下：跑两格或走一格（#1622） */
+  case Step(stride: Stride)
   /** 捡脚下的这几件 */
   case Collect(items: Set[GroundId])
   /** 在聊天栏提示玩家（红字） */
@@ -309,9 +309,9 @@ object Pilot:
           case Some(a) => t1.mind(_.copy(chore = engage(barrageSpell(s, t1.m))(a)))
           case None    => if free(s, t1.m) then walk(t1, Path.find(roam(s), s.me.cell, g.cell, PathNodes, adjacent = false)) else t1
 
-  /** 沿算好的路走一步；没路就原地等（下一步再算） */
+  /** 沿算好的路迈一下（前两步同向就跑，Stride）；没路就原地等（下一步再算） */
   private def walk(t: Turn, path: Option[List[Dir]]): Turn =
-    path.flatMap(_.headOption).fold(t)(d => t.act(Order.Step(d)))
+    path.flatMap(Stride.along).fold(t)(s => t.act(Order.Step(s)))
 
   /** 最近打过自己、开着被打还手、还活着、离得够近（auto.tsv 的 fightBackRange）的敌人；看过就清掉，下次只认新挨的打。 */
   private def takeHitter(s: Sight, t: Turn): (Turn, Option[ActorView]) =

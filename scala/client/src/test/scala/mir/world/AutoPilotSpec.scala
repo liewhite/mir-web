@@ -168,6 +168,18 @@ object AutoPilotSpec extends ZIOSpecDefault:
 
   private def has(p: Player, n: String): Boolean = (p.bag.iterator ++ p.belt.iterator).flatten.exists(_.name == ItemName(n))
 
+  /** 怪相对出发点的位置：正前、斜、两种折线、反方向折线 */
+  private val approachCases = List((7, 0), (0, -6), (6, 6), (7, 3), (-3, 7), (-7, -2))
+
+  /** 跑到第一刀砍出去（最多 8 秒）：没砍到、走了两下以上、一下没跑、被服务端拉回的写一句 */
+  private def approachVerdict(r: Rig, m: Monster, off: (Int, Int)): Option[String] =
+    def struck = r.sent.exists { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+    val ms    = r.until(8000)(struck)
+    val walks = r.sent.count(_.isInstanceOf[GameCmd.Walk])
+    val runs  = r.sent.count(_.isInstanceOf[GameCmd.Run])
+    val ok    = struck && walks <= 2 && runs >= 2 && r.client.motion.blockedUntil == Millis.zero
+    Option.when(!ok)(s"怪在 $off：砍到=$struck 用时=$ms 跑=$runs 走=$walks 拉回=${r.client.motion.blockedUntil}")
+
   def spec = suite("挂机在客户端算（#1483）")(
     suite("自动技能")(
       test("道士自动召唤：勾了骷髅和神兽就各补到 2 只；不勾不召") {
@@ -610,9 +622,11 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val m = r.sturdy(Cell(36, 30))
         r.run(500)
         val hunting = r.chore.foe.contains(m.id)
+        // 挂机接近时会跑（#1622），推摇杆时不一定还在出发点，只看是不是往左走了
+        val pushedAt = p.cell.x
         r.ctl.stick(Dir.Left, run = false)
         r.run(1000)
-        val dropped = r.chore == Chore.Idle && p.cell.x < 30
+        val dropped = r.chore == Chore.Idle && p.cell.x < pushedAt
         r.ctl.stickReleased()
         r.run(500)
         val waiting = r.chore == Chore.Idle
@@ -852,6 +866,32 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val (kinds, green, red) = poisoned(true)
         val (none, g0, r0)      = poisoned(false)
         assertTrue(kinds == StatusKind.poisons, green == 1, red == 1, none.isEmpty, g0 == 0, r0 == 0)
+      }
+    ),
+    suite("接近目标能跑就跑（#1622）")(
+      // 怪在各个方向（正前、斜、折线）6–7 格外：一路跑过去，最多最后一两下走，服务端不拉回
+      test("玩家锁定怪按攻击：跑过去打，不一格一格走") {
+        val bad = approachCases.flatMap { off =>
+          val r = Rig()
+          r.join()
+          r.settings(_.copy(autoHunt = false, autoPickup = false))
+          val m = r.sturdy(Cell(30 + off._1, 30 + off._2))
+          r.run(100)
+          r.client.locked = Some(m.id)
+          r.ctl.attack()
+          approachVerdict(r, m, off)
+        }
+        assertTrue(bad.isEmpty)
+      },
+      test("挂机自动打怪：跑过去打，不一格一格走") {
+        val bad = approachCases.flatMap { off =>
+          val r = Rig()
+          r.join()
+          r.settings(_.copy(autoHunt = true, autoPickup = false))
+          val m = r.sturdy(Cell(30 + off._1, 30 + off._2))
+          approachVerdict(r, m, off)
+        }
+        assertTrue(bad.isEmpty)
       }
     ),
     suite("服务端只执行")(

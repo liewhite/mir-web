@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.Job
 import mir.rules.{Drugs, BotSquads, BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
-import mir.terrain.{MeleeReach, Path, Reach}
+import mir.terrain.{MeleeReach, Path, Reach, Stride}
 import mir.tuning.Percent
 import mir.world.skills.Amulets
 import mir.data.ItemKind
@@ -205,7 +205,7 @@ object BotAi:
         cast(w, p, Skill.Rush, Some(t)) then ()
       else
         val path = MeleeReach.path(reachOf(p), walkable(w, p), w.terrain.walkable, p.cell, t.cell, PathNodes)
-        follow(w, p, path, run = d > RunBeyond, t.cell)
+        follow(w, p, path, t.cell)
 
   private def wizard(w: World, p: Player, squad: Squad, focus: Option[Actor], mates: Vector[Player]): Unit =
     if !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None) then ()
@@ -272,7 +272,7 @@ object BotAi:
   /** 走到 to 身边 */
   private def approach(w: World, p: Player, to: Cell): Unit =
     val path = Path.find(walkable(w, p), p.cell, to, PathNodes, adjacent = true)
-    follow(w, p, path, run = p.cell.chebyshev(to) > RunBeyond, to)
+    follow(w, p, path, to)
 
   /**
    * 法师道士这一下没放出招：贴身就砍；蓝不够放本职业的攻击技能了就走上去砍（用户 12-02 #1562）。
@@ -293,12 +293,12 @@ object BotAi:
     val main = if p.job == Job.Taoist then Skill.SoulFireBall else Skill.IceStorm
     p.skills.find(_.id == main.id).flatMap(l => w.catalog.skill(main.id).map(SkillCost.mana(_, l.level))).forall(p.mp < _)
 
-  /** 沿路走一步；路的前两步同方向且 run 时跑两格。走不了就转过去等一下。 */
-  private def follow(w: World, p: Player, path: Option[List[Dir]], run: Boolean, to: Cell): Unit =
-    val moved = path match
-      case Some(a :: b :: _) if run && a == b => w.grid.move(p, a, run = true) || w.grid.move(p, a, run = false)
-      case Some(a :: _)                       => w.grid.move(p, a, run = false)
-      case _                                  => false
+  /**
+   * 沿路迈一下：前两步同向就跑两格、跑不了改走，否则走一格（和玩家点怪、挂机同一条 Stride，#1622）。
+   * 走不了就转过去等一下。
+   */
+  private def follow(w: World, p: Player, path: Option[List[Dir]], to: Cell): Unit =
+    val moved = path.flatMap(Stride.along).exists(s => (s.run && w.grid.move(p, s.dir, run = true)) || w.grid.move(p, s.dir, run = false))
     if !moved then
       w.grid.face(p, p.cell.dirTo(to))
       p.busyUntil = w.now + StuckWaitMs
