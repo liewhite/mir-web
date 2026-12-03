@@ -115,7 +115,7 @@ object TuningSpec extends ZIOSpecDefault:
         "护法" -> ("卧龙护法", 55, 5_000_000L, 100, 15, 120, 520, 520, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
         "长老" -> ("卧龙长老", 60, 20_000_000L, 50, 15, 130, 480, 480, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
         "庄主" -> ("卧龙庄主", 80, 100_000_000L, 20, 60, 150, 450, 450, true, List(Job.Warrior)),  // 补齐分钟 12-03 #1627 改 60
-        "星王长老" -> ("星王长老", 80, 100_000_000L, 20, 120, 150, 450, 450, true, List(Job.Wizard, Job.Taoist))
+        "星王长老" -> ("星王长老", 80, 100_000_000L, 20, 60, 150, 450, 450, true, List(Job.Wizard, Job.Taoist))
       )
       // 合并前 ManorRules.nameOf：一组几个职业的加「【职业第一个字】」
       def oldManorName(name: String, job: Job, size: Int) = if size > 1 then s"$name【${job.label.take(1)}】" else name
