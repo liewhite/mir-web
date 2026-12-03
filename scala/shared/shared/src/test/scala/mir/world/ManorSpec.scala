@@ -246,10 +246,10 @@ object ManorSpec extends ZIOSpecDefault:
           w.vitals.damage(b, b.hp, Some(p.id))
         }
         val t0    = w.now
-        val due   = t0 + 120 * 60_000L
+        val due   = t0 + 60 * 60_000L // 庄主补齐 60 分钟（12-03 #1627，原 120）
         val died  = w.flush().chronicle
         val dead  = w.garrisonSpots
-        val later = (0 until 121 * 60).flatMap { _ =>
+        val later = (0 until 61 * 60).flatMap { _ =>
           w.tick(w.now + 1_000)
           w.flush().chronicle
         }
