@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{Drugs, ManorRules, Paralysis, RandomMove, Rng, SpellRules, TamedBan}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{Builtin, ManorSpot, ManorSpotTable, Tables, Tuning}
+import mir.tuning.{Builtin, ManorRankTable, ManorSpot, ManorSpotTable, Tables, Tuning}
 import zio.test.*
 
 /** 卧龙山庄（#1570）：卧龙笔记收门票放人、开关和放行账号、开图按表放各组人机、全组仇恨和追出地盘回来、死了补齐、掉火龙珠、图里的规矩、麻痹戒指、火龙珠。 */
@@ -22,12 +22,26 @@ object ManorSpec extends ZIOSpecDefault:
     val md = catalog.map(id).get
     World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
 
-  /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots */
+  /**
+   * 测奖励机制用的各档奖励（名号 → 经验、每件装备掉率%、火龙珠掉率%、火龙珠必掉）：不跟内置表走，
+   * 内置表可能临时全设 0（用户 12-03 #1607 开放测强度期间不给奖励）。
+   */
+  private val rewards = Map("护卫" -> List("300000", "0.5", "0.2", "0"), "庄主" -> List("5000000", "5", "0", "1"))
+
+  /** manor-ranks.tsv 里 rewards 列出的档换上测试用的奖励 */
+  private def ranksWithRewards: String =
+    Builtin.files(ManorRankTable.File).split("\n").map { l =>
+      val c = l.split("\t", -1).toList
+      rewards.get(c.head).filter(_ => !l.startsWith("#")).fold(l)(r => (c.take(3) ++ r ++ c.drop(7)).mkString("\t"))
+    }.mkString("\n")
+
+  /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots；各档奖励用 rewards */
   private def tables(manorEdits: (String, String)*)(spots: Option[Vector[ManorSpot]] = None): Tables =
     val text = manorEdits.foldLeft(Builtin.files("manor.tsv")) { case (t, (k, v)) =>
       t.split("\n").map(l => if l.startsWith(s"$k\t") then (k :: v :: l.split("\t").toList.drop(2)).mkString("\t") else l).mkString("\n")
     }
-    val t = Tables.decode(Builtin.files.updated("manor.tsv", text)).fold(e => throw new AssertionError(e.mkString("；")), identity)
+    val files = Builtin.files.updated("manor.tsv", text).updated(ManorRankTable.File, ranksWithRewards)
+    val t     = Tables.decode(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
     spots.fold(t)(s => t.updated(ManorSpotTable)(ManorSpotTable(s)))
 
   private def join(w: World, name: String, at: Cell, account: Option[String] = None, level: Int = 50, job: Job = Job.Warrior): Player =
@@ -62,7 +76,7 @@ object ManorSpec extends ZIOSpecDefault:
       )
     },
     test("卧龙笔记：没开放时只放行表里的账号；够 45 级、交门票（这里写成 100 万）传到入口") {
-      Tuning.withTables(tables("manorFee" -> "1000000")()) {
+      Tuning.withTables(tables("manorOpen" -> "0", "manorFee" -> "1000000")()) {
         val w   = open(town)
         val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Manor => n }.get
         def tryIn(p: Player): Vector[String] =

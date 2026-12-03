@@ -9,6 +9,7 @@
 # 下次部署是新的版本目录，里面没有 tables/，用的是编译进程序的那份（就是部署那一刻 master 上的表）；回滚到旧版本时它当时换上的表跟着回来。
 # 只改了数值能这样换；改了表的列、加了新表要靠代码认，得发版（服务端会拒绝它不认识的表、键、列）。
 # 一次传 master 上的全部表：master 上若已提交了给下一版准备的数值，会一起换上线，所以先列出和线上不同的表看一眼。
+# 线上版本还没有的表（master 上给下一版加的新表）不传、只列出来：线上服务端不认识它会整份拒绝，它等发版时跟代码一起上（#1607）。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 H=${MIR_DEPLOY_HOST:-mir}
@@ -24,11 +25,12 @@ echo "master $(git rev-parse --short HEAD)，表最后改于 $(git log -1 --form
 rel=$(ssh -o ConnectTimeout=10 "${H}" 'basename "$(readlink -f /opt/mir176/current)"')
 remote=$(ssh -o ConnectTimeout=10 "${H}" "cd /opt/mir176/releases/${rel} && if [ -d tables ]; then cd tables && sha256sum -- *.tsv; else echo BUILTIN; fi")
 echo "线上版本 ${rel}"
+skip=()
 if [[ ${remote} == BUILTIN ]]; then
   base=${rel##*-}
   echo "线上用的是这个版本编译进去的表（提交 ${base}），和 master 比："
   for f in ${files}; do
-    if ! git cat-file -e "${base}:tables/${f}" 2>/dev/null; then echo "  ${f}：线上没有这张表（新表要发版）"
+    if ! git cat-file -e "${base}:tables/${f}" 2>/dev/null; then echo "  ${f}：线上没有这张表（新表要发版，这次不传）"; skip+=("${f}")
     elif ! git diff --quiet "${base}" HEAD -- "tables/${f}"; then echo "  ${f}：不同"; fi
   done
 else
@@ -36,11 +38,12 @@ else
   for f in ${files}; do
     want=$(shasum -a 256 "tables/${f}" | cut -d' ' -f1)
     have=$(awk -v f="${f}" '$2==f{print $1}' <<<"${remote}")
-    [[ -z ${have} ]] && { echo "  ${f}：线上没有这张表（新表要发版）"; continue; }
+    [[ -z ${have} ]] && { echo "  ${f}：线上没有这张表（新表要发版，这次不传）"; skip+=("${f}"); continue; }
     [[ ${have} != "${want}" ]] && echo "  ${f}：不同"
   done
 fi
 echo "（没列出的表和线上一样）"
+for f in "${skip[@]+"${skip[@]}"}"; do files=$(grep -vxF -- "${f}" <<<"${files}"); done
 [[ ${DRY:-} == 1 ]] && { echo "（DRY=1：没传）"; exit 0; }
 
 # 和部署排同一个队：部署中途换了 current，表就写进了旧版本目录
