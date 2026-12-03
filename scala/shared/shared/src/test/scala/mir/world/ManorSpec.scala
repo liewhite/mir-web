@@ -24,7 +24,7 @@ object ManorSpec extends ZIOSpecDefault:
 
   /**
    * 测奖励机制用的各档奖励（名号 → 经验、每件装备掉率%、火龙珠掉率%、火龙珠必掉）：不跟内置表走，
-   * 内置表可能临时全设 0（用户 12-03 #1607 开放测强度期间不给奖励）。
+   * 内置表的值用户会改（12-03 #1607 测强度期间全设 0，#1611 改正式值）。
    */
   private val rewards = Map("护卫" -> List("300000", "0.5", "0.2", "0"), "庄主" -> List("5000000", "5", "0", "1"))
 
@@ -69,8 +69,10 @@ object ManorSpec extends ZIOSpecDefault:
         manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
         catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 1,
         Tables.check(Tables.builtin, catalog).isEmpty,
-        ManorRules.spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 4, "庄主" -> 1),
+        ManorRules.spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "星王长老" -> 1, "庄主" -> 1),
         ManorRules.jobs("长老") == List(Job.Warrior, Job.Wizard, Job.Taoist), ManorRules.jobs("庄主") == List(Job.Warrior),
+        ManorRules.jobs("星王长老") == List(Job.Wizard, Job.Taoist),
+        ManorRules.outfit("星王长老", Job.Wizard).get.on(Sex.Female).get(EquipSlot.Weapon).contains(ItemName("星王魔剑")),
         lord.get(EquipSlot.RingR).contains(ItemName("麻痹戒指")), lord.get(EquipSlot.Weapon).contains(ItemName("星王圣剑")),
         catalog.item(ItemName("火龙珠")).exists(_.kind == ItemKind.ExpOrb(100_000_000L))
       )
@@ -118,9 +120,11 @@ object ManorSpec extends ZIOSpecDefault:
       val lord   = bs.find(_.charName == "卧龙庄主").get
       val elder  = bs.find(_.charName == "卧龙长老【道】").get
       val guard  = bs.find(_.charName == "卧龙护卫【战】").get
+      val star   = bs.find(_.charName == "星王长老【道】").get
       val bagged = elder.bag.flatten.map(_.name).toSet
       assertTrue(
-        bs.size == (8 + 6 + 4 + 4) * 3 + 1,
+        bs.size == (8 + 6 + 4 + 3) * 3 + 2 + 1,
+        star.level == 80, star.worn.get(EquipSlot.Weapon).map(_.name).contains(ItemName("星王道剑")),
         lord.level == 80, lord.scalePct == 150, lord.gait.contains(Gait(450, 450)),
         lord.worn.get(EquipSlot.RingR).map(_.name).contains(ItemName("麻痹戒指")),
         lord.look.asInstanceOf[Look.Human].scale == 150,
