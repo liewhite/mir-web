@@ -5,7 +5,7 @@ import mir.model.Job
 import mir.rules.{Drugs, BotSquads, BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.Percent
+import mir.tuning.{BotThirst, Percent}
 import mir.world.skills.Amulets
 import mir.data.ItemKind
 import mir.rules.SkillCost
@@ -16,24 +16,25 @@ import mir.rules.SkillCost
  * 人机怎么打（#1440）：每个人机隔 BotTactics.ThinkMs 想一次，用和真人一样的规则出手（Combat.attack / Combat.cast、PlayerOps.useItem、
  * Placement.move），所以伤害、冷却、耗蓝、护身符、施法动作都和玩家一样，不作弊。
  *
- * 选目标（#1593 起卧龙山庄、试炼房、攻沙巴克共用一套，各处只是参数不同：BotOrder.watch；见 watch）：
+ * 选目标（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：BotOrder.watch；见 watch）：
  *  - 各自选，不按组共享：警戒中心 guard 格内的玩家都打；自己或身边 help 格内的人机挨打就记仇，追到离警戒中心 guard + 施法距离；
  *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，30 秒内都记得；先挑残血的，再按法师、带宝宝的道士、其他（targetOrder）；
  *  - 锁定后不轻易换：被别人打也不换；目标死了、离开本图、进了安全区、出了范围才放下（隐身骗不了人机：原版隐身只骗怪，
  *    用户 12-02 #1561 定人机照样看得见隐身的玩家；人机的骷髅神兽是怪，照原版看不见，MonsterAi），
  *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
  *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
- *  - 没目标时干什么是另一层（idle）：守着的回站点闲逛，往前冲的沿路点走（攻沙巴克冲皇宫、回防）。
+ *  - 没目标时干什么是另一层（idle）：守着的回站点闲逛，巡逻的沿路线来回走（#1626）。
  *
- * 打法（用户 12-02 #1562 简化成三职业各几条，攻沙巴克和试炼房一样）：
+ * 打法（用户 12-02 #1562 简化成三职业各几条，各处一样）：
  *  - 战士：追着人砍（人穿怪走，不讲走位），烈火好了贴身砸；身边两个以上敌人开半月、刺杀位出刀、隔两三格直线时野蛮冲撞；
  *  - 法师：魔法盾破了就重开；冰咆哮砸目标；
  *  - 道士：宝宝死了先补召（开局就带满，Bots.escort）；组里（试炼房只有自己）没满血、也没在治愈回血的加血；没神圣战甲术、幽灵盾的补上；
  *    目标没中毒就下毒；其余时间灵魂火符砸人。有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（下毒、火符，没蓝走上去砍），
  *    攻击放出去后才再轮到辅助（用户 12-03 #1604：被人一直打时一次治愈回不满血，原来会一直加血不还手）；没目标时照旧连着补辅助。
  *  - 法师道士够不着（超出施法距离）就走过去；蓝不够放招了就走上去用手砍（closeIn）。不退步拉距离、不躲火墙（三职业都不躲）。
- * 血低于一半喝慢回的药，低于两成用万年雪霜，蓝少喝蓝药；这张图不许喝的不带（试炼房只带蓝药，#1562）；药喝完了也不逃，打到死（#1519）。
- * 没目标时跟着组里第一个人，第一个人守着的回站点、往前冲的沿路点走（idle）。
+ * 喝药照档表的「喝药」（bot-ranks.tsv）：照打法表的血低于一半喝慢回的药，低于两成用万年雪霜，蓝少喝蓝药；不满就喝的（卧龙山庄）不看门槛；
+ * 这张图不许喝的不带（试炼房只带蓝药，#1562）；药喝完了也不逃，打到死（#1519）。
+ * 没目标时跟着组里第一个人，第一个人守着的回站点、巡逻的沿路线走（idle）。
  * 人机不进安全区、不踩传送点（allowed）。
  */
 object BotAi:
@@ -61,8 +62,8 @@ object BotAi:
   // ---------------- 选目标（各自选，#1593） ----------------
 
   /**
-   * 能当目标的：活着、在本图、不在安全区的真人玩家或真人的宝宝，而且是我的敌人
-   * （攻沙巴克的人机只打对面带旗的，#1441，Look.hostile）。隐身的照样算（人机是人，原版隐身只骗怪，#1561）。
+   * 能当目标的：活着、在本图、不在安全区的真人玩家或真人的宝宝，而且是我的敌人（Look.hostile）。
+   * 隐身的照样算（人机是人，原版隐身只骗怪，#1561）。
    */
   private def valid(w: World, me: Player, t: Actor): Boolean =
     !t.dead && w.present(t) && !w.justice.inSafeZone(t) && w.justice.personOf(t).isDefined && w.isEnemy(me, t)
@@ -72,20 +73,20 @@ object BotAi:
     (bodies ++ bodies.flatMap(_.pets.flatMap(w.actor))).flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
 
   /**
-   * 警戒中心：守着的地方（站点、岗位、试炼房的刷出点、皇宫中心）；往前冲的跟着自己走，开打后定在开打那一刻站的地方
+   * 警戒中心：守着的地方（站点中心、试炼房的刷出点）；巡逻的跟着自己走，开打后定在开打那一刻站的地方
    * （记仇的追到离那儿 guard + 施法距离，跑远了放下、回到路上接着走，不被遛离路线，#1593）。
    */
   private def center(me: Player, mind: BotMind, order: BotOrder): Cell = order match
-    case BotOrder.Hold(post, _, _)     => post
-    case BotOrder.March(_, _, _, _)    => mind.ground.getOrElse(me.cell)
+    case BotOrder.Hold(post, _)   => post
+    case BotOrder.Patrol(_, _)    => mind.ground.getOrElse(me.cell)
 
   /**
-   * 选目标（三处共用，#1593；原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
+   * 选目标（各处共用，#1593；原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
    *  - 警戒：离警戒中心 guard 格内的玩家都打；
    *  - 仇恨：自己和身边 help 格内的人机（含它们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离警戒中心 guard + 施法距离以内就追着打；
    *  - 宝宝打我们（用户 12-03 #1593：不许主人躲在圈外放宝宝打）：那只宝宝在 guard + 施法距离以内，主人站多远都追；
    *  - 目标出了上面的范围（离开警戒圈且不记仇，或跑出 guard + 施法距离）就放下：守着的放下时人在警戒圈外就瞬移回站点
-   *    （用户 12-03 #1593：慢慢走回去的几秒会被圈外的人白打），往前冲的接着走。
+   *    （用户 12-03 #1593：慢慢走回去的几秒会被圈外的人白打），巡逻的接着走。
    * 先挑、换目标（BotTactics）：先残血再按职业；锁定后过了冷却、身边有更残的才换；身边一个能打的人都没有时打正在打我们的宝宝。
    */
   private def watch(w: World, me: Player, mind: BotMind, order: BotOrder): Option[Actor] =
@@ -121,7 +122,7 @@ object BotAi:
       case None    => best(me, people).orElse(pets.headOption).flatMap(set)
     if picked.isEmpty then
       if mind.focus.isDefined then order match
-        case BotOrder.Hold(post, _, _) if me.cell.chebyshev(post) > guard => recall(w, me, post)
+        case BotOrder.Hold(post, _) if me.cell.chebyshev(post) > guard => recall(w, me, post)
         case _                                                          => ()
       mind.focus = None
     mind.ground = picked.map(_ => at)
@@ -161,15 +162,15 @@ object BotAi:
 
   /**
    * 该喝就喝：血先（急救药、慢回的红药），血不用喝或没有能喝的红药再看蓝（试炼房只带蓝药，#1562）。
-   * Thirst.Full（卧龙山庄，#1570）：不满血就喝红药、不满蓝就喝蓝药（没在回的时候），不看门槛。
+   * 不满就喝（BotThirst.Full，卧龙山庄，#1570）：不满血就喝红药、不满蓝就喝蓝药（没在回的时候），不看门槛。
    */
-  private def drink(w: World, p: Player, mind: BotMind, thirst: Thirst): Unit =
+  private def drink(w: World, p: Player, mind: BotMind, thirst: BotThirst): Unit =
     if w.now - mind.lastPotion >= PotionGapMs then
       val healing = p.potions.exists(_.hpPerTick > 0)
       val manaing = p.potions.exists(_.mpPerTick > 0)
       val (hpLine, mpLine) = thirst match
-        case Thirst.Tactics => (PotionHpPct, ManaPct)
-        case Thirst.Full    => (Percent.Whole, Percent.Whole)
+        case BotThirst.Tactics => (PotionHpPct, ManaPct)
+        case BotThirst.Full    => (Percent.Whole, Percent.Whole)
       val forHp =
         if hpPct(p) < UrgentHpPct then potion(w, p)(k => k.instant && k.hp > 0).orElse(Option.when(!healing)(potion(w, p)(k => !k.instant && k.hp > 0)).flatten)
         else if p.hp * Percent.Whole < p.maxHp * hpLine && !healing then potion(w, p)(k => !k.instant && k.hp > 0)
@@ -305,32 +306,26 @@ object BotAi:
 
   /**
    * 没目标（优先级低于打人，#1593）：组里第一个人按这组的打法走，其他人跟着第一个人。
-   *  - 守着（Hold）：回站点、岗位或刷出点，在 HomeLeash 格内偶尔走两步；
-   *  - 往前冲（March，#1441）：走向下一个路点，到了 2 格内就换下一个；路点走完就走到通往目的图的门旁边（Bots.breach 把人送过去）。
+   *  - 守着（Hold）：回站点或刷出点，在 HomeLeash 格内偶尔走两步；
+   *  - 巡逻（Patrol，#1626）：走向路线上的下一个点，到了 WaypointReach 格内就换下一个，一圈走完从头再来；跟着的人离第一个人超过 MarchKeepUp 就追上去。
    */
   private def idle(w: World, p: Player, squad: Squad, mates: Vector[Player]): Unit =
     val rng: Rng = w.rngOf
     mates.headOption.filter(_.id != p.id) match
       case Some(lead) if p.cell.chebyshev(lead.cell) > Regroup => approach(w, p, lead.cell)
       case Some(lead) =>
-        // 往前冲的不等第一个人：跟紧了也接着往前（不然第一个人一过门，后面的人就停在原地）
         squad.order match
-          case BotOrder.March(_, _, _, _) if p.cell.chebyshev(lead.cell) > MarchKeepUp => approach(w, p, lead.cell)
-          case BotOrder.March(Nil, to, _, _)                                  => toGate(w, p, to)
-          case _                                                               => ()
+          case BotOrder.Patrol(_, _) if p.cell.chebyshev(lead.cell) > MarchKeepUp => approach(w, p, lead.cell)
+          case _                                                                  => ()
       case None =>
         squad.order match
-          case m @ BotOrder.March(next :: rest, _, _, _) =>
-            if p.cell.chebyshev(next) <= WaypointReach then squad.order = m.copy(waypoints = rest)
+          case BotOrder.Patrol(loop, _) =>
+            val next = loop(squad.leg % loop.size)
+            if p.cell.chebyshev(next) <= WaypointReach then squad.leg = (squad.leg + 1) % loop.size
             else approach(w, p, next)
-          case BotOrder.March(Nil, to, _, _) => toGate(w, p, to)
-          case BotOrder.Hold(home, _, _) =>
+          case BotOrder.Hold(home, _) =>
             if p.cell.chebyshev(home) > BotSquads.HomeLeash then approach(w, p, home)
             else if rng.random(Percent.Whole) < WanderPct then
               val d    = Dir.fromCode(rng.random(Dir.values.length))
               val next = p.cell.step(d)
               if walkable(w, p)(next) && home.chebyshev(next) <= BotSquads.HomeLeash then w.grid.move(p, d, run = false): Unit
-
-  /** 走到通往 to 那张图的最近一扇门旁边 */
-  private def toGate(w: World, p: Player, to: MapId): Unit =
-    w.catalog.routesByMap.getOrElse(w.mapId, Nil).filter(_.to == to).map(_.at).minByOption(_.chebyshev(p.cell)).foreach(approach(w, p, _))

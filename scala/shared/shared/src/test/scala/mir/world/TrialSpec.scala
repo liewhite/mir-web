@@ -476,7 +476,7 @@ object TrialSpec extends ZIOSpecDefault:
         bad != text, none != text,
         Tuning.current.trials(GearTier.Zuma).upgradePerMille == 200,
         GearTier.values.forall(Tuning.current.trials(_).pieces == 5),
-        GearTier.values.forall(Tuning.current.trials(_).foeManaPotions == 300) // 用户 12-02 #1566：蓝够打满限时
+        GearTier.values.forall(g => mir.rules.BotSquads.rank(Tuning.current.trials(g).foe).exists(_.supplies.mpPotions == 300)) // 用户 12-02 #1566：蓝够打满限时
       )
     }
   )

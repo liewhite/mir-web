@@ -134,7 +134,7 @@ object Wizard:
     override val castFx = fx(1560)
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
-      (SpellRules.tamedBan(p.banner.isDefined, w.mapDef), target) match
+      (SpellRules.tamedBan(w.mapDef), target) match
         case (Some(ban), _) => Effect.Fail(ban.castRefusal)
         case (_, Some(m: Monster)) if m.master.contains(p.id) => Effect.Fail("已经是你的宝宝了")
         case (_, Some(m: Monster)) if w.isEnemy(p, m) =>

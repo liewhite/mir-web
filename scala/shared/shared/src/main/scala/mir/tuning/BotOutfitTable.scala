@@ -6,7 +6,6 @@ import mir.model.{EquipSlot, GearTier, Job, Sex}
 
 /**
  * 人机装备表 bot-outfits.tsv 的一列（#1536）：列名、穿在哪几个装备位（手镯、戒指左右各一件）、只给哪种性别（衣服分男女）。
- * 卧龙山庄人机的装备表 manor-outfits.tsv（#1570）用同样的列。
  */
 enum OutfitPiece(val column: String, val slots: List[EquipSlot], val sex: Option[Sex] = None):
   case Weapon      extends OutfitPiece("武器", List(EquipSlot.Weapon))
@@ -38,7 +37,7 @@ final case class BotOutfit(pieces: Map[OutfitPiece, Vector[ItemName]]):
 object BotOutfit:
   val Columns: Vector[String] = OutfitPiece.values.toVector.map(_.column)
 
-  /** 读一行的各装备列；where 是报错时说的「第几行」 */
+  /** 读一行的各装备列 */
   private[tuning] def read(row: Sheet.Row, file: String, r: Reader): BotOutfit =
     BotOutfit(OutfitPiece.values.toList.flatMap { p =>
       val names = row(p.column).split("\\s+").toVector.filter(_.nonEmpty).map(ItemName(_))
@@ -47,56 +46,60 @@ object BotOutfit:
       Option.when(names.nonEmpty)(p -> names)
     }.toMap)
 
-  /** 每件在物品表里有、能穿在这一列的装备位上（衣服分男女）；cap 不为空时装备档位（gear-tiers.tsv）不能高过它 */
-  private[tuning] def check(file: String, who: String, o: BotOutfit, cap: Option[GearTier], gear: GearTierTable, items: ItemTable): List[String] =
-    o.names.flatMap { (piece, name) =>
-      val where = s"$file：${who}的「${piece.column}」「${name.value}」"
-      items.item(name) match
-        case None => List(s"$file：物品表 ${ItemTable.File} 里没有物品「${name.value}」")
-        case Some(d) =>
-          val fits    = piece.slots.forall(ItemKind.slots(d.kind).contains) && piece.sex.forall(sex => mir.data.dressSex(d).forall(_ == sex))
-          val tooHigh = cap.flatMap(c => gear(name).filter(_.ordinal > c.ordinal))
-          Option.unless(fits)(s"$where 穿不到这个位置").toList ++ tooHigh.map(g => s"$where 是${g.label}档，高过这一档")
-    }
+/** 一套装备里一个职业穿的（bot-outfits.tsv 一行）：cap 是「档位上限」（装备档位不许高过它，空着不查） */
+final case class OutfitRow(cap: Option[GearTier], outfit: BotOutfit)
 
 /**
- * 人机装备表 bot-outfits.tsv（#1536，原 BotSquads.outfit 代码）：纵轴档位 × 职业（15 行都要写），横轴各装备位穿什么。
- * 换表后新刷出的人机按新装备（攻沙巴克、试炼房对手），已在场上的不换。
+ * 人机装备表 bot-outfits.tsv（#1536；#1626 起按「套装 × 职业」，人机档表 bot-ranks.tsv 的「套装」列引用套装名）：
+ * 一行是一套里一个职业穿什么。换表后新刷出的人机按新装备，已在场上的不换。
  */
-final case class BotOutfitTable(rows: Map[(GearTier, Job), BotOutfit]):
-  /** 解码时已保证每档每职业都有 */
-  def apply(t: GearTier, j: Job): BotOutfit = rows((t, j))
+final case class BotOutfitTable(rows: Map[(String, Job), OutfitRow]):
+  def apply(set: String, job: Job): Option[BotOutfit] = rows.get((set, job)).map(_.outfit)
+  /** 这套写了哪些职业 */
+  def jobs(set: String): Set[Job] = rows.keySet.collect { case (s, j) if s == set => j }
 
 object BotOutfitTable extends TableOf[BotOutfitTable]:
   val File = "bot-outfits.tsv"
 
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.botOutfits, t.gearTiers, t.items)
-  private val TierCol = "档位"
+  private val SetCol  = "套装"
   private val JobCol  = "职业"
-  val Columns: Vector[String] = Vector(TierCol, JobCol) ++ BotOutfit.Columns
+  private val CapCol  = "档位上限"
+  val Columns: Vector[String] = Vector(SetCol, JobCol, CapCol) ++ BotOutfit.Columns
 
   def decode(s: Sheet): Either[List[String], BotOutfitTable] =
     val r = Reader()
     if s.dataColumns != Columns then
       r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
     val rows = s.rows.flatMap { row =>
-      val tier = GearTier.values.find(_.label == row(TierCol))
-      val job  = Job.values.find(_.label == row(JobCol))
-      if tier.isEmpty then r.fail(s"$File 第 ${row.line} 行：不认识的档位「${row(TierCol)}」（只有${GearTier.values.map(_.label).mkString("、")}）")
+      val job = Job.values.find(_.label == row(JobCol))
+      val cap = row(CapCol) match
+        case ""  => Right(None)
+        case raw => GearTier.values.find(_.label == raw).map(Some(_)).toRight(s"$File 第 ${row.line} 行「$CapCol」：不认识的档位「$raw」（只有${GearTier.values.map(_.label).mkString("、")}，或空着不查）")
+      if row(SetCol).isEmpty then r.fail(s"$File 第 ${row.line} 行：「$SetCol」是空的")
       if job.isEmpty then r.fail(s"$File 第 ${row.line} 行：不认识的职业「${row(JobCol)}」（只有${Job.values.map(_.label).mkString("、")}）")
+      cap.left.foreach(r.fail)
       val outfit = BotOutfit.read(row, File, r)
-      for t <- tier; j <- job yield (t, j, row.line, outfit)
+      for j <- job; c <- cap.toOption if row(SetCol).nonEmpty yield (row(SetCol), j, row.line, OutfitRow(c, outfit))
     }
     rows.groupBy(x => (x._1, x._2)).collect {
-      case ((t, j), xs) if xs.size > 1 => r.fail(s"$File：${t.label}${j.label} 写了 ${xs.size} 行（第 ${xs.map(_._3).mkString("、")} 行）")
+      case ((k, j), xs) if xs.size > 1 => r.fail(s"$File：$k${j.label} 写了 ${xs.size} 行（第 ${xs.map(_._3).sorted.mkString("、")} 行）")
     }
-    val table = rows.map(x => (x._1, x._2) -> x._4).toMap
-    for t <- GearTier.values; j <- Job.values if !table.contains((t, j)) do r.fail(s"$File：缺 ${t.label}${j.label}")
-    r.result(BotOutfitTable(table))
+    r.result(BotOutfitTable(rows.map(x => (x._1, x._2) -> x._4).toMap))
 
   /**
    * 和物品表、装备档位表对一遍：物品在物品表里有、能穿在这一列的装备位上（衣服分男女），
-   * 装备档位（gear-tiers.tsv）不高于这一档（没入档的不管；高档借低档的武器头盔可以，反过来不行）。
+   * 写了档位上限的，装备档位（gear-tiers.tsv）不高于它（没入档的不管；高档借低档的武器头盔可以，反过来不行）。
    */
   def check(t: BotOutfitTable, gear: GearTierTable, items: ItemTable): List[String] =
-    t.rows.toList.flatMap { case ((tier, job), outfit) => BotOutfit.check(File, s"${tier.label}${job.label}", outfit, Some(tier), gear, items) }.distinct.sorted
+    t.rows.toList.flatMap { case ((set, job), row) =>
+      row.outfit.names.flatMap { (piece, name) =>
+        val where = s"$File：$set${job.label}的「${piece.column}」「${name.value}」"
+        items.item(name) match
+          case None => List(s"$File：物品表 ${ItemTable.File} 里没有物品「${name.value}」")
+          case Some(d) =>
+            val fits    = piece.slots.forall(ItemKind.slots(d.kind).contains) && piece.sex.forall(sex => mir.data.dressSex(d).forall(_ == sex))
+            val tooHigh = row.cap.flatMap(c => gear(name).filter(_.ordinal > c.ordinal))
+            Option.unless(fits)(s"$where 穿不到这个位置").toList ++ tooHigh.map(g => s"$where 是${g.label}档，高过「$CapCol」")
+      }
+    }.distinct.sorted

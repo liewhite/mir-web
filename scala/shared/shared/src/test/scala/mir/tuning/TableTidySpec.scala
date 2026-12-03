@@ -36,10 +36,9 @@ object TableTidySpec extends ZIOSpecDefault:
         Tables.check(Tables.builtin, catalog) == Nil
       )
     },
-    test("键值表之间没有重名的键（诱惑宝宝许不许带 tamedPets 两处各管各的地方，意思一样，不算）") {
+    test("键值表之间没有重名的键") {
       val owners = keyValueTables.flatMap(t => t.keyNames.map(_ -> t.File)).groupMap(_._1)(_._2)
-      val dup    = owners.filter((k, fs) => fs.size > 1 && k != "tamedPets")
-      assertTrue(dup.isEmpty, owners("tamedPets").toSet == Set(SiegeParams.File, TrialRoomParams.File))
+      assertTrue(owners.filter((_, fs) => fs.size > 1).isEmpty)
     },
     test("原在 rates.tsv、按玩法搬走的键：写回 rates.tsv 不认，删掉新表里那一行报缺键") {
       val stale = errs(good.updated(GlobalRates.File, good(GlobalRates.File) + "siegeDurationMs\t1800000\t\t\n"))

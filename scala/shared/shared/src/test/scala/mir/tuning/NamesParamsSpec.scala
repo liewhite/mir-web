@@ -2,7 +2,7 @@ package mir.tuning
 
 import mir.core.{ItemName, ItemUid}
 import mir.data.{Catalog, MapDef, MapFlag, MerchantService}
-import mir.model.{GearTier, ItemInstance, Job, RepairKind}
+import mir.model.{ItemInstance, Job, RepairKind}
 import mir.rules.{Drugs, Bestiary, BotSquads, BotTactics, Mining, RandomMove, Repair, SpellRules, TamedBan, WeaponRefine}
 import mir.data.DrugRule
 import mir.testkit.TestFiles
@@ -11,7 +11,7 @@ import zio.test.*
 /**
  * 第 6 批（#1580）：第 1–4 批范围里写死的非数字可调项搬进表——挖矿的矿石 mine-ores.tsv、图鉴栏目 bestiary.tsv；
  * economy.tsv 的武器店升级收的矿石和首饰类型名单、修理的类型名单和特修店名用字；bot-tactics.tsv 的挑目标先后和人机带的药符药粉；
- * trial-room.tsv 的诱惑宝宝、随机传送、许喝的药；siege.tsv 的诱惑宝宝；bots.tsv、trial.tsv 的药量列名改成用途。
+ * trial-room.tsv 的诱惑宝宝、随机传送、许喝的药；bots.tsv、trial.tsv 的药量列名改成用途（#1626 起药量在 bot-ranks.tsv，siege.tsv 随攻沙巴克删了）。
  * 内置的值和搬表前代码里写死的一样；改了写法的规则和搬表前的原写法逐点一样；换表后规则立刻读新值；坏表整份不要。
  */
 object NamesParamsSpec extends ZIOSpecDefault:
@@ -52,14 +52,14 @@ object NamesParamsSpec extends ZIOSpecDefault:
     if m.has(MapFlag.Trial) then Some(RandomMove.TrialRefusal) else Option.when(m.has(MapFlag.NoRandomMove) && !anywhere)("这张地图不能随机传送")
   private def oldSpace(m: MapDef): Option[String] =
     if m.has(MapFlag.Trial) then Some(RandomMove.TrialRefusal) else Option.when(m.has(MapFlag.NoRandomMove))("这张地图不能瞬息移动")
-  private def oldTamedBan(inSiege: Boolean, m: MapDef): Option[TamedBan] =
-    if inSiege then Some(TamedBan.Siege) else if m.has(MapFlag.Trial) then Some(TamedBan.Trial) else None
+  private def oldTamedBan(m: MapDef): Option[TamedBan] =
+    Option.when(m.has(MapFlag.Trial))(TamedBan.Trial)
   private def oldOffered(m: mir.data.MerchantDef): List[RepairKind] = m.service match
     case MerchantService.Shop if m.itemModes.exists(OldDurable.contains) =>
       RepairKind.Normal :: (if OldSpecial.exists(m.name.contains) then List(RepairKind.Special) else Nil)
     case _ => Nil
-  private def oldSupplies(t: BotTier, job: Job): List[(String, Int)] =
-    val potions = List("强效金创药" -> t.hpPotions, "强效魔法药" -> t.mpPotions, "万年雪霜" -> t.snow)
+  private def oldSupplies(t: mir.tuning.BotSupplies, job: Job): List[(String, Int)] =
+    val potions = List("强效金创药" -> t.hpPotions, "强效魔法药" -> t.mpPotions, "万年雪霜" -> t.urgent)
     val charms  = if job == Job.Taoist then List("护身符(大)" -> t.talisman, "灰色药粉(大量)" -> t.greyPowder, "黄色药粉(大量)" -> t.yellowPowder) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
   /** 搬表前 BotAi.best 的排序键（不含距离）：先残血，再法师、带宝宝的道士、其他 */
@@ -87,7 +87,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
         List("hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder").map(bot) ==
           List("强效金创药", "强效魔法药", "万年雪霜", "护身符(大)", "灰色药粉(大量)", "黄色药粉(大量)"),
         room("tamedPets") == "0", room("randomMove") == "0", room("drugs") == "只能喝魔法药",
-        tsvValues(SiegeParams.File)("tamedPets") == "0",
         Tables.check(t, catalog) == Nil
       )
     },
@@ -110,7 +109,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
         maps.forall(m => Drugs.at(m) == oldDrug(m)),
         maps.forall(m => List(true, false).forall(a => RandomMove.scrollRefusal(m, a) == oldScroll(m, a))),
         maps.forall(m => RandomMove.spaceMoveRefusal(m) == oldSpace(m)),
-        maps.forall(m => List(true, false).forall(s => SpellRules.tamedBan(s, m) == oldTamedBan(s, m))),
+        maps.forall(m => SpellRules.tamedBan(m) == oldTamedBan(m)),
         shops.exists(m => Repair.offered(m).contains(RepairKind.Special)),
         shops.forall(m => Repair.offered(m) == oldOffered(m)),
         shops.forall(m => dmg.forall((d, it) => RepairKind.values.forall { k =>
@@ -118,7 +117,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
         })),
         refined.ores.map(_.name.value).distinct == Vector("黑铁矿石"),
         refined.jewels.map(_._2.name) == items.filter(d => d.name.value != "黑铁矿石" && OldAccessory.contains(d.mode)).map(_.name),
-        GearTier.values.forall(t => Job.values.forall(j => BotSquads.supplies(BotSquads.tierOf(t), j).map((n, c) => n.value -> c) == oldSupplies(BotSquads.tierOf(t), j))),
+        Tables.builtin.botRanks.rows.forall(rk => Job.values.forall(j => BotSquads.supplies(rk, j).map((n, c) => n.value -> c) == oldSupplies(rk.supplies, j))),
         sameOrder,
         Bestiary.Shelves.map(s => s.label -> s.monsters) == OldShelves
       )
@@ -128,23 +127,22 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val shop  = catalog.data.merchants.find(m => Repair.offered(m).contains(RepairKind.Special)).get
       val edited = tables(
         setKeys(TrialRoomParams.File, "tamedPets" -> "1", "randomMove" -> "1", "drugs" -> "随便喝") ++
-          Map(SiegeParams.File -> setKeys(SiegeParams.File, "tamedPets" -> "1")(SiegeParams.File)) ++
           Map(EconomyParams.File -> setKeys(EconomyParams.File, "refineOre" -> "铁矿", "repairSpecialWords" -> "", "repairModes" -> "5")(EconomyParams.File)) ++
           Map(BotParams.File -> setKeys(BotParams.File, "hpPotion" -> "金创药(中量)", "targetOrder" -> "战士")(BotParams.File)) ++
           Map(MineOreTable.File -> setLine(MineOreTable.File, "黑铁矿石\t", "黑铁矿石\t46\t56\t换金币")(MineOreTable.File)) ++
           Map(BestiaryTable.File -> setLine(BestiaryTable.File, "封魔谷\t", "封魔谷\t全部")(BestiaryTable.File))
       )
       def snapshot = (
-        Drugs.at(trial), RandomMove.scrollRefusal(trial, false), SpellRules.tamedBan(true, trial),
+        Drugs.at(trial), RandomMove.scrollRefusal(trial, false), SpellRules.tamedBan(trial),
         WeaponRefine.BlackIron.value, Repair.offered(shop),
-        BotSquads.supplies(BotSquads.tierOf(GearTier.Woma), Job.Warrior).head._1.value,
+        BotSquads.supplies(BotSquads.rank("护卫").get, Job.Warrior).head._1.value,
         BotTactics.preyRank(BotTactics.TargetOrder, true, Job.Warrior, false),
         Mining.kept.map(_.item.value), Bestiary.Shelves.last.monsters
       )
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before == (DrugRule.ManaOnly, Some(RandomMove.TrialRefusal), Some(TamedBan.Siege), "黑铁矿石", List(RepairKind.Normal, RepairKind.Special),
+        before == (DrugRule.ManaOnly, Some(RandomMove.TrialRefusal), Some(TamedBan.Trial), "黑铁矿石", List(RepairKind.Normal, RepairKind.Special),
           "强效金创药", Vector(false, true, true), List("黑铁矿石"), mir.model.MonsterPick.Bosses),
         during._1 == DrugRule.Any, during._2 == None, during._3 == None, during._4 == "铁矿",
         during._5 == (if shop.itemModes.contains(5) then List(RepairKind.Normal) else Nil),

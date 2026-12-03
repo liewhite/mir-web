@@ -1,8 +1,7 @@
 package mir.client.ui
 
 import mir.client.input.Pt
-import mir.model.Banner
-import mir.protocol.{GroupView, Look, SiegeCmd, SocialCmd}
+import mir.protocol.{GroupView, Look, SocialCmd}
 
 /**
  * 组队窗口（#1220，照原版 FState.pas DGroupDlg：prguse 120 底图，「允许组队」勾选框、成员名单、新建/添加/删除三个键）。
@@ -38,23 +37,6 @@ final class GroupWindow(ui: ClassicUi) extends ToggleWindow:
     ui.button(Button(Rect(o.x + 22, o.y + 203, 72, 19), () => create(m, group), img = Some(123)))
     ui.button(Button(Rect(o.x + 97, o.y + 203, 72, 19), () => add(m, group), img = Some(124)))
     ui.button(Button(Rect(o.x + 172, o.y + 203, 72, 19), () => remove(m, group), img = Some(125)))
-    if group.isLeader(m.name) && m.view.siege.isEmpty then drawSiegeKeys(Rect(o.x, o.y + sh + 4, sw, 24))
-
-  /**
-   * 攻沙巴克报名（#1441，原版没有）：队长才有，窗口下面一排两个键选攻方或守方，点了全队马上传进战场开打（人机是另一边）。
-   * 参战期间不显示。
-   */
-  private def drawSiegeKeys(row: Rect): Unit =
-    val gap = 4.0
-    val w   = (row.w - gap) / 2
-    List(Banner.Attack, Banner.Defend).zipWithIndex.foreach { (side, i) =>
-      val r     = Rect(row.x + i * (w + gap), row.y, w, row.h)
-      val label = s"攻沙巴克·当${side.label}"
-      ui.area(r)
-      g.frame(r, if ui.isPressed(r) then "rgba(90,70,30,.9)" else "rgba(10,7,3,.8)", "#c9a060")
-      g.text(label, r.x + (r.w - g.width(label)) / 2, r.y + 6, "#ffe08a", bold = true)
-      ui.button(Button(r, () => ui.siege(SiegeCmd.EnlistSiege(side))))
-    }
 
   private def drawMembers(o: Pt, group: GroupView): Unit =
     if group.members.isEmpty then

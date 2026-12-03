@@ -10,7 +10,7 @@ import zio.test.*
 
 /**
  * 人机接近目标能跑就跑（#1622，用户 12-03：「一定要测试好，不然人机会变傻」）：追人（正前方、侧面、斜向、折线、隔墙）、
- * 跟队、回站点、往前冲都要跑得起来，且不原地抖、不来回折返、不绕远。
+ * 跟队、回站点、巡逻都要跑得起来，且不原地抖、不来回折返、不绕远。
  */
 object BotApproachSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
@@ -69,7 +69,7 @@ object BotApproachSpec extends ZIOSpecDefault:
   private def warriorChase(from: Cell, at: Cell, blocked: Set[Cell] = Set.empty): (Trip, Long, Boolean) =
     val w = world(blocked)
     val p = dummy(w, at)
-    w.bots.challenge(GearTier.Zuma, Job.Warrior, 40, from)
+    w.bots.challenge("试炼祖玛", Job.Warrior, 40, from)
     val b = bots(w).head
     w.grid.teleportActor(b, from)
     val hp0 = p.hp
@@ -97,7 +97,7 @@ object BotApproachSpec extends ZIOSpecDefault:
       val ring = (for dx <- -2 to 2; dy <- -2 to 2 if dx.abs == 2 || dy.abs == 2 yield Cell(50 + dx, 50 + dy)).toSet
       val w = world(ring)
       val p = dummy(w, Cell(50, 50))
-      w.bots.challenge(GearTier.Zuma, Job.Warrior, 40, Cell(62, 50))
+      w.bots.challenge("试炼祖玛", Job.Warrior, 40, Cell(62, 50))
       val b = bots(w).head
       w.grid.teleportActor(b, Cell(62, 50))
       val (way, _) = follow(w, b, 8000)()
@@ -108,7 +108,7 @@ object BotApproachSpec extends ZIOSpecDefault:
       val bad = List(Cell(60, 50), Cell(57, 57), Cell(58, 53)).flatMap { from =>
         val w = world()
         val p = dummy(w, Cell(50, 50))
-        w.bots.challenge(GearTier.Zuma, Job.Warrior, 40, from)
+        w.bots.challenge("试炼祖玛", Job.Warrior, 40, from)
         val b = bots(w).head
         w.grid.teleportActor(b, from)
         follow(w, b, 10_000)(b.cell.chebyshev(p.cell) <= 1): Unit
@@ -120,7 +120,7 @@ object BotApproachSpec extends ZIOSpecDefault:
     test("守着的一组被挪远了：回站点一路跑，领头的不后退不折返，全组回到站点一带") {
       val w    = world()
       val home = Cell(30, 30)
-      w.bots.muster(BotSquads.squadJobs.map(GearTier.Zuma -> _), home, Watch(10, help = 15), Spoils.Worn(_))
+      w.bots.muster("试炼祖玛", home, Watch(10, help = 15), Some(40))
       dummy(w, Cell(95, 5)) // 图上没真人不推进
       val group = bots(w)
       group.zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(70 + i, 72)))
@@ -136,7 +136,7 @@ object BotApproachSpec extends ZIOSpecDefault:
     test("跟队：后面的人跟着领头的跑，不来回折返") {
       val w    = world()
       val home = Cell(30, 30)
-      w.bots.muster(BotSquads.squadJobs.map(GearTier.Zuma -> _), home, Watch(10, help = 15), Spoils.Worn(_))
+      w.bots.muster("试炼祖玛", home, Watch(10, help = 15), Some(40))
       dummy(w, Cell(95, 5)) // 图上没真人不推进
       val group = bots(w)
       group.zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(70 + 4 * i, 72 - 6 * i)))
@@ -144,16 +144,38 @@ object BotApproachSpec extends ZIOSpecDefault:
       val (trip, _) = follow(w, tail, 30_000)()
       assertTrue(trip.bounces == 0, trip.runs > 0, tail.cell.chebyshev(group.head.cell) <= mir.rules.BotTactics.Regroup)
     },
-    test("往前冲：沿路点一路跑到最后一个路点，不折返") {
+    test("巡逻（#1626）：沿路线一路跑到最远的点，不折返；到了再原路往回走") {
       val w     = world()
-      val route = List(Cell(50, 40), Cell(60, 55), Cell(80, 55))
-      w.bots.enlist(Banner.Attack, Vector(SiegeSquad(1, BotSquads.squadJobs.map(GearTier.Zuma -> _).toVector, Cell(30, 40),
-        BotOrder.March(route, MapId("远方"), Watch(10, help = 15), BotOrder.Hold(Cell(80, 55), Watch(10, help = 15))))))
+      val start = Cell(30, 40)
+      val spot  = mir.tuning.BotSpot(MapId("T"), "", "护卫", start, 10, 1, List(Cell(50, 40), Cell(60, 55), Cell(80, 55)))
+      w.bots.garrison("巡逻", "护卫", start, Outposts.orderOf(spot))
+      dummy(w, Cell(95, 5)) // 图上没真人不推进
       val lead = bots(w).head
-      val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(route.last) <= mir.rules.BotTactics.WaypointReach)
+      val far  = spot.route.last
+      val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(far) <= mir.rules.BotTactics.WaypointReach)
+      val reached = lead.cell.chebyshev(far) <= mir.rules.BotTactics.WaypointReach
+      val (back, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(start) <= mir.rules.BotTactics.WaypointReach)
       assertTrue(
-        lead.cell.chebyshev(route.last) <= mir.rules.BotTactics.WaypointReach,
-        trip.bounces == 0, trip.revisits == 0, trip.runs > 3 * trip.cells.zip(trip.cells.drop(1)).count((a, b) => a.chebyshev(b) == 1)
+        spot.loop == Vector(start, Cell(50, 40), Cell(60, 55), Cell(80, 55), Cell(60, 55), Cell(50, 40)),
+        reached, trip.bounces == 0, trip.revisits == 0, trip.runs > 3 * trip.cells.zip(trip.cells.drop(1)).count((a, b) => a.chebyshev(b) == 1),
+        lead.cell.chebyshev(start) <= mir.rules.BotTactics.WaypointReach, back.bounces == 0
       )
+    },
+    test("巡逻的组路上看到人就打，追远了放下、回到路上接着走（#1626）") {
+      val w     = world()
+      val start = Cell(30, 40)
+      val spot  = mir.tuning.BotSpot(MapId("T"), "", "护卫", start, 6, 1, List(Cell(80, 40)))
+      w.bots.garrison("巡逻", "护卫", start, Outposts.orderOf(spot))
+      val p = dummy(w, Cell(55, 43))
+      val lead = bots(w).head
+      val hp0 = p.hp
+      follow(w, lead, 30_000)(p.hp < hp0): Unit
+      val hit = p.hp < hp0
+      // 人挪到很远（追打范围外）：放下目标，接着沿路线走
+      w.grid.teleportActor(p, Cell(55, 90))
+      follow(w, lead, 2000)(): Unit
+      val dropped = w.bots.targetOf(lead).isEmpty
+      val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(Cell(80, 40)) <= mir.rules.BotTactics.WaypointReach)
+      assertTrue(hit, dropped, lead.cell.chebyshev(Cell(80, 40)) <= mir.rules.BotTactics.WaypointReach)
     }
   )

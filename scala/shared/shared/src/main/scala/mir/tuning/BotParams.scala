@@ -13,8 +13,8 @@ enum BotPrey(val label: String):
 
 /**
  * 人机打法参数表 bot-tactics.tsv（#1575，#1572 第 3 批）：键值表（读法见 KeyValueSchema），人机的反应快慢、换目标、
- * 喝药门槛、走位的距离、学会的技能等级。打法本身（先做什么后做什么）在 mir.world.BotAi，各档的等级、药量、掉率在 bots.tsv。
- * #1580 起也放挑目标的先后（targetOrder）和包裹里带的药、符、药粉是哪种物品（带几个在 bots.tsv，试炼房的回魔药在 trial.tsv）。
+ * 喝药门槛、走位的距离、学会的技能等级、站点上叫帮手的范围。打法本身（先做什么后做什么）在 mir.world.BotAi，各档的等级、药量、掉率在 bot-ranks.tsv。
+ * #1580 起也放挑目标的先后（targetOrder）和包裹里带的药、符、药粉是哪种物品（带几个在 bot-ranks.tsv）。
  * 规则代码经 mir.rules.BotTactics / BotSquads 现查 `Tuning.current.botTactics(BotParams.键)`，换表后在场的人机下一次想事情就按新数
  * （技能等级只管换表后新刷出的人机）。
  */
@@ -40,6 +40,8 @@ object BotParams extends KeyValueSchema("bot-tactics.tsv"):
   val stuckWaitMs      = int("stuckWaitMs", 0, 10_000)
   val botPathNodes        = int("botPathNodes", 100, 100_000)
   val spawnSpread      = int("spawnSpread", 0, 30)
+  /** 站点上的人机：一个挨打（含它的宝宝），身边这么多格内的人机一起记仇（#1591 原为 manor.tsv 的 manorHelpRange，#1626 搬来） */
+  val botHelpRange     = int("botHelpRange", 1, 50)
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
 
   // ---------- 包裹里带的是哪种物品（#1580） ----------

@@ -21,7 +21,7 @@ import scala.jdk.CollectionConverters.*
 object HardcodedNumbersSpec extends ZIOSpecDefault:
   private val root    = Path.of(sys.props.getOrElse("mir.scalaRoot", sys.error("缺系统属性 mir.scalaRoot（用 sbt test 跑）")))
   private val srcRoot = root.resolve("shared/shared/src/main/scala/mir")
-  val Scanned: List[String] = List("rules", "world", "auto", "data", "model", "social", "siege", "terrain")
+  val Scanned: List[String] = List("rules", "world", "auto", "data", "model", "social", "terrain")
 
   /** 一行代码的出处：相对 mir/ 的文件路径、去掉首尾空白的原文 */
   final case class Spot(file: String, line: String)

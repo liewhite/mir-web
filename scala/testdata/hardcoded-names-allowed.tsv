@@ -1,4 +1,4 @@
-# 「不算」名单（#1580，HardcodedNamesSpec；#1582 起范围同写死数字检查：rules、world、auto、data、model、social、siege、terrain；#1583 加客户端界面 client/ui、服务端 server，并查话里带着的名字）：写了物品名、怪名、图名、技能名、但不是可调项的字符串。
+# 「不算」名单（#1580，HardcodedNamesSpec；#1582 起范围同写死数字检查：rules、world、auto、data、model、social、terrain（siege 包 #1626 删了）；#1583 加客户端界面 client/ui、服务端 server，并查话里带着的名字）：写了物品名、怪名、图名、技能名、但不是可调项的字符串。
 # 列：文件（相对包根 mir/：shared 的写 rules/…，界面写 client/ui/…，服务端写 server/…）；名字（一条放行这个文件里出现的这个名字）；理由。
 # 可调的（换个物品、换只怪、换张图玩法就跟着变的）不放这里，进 tables/ 的表，话里用表里的名字拼。
 文件	字符串	理由

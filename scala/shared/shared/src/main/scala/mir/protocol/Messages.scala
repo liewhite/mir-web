@@ -7,11 +7,11 @@ import zio.json.*
 /**
  * 客户端 → 服务端的指令。客户端只表达意图，一切结果由服务端判定（服务端权威）。
  * 清单见 #1148 21:19 评论；参考原版 Grobal2.pas 的 CM_* 消息。
- * 分四类：会话指令（登录、选人、对时）由服务端连接处理；游戏指令交给角色所在地图的世界（mir.world.World）；
- * 社交指令（组队等跨地图的事）交给服务端的 mir.social；攻沙巴克指令（#1441，跨盟重和皇宫两张图）交给服务端的攻城裁判。
- * JSON 里四类一样是「分支名作外层键」，分支名不重复。
+ * 分三类：会话指令（登录、选人、对时）由服务端连接处理；游戏指令交给角色所在地图的世界（mir.world.World）；
+ * 社交指令（组队等跨地图的事）交给服务端的 mir.social。
+ * JSON 里三类一样是「分支名作外层键」，分支名不重复。
  */
-type ClientCmd = SessionCmd | GameCmd | SocialCmd | SiegeCmd
+type ClientCmd = SessionCmd | GameCmd | SocialCmd
 
 /** 会话指令：还没进游戏也能发。 */
 enum SessionCmd:
@@ -50,11 +50,9 @@ object SessionCmd:
         case s: SessionCmd => JsonEncoder[SessionCmd].unsafeEncode(s, indent, out)
         case g: GameCmd    => JsonEncoder[GameCmd].unsafeEncode(g, indent, out)
         case s: SocialCmd  => JsonEncoder[SocialCmd].unsafeEncode(s, indent, out)
-        case s: SiegeCmd   => JsonEncoder[SiegeCmd].unsafeEncode(s, indent, out)
     val decoder = JsonDecoder[SessionCmd].widen[ClientCmd]
       .orElse(JsonDecoder[GameCmd].widen[ClientCmd])
       .orElse(JsonDecoder[SocialCmd].widen[ClientCmd])
-      .orElse(JsonDecoder[SiegeCmd].widen[ClientCmd])
     JsonCodec(encoder, decoder)
 
 /** 玩家用的设备（客户端按浏览器标识和触屏判断，#1327）。 */
@@ -296,13 +294,6 @@ enum SocialCmd:
 object SocialCmd:
   given JsonCodec[SocialCmd] = DeriveJsonCodec.gen
 
-/** 攻沙巴克（#1441）：队长带全队报名，选攻方或守方（人机就是另一边）；全服同时只有一场。 */
-enum SiegeCmd:
-  case EnlistSiege(side: Banner)
-
-object SiegeCmd:
-  given JsonCodec[SiegeCmd] = DeriveJsonCodec.gen
-
 /**
  * 聊天框里打的一行字发成什么指令（原版 M2Server TPlayObject.ProcessUserLineMsg）：
  * 「/名字 内容」私聊，「!!」开头是队伍聊天，「!~」开头是行会聊天（#1603），其余交给世界（「!」开头全图喊话由世界认）。
@@ -439,8 +430,6 @@ enum ServerMsg:
    * 页面据此在小地图、大地图上画同图的队友（不论远近），组队窗口旁写每人在哪张图哪一格。
    */
   case MatePlaces(places: List[MatePlace])
-  /** 攻沙巴克（#1441）这一场在我眼里的样子：参战期间变了才发，出局、结束后发空 */
-  case Siege(siege: Option[SiegeView])
   /** 私聊（#1221）：peer 是对方（收到时是发的人，发出时是收的人） */
   case Whisper(peer: String, text: String, way: WhisperWay)
   /** 好友名单和各自在线与否（进游戏、增删、好友上下线时发整份） */

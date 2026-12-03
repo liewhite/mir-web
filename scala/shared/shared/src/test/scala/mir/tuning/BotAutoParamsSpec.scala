@@ -26,7 +26,9 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "switchCooldownMs" -> 10_000,
     "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
     "regroup" -> 6, "homeLeash" -> 8, "botWanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
-    "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6
+    "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6,
+    // #1626：原 manor.tsv 的 manorHelpRange（用户 12-03 #1591 定，数没变）
+    "botHelpRange" -> 10
   )
   /** 搬表前 AutoRules 里写死的数 */
   private val oldAuto = Map(

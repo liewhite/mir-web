@@ -75,9 +75,7 @@ final class GameServer(
     social: Social = Social(),
     freezer: Freezer = Freezer.Off,
     /** 本服的版本（登录时发给页面比，#1289）；测试里没有 game.json 原文就用空数据 */
-    release: Release = Release.of(""),
-    /** 攻沙巴克的裁判（#1441，和 Maps 里的世界共用同一个：世界经它问谁站哪边） */
-    siege: mir.siege.Siege = mir.siege.Siege()
+    release: Release = Release.of("")
 ):
   import GameServer.*
 
@@ -125,12 +123,6 @@ final class GameServer(
 
   def onlineCount: Int = online.size
 
-  private val siegeHall = SiegeHall(siege, maps)
-
-  /** 按名字找在线角色在哪张图（攻沙巴克用） */
-  private def locate(name: String): Option[siegeHall.Whereabouts] =
-    online.values.find(_.name == name).flatMap(o => maps.opened(o.map).map(siegeHall.Whereabouts(_, o.actor)))
-
   /** 按名字找在线角色在哪张图哪一格（队友位置 #1621） */
   private def spot(name: String): Option[(MapId, Cell)] =
     online.values.find(_.name == name).flatMap(o => maps.opened(o.map).flatMap(_.actor(o.actor)).map(a => (o.map, a.currentCell)))
@@ -168,11 +160,6 @@ final class GameServer(
         o.messages.foreach((actor, msgs) => byActor.get((w.mapId, actor)).flatMap(online.get).foreach(on => msgs.foreach(on.conn.link.send)))
         // 升级、交易成交的人立刻存档（交易双方在这里一起存；同一步换了图的已不在图上，由下面换图存档）
         o.checkpoints.foreach(actor => byActor.get((w.mapId, actor)).flatMap(online.get).foreach(on => w.snapshot(on.actor).foreach(save(on.id, _))))
-        // 攻沙巴克里冲进别的图的人机（#1441）：交给目的地图
-        o.botsLeaving.foreach(t => guard(s"人机换图 ${t.data.name}")(maps.get(t.data.place.map).foreach { to =>
-          to.admitBot(t)
-          touched += to.mapId
-        }))
         o.departures.flatMap(d => byActor.remove((w.mapId, d.player)).flatMap(online.get).map(_ -> d))
       }
     }
@@ -180,7 +167,6 @@ final class GameServer(
       save(o.id, d.data)
       enter(o, d.data, d.carried)
     })
-    guard("攻沙巴克")(post(siegeHall.step(now, locate)))
     guard("队友位置")(post(social.mateRadar(now, spot)))
     if now - lastSave >= saveEveryMs then
       lastSave = now
@@ -259,15 +245,6 @@ final class GameServer(
             c.playing.flatMap(online.get) match
               case Some(o) => post(social.handle(o.name, s, directory))
               case None    => c.link.send(ServerMsg.Refused("还没进入游戏"))
-          case SiegeCmd.EnlistSiege(side) =>
-            c.playing.flatMap(online.get) match
-              case Some(o) =>
-                siegeHall.enlist(o.name, side, social.mates(o.name), locate, now) match
-                  case Right((letters, maps)) =>
-                    touched ++= maps
-                    post(letters)
-                  case Left(why) => c.link.send(ServerMsg.Refused(why))
-              case None => c.link.send(ServerMsg.Refused("还没进入游戏"))
       }
 
   /** 公告：发给全部连接（含还在选人的），回话里列出游戏里在线的角色（部署前看有没有人在玩）；boss：列各 boss 刷怪点现状（#1277）。 */
@@ -280,7 +257,7 @@ final class GameServer(
       System.err.println(s"公告：$text（$sent）")
       AdminReply.Done(s"已$sent")
     case AdminCmd.Bosses() =>
-      AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), maps.opened(mir.rules.ManorRules.map).map(_.garrisonSpots), clock()))
+      AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), maps.opened(_).map(_.garrisonSpots), clock()))
     case AdminCmd.ReloadTables(dir, files) =>
       mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t) ++ mir.tuning.Tables.swapErrors(Tuning.current, t) match
         case Nil  => Right(t)
@@ -301,24 +278,24 @@ final class GameServer(
           AdminReply.Done(s"已换上数值表：$what$sent")
 
   /**
-   * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）、攻沙巴克的出发点和路点、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄的入口和站点（#1591）要能走
+   * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄的入口（#1591）、人机站点的中心和路线（#1626）要能走
    * （#1532；表本身只对得上游戏数据，地形在这里查）。只查和现在生效的不同的（新加、挪了的），免得在游戏线程上一次读一百多张图；
    * 内置表的落点由 GameServerSpec 对着地图文件查。
    */
   private def landingErrors(t: mir.tuning.Tables): List[String] =
-    import mir.tuning.{ManorParams, SiegeParams, TrialRoomParams}
+    import mir.tuning.{BotSpotTable, ManorParams, TrialRoomParams}
     val sameTele = Tuning.current.teleports.rows.toSet
     val sameTown = Tuning.current.maps.rows.flatMap(r => r.town.map(r.map -> _)).toSet
     val tele = t.teleports.rows.filterNot(sameTele).toList.map(d => (s"${mir.tuning.TeleportTable.File}：「${d.group} · ${d.name}」的落点", d.map, d.at))
     val town = t.maps.rows.flatMap(r => r.town.map(r.map -> _)).filterNot(sameTown).toList
       .map((m, c) => (s"${mir.tuning.MapTable.File}：图「${m.value}」的「城」", m, c))
-    val siege = SiegeParams.landings(t.siege, t.maps).filterNot(SiegeParams.landings(Tuning.current.siege, Tuning.current.maps).toSet)
     val room  = TrialRoomParams.landingCells(t.trialRoom).filterNot(TrialRoomParams.landingCells(Tuning.current.trialRoom).toSet)
       .flatMap((k, c) => mir.rules.TrialRules.rooms(catalog.data).map(r => (s"${TrialRoomParams.File}：$k", r, c)))
     val exit  = List((t.maps.trialExitMap, t.maps.trialExitAt)).filterNot(_ == (Tuning.current.maps.trialExitMap, Tuning.current.maps.trialExitAt))
       .map((m, c) => (s"${mir.tuning.MapTable.File}：图「${m.value}」的「试炼出口」", m, c))
     val manor = ManorParams.landings(t).filterNot(ManorParams.landings(Tuning.current).toSet)
-    (tele ++ town ++ siege ++ room ++ exit ++ manor).flatMap { (where, map, at) =>
+    val spots = BotSpotTable.landings(t).filterNot(BotSpotTable.landings(Tuning.current).toSet)
+    (tele ++ town ++ room ++ exit ++ manor ++ spots).flatMap { (where, map, at) =>
       maps.terrain(map) match
         case Left(e)                      => List(s"${where}查不到地形：$e")
         case Right(tr) if !tr.walkable(at) => List(s"$where (${at.x},${at.y}) 在图 ${map.value} 上不能走")

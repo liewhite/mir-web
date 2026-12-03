@@ -32,11 +32,11 @@ object ChronicleLog:
       s"玩家死亡：$who $level 级 ${mapName(catalog, map)} ${cell(at)}，被${slayer(by)}杀死，${judged(verdict)}，死时 PK 值 $pk$drop"
     case Chronicle.PetStacked(master, pet, at) =>
       s"宝宝放不下：${master} 的宝宝「${pet.value}」在 ${mapName(catalog, map)} ${cell(at)} 周围 ${mir.world.Roster.PetSearchRadius} 格内没有空格，叠在主人脚下"
-    case Chronicle.ManorSlain(name, at, owner, killer, lost, refill) =>
+    case Chronicle.GarrisonSlain(name, at, owner, killer, lost, refill) =>
       val drop = if lost.isEmpty then "没掉东西" else s"掉了：${lost.map(_.value).mkString("、")}"
-      val next = refill.fold("表里没有这一档了，不补")(t => s"这组最早 ${time(t)} 补齐（到点这组还在打人、或图上没人就往后推）")
+      val next = refill.fold("表里没有这一档了或这档不补")(t => s"这组最早 ${time(t)} 补齐（到点这组还在打人、或图上没人就往后推）")
       s"boss 死亡：$name ${mapName(catalog, map)} ${cell(at)}，归属 ${owner.getOrElse("无")}，最后一下 ${killer.getOrElse("无")}，$drop，$next"
-    case Chronicle.ManorMustered(post, names) =>
+    case Chronicle.GarrisonMustered(post, names) =>
       s"boss 刷出：${names.mkString("、")} ${mapName(catalog, map)} 站点 ${cell(post)}"
     case Chronicle.TrialEnded(name, tier, foe, result, prizes) =>
       val who  = account(name).fold(name)(a => s"$name（账号 $a）")
@@ -52,7 +52,6 @@ object ChronicleLog:
 
   private def judged(v: DeathVerdict): String = v match
     case DeathVerdict.Arena       => "竞技地图不算 PK"
-    case DeathVerdict.Siege       => "攻沙巴克战死，不算 PK"
     case DeathVerdict.Murder      => "算谋杀（凶手 PK 值涨）"
     case DeathVerdict.SelfDefense => "死者先动手，凶手正当防卫"
     case DeathVerdict.GuildWar    => "行会战，不算 PK"

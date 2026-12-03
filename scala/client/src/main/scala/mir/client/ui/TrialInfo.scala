@@ -23,7 +23,7 @@ object TrialInfo:
       case _ => Nil
     val lines =
       List(
-        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（${mir.rules.BotSquads.tierOf(tier).level} 级、穿${tier.label}档整套、技能 ${mir.rules.BotSquads.SkillLevel} 级）", Tint.Title),
+        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（和你同级、${outfitText(t.foe)}技能 ${mir.rules.BotSquads.SkillLevel} 级）", Tint.Title),
         Line(s"门票：${TrialRules.ticketText(tier)}", Tint.Plain)
       ) ++
         (ticket match
@@ -36,6 +36,9 @@ object TrialInfo:
           Line("下面选对手的职业：", Tint.Plain)
         )
     (lines, ticket.toOption.map(_.uids))
+
+  /** 对手穿什么：「穿祖玛整套装备、」（对手那一档的套装，bot-ranks.tsv；表里查不到就不写） */
+  private def outfitText(foe: String): String = mir.rules.BotSquads.rank(foe).fold("")(rk => s"穿${rk.outfit}整套装备、")
 
   /** 房里许喝哪些药（trial-room.tsv 的 drugs）；long 时把为什么、人机带什么药也写上 */
   def drugsText(long: Boolean): String =

@@ -1,40 +1,34 @@
 package mir.rules
 
 import mir.core.ItemName
-import mir.model.{EquipSlot, GearTier, Job, Sex}
-import mir.tuning.{BotParams, BotTier, Tuning}
+import mir.model.{EquipSlot, Job, Sex}
+import mir.tuning.{BotParams, BotRank, Tuning}
 import mir.model.DeathDrop
 import mir.model.Skill
 
 /**
- * 人机（#1440，用户 11-29 定，原版没有）：战法道三人一组、穿本职业整套装备、主动打玩家、会放技能、互相配合。
- * 现在用在攻沙巴克（#1441，SiegeRules）和试炼房的对手（#1515，TrialRules）；牛魔寺庙大厅刷人机 11-29 撤掉，代码 12-01 #1536 删了。
+ * 人机（#1440，用户 11-29 定，原版没有）：穿整套装备、主动打玩家、会放技能、互相配合。
+ * 现在用在各图的人机站点（#1570 卧龙山庄起，#1626 起站点表 bot-spots.tsv 各图通用：守点或沿路线巡逻）和试炼房的对手（#1515，TrialRules）；
+ * 攻沙巴克（#1441）12-03 #1626 删了。
  * 人机是服务端里没人操作的玩家角色：走、打、放技能、喝药和真人走同一套规则（Combat、技能处理器、PlayerOps.useItem），不作弊；
  * 阵营算野怪（Look.side），杀它不涨 PK 值，被它杀不算 PK（死了掉什么看死亡掉落表 death-drop.tsv「人机」那行，#1573）；不存档、不算在线人数。打法在 mir.world.BotAi。
- * 用户定的数和自己定的难度旋钮在数值表（#1479 迁入，数和谁哪天定的写在表里）：各档的攻沙巴克比例、等级、经验、
- * 每件装备掉率、带药量、道士带的符和药粉在 bots.tsv（mir.tuning.BotTier），每档每职业穿什么在 bot-outfits.tsv（#1536）。
- * 打法的旋钮（反应延迟、找人范围、喝药门槛、技能等级等，BotTactics）在 bot-tactics.tsv（#1575）。
+ * 各档的数在人机档表 bot-ranks.tsv（名字、一组几个职业、等级、经验、掉率、套装、带的药符、喝药方式、补齐、放大和快慢），
+ * 套装在 bot-outfits.tsv，另掉的在 bot-drops.tsv，打法的旋钮（反应延迟、喝药门槛、技能等级、叫帮手范围等，BotTactics）在 bot-tactics.tsv（#1575）。
  * 道士照玩家的上限召满骷髅（48 级起是白虎）和神兽各 SpellRules.SummonsEach 只，死了有符有蓝就补召（用户 11-29 17:35 #1441）。
  */
 object BotSquads:
-  /** 没目标时回地盘（Squad.home），离地盘 HomeLeash 格内闲逛（表 bot-tactics.tsv） */
+  /** 没目标时回站点中心，离中心 HomeLeash 格内闲逛（表 bot-tactics.tsv） */
   def HomeLeash: Int = BotTactics.k(BotParams.homeLeash)
 
-  /** 一档人机的数（人机表 bots.tsv 的一行）：每次用到时查现在生效的表，换表后新刷出、新死的人机按新数 */
-  def tierOf(t: GearTier): BotTier = Tuning.current.bots(t)
+  /** 站点上的人机：一个挨打，身边几格内的人机一起记仇（bot-tactics.tsv 的 botHelpRange，#1591） */
+  def HelpRange: Int = BotTactics.k(BotParams.botHelpRange)
 
-  /** 一组人机：先战士、再法师、再道士 */
-  val squadJobs: List[Job] = List(Job.Warrior, Job.Wizard, Job.Taoist)
+  /** 人机档表里的一档：每次用到时查现在生效的表，换表后新刷出、新死的人机按新数 */
+  def rank(key: String): Option[BotRank] = Tuning.current.botRanks(key)
 
-  /** 一个人机位：几档、第几组（组号在一张图里不重复）、什么职业 */
-  final case class Slot(tier: GearTier, squad: Int, job: Job):
-    /** 头顶的名字：档位 + 职业 + 组号，带「·」，玩家起不了这种名字（角色名只许汉字字母数字下划线），不会和真人重名 */
-    def name: String = s"${tier.label}${job.label}·${squad + 1}"
-    /** 这档现在的数 */
-    def rules: BotTier = tierOf(tier)
-
-  /** 一身装备（装备位 → 物品名）：人机装备表 bot-outfits.tsv 里这档这职业的，衣服按性别（#1536 从代码搬进表） */
-  def outfit(tier: GearTier, job: Job, sex: Sex): Map[EquipSlot, ItemName] = Tuning.current.botOutfits(tier, job).on(sex)
+  /** 一身装备（装备位 → 物品名）：这一档的套装里这个职业的（bot-outfits.tsv），衣服按性别；套装里没这个职业就光着 */
+  def outfit(rk: BotRank, job: Job, sex: Sex): Map[EquipSlot, ItemName] =
+    Tuning.current.botOutfits(rk.outfit, job).fold(Map.empty)(_.on(sex))
 
   /** 学会的技能（等级都是 SkillLevel）：本职业打法里用得上的（用户 12-02 #1562 定的简化打法，见 mir.world.BotAi） */
   def skills(job: Job): List[Skill] = job match
@@ -49,17 +43,18 @@ object BotSquads:
   def SkillLevel: Int = BotTactics.k(BotParams.skillLevel)
 
   /**
-   * 包裹里带的（不会掉，数量都在 bots.tsv，哪种物品在 bot-tactics.tsv，#1580）：药，道士再带护身符和红绿药粉（数量就是次数）。
+   * 包裹里带的（不会掉，数量在 bot-ranks.tsv，哪种物品在 bot-tactics.tsv，#1580）：药，道士再带护身符和红绿药粉（数量就是次数），写 0 的不带。
    * 这张图不许喝的药由 Bots 刷出时按 DrugRule 去掉（试炼房只带蓝药，#1515、#1562）。
    */
-  def supplies(t: BotTier, job: Job): List[(ItemName, Int)] =
+  def supplies(rk: BotRank, job: Job): List[(ItemName, Int)] =
     def n(k: BotParams.Key[String]) = ItemName(BotTactics.k(k))
-    val potions = List(n(BotParams.hpPotion) -> t.hpPotions, n(BotParams.mpPotion) -> t.mpPotions, n(BotParams.urgentPotion) -> t.snow)
+    val t       = rk.supplies
+    val potions = List(n(BotParams.hpPotion) -> t.hpPotions, n(BotParams.mpPotion) -> t.mpPotions, n(BotParams.urgentPotion) -> t.urgent)
     val charms  = if job == Job.Taoist then List(n(BotParams.talisman) -> t.talisman, n(BotParams.greyPowder) -> t.greyPowder, n(BotParams.yellowPowder) -> t.yellowPowder) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
 
-  /** 死的时候掉什么：身上每件按本档掉率独立判，包裹（药、符）不掉 */
-  def deathDrop(t: BotTier): DeathDrop = DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = t.dropPerTenThousand)
+  /** 死的时候掉什么：身上每件按这一档的掉率独立判，包裹（药、符）不掉 */
+  def deathDrop(rk: BotRank): DeathDrop = DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = rk.wornDropPerTenThousand)
 
 /**
  * 人机打法的旋钮（#1440，难度：用户要「比较大」；不让人遛：用户 11-29 15:52 补充）。
@@ -72,7 +67,7 @@ object BotTactics:
   /** 反应延迟：每次想下一步至少隔这么久（毫秒），再加 0～ThinkJitterMs−1 的随机 */
   def ThinkMs: Int       = k(BotParams.botThinkMs)
   def ThinkJitterMs: Int = k(BotParams.botThinkJitterMs)
-  // 警戒和叫帮手的范围各处不同（#1593，mir.world.Watch）：卧龙山庄在 manor.tsv / manor-spots.tsv，攻沙巴克在 siege.tsv，试炼房在 trial-room.tsv
+  // 警戒范围各处不同（#1593，mir.world.Watch）：站点上的组在 bot-spots.tsv「范围」，试炼房在 trial-room.tsv
   /** 换目标的冷却（毫秒）：锁定后这么久内不换（目标死了、离开、进安全区除外），防止玩家轮流上去拉仇恨遛它 */
   def SwitchCooldownMs: Long = k(BotParams.switchCooldownMs)
   /** 身边这么近、血比例低于 SwitchLowHpPct 的另一个玩家，过了冷却可以改打他 */
@@ -93,9 +88,9 @@ object BotTactics:
   /** 战士和目标隔这么多格（含两端）、在一条直线上时放野蛮冲撞 */
   def RushMinDist: Int = k(BotParams.rushMinDist)
   def RushMaxDist: Int = k(BotParams.rushMaxDist)
-  /** 往前冲时离领头的超过这么多格就先追上 */
+  /** 巡逻时离领头的超过这么多格就先追上 */
   def MarchKeepUp: Int = k(BotParams.marchKeepUp)
-  /** 往前冲时走到路点这么近就算到了，换下一个 */
+  /** 巡逻时走到路线上的点这么近就算到了，换下一个 */
   def WaypointReach: Int = k(BotParams.waypointReach)
   /** 路被挡住走不动时转过去等这么久（毫秒）再想 */
   def StuckWaitMs: Int = k(BotParams.stuckWaitMs)

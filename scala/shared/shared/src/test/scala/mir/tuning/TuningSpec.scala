@@ -102,23 +102,40 @@ object TuningSpec extends ZIOSpecDefault:
         t.combat(CombatParams.struckRegenMs) == 5000, t.combat(CombatParams.struckRegenPct) == 20, t.combat(CombatParams.petCalmMs) == 5000,
         t.combat(CombatParams.petCalmRegenMs) == 2000, t.combat(CombatParams.petCalmRegenPct) == 10,
         t.combat(CombatParams.weaponWearOdds) == 3, t.combat(CombatParams.weaponWearPerHitMilli) == 1,
-        t.growth(GrowthParams.startLevel) == 10,
-        t.siege(SiegeParams.durationMs) == 1_800_000L, t.siege(SiegeParams.holdMs) == 60_000L, t.siege(SiegeParams.botsPerPerson) == 2
+        t.growth(GrowthParams.startLevel) == 10
       )
     },
-    test("人机：和迁移前的 BotSquads.tiers、SiegeRules.BaseWeights、攻沙巴克时长一样（#1479；大厅组数、重刷、门口保护区 #1536 删了）") {
+    test("人机档表（#1626）：bots.tsv、manor-ranks.tsv、manor.tsv 的药量和 trial.tsv 的回魔药合并前后逐档一样") {
       import mir.core.Exp
-      import mir.rules.SiegeRules
-      val t = Tables.builtin.bots
-      assertTrue(
-        t(GearTier.Woma) == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3, 600, 500, 500),
-        t(GearTier.Zuma) == BotTier(3, 40, Exp(300_000), 400, 8, 8, 4, 600, 500, 500),
-        t(GearTier.Redmoon) == BotTier(2, 44, Exp(500_000), 300, 10, 10, 5, 600, 500, 500),
-        t(GearTier.Thunder) == BotTier(1, 48, Exp(800_000), 250, 12, 12, 6, 600, 500, 500),
-        t(GearTier.Ultimate) == BotTier(1, 52, Exp(1_200_000), 200, 15, 15, 8, 600, 500, 500),
-        SiegeRules.baseWeights.map(_._2) == Vector(4, 3, 2, 1, 1),
-        SiegeRules.DurationMs == 1_800_000L, SiegeRules.HoldMs == 60_000L, SiegeRules.BotsPerPerson == 2
+      import mir.model.Job
+      // 合并前 manor-ranks.tsv：名号 → (名字, 等级, 经验, 每件掉率万分之几, 补齐分钟, 放大百分数, 走, 跑, boss报告)；一组的职业原由 manor-outfits.tsv 推出
+      val manor = Map(
+        "护卫" -> ("卧龙护卫", 45, 1_000_000L, 500, 15, 100, 600, 600, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "将军" -> ("卧龙将军", 50, 2_000_000L, 200, 15, 110, 560, 560, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "护法" -> ("卧龙护法", 55, 5_000_000L, 100, 15, 120, 520, 520, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "长老" -> ("卧龙长老", 60, 20_000_000L, 50, 15, 130, 480, 480, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "庄主" -> ("卧龙庄主", 80, 100_000_000L, 20, 120, 150, 450, 450, true, List(Job.Warrior)),
+        "星王长老" -> ("星王长老", 80, 100_000_000L, 20, 120, 150, 450, 450, true, List(Job.Wizard, Job.Taoist))
       )
+      // 合并前 ManorRules.nameOf：一组几个职业的加「【职业第一个字】」
+      def oldManorName(name: String, job: Job, size: Int) = if size > 1 then s"$name【${job.label.take(1)}】" else name
+      val t = Tables.builtin.botRanks
+      val manorSame = manor.forall { case (k, (name, lv, exp, drop, refill, scale, walk, run, watched, jobs)) =>
+        t(k).exists(rk =>
+          rk.level.contains(lv) && rk.exp == Exp(exp) && rk.wornDropPerTenThousand == drop && rk.refillMs.contains(refill * 60_000L) &&
+            rk.scalePct == scale && rk.gait.contains(BotGait(walk, run)) && rk.watched == watched && rk.jobs == jobs &&
+            // manor.tsv 的 manorSupplyStock 9999：红药蓝药、道士的符和药粉，不带急救药；不满就喝（原代码 Thirst.Full）
+            rk.supplies == BotSupplies(9999, 9999, 0, 9999, 9999, 9999) && rk.thirst == BotThirst.Full &&
+            jobs.forall(j => rk.nameOf(j) == oldManorName(name, j, jobs.size)))
+      }
+      // 合并前试炼房的对手：TrialRules.foeSupplies = bots.tsv 那档去掉红药急救药、蓝药换成 trial.tsv 的 300 瓶；名字 BotSquads.Slot.name「档位职业·组号」（房里只有 0 号组）
+      val trialSame = GearTier.values.forall { g =>
+        val rk = t(Tables.builtin.trials(g).foe)
+        rk.exists(r =>
+          r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 600, 500, 500) && r.thirst == BotThirst.Tactics && r.gait.isEmpty &&
+            r.scalePct == 100 && r.outfit == g.label && r.jobs == Job.values.toList && Job.values.forall(j => r.nameOf(j) == s"${g.label}${j.label}·1"))
+      }
+      assertTrue(manorSame, trialSame, t.rows.size == 11)
     },
     test("宝宝成长：和迁移前的 SpellRules.StandardGrowth（骷髅）、Rates.shinsuGrowth（神兽、白虎）一样") {
       val t        = Tables.builtin.pets
@@ -583,86 +600,89 @@ object TuningSpec extends ZIOSpecDefault:
         typo == List("spell-vs.tsv：游戏数据里没有技能「雷电数」")
       )
     },
-    test("人机装备表（#1536）：和搬进表前 BotSquads.outfit 一样；衣服按性别，手镯戒指左右一对；道士的符和药粉在人机表") {
+    test("人机装备表（#1536，#1626 按套装）：和搬进表前 BotSquads.outfit 一样；卧龙山庄各档穿的和合并前 manor-outfits.tsv 一样；衣服按性别，手镯戒指左右一对") {
       import mir.model.{EquipSlot, Job, Sex}
       import mir.rules.BotSquads
       val o = Tables.builtin.botOutfits
-      def worn(t: GearTier, j: Job, s: Sex) = BotSquads.outfit(t, j, s).view.mapValues(_.value).toMap
+      def worn(rank: String, j: Job, s: Sex) = BotSquads.outfit(BotSquads.rank(rank).get, j, s).view.mapValues(_.value).toMap
+      // 合并前 manor-outfits.tsv 里庄主、星王长老的（护卫到长老逐件照抄 bot-outfits.tsv 同档，#1626 起直接引用那套）
+      val king = Map(EquipSlot.Weapon -> "星王圣剑", EquipSlot.Dress -> "星王战甲(男)", EquipSlot.Helmet -> "星王战盔", EquipSlot.Necklace -> "星王项链(战)",
+        EquipSlot.BraceletL -> "星王护腕(战)", EquipSlot.BraceletR -> "星王护腕(战)", EquipSlot.RingL -> "星王战戒", EquipSlot.RingR -> "麻痹戒指",
+        EquipSlot.Belt -> "星王腰带(战)", EquipSlot.Boots -> "星王战靴")
       assertTrue(
-        o.rows.size == 15,
-        worn(GearTier.Woma, Job.Warrior, Sex.Male) == Map(
+        o.rows.size == 18,
+        worn("试炼沃玛", Job.Warrior, Sex.Male) == Map(
           EquipSlot.Weapon -> "炼狱", EquipSlot.Dress -> "重盔甲(男)", EquipSlot.Helmet -> "骷髅头盔", EquipSlot.Necklace -> "幽灵项链",
           EquipSlot.BraceletL -> "幽灵手套", EquipSlot.BraceletR -> "幽灵手套", EquipSlot.RingL -> "龙之戒指", EquipSlot.RingR -> "龙之戒指"
         ),
-        worn(GearTier.Redmoon, Job.Taoist, Sex.Female)(EquipSlot.Dress) == "天师长袍",
-        worn(GearTier.Thunder, Job.Wizard, Sex.Male)(EquipSlot.Weapon) == "嗜魂法杖", // 雷霆档借赤月档的武器
-        worn(GearTier.Ultimate, Job.Taoist, Sex.Male).get(EquipSlot.Boots).contains("光芒道靴"),
-        !worn(GearTier.Zuma, Job.Warrior, Sex.Male).contains(EquipSlot.Belt),
-        BotSquads.supplies(Tables.builtin.bots(GearTier.Woma), Job.Taoist).map((n, k) => (n.value, k)).takeRight(3) ==
-          List("护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500)
+        worn("试炼赤月", Job.Taoist, Sex.Female)(EquipSlot.Dress) == "天师长袍",
+        worn("试炼雷霆", Job.Wizard, Sex.Male)(EquipSlot.Weapon) == "嗜魂法杖", // 雷霆档借赤月档的武器
+        worn("试炼终极", Job.Taoist, Sex.Male).get(EquipSlot.Boots).contains("光芒道靴"),
+        !worn("试炼祖玛", Job.Warrior, Sex.Male).contains(EquipSlot.Belt),
+        List("护卫" -> "试炼祖玛", "将军" -> "试炼赤月", "护法" -> "试炼雷霆", "长老" -> "试炼终极").forall((m, t) =>
+          Job.values.forall(j => Sex.values.forall(s => worn(m, j, s) == worn(t, j, s)))),
+        worn("长老", Job.Warrior, Sex.Male)(EquipSlot.Helmet) == "圣龙盔",
+        worn("庄主", Job.Warrior, Sex.Male) == king,
+        worn("星王长老", Job.Wizard, Sex.Female)(EquipSlot.Dress) == "星王魔衣(女)", worn("星王长老", Job.Taoist, Sex.Male)(EquipSlot.Weapon) == "星王道剑",
+        BotSquads.supplies(BotSquads.rank("试炼沃玛").get, Job.Taoist).map((n, k) => (n.value, k)) ==
+          List("强效魔法药" -> 300, "护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500)
       )
     },
-    test("人机装备表（#1536）：缺行、重复、不认识的档位职业、物品写错、穿不到那个位置、男女装放反、档位高过这一档都整份不要") {
+    test("人机装备表（#1536）：重复、不认识的职业和档位上限、物品写错、穿不到那个位置、男女装放反、档位高过上限都整份不要；档表引用的套装缺职业也不要") {
       def outfits(edit: String => String) = good.updated(BotOutfitTable.File, edit(good(BotOutfitTable.File)))
-      val missing = errs(outfits(_.split("\n", -1).filterNot(_.startsWith("终极\t道士\t")).mkString("\n")))
-      val dup     = errs(outfits(_ + "沃玛\t战士\t\t\t\t\t\t\t\t\t\t\n"))
-      val badJob  = errs(outfits(_ + "沃玛\t刺客\t\t\t\t\t\t\t\t\t\t\n"))
-      val wrong   = Tables.load(outfits(_.replace("沃玛\t战士\t炼狱\t重盔甲(男)\t重盔甲(女)\t骷髅头盔\t", "沃玛\t战士\t屠龙刀\t重盔甲(女)\t重盔甲(男)\t龙之戒指\t")), catalog).left.getOrElse(Nil)
-      val high    = Tables.load(outfits(_.replace("沃玛\t战士\t炼狱\t", "沃玛\t战士\t屠龙\t")), catalog).left.getOrElse(Nil)
+      val blank   = "\t" * 9
+      val dup     = errs(outfits(_ + s"沃玛\t战士\t$blank\n"))
+      val badJob  = errs(outfits(_ + s"沃玛\t刺客\t$blank\n"))
+      val badCap  = errs(outfits(_ + s"新套\t战士\t赤血$blank\n"))
+      val wrong   = Tables.load(outfits(_.replace("沃玛\t战士\t沃玛\t炼狱\t重盔甲(男)\t重盔甲(女)\t骷髅头盔\t", "沃玛\t战士\t沃玛\t屠龙刀\t重盔甲(女)\t重盔甲(男)\t龙之戒指\t")), catalog).left.getOrElse(Nil)
+      val high    = Tables.load(outfits(_.replace("沃玛\t战士\t沃玛\t炼狱\t", "沃玛\t战士\t沃玛\t屠龙\t")), catalog).left.getOrElse(Nil)
+      val gone    = Tables.load(outfits(_.split("\n", -1).filterNot(_.startsWith("终极\t道士\t")).mkString("\n")), catalog).left.getOrElse(Nil)
       assertTrue(
-        missing == List("bot-outfits.tsv：缺 终极道士"),
         dup.exists(_.contains("沃玛战士 写了 2 行")),
         badJob.exists(_.contains("不认识的职业「刺客」")),
+        badCap.exists(_.contains("不认识的档位「赤血」")),
         wrong.exists(_.contains("物品表 items.tsv 里没有物品「屠龙刀」")),
         wrong.exists(_.contains("沃玛战士的「衣服(男)」「重盔甲(女)」 穿不到这个位置")),
         wrong.exists(_.contains("沃玛战士的「头盔」「龙之戒指」 穿不到这个位置")),
-        high == List("bot-outfits.tsv：沃玛战士的「武器」「屠龙」 是赤月档，高过这一档")
+        high == List("bot-outfits.tsv：沃玛战士的「武器」「屠龙」 是赤月档，高过「档位上限」"),
+        gone.toSet == Set("bot-ranks.tsv：长老的套装「终极」在 bot-outfits.tsv 里没有道士的", "bot-ranks.tsv：试炼终极的套装「终极」在 bot-outfits.tsv 里没有道士的")
       )
     },
-    test("人机表：缺档、不认识的档、重复、掉率多于一位小数、超范围、攻沙巴克比例全 0 都整份不要（#1479）") {
-      val src    = good(BotTable.File)
-      def bots(edit: String => String) = good.updated(BotTable.File, edit(src))
-      def lines(f: String => Boolean) = bots(_.split("\n", -1).filterNot(f).mkString("\n"))
-      val noUltimate = errs(lines(_.startsWith("终极\t")))
-      val typo       = errs(bots(_.replace("赤月\t", "赤血\t")))
-      val dup        = errs(bots(s => s + "沃玛\t4\t35\t200000\t5\t6\t6\t3\t600\t500\t500\n"))
-      val fine       = errs(bots(_.replace("\t2.5\t", "\t2.55\t")))
-      val far        = errs(bots(_.replace("\t2.5\t", "\t101\t")))
-      val zero       = errs(bots(_.split("\n", -1).map { l =>
-        val c = l.split("\t", -1)
-        if GearTier.values.exists(t => c.head == t.label) then c.updated(1, "0").mkString("\t") else l
-      }.mkString("\n")))
-      val cols = errs(bots(_.replace("攻沙巴克比例", "比例")))
+    test("人机档表（#1626）：名号重复、职业写错、喝药写错、走跑只写一个、掉率多于两位小数、超范围都整份不要；站点用了没等级的档、试炼对手写了等级也不要") {
+      def ranks(edit: String => String) = good.updated(BotRankTable.File, edit(good(BotRankTable.File)))
+      def row(k: String) = good(BotRankTable.File).split("\n").find(_.startsWith(k + "\t")).get
+      def setCell(k: String, col: Int, v: String) = ranks(_.replace(row(k), row(k).split("\t", -1).updated(col, v).mkString("\t")))
+      val dup     = errs(ranks(_ + row("护卫") + "\n"))
+      val badJob  = errs(setCell("护卫", 2, "战士 刺客"))
+      val thirst  = errs(setCell("护卫", 13, "随便喝"))
+      val gait    = errs(setCell("护卫", 17, ""))
+      val fine    = errs(setCell("护卫", 5, "0.125"))
+      val far     = errs(setCell("护卫", 15, "4"))
+      val noLevel = Tables.load(setCell("护卫", 3, ""), catalog).left.getOrElse(Nil)
+      val leveled = Tables.load(setCell("试炼祖玛", 3, "40"), catalog).left.getOrElse(Nil)
+      val oneJob  = Tables.load(setCell("试炼祖玛", 2, "战士"), catalog).left.getOrElse(Nil)
       assertTrue(
-        noUltimate == List("bots.tsv：缺档位 终极"),
-        typo.exists(_.contains("不认识的档位「赤血」")), typo.contains("bots.tsv：缺档位 赤月"),
-        dup.exists(_.contains("档位 沃玛 写了 2 行")),
-        fine.exists(_.contains("最多写一位小数")),
-        far.exists(m => m.contains("「每件装备掉率%」：101") && m.contains("超出允许范围")), // JVM 印 101.0、JS 印 101
-        zero == List("bots.tsv：「攻沙巴克比例」不能全是 0"),
-        cols.exists(_.contains("列名要是")),
-        errs(setIn(good, SiegeParams.File)("botsPerPerson" -> "0")).exists(_.contains("0 超出允许范围 1～10"))
+        dup.exists(_.contains("名号 护卫 写了 2 行")),
+        badJob.exists(_.contains("不认识的职业「刺客」")),
+        thirst.exists(_.contains("「喝药」：要写「照打法表」或「不满就喝」")),
+        gait.exists(_.contains("要么都写、要么都空着")),
+        fine.exists(_.contains("最多写两位小数")),
+        far.exists(_.contains("「放大倍数」")),
+        noLevel == List("bot-spots.tsv：护卫放在站点上要在 bot-ranks.tsv 写等级"),
+        leveled == List("trial.tsv：祖玛档的对手「试炼祖玛」在 bot-ranks.tsv 里等级要空着（和挑战者同级）"),
+        oneJob == List("trial.tsv：祖玛档的对手「试炼祖玛」在 bot-ranks.tsv 的「一组」要写全三个职业（挑战者挑对手职业）")
       )
     },
-    test("换人机表和攻沙巴克的数后规则立刻读新值，换回来复原（#1479）") {
+    test("换人机档表后规则立刻读新值，换回来复原") {
       import mir.core.Exp
-      import mir.rules.{BotSquads, SiegeRules}
-      val withRates = setIn(good, SiegeParams.File)("durationMs" -> "600000", "holdMs" -> "30000", "botsPerPerson" -> "3")
-      val edited = withRates.updated(BotTable.File, withRates(BotTable.File).replace("沃玛\t4\t35\t200000\t5\t", "沃玛\t0\t30\t100000\t7.5\t"))
-      def snapshot = (
-        BotSquads.tierOf(GearTier.Woma),
-        SiegeRules.DurationMs, SiegeRules.HoldMs, SiegeRules.recruits(2, GearTier.Redmoon).size, SiegeRules.mix(7, GearTier.Redmoon)
-      )
+      import mir.rules.BotSquads
+      val edited = good.updated(BotRankTable.File, good(BotRankTable.File).replace("护卫\t卧龙护卫【{职}】\t战士 法师 道士\t45\t1000000\t5\t", "护卫\t卧龙卫兵【{职}】\t战士 法师 道士\t30\t100000\t7.5\t"))
+      def snapshot = BotSquads.rank("护卫").map(rk => (rk.nameOf(mir.model.Job.Taoist), rk.level, rk.exp, BotSquads.deathDrop(rk).wornPerTenThousand))
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
-      val r = GearTier.Redmoon; val z = GearTier.Zuma; val th = GearTier.Thunder; val u = GearTier.Ultimate; val wo = GearTier.Woma
       assertTrue(
-        before._1 == BotTier(4, 35, Exp(200_000), 500, 6, 6, 3, 600, 500, 500),
-        before._2 == 1_800_000L, before._3 == 60_000L, before._4 == 4,
-        // 底子 0:3:2:1:1，7 个：7×3/7=3、7×2/7=2、1、1
-        during._1 == BotTier(0, 30, Exp(100_000), 750, 6, 6, 3, 600, 500, 500),
-        during._2 == 600_000L, during._3 == 30_000L, during._4 == 6,
-        during._5 == Vector(wo -> 0, z -> 3, r -> 2, th -> 1, u -> 1),
+        before == Some(("卧龙护卫【道】", Some(45), Exp(1_000_000), 500)),
+        during == Some(("卧龙卫兵【道】", Some(30), Exp(100_000), 750)),
         snapshot == before
       )
     },
@@ -702,11 +722,11 @@ object TuningSpec extends ZIOSpecDefault:
         Tables.builtin.teleports.rows.nonEmpty
       )
     },
-    test("地图表（#1544）：内置表的安全区、攻沙、试炼出口、图鉴和搬表前代码里的一样；换表后规则立刻读新值") {
+    test("地图表（#1544）：内置表的安全区、试炼出口、图鉴和搬表前代码里的一样（攻沙列 #1626 随玩法删了）；换表后规则立刻读新值") {
       val t      = Tables.builtin.maps
       val wholes = t.rows.filter(_.safe.contains(SafeArea.Whole)).map(_.map)
       val points = t.rows.collect { case r if r.safe.exists(_ != SafeArea.Whole) => r.map.value -> r.safe.get }.toMap
-      val moved  = Tables.decode(mapsTsv(setMap("0137", "0137\t竞技场\t整张\t\t\t\t\t").andThen(setMap("3", "3\t盟重省\t\t330,330\t\t城区\t350,340\t")))).toOption.get
+      val moved  = Tables.decode(mapsTsv(setMap("0137", "0137\t竞技场\t整张\t\t\t\t").andThen(setMap("3", "3\t盟重省\t\t330,330\t\t350,340\t")))).toOption.get
       assertTrue(
         t.rows.size == catalog.data.maps.size,
         wholes.size == 77, !wholes.contains(mir.core.MapId("0137")),
@@ -716,7 +736,6 @@ object TuningSpec extends ZIOSpecDefault:
           "4" -> SafeArea.Around(List(mir.core.Cell(240, 200))), "5" -> SafeArea.Around(List(mir.core.Cell(141, 337))),
           "11" -> SafeArea.Around(List(mir.core.Cell(178, 326))), "6" -> SafeArea.Around(List(mir.core.Cell(124, 156)))
         ),
-        t.siegeCity == mir.core.MapId("3"), t.siegePalace == mir.core.MapId("0150"),
         t.trialExitMap == mir.core.MapId("3"), t.trialExitAt == mir.core.Cell(355, 345),
         !t.shelf("沃玛寺庙").contains(mir.core.MapId("1")), t.shelf("圣域") == List(mir.core.MapId("SY01")),
         Tuning.withTables(moved)(
@@ -725,21 +744,18 @@ object TuningSpec extends ZIOSpecDefault:
         !mir.rules.SafeZone.covers(mir.core.MapId("0137"), mir.core.Cell(5, 5))
       )
     },
-    test("地图表（#1544）：缺图、多写、重复、图名不对、坐标写错或在图外、攻沙和试炼出口不是正好一张、图鉴栏目不认得或空了都不要") {
+    test("地图表（#1544）：缺图、多写、重复、图名不对、坐标写错或在图外、试炼出口不是正好一张、图鉴栏目不认得或空了都不要") {
       def bad(edit: String => String) = Tables.load(mapsTsv(edit), catalog).left.getOrElse(Nil)
-      val sy = "SY01\t圣域\t\t\t\t\t\t"
+      val sy = "SY01\t圣域\t\t\t\t\t"
       assertTrue(
         bad(setMap("0137", "")).exists(_.contains("「0137 竞技场」没写")),
-        bad(_ + "NOPE\t乱写\t\t\t\t\t\t\n").exists(_.contains("没有地图「NOPE」")),
-        bad(_ + "0137\t竞技场\t\t\t\t\t\t\n").exists(_.contains("「0137」写了 2 行")),
-        bad(setMap("0137", "0137\t竞技\t\t\t\t\t\t")).exists(_.contains("地图 0137 叫「竞技场」")),
-        bad(setMap("2", "2\t毒蛇山谷\t503，483\t\t\t\t\t")).exists(_.contains("不是「X,Y」坐标")),
-        bad(setMap("2", "2\t毒蛇山谷\t5030,483\t\t\t\t\t")).exists(_.contains("在图外")),
-        bad(setMap("0137", "0137\t竞技场\t\t\t\t城区\t\t")).exists(_.contains("攻沙「城区」要正好一张图，现在是 2 张")),
-        bad(setMap("0150", "0150\t沙巴克皇宫\t\t\t\t\t\t")).exists(_.contains("攻沙「皇宫」要正好一张图，现在是 0 张")),
-        bad(setMap("0150", "0150\t沙巴克皇宫\t\t\t\t宫殿\t\t")).exists(_.contains("要是「城区」或「皇宫」或空")),
-        bad(setMap("0137", "0137\t竞技场\t\t\t\t\t1,1\t")).exists(_.contains("试炼出口要正好一张图")),
-        bad(setMap("0137", "0137\t竞技场\t\t\t\t\t\t乱写")).exists(_.contains("图鉴没有「乱写」这一栏")),
+        bad(_ + "NOPE\t乱写\t\t\t\t\t\n").exists(_.contains("没有地图「NOPE」")),
+        bad(_ + "0137\t竞技场\t\t\t\t\t\n").exists(_.contains("「0137」写了 2 行")),
+        bad(setMap("0137", "0137\t竞技\t\t\t\t\t")).exists(_.contains("地图 0137 叫「竞技场」")),
+        bad(setMap("2", "2\t毒蛇山谷\t503，483\t\t\t\t")).exists(_.contains("不是「X,Y」坐标")),
+        bad(setMap("2", "2\t毒蛇山谷\t5030,483\t\t\t\t")).exists(_.contains("在图外")),
+        bad(setMap("0137", "0137\t竞技场\t\t\t\t1,1\t")).exists(_.contains("试炼出口要正好一张图")),
+        bad(setMap("0137", "0137\t竞技场\t\t\t\t\t乱写")).exists(_.contains("图鉴没有「乱写」这一栏")),
         bad(setMap("SY01", sy)).exists(_.contains("图鉴「圣域」这一栏一张图都没写"))
       )
     },
@@ -748,9 +764,9 @@ object TuningSpec extends ZIOSpecDefault:
       val towns = t.maps.rows.flatMap(r => r.town.map(r.map.value -> _)).toMap
       val tele  = t.teleports.rows.filter(d => towns.contains(d.map.value))
       // 挪盟重的城：菜单落点、安全区跟着挪；改出生的城：出生、回城跟着换
-      val moved = Tables.decode(mapsTsv(setMap("3", "3\t盟重省\t\t350,340\t\t城区\t355,345\t")
-        .andThen(setMap("0", "0\t比奇省\t289,618 650,631\t330,266\t\t\t\t"))
-        .andThen(setMap("11", "11\t白日门\t\t178,326\t是\t\t\t")))).toOption.get
+      val moved = Tables.decode(mapsTsv(setMap("3", "3\t盟重省\t\t350,340\t\t355,345\t")
+        .andThen(setMap("0", "0\t比奇省\t289,618 650,631\t330,266\t\t\t"))
+        .andThen(setMap("11", "11\t白日门\t\t178,326\t是\t\t")))).toOption.get
       def bad(edit: String => String) = Tables.load(mapsTsv(edit), catalog).left.getOrElse(Nil)
       def badMenu(edit: String => String) = Tables.load(menu(edit), catalog).left.getOrElse(Nil)
       assertTrue(
@@ -768,10 +784,10 @@ object TuningSpec extends ZIOSpecDefault:
         ),
         badMenu(_.replace("城市\t盟重省\t3\t盟重省\t\t", "城市\t盟重省\t3\t盟重省\t350\t340")).exists(_.contains("是城，落点就是地图表")),
         badMenu(_ + "沃玛\t无坐标\t1\t\t\t\t\n").exists(_.contains("「X」")),
-        bad(setMap("0", "0\t比奇省\t289,618 650,631\t330,266\t\t\t\t")).exists(_.contains("「出生」要正好一张图，现在是 0 张")),
-        bad(setMap("2", "2\t毒蛇山谷\t503,483\t\t是\t\t\t")).exists(_.contains("「出生」的图要写「城」")),
-        bad(setMap("0137", "0137\t竞技场\t整张\t1,1\t\t\t\t")).exists(_.contains("不能写「城」")),
-        bad(setMap("6", "6\t魔龙城\t\t124,156\t对\t\t\t魔龙")).exists(_.contains("要是「是」或空"))
+        bad(setMap("0", "0\t比奇省\t289,618 650,631\t330,266\t\t\t")).exists(_.contains("「出生」要正好一张图，现在是 0 张")),
+        bad(setMap("2", "2\t毒蛇山谷\t503,483\t\t是\t\t")).exists(_.contains("「出生」的图要写「城」")),
+        bad(setMap("0137", "0137\t竞技场\t整张\t1,1\t\t\t")).exists(_.contains("不能写「城」")),
+        bad(setMap("6", "6\t魔龙城\t\t124,156\t对\t\t魔龙")).exists(_.contains("要是「是」或空"))
       )
     },
     test("技能伤害比例表只收认它的技能，战士的攻击技能格要留空（#1452 审查）") {

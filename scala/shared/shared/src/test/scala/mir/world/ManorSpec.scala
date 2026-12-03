@@ -4,13 +4,13 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Drugs, ManorRules, Paralysis, RandomMove, Rng, SpellRules, TamedBan}
+import mir.rules.{BotSquads, Drugs, ManorRules, Paralysis, RandomMove, Rng, SpellRules, TamedBan}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotDropTable, Builtin, ManorRankTable, ManorSpot, ManorSpotTable, Tables, Tuning}
+import mir.tuning.{BotDropTable, BotRankTable, BotSpot, BotSpotTable, Builtin, Tables, Tuning}
 import zio.test.*
 
-/** 卧龙山庄（#1570）：卧龙笔记收门票放人、开关和放行账号、开图按表放各组人机、全组仇恨和追出地盘回来、死了补齐、掉火龙珠、图里的规矩、麻痹戒指、火龙珠。 */
+/** 卧龙山庄（#1570）：卧龙笔记收门票放人、开关和放行账号、开图按人机站点表（#1626 起各图通用）放各组人机、全组仇恨和追出地盘回来、死了补齐、掉火龙珠、图里的规矩、麻痹戒指、火龙珠。 */
 object ManorSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -28,23 +28,26 @@ object ManorSpec extends ZIOSpecDefault:
    */
   private val rewards = Map("护卫" -> List("300000", "0.5"), "庄主" -> List("5000000", "5"))
   private val Orb     = ItemName("火龙珠")
-  private val botDrops = List("场合\t人机\t物品\t掉率\t数量\t次数", "卧龙山庄\t庄主\t火龙珠\t1\t1\t1").mkString("", "\n", "\n")
+  private val botDrops = List("人机\t物品\t掉率\t数量\t次数", "庄主\t火龙珠\t1\t1\t1").mkString("", "\n", "\n")
 
-  /** manor-ranks.tsv 里 rewards 列出的档换上测试用的奖励 */
+  /** bot-ranks.tsv 里 rewards 列出的档换上测试用的奖励（经验、每件装备掉率% 是第 5、6 列） */
   private def ranksWithRewards: String =
-    Builtin.files(ManorRankTable.File).split("\n").map { l =>
+    Builtin.files(BotRankTable.File).split("\n").map { l =>
       val c = l.split("\t", -1).toList
-      rewards.get(c.head).filter(_ => !l.startsWith("#")).fold(l)(r => (c.take(3) ++ r ++ c.drop(5)).mkString("\t"))
+      rewards.get(c.head).filter(_ => !l.startsWith("#")).fold(l)(r => (c.take(4) ++ r ++ c.drop(6)).mkString("\t"))
     }.mkString("\n")
 
+  /** 山庄图上的一个守点站点 */
+  private def spot(rank: String, at: Cell, range: Int = 12, groups: Int = 1): BotSpot = BotSpot(manorDef.id, "卧龙山庄", rank, at, range, groups, Nil)
+
   /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots；各档奖励用 rewards */
-  private def tables(manorEdits: (String, String)*)(spots: Option[Vector[ManorSpot]] = None): Tables =
+  private def tables(manorEdits: (String, String)*)(spots: Option[Vector[BotSpot]] = None): Tables =
     val text = manorEdits.foldLeft(Builtin.files("manor.tsv")) { case (t, (k, v)) =>
       t.split("\n").map(l => if l.startsWith(s"$k\t") then (k :: v :: l.split("\t").toList.drop(2)).mkString("\t") else l).mkString("\n")
     }
-    val files = Builtin.files.updated("manor.tsv", text).updated(ManorRankTable.File, ranksWithRewards).updated(BotDropTable.File, botDrops)
+    val files = Builtin.files.updated("manor.tsv", text).updated(BotRankTable.File, ranksWithRewards).updated(BotDropTable.File, botDrops)
     val t     = Tables.decode(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
-    spots.fold(t)(s => t.updated(ManorSpotTable)(ManorSpotTable(s)))
+    spots.fold(t)(s => t.updated(BotSpotTable)(BotSpotTable(s)))
 
   private def join(w: World, name: String, at: Cell, account: Option[String] = None, level: Int = 50, job: Job = Job.Warrior): Player =
     val d = CharacterData.newbie(catalog, name, job, Sex.Male, UidSource.counter(name.hashCode.abs.toLong * 1000))
@@ -62,19 +65,22 @@ object ManorSpec extends ZIOSpecDefault:
   private def bots(w: World): Vector[Bot] = w.characters.collect { case b: Bot => b }
 
   /** 一个护卫站点（一组道法战三人） */
-  private val oneGuard = Some(Vector(ManorSpot("护卫", Cell(100, 100), 12, 1)))
+  private lazy val oneGuard = Some(Vector(spot("护卫", Cell(100, 100))))
 
   def spec = suite("卧龙山庄（#1570）")(
     test("游戏数据和表：山庄图、小地图、盟重卧龙笔记；各站点在图内，庄主穿星王套和麻痹戒指") {
-      val lord = ManorRules.outfit("庄主", Job.Warrior).get.on(Sex.Male)
+      def rank(k: String) = BotSquads.rank(k).get
+      val lord  = BotSquads.outfit(rank("庄主"), Job.Warrior, Sex.Male)
+      val spots = Tuning.current.botSpots.on(manorDef.id)
       assertTrue(
         manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
         catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 1,
         Tables.check(Tables.builtin, catalog).isEmpty,
-        ManorRules.spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "星王长老" -> 1, "庄主" -> 1),
-        ManorRules.jobs("长老") == List(Job.Warrior, Job.Wizard, Job.Taoist), ManorRules.jobs("庄主") == List(Job.Warrior),
-        ManorRules.jobs("星王长老") == List(Job.Wizard, Job.Taoist),
-        ManorRules.outfit("星王长老", Job.Wizard).get.on(Sex.Female).get(EquipSlot.Weapon).contains(ItemName("星王魔剑")),
+        spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "星王长老" -> 1, "庄主" -> 1),
+        spots.forall(_.route.isEmpty), Tuning.current.botSpots.rows.forall(_.map == manorDef.id),
+        rank("长老").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), rank("庄主").jobs == List(Job.Warrior),
+        rank("星王长老").jobs == List(Job.Wizard, Job.Taoist),
+        BotSquads.outfit(rank("星王长老"), Job.Wizard, Sex.Female).get(EquipSlot.Weapon).contains(ItemName("星王魔剑")),
         lord.get(EquipSlot.RingR).contains(ItemName("麻痹戒指")), lord.get(EquipSlot.Weapon).contains(ItemName("星王圣剑")),
         catalog.item(ItemName("火龙珠")).exists(_.kind == ItemKind.ExpOrb(100_000_000L))
       )
@@ -155,7 +161,7 @@ object ManorSpec extends ZIOSpecDefault:
       }
     },
     test("各自选目标（#1591）：站在警戒圈外放魔法也被追打，身边 10 格内的人机一起记仇、远处站点的不管；跑出范围 + 施法距离就放下") {
-      val spots = Some(Vector(ManorSpot("护卫", Cell(100, 100), 12, 1), ManorSpot("护卫", Cell(100, 140), 12, 1)))
+      val spots = Some(Vector(spot("护卫", Cell(100, 100)), spot("护卫", Cell(100, 140))))
       Tuning.withTables(tables()(spots)) {
         val w    = open(manorDef.id)
         val all  = bots(w)
@@ -183,16 +189,18 @@ object ManorSpec extends ZIOSpecDefault:
         assertTrue(bs.forall(b => w.bots.targetOf(b).contains(p.id)))
       }
     },
-    test("站点表：同一名号同一坐标写两行报错；线上换表不许改 manorMap（#1591）") {
-      val spots = Builtin.files(ManorSpotTable.File)
+    test("站点表：同一图同一名号同一坐标写两行报错；图名、名号写错也不要") {
+      val spots = Builtin.files(BotSpotTable.File)
       // 内置表第一个站点再写一遍（不点名坐标，站点重排时不用跟着改）
       val first = spots.linesIterator.filterNot(_.startsWith("#")).drop(1).next()
       val cols  = first.split('\t')
-      val dup   = Tables.decode(Builtin.files.updated(ManorSpotTable.File, spots + first + "\n"))
-      val moved = tables("manorMap" -> "3")()
+      val dup   = Tables.decode(Builtin.files.updated(BotSpotTable.File, spots + first + "\n"))
+      def bad(row: String) = Tables.load(Builtin.files.updated(BotSpotTable.File, spots + row + "\n"), catalog).left.getOrElse(Nil)
       assertTrue(
-        dup.left.exists(_.exists(e => e.contains(s"${cols(0)} ${cols(1)},${cols(2)} 写了 2 行"))),
-        Tables.swapErrors(Tables.builtin, moved).exists(_.contains("manorMap")),
+        dup.left.exists(_.exists(e => e.contains(s"${cols(0)} ${cols(2)} ${cols(3)},${cols(4)} 写了 2 行"))),
+        bad("HERO1\t卧龙\t护卫\t10\t10\t5\t1\t").exists(_.contains("地图 HERO1 叫「卧龙山庄」")),
+        bad("HERO1\t卧龙山庄\t门卫\t10\t10\t5\t1\t").exists(_.contains("名号「门卫」bot-ranks.tsv 里没有")),
+        bad("HERO1\t卧龙山庄\t护卫\t10\t10\t5\t1\t10,9999").exists(_.contains("超出 HERO1")),
         Tables.swapErrors(Tables.builtin, tables("manorMinLevel" -> "50")()).isEmpty
       )
     },
@@ -216,7 +224,7 @@ object ManorSpec extends ZIOSpecDefault:
       }
     },
     test("打死庄主：身上每件 5% 掉，火龙珠必掉一颗，带归属者的保护") {
-      Tuning.withTables(tables()(Some(Vector(ManorSpot("庄主", Cell(75, 75), 12, 1))))) {
+      Tuning.withTables(tables()(Some(Vector(spot("庄主", Cell(75, 75)))))) {
         val w    = open(manorDef.id)
         val p    = join(w, "勇士", Cell(75, 100))
         val lord = bots(w).head
@@ -227,7 +235,7 @@ object ManorSpec extends ZIOSpecDefault:
       }
     },
     test("boss报告档（庄主）：开图、死了、补齐各报一条日志，现状列出这组（#1620）；没写 boss报告的档（护卫）不报") {
-      Tuning.withTables(tables()(Some(Vector(ManorSpot("庄主", Cell(75, 75), 12, 1), ManorSpot("护卫", Cell(100, 140), 12, 1))))) {
+      Tuning.withTables(tables()(Some(Vector(spot("庄主", Cell(75, 75)), spot("护卫", Cell(100, 140)))))) {
         val w      = open(manorDef.id)
         val opened = w.flush().chronicle
         val p      = join(w, "勇士", Cell(75, 100))
@@ -245,15 +253,15 @@ object ManorSpec extends ZIOSpecDefault:
           w.tick(w.now + 1_000)
           w.flush().chronicle
         }
-        val slain = died.collect { case e: Chronicle.ManorSlain => e }
+        val slain = died.collect { case e: Chronicle.GarrisonSlain => e }
         assertTrue(
-          opened == Vector(Chronicle.ManorMustered(Cell(75, 75), Vector("卧龙庄主"))),
+          opened == Vector(Chronicle.GarrisonMustered(Cell(75, 75), Vector("卧龙庄主"))),
           slain.size == 1,
           slain.forall(e =>
             e.name == "卧龙庄主" && e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.contains(Orb) && e.refillAt.contains(due)
           ),
           dead == Vector(GarrisonSpot("卧龙庄主", Cell(75, 75), Vector(GarrisonMember("卧龙庄主", None)), Some(due))),
-          later.collect { case e: Chronicle.ManorMustered => e } == Vector(Chronicle.ManorMustered(Cell(75, 75), Vector("卧龙庄主"))),
+          later.collect { case e: Chronicle.GarrisonMustered => e } == Vector(Chronicle.GarrisonMustered(Cell(75, 75), Vector("卧龙庄主"))),
           w.garrisonSpots.flatMap(_.members).forall(_.alive.isDefined),
           w.garrisonSpots.forall(_.refillAt.isEmpty)
         )
@@ -274,7 +282,7 @@ object ManorSpec extends ZIOSpecDefault:
       assertTrue(
         Drugs.at(manorDef) == DrugRule.NoInstant, refused.exists(_.contains("一次回满")), p.potions.nonEmpty, p.bag(0).isDefined,
         RandomMove.scrollRefusal(manorDef, true).contains(RandomMove.ManorRefusal), RandomMove.spaceMoveRefusal(manorDef).isDefined,
-        SpellRules.tamedBan(false, manorDef).contains(TamedBan.Manor), SpellRules.tamedBan(false, catalog.map(town).get).isEmpty
+        SpellRules.tamedBan(manorDef).contains(TamedBan.Manor), SpellRules.tamedBan(catalog.map(town).get).isEmpty
       )
     },
     test("人机不满血就喝药（不看门槛）") {

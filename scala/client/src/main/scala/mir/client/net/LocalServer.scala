@@ -50,7 +50,6 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       case Right(s: SessionCmd) => session(s)
       case Right(g: GameCmd)    => here.foreach((w, id) => w.handle(id, g))
       case Right(s: SocialCmd)  => social(s)
-      case Right(_: SiegeCmd)   => deliver(ServerMsg.Refused("本机模式没有攻沙巴克（要组队，只在服务器上开）"))
 
   def close(): Unit = timer.foreach(dom.window.clearInterval)
 

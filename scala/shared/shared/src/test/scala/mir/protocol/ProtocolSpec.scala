@@ -99,7 +99,6 @@ object ProtocolSpec extends ZIOSpecDefault:
     SocialCmd.GuildSay("集合"),
     SocialCmd.GuildAlly("霸业"),
     SocialCmd.GuildBreakAlly("霸业"),
-    SiegeCmd.EnlistSiege(Banner.Defend),
     SessionCmd.Ping(1700000000000L),
     SessionCmd.Net(Device.Phone, NetReport.Minute(60_000L, Some(RttStats(12, 80L, 240L, 1_200L)), 1, 2, 1_400L, 0L)),
     SessionCmd.Net(Device.Desktop, NetReport.Minute(60_000L, None, 0, 0, 0L, 60_000L)),
@@ -182,9 +181,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.Chat("小明", "集合", ChatKind.Guild),
     ServerMsg.Inspected(InspectView("小红", Sex.Female, 1, mir.rules.PkStanding.Clean, Map.empty, Some(GuildTag("天下", "行会成员")))),
     ServerMsg.Appear(ActorView(ActorId(105), Look.Human("小刚", Job.Taoist, Sex.Male, 1, None, None, guild = Some(GuildTag("天下", "掌门人")), level = 35), c1, Dir.Down, Hp(19), Hp(19), act, false)),
-    ServerMsg.Siege(Some(SiegeView(Banner.Attack, t0 + 1_800_000, Some(t0 + 60_000), 3, 5))),
-    ServerMsg.Siege(None),
-    ServerMsg.Appear(ActorView(ActorId(104), Look.Human("赤月战士·1", Job.Warrior, Sex.Male, 1, None, None, pilot = Pilot.Bot, banner = Some(Banner.Defend)), c1, Dir.Down, Hp(19), Hp(19), act, false)),
+    ServerMsg.Appear(ActorView(ActorId(104), Look.Human("赤月战士·1", Job.Warrior, Sex.Male, 1, None, None, pilot = Pilot.Bot), c1, Dir.Down, Hp(19), Hp(19), act, false)),
     ServerMsg.Announce("5 分钟后重启更新"),
     ServerMsg.Tables(mir.tuning.TablePatch.OverBuiltin(Map("rates.tsv" -> "键\t值\nexp\t100\n"))),
     ServerMsg.Tables(mir.tuning.TablePatch.OverBuiltin(Map.empty)),
@@ -219,11 +216,10 @@ object ProtocolSpec extends ZIOSpecDefault:
       val c = clientSamples.map(_.asInstanceOf[Product].productPrefix).toSet
       val s = serverSamples.map(_.asInstanceOf[Product].productPrefix).toSet
       assertTrue(
-        (caseNames[SessionCmd] ++ caseNames[GameCmd] ++ caseNames[SocialCmd] ++ caseNames[SiegeCmd]) -- c == Set.empty[String],
+        (caseNames[SessionCmd] ++ caseNames[GameCmd] ++ caseNames[SocialCmd]) -- c == Set.empty[String],
         caseNames[ServerMsg] -- s == Set.empty[String],
         (caseNames[SessionCmd] intersect caseNames[GameCmd]) == Set.empty[String],
-        ((caseNames[SessionCmd] ++ caseNames[GameCmd]) intersect caseNames[SocialCmd]) == Set.empty[String],
-        ((caseNames[SessionCmd] ++ caseNames[GameCmd] ++ caseNames[SocialCmd]) intersect caseNames[SiegeCmd]) == Set.empty[String]
+        ((caseNames[SessionCmd] ++ caseNames[GameCmd]) intersect caseNames[SocialCmd]) == Set.empty[String]
       )
     },
     test("JSON 形状：分支名作外层键，编号是裸数字，枚举是名字") {

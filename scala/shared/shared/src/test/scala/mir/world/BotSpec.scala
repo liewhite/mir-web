@@ -11,7 +11,7 @@ import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
 
-/** 人机（#1440）：一组三人主动打人、只盯人不打宝宝、杀它给经验掉身上装备不算 PK、死了不重刷（大厅人机 #1536 删了；攻沙巴克见 SiegeSpec，试炼房见 TrialSpec）。 */
+/** 人机（#1440）：一组三人主动打人、只盯人不打宝宝、杀它给经验掉身上装备不算 PK、不补齐的组死了不重刷（大厅人机 #1536、攻沙巴克 #1626 删了；站点见 ManorSpec，试炼房见 TrialSpec）。 */
 object BotSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -25,11 +25,17 @@ object BotSpec extends ZIOSpecDefault:
   private val Guard = 10
   private val testWatch = Watch(Guard, help = 15)
 
-  /** 在 at 附近放一组 tier 档的人机（战法道各一，守着 at，死了给经验、掉身上装备），返回这一组 */
-  private def squad(w: World, tier: GearTier, at: Cell): Vector[Player] =
+  /** 原 bots.tsv 各档的等级（#1626 前测试用的攻沙巴克人机档）：测试用试炼房对手那几档的装备和这些等级 */
+  private val OldLevel = Map(GearTier.Woma -> 35, GearTier.Zuma -> 40, GearTier.Redmoon -> 44, GearTier.Thunder -> 48, GearTier.Ultimate -> 52)
+
+  /** 在 at 附近放一组 rank 档的人机（档表「一组」的职业，守着 at，不补齐），返回这一组 */
+  private def crew(w: World, rank: String, at: Cell, level: Option[Int] = None): Vector[Player] =
     val before = bots(w).map(_.id).toSet
-    w.bots.muster(BotSquads.squadJobs.map(tier -> _), at, testWatch, Spoils.Worn(_))
+    w.bots.muster(rank, at, testWatch, level)
     bots(w).filterNot(b => before(b.id))
+
+  /** 在 at 附近放一组穿 tier 档装备的人机（试炼房对手那一档、原 bots.tsv 的等级，战法道各一） */
+  private def squad(w: World, tier: GearTier, at: Cell): Vector[Player] = crew(w, s"试炼${tier.label}", at, OldLevel.get(tier))
 
   private def run(w: World, ms: Long): Unit = (0L until ms by 50L).foreach { _ =>
     w.tick(w.now + 50)
@@ -79,8 +85,11 @@ object BotSpec extends ZIOSpecDefault:
     bots(w).filterNot(_ eq keep).zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(2 + i % 30, 95 - i / 30)))
 
   /** 一组守着 at 的 tier 档人机里 job 那个，挪到 at 上，其余同组的挪到地图另一角 */
-  private def lone(w: World, tier: GearTier, job: Job, at: Cell = Cell(80, 20)): Player =
-    val b = squad(w, tier, at).find(_.job == job).get
+  private def lone(w: World, tier: GearTier, job: Job, at: Cell = Cell(80, 20)): Player = loneOf(w, squad(w, tier, at), job, at)
+
+  /** 一组里 job 那个挪到 at 上，其余同组的挪到地图另一角 */
+  private def loneOf(w: World, group: Vector[Player], job: Job, at: Cell = Cell(80, 20)): Player =
+    val b = group.find(_.job == job).get
     isolate(w, b)
     w.grid.teleportActor(b, at)
     b
@@ -93,27 +102,28 @@ object BotSpec extends ZIOSpecDefault:
 
   def spec = suite("人机（#1440）")(
     test("装备表里的东西都在数据表里，且穿在对的位置上") {
+      val ranks = mir.tuning.Tuning.current.botRanks.rows.toList
       val wrong = for
-        t    <- GearTier.values.toList
-        job  <- Job.values.toList
+        rk   <- ranks
+        job  <- rk.jobs
         sex  <- Sex.values.toList
-        (slot, name) <- BotSquads.outfit(t, job, sex).toList
+        (slot, name) <- BotSquads.outfit(rk, job, sex).toList
         bad = catalog.item(name) match
           case None    => Some(s"$name 不在数据表")
           case Some(d) => Option.when(!mir.data.ItemKind.slots(d.kind).contains(slot))(s"$name 不能穿在 $slot")
         if bad.isDefined
       yield bad.get
-      val supplies = GearTier.values.toList.flatMap(t => Job.values.toList.flatMap(BotSquads.supplies(BotSquads.tierOf(t), _))).map(_._1).distinct.filter(catalog.item(_).isEmpty)
+      val supplies = ranks.flatMap(rk => Job.values.toList.flatMap(BotSquads.supplies(rk, _))).map(_._1).distinct.filter(catalog.item(_).isEmpty)
       assertTrue(wrong.isEmpty, supplies.isEmpty)
     },
-    test("开图不刷人机（大厅人机 #1536 删了）；放一组是战法道三个，名字带档位和组号、穿本档装备、满血，不算真人玩家") {
+    test("没站点的图不刷人机；放一组是档表「一组」的几个人，名字照档表模板、穿那一档的套装、满血，不算真人玩家") {
       val empty = world()
       val w  = world()
-      val bs = GearTier.values.toVector.flatMap(t => squad(w, t, Cell(50, 50)))
+      val bs = crew(w, "护卫", Cell(50, 50)) ++ crew(w, "庄主", Cell(50, 50)) ++ squad(w, GearTier.Woma, Cell(50, 50))
       assertTrue(
         bots(empty).isEmpty,
-        bs.size == 15, bs.map(_.charName).distinct.size == 15,
-        bs.map(_.charName).take(3) == Vector("沃玛战士·1", "沃玛法师·1", "沃玛道士·1"), bs.last.charName == "终极道士·5",
+        bs.map(_.charName) == Vector("卧龙护卫【战】", "卧龙护卫【法】", "卧龙护卫【道】", "卧龙庄主", "沃玛战士·1", "沃玛法师·1", "沃玛道士·1"),
+        bs.take(3).forall(_.level == 45), bs(3).level == 80, bs.drop(4).forall(_.level == 35),
         bs.forall(b => b.worn.contains(EquipSlot.Weapon) && b.worn.contains(EquipSlot.Dress) && b.hp == b.maxHp),
         w.players.isEmpty, !w.hasPlayers
       )
@@ -127,11 +137,11 @@ object BotSpec extends ZIOSpecDefault:
       val focus = group.flatMap(this.focus(w, _)).distinct
       assertTrue(p.hp < 100_000, focus == Vector(p.id), p.pkPoints == 0, !p.brawler)
     },
-    test("打死人机：归属者拿到这档经验，不涨 PK 值；尸体清掉后不重刷") {
+    test("打死人机：归属者拿到这档经验，不涨 PK 值；不补齐的组尸体清掉后不重刷") {
       val w = world()
       clearMonsters(w)
       val p = join(w, "勇士", Cell(70, 70))
-      val b = lone(w, GearTier.Woma, Job.Warrior)
+      val b = loneOf(w, crew(w, "护卫", Cell(80, 20)), Job.Warrior)
       val name = b.charName
       w.grid.teleportActor(b, Cell(71, 70))
       val before = p.exp.value + 0L
@@ -145,9 +155,9 @@ object BotSpec extends ZIOSpecDefault:
       val back = w.characters.exists(_.charName == name)
       assertTrue(b.dead, gained, p.pkPoints == 0, !p.brawler, gone, !back)
     },
-    test("人机掉装备的概率：沃玛档每件 5%") {
+    test("人机掉装备的概率：护卫每件 5%") {
       given Rng = Rng.seeded(3)
-      val t = BotSquads.tierOf(GearTier.Woma)
+      val t = BotSquads.rank("护卫").get
       val n = 20_000
       val hits = (1 to n).count(_ => BotSquads.deathDrop(t).wornDrops)
       assertTrue(math.abs(hits.toDouble / n - 0.05) < 0.01)
@@ -162,7 +172,7 @@ object BotSpec extends ZIOSpecDefault:
       val lost = w.vitals.shed(b, DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = 10_000), Some("勇士"))
       val ground = w.groundItems.filter(_.loot.isInstanceOf[Loot.Item])
       assertTrue(
-        BotSquads.deathDrop(BotSquads.tierOf(GearTier.Woma)).bagPerTenThousand == 0,
+        BotSquads.deathDrop(BotSquads.rank("护卫").get).bagPerTenThousand == 0,
         worn > 0, bag > 0, lost.size == worn, b.worn.isEmpty, b.bag.count(_.isDefined) == bag,
         ground.size == worn, ground.forall(_.ward == ward)
       )
@@ -308,7 +318,7 @@ object BotSpec extends ZIOSpecDefault:
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50))
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
-        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(53, 50))
+        w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(53, 50))
         val b = bots(w).head
         b.bag.indices.foreach(b.bag(_) = None)
         b.hp = b.maxHp / 10
@@ -319,7 +329,7 @@ object BotSpec extends ZIOSpecDefault:
         val p = join(w, "勇士", Cell(50, 50))
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
         p.level = 20
-        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(51, 50))
+        w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(51, 50))
         val b = bots(w).head
         w.grid.teleportActor(b, Cell(51, 50))
         val (cells, low) = (0L until 6000L by 50L).foldLeft((Set.empty[Cell], p.hp)) { case ((seen, low), _) =>
@@ -333,7 +343,7 @@ object BotSpec extends ZIOSpecDefault:
           val w = world(other)
           val p = join(w, "勇士", Cell(50, 50))
           p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
-          w.bots.challenge(GearTier.Zuma, job, 40, Cell(59, 50))
+          w.bots.challenge("试炼祖玛", job, 40, Cell(59, 50))
           val b = bots(w).head
           w.grid.teleportActor(b, Cell(59, 50))
           val low = lowest(w, p, 6000)
@@ -344,7 +354,7 @@ object BotSpec extends ZIOSpecDefault:
       test("道士人机开局就带满宝宝（用户 12-02 #1562）：骷髅（48 级起白虎）和神兽各满，不扣符不扣蓝") {
         def fresh(level: Int): (World, Player) =
           val w = world(other)
-          w.bots.challenge(GearTier.Zuma, Job.Taoist, level, Cell(50, 50))
+          w.bots.challenge("试炼祖玛", Job.Taoist, level, Cell(50, 50))
           (w, bots(w).head)
         val (w40, b40) = fresh(40)
         val (w48, b48) = fresh(48)
@@ -364,7 +374,7 @@ object BotSpec extends ZIOSpecDefault:
         clearMonsters(w)
         // 有真人在图上世界才走；放在警戒圈（trial-room.tsv foeGuard）外，人机没目标
         join(w, "路人", Cell(90, 90)): Unit
-        w.bots.challenge(GearTier.Zuma, Job.Taoist, 40, Cell(50, 50))
+        w.bots.challenge("试炼祖玛", Job.Taoist, 40, Cell(50, 50))
         val b = bots(w).head
         b.hp = b.maxHp * 6 / 10
         val mended = (0L until 4000L by 50L).exists { _ =>
@@ -379,7 +389,7 @@ object BotSpec extends ZIOSpecDefault:
         val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
         p.level = 40
-        w.bots.challenge(GearTier.Zuma, Job.Taoist, 40, Cell(52, 50))
+        w.bots.challenge("试炼祖玛", Job.Taoist, 40, Cell(52, 50))
         val b = bots(w).head
         val support = Set(Skill.Healing, Skill.HolyArmor, Skill.SoulShield, Skill.SummonSkeleton, Skill.SummonShinsu)
         val attack  = Set(Skill.Poisoning, Skill.SoulFireBall)
@@ -403,7 +413,7 @@ object BotSpec extends ZIOSpecDefault:
           val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
           p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
           p.level = 40
-          w.bots.challenge(GearTier.Zuma, job, 40, Cell(52, 50))
+          w.bots.challenge("试炼祖玛", job, 40, Cell(52, 50))
           val b = bots(w).head
           job -> chase(w, p, b, 20_000)
         }.toMap
@@ -415,7 +425,7 @@ object BotSpec extends ZIOSpecDefault:
         val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
         p.level = 40
-        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(52, 50))
+        w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(52, 50))
         val b = bots(w).head
         assertTrue(chase(w, p, b, 20_000, () => b.mp = 0) >= 10)
       },
@@ -423,7 +433,7 @@ object BotSpec extends ZIOSpecDefault:
         val w = world(other)
         val p = join(w, "法师", Cell(50, 50), Job.Wizard, hp = 10_000_000)
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
-        w.bots.challenge(GearTier.Zuma, Job.Warrior, 40, Cell(54, 50))
+        w.bots.challenge("试炼祖玛", Job.Warrior, 40, Cell(54, 50))
         val b = bots(w).head
         Dir.values.foreach(d => w.conditions.addField(p.cell.step(d), FieldEffect.Fire(p.id, 1), 60_000): Unit)
         assertTrue(hitsTaken(w, p, 15_000) >= 10)
@@ -432,7 +442,7 @@ object BotSpec extends ZIOSpecDefault:
         val w = world(other)
         val p = join(w, "法师", Cell(50, 50), Job.Wizard)
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
-        w.bots.challenge(GearTier.Zuma, Job.Wizard, 40, Cell(55, 50))
+        w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(55, 50))
         val b = bots(w).head
         run(w, 2500) // 先开好魔法盾、锁定玩家
         val under = b.cell
@@ -444,7 +454,7 @@ object BotSpec extends ZIOSpecDefault:
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50))
         p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
-        w.bots.challenge(GearTier.Zuma, Job.Warrior, 40, Cell(51, 50))
+        w.bots.challenge("试炼祖玛", Job.Warrior, 40, Cell(51, 50))
         val b = bots(w).head
         w.grid.teleportActor(b, Cell(51, 50))
         run(w, 2500)

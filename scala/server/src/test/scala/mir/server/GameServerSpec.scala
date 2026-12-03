@@ -40,10 +40,9 @@ object GameServerSpec extends ZIOSpecDefault:
     val char  = store.chars.list(acc.id).headOption.getOrElse(
       store.chars.create(acc.id, CharacterData.newbie(catalog, "阿狸", Job.Warrior, Sex.Male, store.uids)).fold(e => throw AssertionError(e), identity))
     val social = Social()
-    val siege = mir.siege.Siege()
-    val maps  = Maps(catalog, assets, store.uids, () => now, social, siege, mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data)))
+    val maps  = Maps(catalog, assets, store.uids, () => now, social, mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data)))
     val game  = GameServer(catalog, maps, store.chars, store.uids, None, () => now,
-      social = social, freezer = freezer, siege = siege)
+      social = social, freezer = freezer)
     def advance(ms: Long): Unit = { now = now + ms; game.step() }
     def connect(n: Long): FakeLink =
       val l = FakeLink(LinkId(n), acc)
@@ -188,67 +187,6 @@ object GameServerSpec extends ZIOSpecDefault:
         back == (2, grouped, true, false, false),
         stillThere == 2, gone == 1
       )
-    },
-    test("攻沙巴克（#1441）：没组队、不是队长报不了名；队长报攻方，全队传到城门外、城里放 2 倍人机、收到这一场的样子；同时第二场不行；全队下线就输、人机清掉") {
-      val f  = Fixture()
-      val c2 = f.store.chars.create(f.acc.id, CharacterData.newbie(catalog, "阿乙", Job.Taoist, Sex.Female, f.store.uids))
-        .fold(e => throw AssertionError(e), identity)
-      val a = f.connect(1)
-      val b = f.connect(2)
-      f.say(a, SessionCmd.EnterGame(f.char.id))
-      f.say(b, SessionCmd.EnterGame(c2.id))
-      def refusals(l: FakeLink) = l.got.collect { case ServerMsg.Refused(t, _) => t }
-      f.say(a, SiegeCmd.EnlistSiege(Banner.Attack))
-      val alone = refusals(a).lastOption
-      f.say(b, SocialCmd.AllowGroup(true))
-      f.say(a, SocialCmd.CreateGroup("阿乙"))
-      f.say(b, SiegeCmd.EnlistSiege(Banner.Attack))
-      val notLeader = refusals(b).lastOption
-      f.say(a, SiegeCmd.EnlistSiege(Banner.Attack))
-      f.advance(50)
-      val maps  = List(a, b).map(_.got.collect { case ServerMsg.EnterMap(_, m, c, _, _) => (m, c) }.last)
-      val city  = f.maps.opened(mir.rules.SiegeRules.CityMap).get
-      val bots  = city.census.get(Banner.Defend)
-      val people = city.census.get(Banner.Attack)
-      f.advance(50)
-      val views = a.got.collect { case ServerMsg.Siege(v) => v }.lastOption.flatten
-      f.say(b, SiegeCmd.EnlistSiege(Banner.Defend))
-      val busy = refusals(b).lastOption
-      f.game.post(LinkEvent.Closed(a)); f.game.post(LinkEvent.Closed(b))
-      f.advance(5_000)
-      val after = (f.siege.running, city.census.get(Banner.Defend))
-      f.store.db.close()
-      assertTrue(
-        alone.exists(_.contains("组好队")), notLeader.exists(_.contains("队长")),
-        maps.forall((m, c) => m == mir.rules.SiegeRules.CityMap && c.chebyshev(mir.rules.SiegeRules.AttackStart) <= 6),
-        bots.contains(4), people.contains(2), views.exists(v => v.side == Banner.Attack && v.allies == 2 && v.foes == 4),
-        busy.contains("正在攻城，请稍后"), after == (false, None)
-      )
-    },
-    test("攻沙巴克（#1441）在真地图上：攻城的人机从城门外沿路走到皇宫门口、进皇宫；回防的守军也走得进去") {
-      val f      = Fixture()
-      val rules  = mir.rules.SiegeRules
-      val city   = f.maps.get(rules.CityMap).toOption.get
-      val palace = f.maps.get(rules.PalaceMap).toOption.get
-      def watch(guard: Int) = mir.world.Watch(guard, rules.HelpRange)
-      val inside = mir.world.BotOrder.Hold(rules.PalaceHeart, watch(40))
-      val crew   = Vector(GearTier.Woma -> Job.Warrior, GearTier.Woma -> Job.Wizard, GearTier.Woma -> Job.Taoist)
-      city.enlistBots(Banner.Attack, Vector(mir.world.SiegeSquad(0, crew, rules.AttackStart, mir.world.BotOrder.March(rules.Approach, rules.PalaceMap, watch(rules.MarchReach), inside))))
-      val post = rules.Posts.head
-      city.enlistBots(Banner.Defend, Vector(mir.world.SiegeSquad(1, crew, post, mir.world.BotOrder.Hold(post, watch(rules.PostLeash),
-        Some(mir.world.BotOrder.March(rules.fallBack(post), rules.PalaceMap, watch(rules.MarchReach), inside))))))
-      // 守军先叫回防（不然两边在城门打起来），攻方跟在后面冲
-      city.raiseAlarm()
-      var t = 0L
-      while t < 240_000L && palace.census.values.sum < 6 do
-        t += 50
-        f.now = f.now + 50
-        List(city, palace).foreach { w =>
-          w.tick(f.now)
-          w.flush().botsLeaving.foreach(palace.admitBot)
-        }
-      f.store.db.close()
-      assertTrue(palace.census.getOrElse(Banner.Attack, 0) + palace.census.getOrElse(Banner.Defend, 0) >= 5)
     },
     test("交易成交：不等 30 秒定时存档，双方存档里就是交易后的样子") {
       val f  = Fixture()
@@ -422,16 +360,15 @@ object GameServerSpec extends ZIOSpecDefault:
         after eq kept
       )
     },
-    test("传送菜单（#1532）、城的那一点（#1545）、攻沙巴克和试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄入口和站点（#1591）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
-      import mir.tuning.{Builtin, ManorParams, ManorSpotTable, MapTable, SiegeParams, TeleportTable, TrialRoomParams}
+    test("传送菜单（#1532）、城的那一点（#1545）、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄入口（#1591）、人机站点的中心和路线（#1626）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
+      import mir.tuning.{BotSpotTable, Builtin, ManorParams, MapTable, TeleportTable, TrialRoomParams}
       val f = Fixture()
       val builtin = mir.tuning.Tables.builtin
       val blocked = builtin.teleports.rows.flatMap(d => f.maps.terrain(d.map).fold(e => Some(s"${d.name}：$e"), t => Option.unless(t.walkable(d.at))(s"${d.name} (${d.x},${d.y})")))
       val rooms   = mir.rules.TrialRules.rooms(catalog.data)
-      val cells   = SiegeParams.landings(builtin.siege, builtin.maps) ++
-        TrialRoomParams.landingCells(builtin.trialRoom).flatMap((k, c) => rooms.map(r => (k, r, c))) :+
+      val cells   = TrialRoomParams.landingCells(builtin.trialRoom).flatMap((k, c) => rooms.map(r => (k, r, c))) :+
         ("试炼出口", builtin.maps.trialExitMap, builtin.maps.trialExitAt) :++
-        ManorParams.landings(builtin)
+        ManorParams.landings(builtin) :++ BotSpotTable.landings(builtin)
       val blockedCells = cells.filterNot((_, m, c) => f.maps.terrain(m).exists(_.walkable(c)))
       def wallOn(m: String) =
         val tr = f.maps.terrain(MapId(m)).fold(e => throw AssertionError(e), identity)
@@ -442,12 +379,10 @@ object GameServerSpec extends ZIOSpecDefault:
       val wallM = wallOn(manorMap.value)
       val dir   = Files.createTempDirectory("mir-tables")
       val maps  = Builtin.files(MapTable.File).split("\n", -1).map(l => if l.startsWith("3\t") then l.replace("\t330,330\t", s"\t${wall3.x},${wall3.y}\t").replace("\t355,345\t", s"\t${wall3.x},${wall3.y}\t") else l).mkString("\n")
-      val siege = Builtin.files(SiegeParams.File).split("\n", -1).map(l => if l.startsWith("attackStart\t") then s"attackStart\t${wall3.x},${wall3.y}" else l).mkString("\n")
       Builtin.files
         .updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t2\t\t${wall.x}\t${wall.y}\t\n")
         .updated(MapTable.File, maps)
-        .updated(SiegeParams.File, siege)
-        .updated(ManorSpotTable.File, Builtin.files(ManorSpotTable.File) + s"护卫\t${wallM.x}\t${wallM.y}\t12\t1\t\n")
+        .updated(BotSpotTable.File, Builtin.files(BotSpotTable.File) + s"${manorMap.value}\t卧龙山庄\t护卫\t${wallM.x}\t${wallM.y}\t12\t1\t\n")
         .foreach((n, t) => Files.writeString(dir.resolve(n), t))
       var got: Option[AdminReply] = None
       mir.server.game.TableFiles.read(dir).foreach(files => f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r)))
@@ -455,14 +390,13 @@ object GameServerSpec extends ZIOSpecDefault:
       f.store.db.close()
       assertTrue(
         blocked.isEmpty,
-        cells.size == 3 + builtin.siege(SiegeParams.approach).size + 2 * rooms.size + 1 + 1 + builtin(ManorSpotTable).rows.size, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
+        cells.size == 2 * rooms.size + 1 + 1 + builtin.botSpots.rows.map(1 + _.route.size).sum, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
         blockedCells.isEmpty,
         maps != Builtin.files(MapTable.File),
         got.exists { case AdminReply.Failed(t) =>
           t.contains(s"「城市 · 墙里」的落点 (${wall.x},${wall.y}) 在图 2 上不能走") && t.contains(s"图「3」的「城」 (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
-            t.contains(s"siege.tsv：attackStart (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
             t.contains(s"图「3」的「试炼出口」 (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
-            t.contains(s"manor-spots.tsv：护卫的站点 (${wallM.x},${wallM.y}) 在图 ${manorMap.value} 上不能走")
+            t.contains(s"bot-spots.tsv：卧龙山庄护卫的站点 (${wallM.x},${wallM.y}) 在图 ${manorMap.value} 上不能走")
         case _ => false }
       )
     },
@@ -480,12 +414,12 @@ object GameServerSpec extends ZIOSpecDefault:
       val spot  = BossSpot(MonsterName("牛魔王"), Cell(52, 51), 1, Vector.empty, Some(Millis(1_764_050_400_000L))) // 2025-11-25 14:00 北京时间
       val alive = spot.copy(alive = Vector(BossAlive(Cell(53, 50), 100, 200)))
       def status(s: BossSpot, now: Long) =
-        BossReport.status(catalog, id => Option.when(id == MapId("D2079"))(Vector(s)), None, Millis(now)).linesIterator.find(_.startsWith("牛魔王 牛魔寺庙大厅")).get // 幻境十层也刷牛魔王（#1317）
+        BossReport.status(catalog, id => Option.when(id == MapId("D2079"))(Vector(s)), _ => None, Millis(now)).linesIterator.find(_.startsWith("牛魔王 牛魔寺庙大厅")).get // 幻境十层也刷牛魔王（#1317）
       // 卧龙山庄 boss报告 档（#1620）：两人一组，一个活着、一个死了
       val due = Millis(1_764_050_400_000L)
       val elders = GarrisonSpot("星王长老", Cell(78, 50), Vector(GarrisonMember("星王长老【法】", Some(BossAlive(Cell(79, 51), 10, 20))), GarrisonMember("星王长老【道】", None)), Some(due))
       def manor(g: GarrisonSpot, now: Long) =
-        BossReport.status(catalog, _ => None, Some(Vector(g)), Millis(now)).linesIterator.find(_.startsWith(g.title)).get
+        BossReport.status(catalog, _ => None, id => Option.when(id == MapId("HERO1"))(Vector(g)), Millis(now)).linesIterator.find(_.startsWith(g.title)).get
       assertTrue(
         before.linesIterator.contains("牛魔王 牛魔寺庙大厅(D2079) (52,51)：没人进过这张图，有人进图就刷"),
         before.linesIterator.contains("虎卫 虎卫堂(1002) (13,14)：没人进过这张图，有人进图就刷"), // #1404
@@ -497,9 +431,9 @@ object GameServerSpec extends ZIOSpecDefault:
           "星王长老 卧龙山庄(HERO1) (78,50)：活着 1/2：星王长老【法】 (79,51) 血 10/20；缺的 最早 11-25 14:00 补齐（还有 30 分钟；到点这组还在打人就等打完）",
         manor(elders.copy(members = elders.members.map(_.copy(alive = None))), due.value + 1) ==
           "星王长老 卧龙山庄(HERO1) (78,50)：死了，到点了，等图上有人、这组没在打人时补齐",
-        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.ManorSlain("卧龙庄主", Cell(78, 51), Some("甲"), Some("乙"), Vector(ItemName("火龙珠")), Some(due)), _ => None) ==
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.GarrisonSlain("卧龙庄主", Cell(78, 51), Some("甲"), Some("乙"), Vector(ItemName("火龙珠")), Some(due)), _ => None) ==
           "boss 死亡：卧龙庄主 卧龙山庄(HERO1) (78,51)，归属 甲，最后一下 乙，掉了：火龙珠，这组最早 11-25 14:00 补齐（到点这组还在打人、或图上没人就往后推）",
-        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.ManorMustered(Cell(78, 50), Vector("星王长老【法】", "星王长老【道】")), _ => None) ==
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.GarrisonMustered(Cell(78, 50), Vector("星王长老【法】", "星王长老【道】")), _ => None) ==
           "boss 刷出：星王长老【法】、星王长老【道】 卧龙山庄(HERO1) 站点 (78,50)",
         ChronicleLog.line(catalog, MapId("1002"), Chronicle.BossTamed(MonsterName("虎卫"), Cell(13, 15), "甲", Some(Millis(1_764_050_400_000L))), n => Option.when(n == "甲")("alice")) ==
           "boss 被诱惑：虎卫 虎卫堂(1002) (13,15)，被 甲（账号 alice） 收成宝宝，下次刷新 11-25 14:00",

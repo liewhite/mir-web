@@ -1,4 +1,4 @@
-# 「不算数值」名单（#1573，HardcodedNumbersSpec；#1582 起扫 rules、world、auto、data、model、social、siege、terrain）：写了数、但不是可调数值的代码行，不用搬进 tables/。
+# 「不算数值」名单（#1573，HardcodedNumbersSpec；#1582 起扫 rules、world、auto、data、model、social、terrain（siege 包 #1626 删了））：写了数、但不是可调数值的代码行，不用搬进 tables/。
 # 列：文件（相对 scala/shared/shared/src/main/scala/mir/）；行；理由。三种条目：
 #   整个文件：行写「*」，只给素材编号成片的文件（要写具体文件）。
 #   逐行：行写去掉首尾空白的那一行原文，一条只放行一处（同样的原文出现两次就写两条）；要写具体文件。
@@ -33,8 +33,6 @@ rules/Items.scala	val PerUse           = 100	护身符、药粉一次 = 持久 1
 rules/Mining.scala	val PickaxeShape = 19	物品表的外观编号（鹤嘴锄），认物品用的，不是数值
 rules/TradeRules.scala	val MaxItems = 10	交易栏格数跟着界面的格子走（原版窗口 5×2，DealWindow 照它画），改了界面摆不下
 rules/WeaponRefine.scala	private val WordMax = 65535	原版持久存两个字节（Word）的上限（数据格式）
-rules/SiegeRules.scala	if s.size % 2 == 1 then s(s.size / 2).toDouble else (s(s.size / 2 - 1) + s(s.size / 2)) / 2.0	求中位数（奇偶、取中间两个的平均，算法本身）
-rules/SiegeRules.scala	val idx  = math.max(1, math.min(GearTier.values.length, math.floor(avg + 0.5).toInt)) - 1	四舍五入的 0.5、档位从 1 数换成下标（沃玛 = 1 … 终极 = 5 是档位编号）
 rules/TrialRules.scala	val extra = Option.when(rng.random(1000) < t.upgradePerMille)(upgradeChoices(tier, foe, sex, item)).filter(_.nonEmpty).map(cs => cs(rng.random(cs.size)))	千分之几的单位（机会本身在 trial.tsv 的高一档装备掉率）
 rules/GroupRules.scala	b.lift(n - 2).getOrElse(b.last)	social.tsv 的 groupExpBonus 从 2 人写起：人数换成下标
 rules/DeathDrops.scala	def hits(perTenThousand: Int)(using rng: Rng): Boolean = perTenThousand > 0 && rng.random(10_000) < perTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv、manor-ranks.tsv）

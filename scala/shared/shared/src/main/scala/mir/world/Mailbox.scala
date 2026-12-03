@@ -14,9 +14,7 @@ final case class Pending(
     /** 要立刻存档的玩家（升级、交易成交） */
     checkpoints: Set[ActorId] = Set.empty,
     /** 要写进服务端日志的事（boss 刷出、死亡） */
-    chronicle: Vector[Chronicle] = Vector.empty,
-    /** 去别的图的人机（#1441） */
-    botsLeaving: Vector[BotTransfer] = Vector.empty
+    chronicle: Vector[Chronicle] = Vector.empty
 )
 
 /** 世界要发出去的消息：先攒着，flush 时由 Visibility 按视野分给每个玩家。 */
@@ -26,7 +24,6 @@ final class Mailbox(w: World):
   private val departed = mutable.ArrayBuffer.empty[Departure]
   private val saves    = mutable.LinkedHashSet.empty[ActorId]
   private val events   = mutable.ArrayBuffer.empty[Chronicle]
-  private val leaving  = mutable.ArrayBuffer.empty[BotTransfer]
 
   /** 发给某个玩家；人机（#1440）没有连接，给它的不攒 */
   private[world] def tell(p: Player, msg: ServerMsg): Unit =
@@ -56,8 +53,6 @@ final class Mailbox(w: World):
 
   /** 玩家离开本图去别处（服务端交给目的地图）。 */
   private[world] def depart(d: Departure): Unit = departed += d
-  /** 人机去别的图（#1441） */
-  private[world] def botLeaves(t: BotTransfer): Unit = leaving += t
 
   /**
    * 这个玩家要立刻存档（升级、交易成交）：交易双方在同一步里存，免得服务端中途崩溃时一方的存档是交易前、
@@ -72,8 +67,7 @@ final class Mailbox(w: World):
 
   /** 取走攒下的全部。 */
   private[world] def drain(): Pending =
-    val out = Pending(personal.toVector.map((id, m) => id -> m.toVector), local.toVector, departed.toVector, saves.toSet, events.toVector, leaving.toVector)
-    leaving.clear()
+    val out = Pending(personal.toVector.map((id, m) => id -> m.toVector), local.toVector, departed.toVector, saves.toSet, events.toVector)
     events.clear()
     saves.clear()
     personal.clear()

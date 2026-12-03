@@ -318,7 +318,7 @@ object MonsterActs:
  * 物品不在游戏数据里，在数值表 tables/items.tsv（#1541，见 mir.tuning.ItemTable）。
  * 怪物不在游戏数据里，在数值表 tables/monsters.tsv（#1540，见 mir.tuning.MonsterTable）；掉率在 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
  * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）；传送菜单也是，在 tables/teleports.tsv（#1532，见 mir.tuning.TeleportTable）。
- * 本服的地图规矩（安全区、攻沙巴克战场、试炼出口、图鉴栏目）在 tables/maps.tsv（#1544，见 mir.tuning.MapTable），原来的 regions（图鉴的地区分组）删了。
+ * 本服的地图规矩（安全区、城、试炼出口、图鉴栏目）在 tables/maps.tsv（#1544，见 mir.tuning.MapTable），原来的 regions（图鉴的地区分组）删了。
  */
 final case class GameData(
     maps: List[MapDef],

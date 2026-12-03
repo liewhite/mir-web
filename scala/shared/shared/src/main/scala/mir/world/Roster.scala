@@ -14,16 +14,15 @@ final class Roster(w: World):
    * 数据表里已不存在的物品、技能丢掉（旧存档不会把游戏弄坏）。
    */
   def join(data: CharacterData, carried: Carried = Carried(), account: Option[String] = None): ActorId =
-    val p = place(data, carried, w.muster.bannerOf(data.name))(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now, account))
+    val p = place(data, carried)(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now, account))
     p.guild = w.hall.badge(p.charName)
     w.trials.arrive(p)
     p.id
 
   /**
-   * 把一个角色放上本图：真人上线换图（join），或攻沙巴克里从别的图冲过来的人机（Bots.admit，#1441）。
-   * make 用编号和落脚格建出真人或人机；banner 是攻沙巴克里站哪边（宝宝跟主人）。
+   * 把一个角色放上本图（真人上线换图）：make 用编号和落脚格建出角色。
    */
-  private[world] def place[P <: Player](data: CharacterData, carried: Carried, banner: Option[Banner])(make: (ActorId, Cell) => P): P =
+  private def place[P <: Player](data: CharacterData, carried: Carried)(make: (ActorId, Cell) => P): P =
     val cell = w.freeCellNear(data.place.cell).getOrElse(data.place.cell)
     val p    = make(w.newActorId(), cell)
     def valid(it: ItemInstance): Option[ItemInstance] = w.catalog.item(it.name).map(_ => it)
@@ -51,7 +50,6 @@ final class Roster(w: World):
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode
     p.brawlAt = carried.brawlAt
-    p.banner = banner
     w.vitals.restore(p, data.hp, data.mp)
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
@@ -59,8 +57,7 @@ final class Roster(w: World):
     val (kept, dropped) = PetData.capTamed(data.pets ++ carried.pets)
     if dropped > 0 then
       w.out.notice(p, s"诱惑来的宝宝最多 ${mir.rules.SpellRules.TamedMax} 只，多出的 $dropped 只已经散去", Tone.System)
-    // 攻沙巴克的参战者（#1441，用户 11-29 17:34）、试炼房里（#1515，用户 12-01 定）：诱惑宝宝寄存在身上，
-    // 出局或打完放回（World.refreshBanners）；出试炼房时寄存的随存档带到下一张图放回
+    // 试炼房里（#1515，用户 12-01 定）、卧龙山庄（#1570）：诱惑宝宝寄存在身上，出来时寄存的随存档带到下一张图放回
     val (pets, parked) =
       if barsTamed(p) then kept.partition(pd => mir.rules.SpellRules.isSummoned(pd.kind)) else (kept, Nil)
     p.parkedPets = parked
@@ -94,34 +91,15 @@ final class Roster(w: World):
       m.summoning = pd.summoning
       w.vitals.shape(m, pd.body, Some(pd.hp))
       m.cover = Cover.Open
-      m.banner = p.banner
       p.pets += m.id
     }
 
-  /** 诱惑来的宝宝不让带的地方：攻沙巴克的战场（参战时）、试炼房（召唤的骷髅神兽照带；许不许在表里，SpellRules.tamedBan） */
-  private def tamedBan(p: Player): Option[mir.rules.TamedBan] = mir.rules.SpellRules.tamedBan(p.banner.isDefined, w.mapDef)
+  /** 诱惑来的宝宝不让带的地方：试炼房、卧龙山庄（召唤的骷髅神兽照带；许不许在表里，SpellRules.tamedBan） */
+  private def tamedBan(p: Player): Option[mir.rules.TamedBan] = mir.rules.SpellRules.tamedBan(w.mapDef)
   private def barsTamed(p: Player): Boolean = tamedBan(p).isDefined
 
   private def parkedNote(p: Player, n: Int): Unit =
     tamedBan(p).foreach(b => w.out.notice(p, b.parkedNote(n), Tone.System))
-
-  /** 刚参战（#1441）：诱惑来的宝宝从图上收起来，连血量身板寄存在身上（随存档带着） */
-  private[world] def parkTamed(p: Player): Unit =
-    val tamed = if !barsTamed(p) then Nil else p.pets.flatMap(w.actor).collect { case m: Monster if !m.dead && !mir.rules.SpellRules.isSummoned(m.defn.name) => m }.toList
-    if tamed.nonEmpty then
-      p.parkedPets = p.parkedPets ++ tamed.map(m => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning))
-      tamed.foreach { m =>
-        w.remove(m)
-        p.pets -= m.id
-      }
-      parkedNote(p, tamed.size)
-
-  /** 出局、打完：寄存的宝宝放回身边 */
-  private[world] def releaseParked(p: Player): Unit =
-    val back = p.parkedPets
-    p.parkedPets = Nil
-    back.foreach(bring(p, _))
-    if back.nonEmpty then w.out.notice(p, s"寄存的 ${back.size} 只诱惑宝宝回到了你身边", Tone.System)
 
   /**
    * 刷回一只宝宝（上线、换图）：先放主人身边，再往外最多 PetSearchRadius 格找空格；还找不到（窄通道里人怪站满）

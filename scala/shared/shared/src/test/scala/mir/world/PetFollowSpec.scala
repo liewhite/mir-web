@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{BotSquads, Pk, PetBody, Rng, Summoning}
+import mir.rules.{Pk, PetBody, Rng, Summoning}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
@@ -121,7 +121,7 @@ object PetFollowSpec extends ZIOSpecDefault:
     },
     test("人机死了，它的宝宝也跟着死") {
       val w = world()
-      w.bots.muster(BotSquads.squadJobs.map(GearTier.Woma -> _), Cell(70, 70), Watch(guard = 10, help = 15), Spoils.Worn(_))
+      w.bots.muster("试炼沃玛", Cell(70, 70), Watch(guard = 10, help = 15), Some(35))
       val tao = w.characters.collectFirst { case b: Bot if b.job == Job.Taoist => b }.get
       val pet = summon(w, tao, "神兽", tao.cell.step(Dir.Left))
       slay(w, tao, None)

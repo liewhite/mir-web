@@ -18,9 +18,7 @@ final case class Outbox(
     /** 要立刻存档的玩家（升级、交易成交；交易双方一起存） */
     checkpoints: Set[ActorId] = Set.empty,
     /** 要写进服务端日志的事（boss 刷出、死亡，#1277） */
-    chronicle: Vector[Chronicle] = Vector.empty,
-    /** 离开本图去别的图的人机（攻沙巴克里从盟重冲进皇宫，#1441）：服务端交给目的地图的 admitBot */
-    botsLeaving: Vector[BotTransfer] = Vector.empty
+    chronicle: Vector[Chronicle] = Vector.empty
 )
 
 /** 一个玩家换图：存档（位置已是目的地）、跟着走的不进存档的东西。 */
@@ -78,17 +76,6 @@ object GuildHall:
     def found(chief: String, name: String, now: Millis)                = Left("这里不能建行会")
     def declareWar(chief: String, foe: String, now: Millis)            = Left("这里不能申请行会战")
 
-/**
- * 攻沙巴克（#1441）在世界这边的样子：一场跨盟重和皇宫两张图，归服务端的裁判（mir.siege.Siege），世界只问「这个真人现在站哪边」，
- * 每步开头照它给玩家插旗、拔旗（World.refreshBanners）。人机的旗是放出来时定的，不问它。
- */
-trait Muster:
-  def bannerOf(name: String): Option[Banner]
-
-object Muster:
-  /** 没有攻城这回事（测试、本机） */
-  val Nobody: Muster = _ => None
-
 object World:
   private def k[A](key: mir.tuning.WorldParams.Key[A]): A = mir.tuning.Tuning.current.world(key)
 
@@ -120,7 +107,6 @@ final class World(
     uids: UidSource,
     start: Millis,
     private[world] val company: Company = Company.Alone,
-    private[world] val muster: Muster = Muster.Nobody,
     /** 试炼房的门房（#1515，服务端全服一份；测试和没有试炼房的场合不开） */
     private[world] val desk: TrialDesk = TrialDesk.Closed,
     /** 行会（#1603，服务端全服一份，就是 company 那个 Social；测试和本机单人可以不开） */
@@ -153,7 +139,7 @@ final class World(
   private[world] val quarry: Quarry             = Quarry(this)
   private[world] val bots: Bots                 = Bots(this)
   private[world] val trials: Trials             = Trials(this)
-  private[world] val manor: Manor               = Manor(this)
+  private[world] val outposts: Outposts         = Outposts(this)
 
   // 对外（服务端、测试）开放的查询和进出图
   export grid.{occupant, occupants, canEnter, walkableFor, freeCellNear, randomSpot}
@@ -161,7 +147,7 @@ final class World(
   export hostility.{allied, canAttack, harms, isEnemy}
   export roster.{join, leave, snapshot, carriedOf}
   export spawner.bossSpots
-  /** 卧龙山庄「boss报告」档各组的样子（#1620，管理命令查） */
+  /** 本图人机站点上「boss报告」档各组的样子（#1620，管理命令查） */
   def garrisonSpots: Vector[GarrisonSpot] = bots.garrisonSpots
   export visibility.{viewOf, visibleTo, fieldsVisibleTo}
 
@@ -171,8 +157,8 @@ final class World(
   def players: Iterable[Person] = actors.values.collect { case p: Person => p }
   /** 图上有没有真人：只有人机的图和空图一样不推进 */
   def hasPlayers: Boolean       = actors.valuesIterator.exists { case _: Person => true; case _ => false }
-  /** 要不要推进：有真人，或有攻沙巴克的人机（守军要回防、攻方要往皇宫冲，就算这张图上没真人，#1441） */
-  def awake: Boolean            = hasPlayers || bots.enlisted
+  /** 要不要推进：有真人（只有人机的图不推进） */
+  def awake: Boolean            = hasPlayers
   def actor(id: ActorId): Option[Actor] = actors.get(id)
   /** 某个玩家角色（真人或人机：宝宝找主人、归属都按编号查） */
   def player(id: ActorId): Option[Player] = actors.get(id).collect { case p: Player => p }
@@ -243,7 +229,6 @@ final class World(
   def tick(to: Millis): Unit =
     if to > clock then clock = to
     if awake then
-      refreshBanners()
       refreshGuilds()
       actorsNow.foreach(conditions.expire)
       hostility.refresh()
@@ -273,44 +258,9 @@ final class World(
       ground.values.toVector.foreach(g => if clock - g.droppedAt > ItemKeepMs then ground.remove(g.id): Unit)
       trades.settle()
 
-  // ---------------- 攻沙巴克（#1441） ----------------
-
-  /**
-   * 照裁判给真人插旗、拔旗，宝宝跟主人。刚插上旗的把诱惑来的宝宝寄存起来（不进战场，用户 11-29 17:34），
-   * 刚拔掉旗的（出局、打完）放回身边。
-   */
-  private[world] def refreshBanners(): Unit =
-    players.toVector.foreach { p =>
-      val now = muster.bannerOf(p.charName)
-      if now != p.banner then
-        p.banner = now
-        if now.isDefined then roster.parkTamed(p) else roster.releaseParked(p)
-    }
-    monsters.foreach(m => m.master.flatMap(player).foreach(o => m.banner = o.banner))
-
   /** 真人的行会头衔照行会那边对一遍（#1603：入会、被踢、改头衔后头顶跟着变，变了由视野发出去） */
   private[world] def refreshGuilds(): Unit =
     players.foreach(p => p.guild = hall.badge(p.charName))
-
-  /** 把本图的一个真人送到某处（攻沙巴克开打时传进战场）：同图直接挪，别的图经 Outbox.departures 交给服务端。 */
-  def relocate(id: ActorId, to: Place): Unit =
-    player(id).collect { case p: Person => p }.foreach(roster.transfer(_, to))
-
-  /** 放一批攻沙巴克的人机（见 Bots.enlist） */
-  def enlistBots(side: Banner, squads: Vector[SiegeSquad]): Unit = bots.enlist(side, squads)
-
-  /** 别的图冲过来的人机在本图落地 */
-  def admitBot(t: BotTransfer): Unit = bots.admit(t)
-
-  /** 攻沙巴克打完：本图这场的人机连宝宝全部清掉 */
-  def dismissBots(): Unit = bots.dismiss()
-
-  /** 攻方进了皇宫：守外围的人机沿路回防皇宫（用户 17:33） */
-  def raiseAlarm(): Unit = bots.fallBack()
-
-  /** 本图带旗、活着、在图上的人（真人加人机，不算宝宝）按哪边数 */
-  def census: Map[Banner, Int] =
-    characters.iterator.filter(p => !p.dead).flatMap(_.banner).toVector.groupBy(identity).view.mapValues(_.size).toMap
 
   // ---------------- 地上的东西 ----------------
 
@@ -378,11 +328,11 @@ final class World(
     characters.foreach(vitals.recalc)
     monsters.filter(m => m.master.isDefined && !m.dead).foreach(MonsterAi.petPace)
     spawner.retune()
-    manor.retune()
+    outposts.retune()
 
   /** 视野重来：玩家同图传送后，进图消息之后重新发身边的一切。 */
   private[world] def resetView(p: Player): Unit = visibility.restart(p.id)
 
-  // 开图：放 NPC、守卫，卧龙山庄放人机（放在类的最后，字段都已初始化）
+  // 开图：放 NPC、守卫，人机站点放人机（放在类的最后，字段都已初始化）
   spawner.open()
-  manor.open()
+  outposts.open()

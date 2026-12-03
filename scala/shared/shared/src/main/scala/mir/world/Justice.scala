@@ -97,13 +97,12 @@ final class Justice(w: World):
    *  - 两人的行会在打行会战、都在安全区外（#1603）：不算 PK；
    *  - 否则凶手（玩家，或宝宝的主人）杀的不是红名：v 不是灰名就算谋杀，PK 值 +Pk.KillPoints；v 是灰名就是正当防卫，不加；
    *  - 不管谁杀的、红不红名：按地图 × 凶手类别（killerKind）查死亡掉落表掉东西（DeathDrops.slainBy，#1573、#1578；试炼房、带 FIGHT 的图（竞技场、城里店铺等室内图，#1587）表里写的不掉）。
-   * 竞技地图里不算 PK（掉不掉照表）；攻沙巴克参战时（#1441）不算 PK、不掉东西。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
+   * 竞技地图里不算 PK（掉不掉照表）。最后报一条 Chronicle.PlayerSlain 给服务端记日志（#1338）。
    */
   private[world] def died(v: Player, killer: Option[ActorId]): Unit =
     val by = killer.flatMap(w.actor)
     val (verdict, lost) =
       if arena then (DeathVerdict.Arena, scatter(v, by))
-      else if v.banner.isDefined then (DeathVerdict.Siege, Vector.empty) // 攻沙巴克战死（#1441）：出局，不算 PK、不掉东西
       else
         // 被人机或它的宝宝杀是普通死亡（#1440）
         val person   = by.flatMap(personOf).filter(_.id != v.id)

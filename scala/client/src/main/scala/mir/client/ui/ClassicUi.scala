@@ -363,9 +363,6 @@ final class ClassicUi(
   /** 组队等社交指令（服务端跨地图处理） */
   def social(cmd: SocialCmd): Unit = client.send(cmd)
 
-  /** 攻沙巴克指令（#1441，服务端的攻城裁判处理） */
-  def siege(cmd: SiegeCmd): Unit = client.send(cmd)
-
   /** 点身上一格（包裹、快捷栏、装备位）。电脑随身仓库开着时按住 Ctrl 点包裹、快捷栏里的东西是存进去（#1487）。 */
   def clickPlace(place: ItemPlace, there: Option[ItemInstance], anchor: Rect): Unit =
     if pointer == PointerMode.Sell then

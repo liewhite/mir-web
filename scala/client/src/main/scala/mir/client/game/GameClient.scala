@@ -371,7 +371,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
         case _ => None
     }.toMap).getOrElse(Map.empty)
 
-  /** 自己人（治疗、加防的对象）：活着的别的玩家和宝宝，和服务端 SpellCtx.isFriend 同一条 Look.ally（人机一边、攻沙对面不算）。 */
+  /** 自己人（治疗、加防的对象）：活着的别的玩家和宝宝，和服务端 SpellCtx.isFriend 同一条 Look.ally（人机一边不算）。 */
   def isFriend(a: ActorView): Boolean =
     !a.dead && self.exists(me => me.id != a.id && Look.ally(me.look, a.look, catalog.isGuard))
 

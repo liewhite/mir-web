@@ -2,7 +2,7 @@ package mir.model
 
 /**
  * 死了身上东西怎么掉（#1543 起玩家、人机共用）：身上每件独立按 wornPerTenThousand、包裹（含快捷栏）每件独立按 bagPerTenThousand 掉，
- * 都是万分之几；金币不掉。玩家按死亡掉落表 death-drop.tsv 查（mir.rules.DeathDrops.slainBy），人机按 bots.tsv（BotSquads.deathDrop）；
+ * 都是万分之几；金币不掉。玩家按死亡掉落表 death-drop.tsv 查（mir.rules.DeathDrops.slainBy），人机按 bot-ranks.tsv（BotSquads.deathDrop）；
  * 掷骰和撒在地上见 mir.rules.DeathDrops、Vitals.shed。
  */
 final case class DeathDrop(bagPerTenThousand: Int, wornPerTenThousand: Int)

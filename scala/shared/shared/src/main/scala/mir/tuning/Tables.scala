@@ -26,8 +26,9 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def refine: RefineTable                    = this(RefineTable)
   def blessOil: BlessOilTable                = this(BlessOilTable)
   def gearTiers: GearTierTable               = this(GearTierTable)
-  def bots: BotTable                         = this(BotTable)
+  def botRanks: BotRankTable                 = this(BotRankTable)
   def botOutfits: BotOutfitTable             = this(BotOutfitTable)
+  def botSpots: BotSpotTable                 = this(BotSpotTable)
   def trials: TrialTable                     = this(TrialTable)
   def drops: DropTable                       = this(DropTable)
   def spawns: SpawnTable                     = this(SpawnTable)
@@ -48,7 +49,6 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def levelStats: LevelStats                 = this(LevelStats)
   def pk: PkParams.Values                    = this(PkParams)
   def social: SocialParams.Values            = this(SocialParams)
-  def siege: SiegeParams.Values              = this(SiegeParams)
   def trialRoom: TrialRoomParams.Values      = this(TrialRoomParams)
   def monsterAi: MonsterAiParams.Values      = this(MonsterAiParams)
   def world: WorldParams.Values              = this(WorldParams)
@@ -64,11 +64,11 @@ object Tables:
    * 解好整份后按这个顺序各自 verify（和别的表、游戏数据对）。
    */
   val Registry: List[TableDef] = List(
-    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, RefineTable, BlessOilTable, GearTierTable, BotTable, BotOutfitTable,
+    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, RefineTable, BlessOilTable, GearTierTable, BotRankTable, BotOutfitTable,
     TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
     BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, RandomUpgradeTable, LevelVitals, LevelStats, PkParams, SocialParams,
-    SiegeParams, TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
-    ManorParams, ManorRankTable, ManorOutfitTable, ManorSpotTable, GuildParams, BotDropTable
+    TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
+    ManorParams, BotSpotTable, GuildParams, BotDropTable
   )
   require(Registry.map(_.File).distinct.size == Registry.size, "Tables.Registry 里有两张表同名")
 

@@ -62,11 +62,6 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] var mending: Option[Mending] = None
   /** 上次自然回复的时刻（Vitals.regen） */
   private[world] var lastRegen: Millis = now
-  /**
-   * 攻沙巴克里站哪边（#1441）：真人由 World.refreshBanners 照裁判（Muster）插拔，人机放出来时定下，
-   * 宝宝跟主人；不参战为空。外观里带着，敌我按它判（Look.hostile）。
-   */
-  private[world] var banner: Option[Banner] = None
 
   def maxHp: Int
   def look: Look
@@ -140,7 +135,7 @@ sealed abstract class Player(
   private[world] var spellUntil: Millis = Millis.zero
   /** 宝宝 */
   private[world] val pets: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
-  /** 寄存的诱惑宝宝（攻沙巴克参战期间不进战场，#1441）：不出现在图上，存档和换图时照样带着，出局或打完放回来 */
+  /** 寄存的诱惑宝宝（试炼房、卧龙山庄里不带，#1515、#1570）：不出现在图上，存档和换图时照样带着，到了许带的图放回来 */
   private[world] var parkedPets: List[PetData] = Nil
   /** 宝宝模式（#1386）：不存档，换图跟着走（Carried） */
   private[world] var petMode: PetMode = PetMode.Attack
@@ -181,7 +176,7 @@ sealed abstract class Player(
   /** 行会名和头衔（#1603）：真人由 World.refreshGuilds 照行会（GuildHall）每步对一遍，人机没有 */
   private[world] var guild: Option[GuildTag] = None
   def look: Look   =
-    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, banner, scalePct, guild, level)
+    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, scalePct, guild, level)
 
   def skill(id: SkillId): Option[LearnedSkill] = skills.find(_.id == id)
   def knows(s: Skill): Boolean                 = skill(s.id).isDefined
@@ -195,7 +190,7 @@ final class Person(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int,
 
 /**
  * 人机（#1440）：长得和玩家一样，算怪（阵营 Side.Bots）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。
- * gait、scale：卧龙山庄的人机按档位另有走跑快慢和画面放大（#1570，manor-ranks.tsv）；别的人机照玩家。
+ * gait、scale：人机按档位可另有走跑快慢和画面放大（#1570，bot-ranks.tsv）；没写的照玩家。
  */
 final class Bot(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis)
     extends Player(id, charName, job, sex, hair, cell, dir, now) with Claimable:
@@ -286,7 +281,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
     if statuses.has(StatusKind.Seized) then Mood.Seized
     else if statuses.has(StatusKind.Crazy) && master.isEmpty then Mood.Crazy
     else Mood.Calm
-  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac, o.pilot, banner)), mood)
+  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac, o.pilot)), mood)
 
 /** 宝宝的主人：编号、角色名（角色名不会变，认主时记下）、是不是人机（人机的宝宝也算野怪阵营，#1440）。 */
 final case class PetOwner(id: ActorId, name: String, pilot: Pilot = Pilot.Person)

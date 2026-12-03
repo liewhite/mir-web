@@ -3,7 +3,7 @@ package mir.tuning
 /**
  * 全局倍率表 rates.tsv：键值表（读法见 KeyValueSchema），全服通用的倍数、上限和开关；键由代码认，不能增删（少了一个就整份不要，免得删错一行经验变回原版 1 倍）。
  * 各键的意思、谁哪天定的写在表的说明、备注列里。只管一个玩法的数 #1584 起搬到那个玩法的表（熟练度 skills.tsv，批量买、武器升级、祝福油、挖矿 economy.tsv，
- * 回血、武器磨损 combat.tsv，新角色等级 growth.tsv，攻沙巴克 siege.tsv）；死了掉东西的百分比 #1573 起在 death-drop.tsv（DeathDropTable）。
+ * 回血、武器磨损 combat.tsv，新角色等级 growth.tsv）；死了掉东西的百分比 #1573 起在 death-drop.tsv（DeathDropTable）。
  * 规则代码现查 `Tuning.current.rates(GlobalRates.键)`（常用的经 mir.rules.Rates 转读）。
  */
 object GlobalRates extends KeyValueSchema("rates.tsv"):

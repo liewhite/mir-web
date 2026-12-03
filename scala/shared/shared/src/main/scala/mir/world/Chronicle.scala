@@ -36,12 +36,12 @@ enum Chronicle:
    */
   case PetStacked(master: String, pet: MonsterName, at: Cell)
   /**
-   * 卧龙山庄 manor-ranks.tsv「boss报告」档的人机死了（#1620，如庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人）；
+   * 人机站点上 bot-ranks.tsv「boss报告」档的人机死了（#1620，如卧龙庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人）；
    * lost 掉在地上的（身上装备和火龙珠）；refillAt 这组最早几点补齐（从组里死第一个人起算；到点时这组还在打人、或图上没人就往后推；表里没这档了为空）。
    */
-  case ManorSlain(name: String, at: Cell, owner: Option[String], killer: Option[String], lost: Vector[ItemName], refillAt: Option[Millis])
-  /** 卧龙山庄「boss报告」档的一组刷出（#1620）：开图放好或死后补齐。post 站点中心，names 这次刷出来的人 */
-  case ManorMustered(post: Cell, names: Vector[String])
+  case GarrisonSlain(name: String, at: Cell, owner: Option[String], killer: Option[String], lost: Vector[ItemName], refillAt: Option[Millis])
+  /** 人机站点上「boss报告」档的一组刷出（#1620）：开图放好或死后补齐。post 站点中心，names 这次刷出来的人 */
+  case GarrisonMustered(post: Cell, names: Vector[String])
   /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */
   case TrialEnded(challenger: String, tier: mir.model.GearTier, foe: mir.model.Job, result: TrialResult, prizes: List[ItemName])
 
@@ -62,8 +62,6 @@ enum Slayer:
 enum DeathVerdict:
   /** 竞技地图：杀人不算、不掉东西 */
   case Arena
-  /** 攻沙巴克里参战时死的（#1441）：出局，不算 PK、不掉东西 */
-  case Siege
   /** 被别的玩家（或其宝宝）谋杀：凶手 PK 值涨 */
   case Murder
   /** 死者是先动手的灰名，凶手正当防卫 */
@@ -83,7 +81,7 @@ final case class BossSpot(monster: MonsterName, at: Cell, count: Int, alive: Vec
 final case class BossAlive(at: Cell, hp: Int, maxHp: Int)
 
 /**
- * 卧龙山庄一组「boss报告」档的人机此刻的样子（管理命令查，#1620）。title 这档的名字（如「卧龙庄主」）；post 站点中心；
+ * 人机站点上一组「boss报告」档的人机此刻的样子（管理命令查，#1620）。title 这档的叫法（如「卧龙庄主」，BotRank.title）；post 站点中心；
  * members 组里每个人（名字，活着的坐标血量）；refillAt 缺人时最早几点补齐（不缺人、或表里没这档了为空）。
  */
 final case class GarrisonSpot(title: String, post: Cell, members: Vector[GarrisonMember], refillAt: Option[Millis])

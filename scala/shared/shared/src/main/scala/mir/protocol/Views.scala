@@ -21,8 +21,6 @@ enum Look:
       pk: PkStanding = PkStanding.Clean,
       /** 谁在操控：真人或人机（#1440），阵营从它推（见 side） */
       pilot: Pilot = Pilot.Person,
-      /** 攻沙巴克里站哪边（#1441），不参战为空：见 hostile */
-      banner: Option[Banner] = None,
       /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570）；只改画法，不改占格 */
       scale: Int = Look.FullScale,
       /** 行会名和头衔（#1603，原版名字下一行「行会名[头衔]」），没入会为空 */
@@ -67,12 +65,6 @@ enum Look:
     case m: Monster => m.cover == Cover.Open
     case _          => true
 
-  /** 攻沙巴克里站哪边（#1441）：参战的真人、这场的人机，和他们的宝宝（跟主人）；不参战为空 */
-  def camp: Option[Banner] = this match
-    case h: Human   => h.banner
-    case m: Monster => m.pet.flatMap(_.banner)
-    case _: Npc     => None
-
 
 /**
  * 宝宝（召唤的或诱惑来的）：主人和此刻实际的攻击、防御、魔防（#1232）。召唤的按主人现在的技能等级和道术放大过（#1406），
@@ -80,9 +72,7 @@ enum Look:
  * masterName 是主人的角色名：头顶和锁定卡显示「怪名(主人名)」（#1409）。
  */
 final case class PetView(
-    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, pilot: Pilot = Pilot.Person,
-    /** 主人在攻沙巴克里站哪边（#1441） */
-    banner: Option[Banner] = None
+    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, pilot: Pilot = Pilot.Person
 ):
   /** 显示的名字：怪名后面括号带主人名，不加空格（原版 TBaseObject.GetShowName：Result + '(' + m_Master.m_sCharName + ')'） */
   def label(kind: String): String = s"$kind($masterName)"
@@ -99,16 +89,9 @@ object Look:
   /**
    * 长这样的 a 会不会把长这样的 b 当目标：a 的阵营见了 b 的阵营就打（有方向，敌我表 Side.stance）、b 露在外面。
    * 服务端结算和客户端选目标共用；死活、是不是同一个、记仇由调用方看（外观里没有）。
-   * 攻沙巴克（#1441）先看旗：两边都带旗时只看是不是对面；带旗的人机（和它的宝宝）只打对面、谁也不打它，
-   * 所以不参战的人、野怪、守卫和这场的人机互不相干；参战的真人对野怪照常。
    */
   def hostile(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
-    val (sa, sb) = (a.side(isGuard), b.side(isGuard))
-    b.exposed && ((a.camp, b.camp) match
-      case (Some(x), Some(y))                     => x != y
-      case (Some(_), _) if sa.contains(Side.Bots) => false
-      case (_, Some(_)) if sb.contains(Side.Bots) => false
-      case _                                      => bySide(sa, sb, b))
+    b.exposed && bySide(a.side(isGuard), b.side(isGuard), b)
 
   private def bySide(sa: Option[Side], sb: Option[Side], b: Look): Boolean =
     ((sa, b) match
@@ -138,7 +121,7 @@ object Look:
     hostile(a, b, isGuard) || (a.isInstanceOf[Human] && b.exposed && b.side(isGuard).contains(Side.Guards))
 
   /**
-   * 自己人（治疗、加防的对象）：有人操控的（玩家、宝宝）且 a 不把它当敌人（Look.hostile：真人和人机两边、攻沙对面不算）。
+   * 自己人（治疗、加防的对象）：有人操控的（玩家、宝宝）且 a 不把它当敌人（Look.hostile：真人和人机两边）。
    * 服务端 SpellCtx.isFriend（含自己）和客户端锁定（不含自己）共用；死活、是不是自己由调用方看。
    */
   def ally(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
@@ -456,11 +439,3 @@ enum SwordArt:
 object SwordArt:
   given JsonCodec[SwordArt] = EnumCodec.byName(values, _.toString)
 
-/**
- * 攻沙巴克（#1441）这一场在参战的人眼里的样子：我是哪边、几点结束（服务端时钟）、攻方站住皇宫的计时到几点算赢（没在计时为空）、
- * 我方和对方还剩几个活着的（真人加人机）。参战期间变了才发，出局、结束后发空。
- */
-final case class SiegeView(side: Banner, endsAt: Millis, holdUntil: Option[Millis], allies: Int, foes: Int)
-
-object SiegeView:
-  given JsonCodec[SiegeView] = DeriveJsonCodec.gen

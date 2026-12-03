@@ -118,7 +118,7 @@ final class SpellCtx(
   val aimDir: Dir   = if aim == p.cell then p.dir else p.cell.dirTo(aim)
   val aimDir16: Int = if aim == p.cell then p.dir.code * 2 else p.cell.dir16(aim)
 
-  /** 自己人（治疗、加防的对象，含自己）：活着的、和客户端同一条 Look.ally（玩家和宝宝，PK 时也能给别人加血；人机一边、攻沙对面不算）。 */
+  /** 自己人（治疗、加防的对象，含自己）：活着的、和客户端同一条 Look.ally（玩家和宝宝，PK 时也能给别人加血；人机一边不算）。 */
   def isFriend(a: Actor): Boolean =
     !a.dead && Look.ally(p.look, a.look, w.catalog.isGuard)
 

@@ -11,8 +11,8 @@ import mir.tuning.{TrialRoomParams, TrialTier, Tuning}
  *
  * - 门票（用户定）：所选档的任意装备若干件（件数在 trial.tsv，#1522；档位按 GearTiers，不限职业，只收包裹里的；12-01 13:34 起不用凑一套，13:55 起头盔腰带靴子也算）加金币（trial.tsv），
  *   进房时扣掉，输了、超时、认输都不退。多于要的件数时先收不是极品的、再收持久低的（好的留给玩家）；客户端按同一个函数列出要收走哪几件。
- * - 对手：照人机（BotSquads）那一档的装备、技能和符、药粉，和挑战者同级（#1519）；房里只许喝蓝药（#1562），
- *   对手只带 trial.tsv 里那么多强效魔法药（够打满限时，用户 12-02 #1566），见 foeSupplies。
+ * - 对手：trial.tsv「对手」那一档人机（bot-ranks.tsv：装备、带的药符、名字，#1626），和挑战者同级（#1519）；房里只许喝蓝药（#1562），
+ *   对手那一档只带强效魔法药（够打满限时，用户 12-02 #1566）。
  * - 试炼房：游戏数据里标了 TRIAL 的图（tools/data/trial.json 的 SL01～SL20），一间同时只给一个挑战者（mir.world.TrialRooms），
  *   没有门、不进传送菜单；进房、限时、胜负、送回在 mir.world.Trials。
  * 档位表里的数（门票金币和装备件数、必掉、高一档装备机会、限时）在 trial.tsv；房里的落点、赢了多久送回在 trial-room.tsv（#1577）。
@@ -20,10 +20,6 @@ import mir.tuning.{TrialRoomParams, TrialTier, Tuning}
 object TrialRules:
   /** 一档的数（试炼房表 trial.tsv 的一行） */
   def tierOf(t: GearTier): TrialTier = Tuning.current.trials(t)
-
-  /** 对手人机包裹里带的：道士的符和药粉照 bots.tsv 那一档，药只带 trial.tsv 的强效魔法药（#1566） */
-  def foeSupplies(tier: GearTier, job: Job): List[(ItemName, Int)] =
-    BotSquads.supplies(BotSquads.tierOf(tier).copy(hpPotions = 0, mpPotions = tierOf(tier).foeManaPotions, snow = 0), job)
 
   /** 这件能不能当门票（只看种类，不看档位）：装备都算（档位表里本来就只有装备；护身符、药粉不是装备，不算） */
   def counts(d: ItemDef): Boolean = d.kind match
