@@ -35,23 +35,25 @@ object ForgeSpec extends ZIOSpecDefault:
         !smiths.exists(n => n.contains("杂货") || n.contains("仓库") || n.contains("保管"))
       )
     },
-    test("成功率、金币按 forge.tsv 指数变：只看要强化的这一项已有的附加，别的项、物品表本身的属性不算") {
+    test("满额成功率、金币按 forge.tsv 指数变，需要的首饰点数线性变：只看要强化的这一项已有的附加，别的项、物品表本身的属性不算") {
       val sword = inst("炼狱")
       val dc3   = plus("炼狱", ItemBonus(dc = 3, mc = 7, luck = 2))
       val dc5   = plus("炼狱", ItemBonus(dc = 5))
       assertTrue(
-        quote(sword, UpgradeStat.Dc) == Forge.Quote(UpgradeStat.Dc, 0, Vector.empty, 20000, 8000, 0, 8000),
-        // 80% × 0.6^3 = 17.28%，金币 2 万 × 2^3
-        quote(dc3, UpgradeStat.Dc).chance == 1728, quote(dc3, UpgradeStat.Dc).gold == 160000, quote(dc3, UpgradeStat.Dc).over == 3,
+        // 没有首饰：成功率 0
+        quote(sword, UpgradeStat.Dc) == Forge.Quote(UpgradeStat.Dc, 0, Vector.empty, 20000, 8000, 10, 0),
+        // 80% × 0.6^3 = 17.28%，需要 10 + 5 × 3 点，金币 2 万 × 2^3
+        quote(dc3, UpgradeStat.Dc).full == 1728, quote(dc3, UpgradeStat.Dc).need == 25, quote(dc3, UpgradeStat.Dc).gold == 160000,
+        quote(dc3, UpgradeStat.Dc).over == 3,
         // 80% × 0.6^5 = 6.2208% → 向下取整到万分之 622
-        quote(dc5, UpgradeStat.Dc).chance == 622, quote(dc5, UpgradeStat.Dc).gold == 640000,
-        // 幸运：50% × 0.5^2，5 万 × 2^2
-        quote(dc3, UpgradeStat.Luck).chance == 1250, quote(dc3, UpgradeStat.Luck).gold == 200000,
-        quote(dc3, UpgradeStat.Ac).chance == 8000,
+        quote(dc5, UpgradeStat.Dc).full == 622, quote(dc5, UpgradeStat.Dc).need == 35, quote(dc5, UpgradeStat.Dc).gold == 640000,
+        // 幸运：50% × 0.5^2，需要 2 + 1 × 2，5 万 × 2^2
+        quote(dc3, UpgradeStat.Luck).full == 1250, quote(dc3, UpgradeStat.Luck).need == 4, quote(dc3, UpgradeStat.Luck).gold == 200000,
+        quote(dc3, UpgradeStat.Ac).full == 8000, quote(dc3, UpgradeStat.Ac).need == 6,
         Forge.shownPct(1728) == "17.28%", Forge.shownPct(8000) == "80%", Forge.shownPct(622) == "6.22%", Forge.shownPct(1250) == "12.5%"
       )
     },
-    test("首饰：只从包裹拿项链、手镯、戒指里这项最高的 3 件（取上限、含极品，0 的不拿，不拿要强化的那件）；加成按乘，封顶 50%，总的封顶 95%") {
+    test("首饰：只从包裹拿项链、手镯、戒指里这项最高的 3 件（取上限、含极品，0 的不拿，不拿要强化的那件）；成功率 = 满额 × min(1, 首饰点数 ÷ 需要点数)") {
       val sword = plus("炼狱", ItemBonus(dc = 3))
       val ring  = inst("力量戒指")   // 攻击 0-6
       val neck  = inst("绿色项链")   // 攻击 2-5
@@ -64,22 +66,23 @@ object ForgeSpec extends ZIOSpecDefault:
       val fresh = quote(inst("炼狱"), UpgradeStat.Dc, bag)
       val self  = quote(ring, UpgradeStat.Dc, Vector(ring, neck))
       assertTrue(
-        q.jewels.map(_.item) == Vector(ring, neck, knight), q.jewels.map(_.points) == Vector(6, 5, 2),
-        q.jewelBonus == 13 * 300,
-        // 17.28% × (1 + 39%) = 24.0192% → 2401
-        q.chance == 2401,
-        big.jewelBonus == 5000, big.chance == 1728 * 3 / 2,
-        fresh.chance == 9500,
+        q.jewels.map(_.item) == Vector(ring, neck, knight), q.jewels.map(_.points) == Vector(6, 5, 2), q.jewelPoints == 13,
+        // 17.28% × 13 / 25 = 8.9856% → 898
+        q.chance == 898,
+        // 点数超过需要的按满额
+        big.jewelPoints == 31, big.chance == 1728,
+        fresh.chance == 8000,
         self.jewels.map(_.item) == Vector(neck),
         quote(sword, UpgradeStat.Sc, bag).jewels.map(_.item) == Vector(mind)
       )
     },
-    test("不能强化的原因：不是能强化的部位、钱不够、成功率已经是 0") {
+    test("不能强化的原因：不是能强化的部位、没有这项的首饰、钱不够、成功率已经是 0") {
       val sword = inst("炼狱")
-      val q     = quote(sword, UpgradeStat.Dc)
+      val q     = quote(sword, UpgradeStat.Dc, Vector(inst("力量戒指")))
       assertTrue(
         Forge.refusal(item("炼狱"), q, 20000).isEmpty,
         Forge.refusal(item("炼狱"), q, 19999).exists(_.contains("金币不够")),
+        Forge.refusal(item("炼狱"), quote(sword, UpgradeStat.Dc), 20000).exists(_.contains("包裹里没有带攻击")),
         Forge.refusal(item("黑铁矿石"), q, 20000).exists(_.contains("不能强化")),
         Forge.refusal(item("荣誉勋章11号"), q, 20000).exists(_.contains("不能强化")),
         Forge.refusal(item("炼狱"), q.copy(chance = 0), 20000).exists(_.contains("到头"))
@@ -87,30 +90,37 @@ object ForgeSpec extends ZIOSpecDefault:
     },
     test("掷成败：掷出小于成功率（万分之）就这项 +1，其余附加不变；否则装备原样") {
       val sword = plus("炼狱", ItemBonus(dc = 3, luck = 1))
-      val q     = quote(sword, UpgradeStat.Dc)
+      val q     = quote(sword, UpgradeStat.Dc, Vector(inst("力量戒指")))
+      val helm  = inst("骷髅头盔")
       val hit   = Forge.attempt(sword, q)(using Rng.sequence(q.chance - 1))
       val miss  = Forge.attempt(sword, q)(using Rng.sequence(q.chance))
-      val fresh = Forge.attempt(inst("骷髅头盔"), quote(inst("骷髅头盔"), UpgradeStat.MagicAvoid))(using Rng.sequence(0))
+      val fresh = Forge.attempt(helm, quote(helm, UpgradeStat.Ac, Vector(inst("阎罗手套"))))(using Rng.sequence(0))
       val odds  = Odds.chance()(rng => Forge.attempt(sword, q)(using rng).isDefined).get
       assertTrue(
+        q.chance > 0,
         hit.flatMap(_.bonus) == Some(ItemBonus(dc = 4, luck = 1)), hit.map(_.uid) == Some(sword.uid),
         miss.isEmpty,
-        fresh.flatMap(_.bonus) == Some(ItemBonus(magicAvoid = 1)),
+        fresh.flatMap(_.bonus) == Some(ItemBonus(ac = 1)),
         near(odds, q.chance / 10000.0),
         RandomUpgrade.shownName(hit.get) == "炼狱(极品+6)"
       )
     },
-    test("forge.tsv：每种属性一行，衰减不超过 1；改表后报价跟着变") {
+    test("forge.tsv：每种属性一行，衰减不超过 1、需要点数至少 1；改表后报价跟着变；满额超过 95% 的封顶") {
       val good = Builtin.files
       def edit(f: String => String) = Tables.decode(good.updated(ForgeTable.File, f(good(ForgeTable.File)))).left.getOrElse(Nil)
       val noLuck = edit(_.linesIterator.filterNot(_.startsWith("幸运\t")).mkString("\n"))
       val decay  = edit(_.replace("攻击\t80\t0.6", "攻击\t80\t1.2"))
-      val cheap  = Tables.decode(good.updated(ForgeTable.File, good(ForgeTable.File).replace("攻击\t80\t0.6\t20000", "攻击\t50\t0.5\t100"))).toOption.get
-      val during = Tuning.withTables(cheap)(quote(plus("炼狱", ItemBonus(dc = 2)), UpgradeStat.Dc))
+      val zero   = edit(_.replace("攻击\t80\t0.6\t10", "攻击\t80\t0.6\t0"))
+      def swap(line: String) = Tables.decode(good.updated(ForgeTable.File, good(ForgeTable.File).replace("攻击\t80\t0.6\t10\t5\t20000\t2", line))).toOption.get
+      val ring   = Vector(inst("力量戒指"))
+      val during = Tuning.withTables(swap("攻击\t50\t0.5\t4\t2\t100\t2"))(quote(plus("炼狱", ItemBonus(dc = 2)), UpgradeStat.Dc, ring))
+      val capped = Tuning.withTables(swap("攻击\t100\t0.6\t1\t5\t20000\t2"))(quote(inst("炼狱"), UpgradeStat.Dc, ring))
       assertTrue(
         noLuck.exists(_.contains("幸运")),
-        decay.exists(_.contains("超出允许范围")),
-        during.chance == 1250, during.gold == 400
+        decay.exists(_.contains("超出允许范围")), zero.exists(_.contains("超出允许范围")),
+        // 50% × 0.5^2 = 12.5%，需要 4 + 2 × 2 = 8 点，戒指 6 点 → 12.5% × 6/8 = 9.375% → 937
+        during.full == 1250, during.need == 8, during.chance == 937, during.gold == 400,
+        capped.chance == 9500
       )
     },
     test("挖矿：出哪种矿照原版 Random(120) 分段；本服每下 1/2 出矿；只留黑铁，别的换金币（#1559）") {

@@ -10,8 +10,9 @@ import mir.tuning.{EconomyParams as K, ForgeTable, Percent, Tuning, UpgradeStat}
  * - 把装备（穿着的或包裹里的，部位在 economy.tsv 的 forgeSlots）交给铁匠、选一项属性（极品那 11 项，不限职业、不限部位）。
  * - 铁匠自动拿走包裹里这项最高的 forgeJewelCount 件首饰（项链、手镯、戒指，这项为 0 的不拿）和金币，成败都收。
  * - 「高出几点」n = 这件装备这项已有的附加（爆出的极品 + 以前强化来的）。成功这项附加 +1（名字里的「极品+N」随之变），失败装备不变。
- * - 成功率 = forge.tsv 首次成功率 × 衰减^n × (1 + 首饰加成)，首饰加成 = 首饰这项点数合计 × 每点加成，封顶 forgeJewelCapPct；
- *   总的再封顶 forgeMaxChancePct。金币 = 首次金币 × 增长^n。按整数算（万分之），客户端和服务端同一套、不会差一点。
+ * - 成功率（用户 12-04 17:04 定按首饰点数算，各属性需要的点数不同）= 满额成功率 × min(1, 首饰点数 ÷ 需要点数)，再封顶 forgeMaxChancePct；
+ *   满额成功率 = forge.tsv 首次满额 × 衰减^n，需要点数 = 首次需要 + 每高 1 点多需 × n；首饰点数 = 收走的首饰这项合计。没有首饰成功率为 0、不能强化。
+ *   金币 = 首次金币 × 增长^n。按整数算（万分之），客户端和服务端同一套、不会差一点。
  * 确认框给玩家看的就是 Quote；服务端执行时重算，和玩家确认的不一样（包裹变了、换了表）就拒绝。
  */
 object Forge:
@@ -59,9 +60,9 @@ object Forge:
   final case class Jewel(item: ItemInstance, points: Int)
 
   /**
-   * 一次强化的报价：base 是不算首饰的成功率，jewelBonus 是首饰加成（都按万分之），chance 是最终成功率（万分之）。
+   * 一次强化的报价：full 是首饰点数够了时的满额成功率，chance 是最终成功率（都按万分之）；need 是满额要的首饰点数。
    */
-  final case class Quote(stat: UpgradeStat, over: Int, jewels: Vector[Jewel], gold: Int, base: Int, jewelBonus: Int, chance: Int):
+  final case class Quote(stat: UpgradeStat, over: Int, jewels: Vector[Jewel], gold: Int, full: Int, need: Int, chance: Int):
     def jewelPoints: Int    = jewels.map(_.points).sum
     def uids: Set[ItemUid]  = jewels.map(_.item.uid).toSet
 
@@ -86,15 +87,16 @@ object Forge:
     val rule  = table(s)
     val n     = over(target, s)
     val js    = jewels(target.uid, s, bag, item)
-    val base  = grown(rule.firstChance, rule.chanceDecay, n)
-    val bonus = math.min(js.map(_.points).sum.toLong * rule.jewelPerPoint, econ(K.forgeJewelCapPct).toLong * perPct).toInt
-    val all   = BigInt(base) * (Percent.Basis + bonus) / Percent.Basis
-    val chance = all.min(BigInt(econ(K.forgeMaxChancePct) * perPct)).toInt
-    Quote(s, n, js, grown(rule.firstGold, rule.goldGrowth, n), base, bonus, chance)
+    val full  = grown(rule.firstChance, rule.chanceDecay, n)
+    val need  = math.max(1L, rule.firstNeed.toLong + rule.needStep.toLong * n)
+    val pts   = math.min(js.map(_.points.toLong).sum, need)
+    val chance = (BigInt(full) * pts / need).min(BigInt(econ(K.forgeMaxChancePct) * perPct)).toInt
+    Quote(s, n, js, grown(rule.firstGold, rule.goldGrowth, n), full, math.min(need, Int.MaxValue.toLong).toInt, chance)
 
   /** 不能强化的原因（客户端确认前和服务端执行时同一套） */
   def refusal(d: ItemDef, q: Quote, gold: Int): Option[String] =
     if !forgeable(d) then Some(s"${d.name.value}不能强化：能强化的是${econ(K.forgeSlots).map(_.label).distinct.mkString("、")}")
+    else if q.jewels.isEmpty then Some(s"包裹里没有带${q.stat.label}的项链、手镯、戒指，强化不了")
     else if q.chance <= 0 then Some(s"${q.stat.label}已经强化到头了，成功率是 0")
     else if gold < q.gold then Some(s"金币不够，强化一次要 ${q.gold} 金币")
     else None

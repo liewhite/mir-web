@@ -28,7 +28,6 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val forgeSlots        = choices("forgeSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
   val forgeJewelSlots   = choices("forgeJewelSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
   val forgeJewelCount   = int("forgeJewelCount", 0, 100)
-  val forgeJewelCapPct  = int("forgeJewelCapPct", 0, 10_000)
   val forgeMaxChancePct = int("forgeMaxChancePct", 0, 100)
 
   // ---------- 祝福油 ----------

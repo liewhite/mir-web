@@ -82,13 +82,13 @@ object ForgeWorldSpec extends ZIOSpecDefault:
         val s           = town(seed)
         val (p, n, _, _) = ready(s)
         val helmet      = p.bag.flatten.find(_.name.value == "骷髅头盔").get
-        val q           = Forge.quote(helmet, UpgradeStat.Ac, p.bag.flatten, s.w.catalog.item)
-        val r           = ask(s, p, n, helmet, UpgradeStat.Ac, q)
-        (refused(r), p.bag.flatten.find(_.uid == helmet.uid).flatMap(_.bonus).map(_.ac))
+        val q           = Forge.quote(helmet, UpgradeStat.Dc, p.bag.flatten, s.w.catalog.item)
+        val r           = ask(s, p, n, helmet, UpgradeStat.Dc, q)
+        (refused(r), p.bag.flatten.find(_.uid == helmet.uid).flatMap(_.bonus).map(_.dc))
       }
       assertTrue(tries.forall(!_._1), tries.exists(_._2 == Some(1)), tries.forall(t => t._2.isEmpty || t._2 == Some(1)))
     },
-    test("确认时看到的首饰、金币、成功率和此刻不一样、装备不在身上、离太远、钱不够、不是装备：都拒绝，什么都不收") {
+    test("确认时看到的首饰、金币、成功率和此刻不一样、装备不在身上、离太远（也没首饰）、钱不够、不是装备：都拒绝，什么都不收") {
       val s                    = town()
       val (p, n, sword, stuff) = ready(s)
       val before               = s.bagItems(p)

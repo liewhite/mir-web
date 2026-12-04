@@ -345,7 +345,7 @@ object TuningSpec extends ZIOSpecDefault:
         .updated(ForgeTable.File, good(ForgeTable.File).replace("\n攻击\t80\t", "\n攻击\t50\t"))
         .updated(BlessOilTable.File, good(BlessOilTable.File).split("\n").filterNot(l => l.startsWith("7\t") || l.startsWith("8\t")).mkString("\n"))
         .updated(GearTierTable.File, good(GearTierTable.File).replace("\n屠龙\t赤月\t", "\n屠龙\t祖玛\t"))
-      def snapshot = (Forge.quote(ItemInstance.fresh(ItemUid(1), catalog.item(ItemName("屠龙")).get), UpgradeStat.Dc, Nil, catalog.item).chance, BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))
+      def snapshot = (Forge.quote(ItemInstance.fresh(ItemUid(1), catalog.item(ItemName("屠龙")).get), UpgradeStat.Dc, Nil, catalog.item).full, BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
