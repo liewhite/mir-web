@@ -43,14 +43,14 @@ object ForgeWorldSpec extends ZIOSpecDefault:
   private def smith(s: Sim): Npc =
     s.w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.WeaponUpgrade => n }.get
 
-  /** 站在铁匠旁边、手拿炼狱，包裹里有力量戒指、绿色项链、骑士手镯、死神手套、骷髅头盔、一瓶药，100 万金币 */
+  /** 站在铁匠旁边、手拿炼狱，包裹里有力量戒指、绿色项链、又一个力量戒指（攻击合计 17）、死神手套、骷髅头盔、一瓶药，100 万金币 */
   private def ready(s: Sim): (Player, Npc, ItemInstance, Vector[ItemInstance]) =
     val n = smith(s)
     val p = s.join("甲", n.cell.step(Dir.Down))
     p.bag.indices.foreach(p.bag(_) = None)
     val sword = s.item("炼狱")
     p.worn(EquipSlot.Weapon) = sword
-    val stuff = Vector(s.item("力量戒指"), s.item("绿色项链"), s.item("骑士手镯"), s.item("死神手套"), s.item("骷髅头盔"), s.item("金创药(小量)"))
+    val stuff = Vector(s.item("力量戒指"), s.item("绿色项链"), s.item("力量戒指"), s.item("死神手套"), s.item("骷髅头盔"), s.item("金创药(小量)"))
     stuff.zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
     p.gold = Gold(1_000_000)
     (p, n, sword, stuff)
@@ -89,6 +89,7 @@ object ForgeWorldSpec extends ZIOSpecDefault:
         (q.chance, q.back, refused(r), p.worn.get(EquipSlot.Weapon).map(_.bonus.fold(0)(_.dc)))
       }
       assertTrue(
+        // 攻击第 2 点：门槛 14 点 20%、满额 23 点 80%，首饰 17 点 → 20% + 60% × 3/9 = 40%；倒退两端都是 10%
         results.head._1 == 4000, results.head._2 == 1000,
         results.forall(!_._3),
         results.exists(_._4 == Some(2)), results.exists(_._4 == Some(0)), results.exists(_._4 == Some(1))

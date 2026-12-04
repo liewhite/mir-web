@@ -342,7 +342,7 @@ object TuningSpec extends ZIOSpecDefault:
     },
     test("换强化、祝福油、装备档位表后规则立刻读新值，换回来复原（#1477）") {
       val edited = good
-        .updated(ForgeTable.File, good(ForgeTable.File).replace("\n攻击\t1\t8\t16\t30\t90", "\n攻击\t1\t8\t16\t30\t50"))
+        .updated(ForgeTable.File, good(ForgeTable.File).replace("\n攻击\t1\t12\t20\t30\t90", "\n攻击\t1\t12\t20\t30\t50"))
         .updated(BlessOilTable.File, good(BlessOilTable.File).split("\n").filterNot(l => l.startsWith("7\t") || l.startsWith("8\t")).mkString("\n"))
         .updated(GearTierTable.File, good(GearTierTable.File).replace("\n屠龙\t赤月\t", "\n屠龙\t祖玛\t"))
       def snapshot = (Forge.quote(ItemInstance.fresh(ItemUid(1), catalog.item(ItemName("屠龙")).get), UpgradeStat.Dc, Nil, catalog.item).step.map(_.fullChance), BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))

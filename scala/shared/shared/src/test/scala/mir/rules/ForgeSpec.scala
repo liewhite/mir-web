@@ -40,23 +40,27 @@ object ForgeSpec extends ZIOSpecDefault:
       val neck   = inst("绿色项链")   // 攻击 2-5
       val knight = inst("骑士手镯")  // 攻击 2-2
       val zuma   = Vector(ring, neck, knight)
+      val rings  = Vector(ring, inst("力量戒指"), inst("力量戒指")) // 同名 3 件攻击 18（12-04 审查按此定数）
       val sword  = inst("炼狱")
       val dc3    = plus("炼狱", ItemBonus(dc = 3, mc = 7, luck = 2))
-      val q1     = quote(sword, UpgradeStat.Dc, zuma)
-      val q4     = quote(dc3, UpgradeStat.Dc, zuma)
-      val step1  = mir.tuning.ForgeStep(8, 16, 3000, 9000, 0, 0)
+      val q1     = quote(sword, UpgradeStat.Dc, rings)
+      val q4     = quote(dc3, UpgradeStat.Dc, rings)
+      val step1  = mir.tuning.ForgeStep(12, 20, 3000, 9000, 0, 0)
       assertTrue(
-        // 攻击第 1 点：门槛 8 点 30%，满额 16 点 90%；祖玛 13 点 → 30% + 60% × 5/8 = 67.5%
-        q1.level == 1, q1.step == Some(step1), q1.jewelPoints == 13, q1.chance == 6750, q1.gold == 1_000_000,
-        // 攻击第 4 点：门槛 13 点 8%，祖玛 13 点刚到门槛
-        q4.level == 4, q4.chance == 800, q4.gold == 4_000_000,
+        // 攻击第 1 点：门槛 12 点 30%，满额 20 点 90%；3 个力量戒指 18 点 → 30% + 60% × 6/8 = 75%
+        q1.level == 1, q1.step == Some(step1), q1.jewelPoints == 18, q1.chance == 7500, q1.gold == 1_000_000,
+        // 攻击第 4 点：门槛 17 点 8%、满额 27 点 60%；18 点 → 8% + 52% × 1/10 = 13.2%
+        q4.level == 4, q4.chance == 1320, q4.gold == 4_000_000,
+        // 一套各一件的祖玛首饰 13 点，第 4 点不到门槛
+        quote(dc3, UpgradeStat.Dc, zuma).chance == 0,
         // 不到门槛为 0，满额以上取满额
         quote(dc3, UpgradeStat.Dc, Vector(ring)).chance == 0,
         quote(dc3, UpgradeStat.Dc, Vector(plus("力量戒指", ItemBonus(dc = 20)), neck)).chance == 6000,
-        Forge.chanceAt(step1, 7) == 0, Forge.chanceAt(step1, 8) == 3000, Forge.chanceAt(step1, 9) == 3750, Forge.chanceAt(step1, 16) == 9000, Forge.chanceAt(step1, 99) == 9000,
+        Forge.chanceAt(step1, 11) == 0, Forge.chanceAt(step1, 12) == 3000, Forge.chanceAt(step1, 13) == 3750, Forge.chanceAt(step1, 20) == 9000, Forge.chanceAt(step1, 99) == 9000,
         // 别的项按自己的附加查：幸运已有 2，查第 3 点
         quote(dc3, UpgradeStat.Luck).level == 3,
-        quote(dc3, UpgradeStat.Ac, Vector(inst("阎罗手套"), inst("阎罗手套"))).chance == 3000 + 6000 * 3 / 6,
+        // 防御第 1 点：门槛 7 点、满额 13 点；两个阎罗手套 8 点
+        quote(dc3, UpgradeStat.Ac, Vector(inst("阎罗手套"), inst("阎罗手套"))).chance == 3000 + 6000 * 1 / 6,
         // 写到哪点就最多到哪点
         quote(plus("炼狱", ItemBonus(dc = 10)), UpgradeStat.Dc, zuma).step.isEmpty,
         Forge.shownPct(6750) == "67.5%", Forge.shownPct(800) == "8%", Forge.shownPct(1250) == "12.5%"
@@ -92,13 +96,13 @@ object ForgeSpec extends ZIOSpecDefault:
       assertTrue(
         Forge.refusal(q, 1_000_000).isEmpty,
         Forge.refusal(q, 999_999).exists(_.contains("金币不够")),
-        Forge.refusal(quote(inst("炼狱"), UpgradeStat.Dc), 1_000_000).exists(_.contains("至少要 8 点")),
-        Forge.refusal(quote(plus("炼狱", ItemBonus(dc = 4)), UpgradeStat.Dc, zuma), 99_000_000).exists(_.contains("至少要 14 点")),
+        Forge.refusal(quote(inst("炼狱"), UpgradeStat.Dc), 1_000_000).exists(_.contains("至少要 12 点")),
+        Forge.refusal(quote(plus("炼狱", ItemBonus(dc = 4)), UpgradeStat.Dc, zuma), 99_000_000).exists(_.contains("至少要 18 点")),
         Forge.refusal(quote(plus("炼狱", ItemBonus(dc = 10)), UpgradeStat.Dc, zuma), 99_000_000).exists(_.contains("最多强化到 +10"))
       )
     },
     test("掷成败：掷出小于成功率就这项 +1，再小于成功率 + 倒退率就这项 −1（用户 12-04 21:19 定），其余不进不退；其余附加不变") {
-      val zuma  = Vector(inst("力量戒指"), inst("绿色项链"), inst("骑士手镯"))
+      val zuma  = Vector(inst("力量戒指"), inst("力量戒指"), inst("力量戒指"))
       val sword = plus("炼狱", ItemBonus(luck = 1))
       val q     = quote(sword, UpgradeStat.Dc, zuma)
       val two   = plus("炼狱", ItemBonus(dc = 2, luck = 1))
@@ -110,16 +114,16 @@ object ForgeSpec extends ZIOSpecDefault:
         case Forge.Outcome.Same    => 0).get
       assertTrue(
         // 第 1 点：不倒退（本来没附加）
-        q.chance == 6750, q.back == 0,
+        q.chance == 7500, q.back == 0,
         roll(sword, q, q.chance - 1) == Forge.Outcome.Up(sword.copy(bonus = Some(ItemBonus(dc = 1, luck = 1)))),
         roll(sword, q, q.chance) == Forge.Outcome.Same,
         RandomUpgrade.shownName(two) == "炼狱(极品+4)",
-        // 攻击第 3 点：门槛 12 点 12%、倒退 6%；祖玛 13 点 → 成功 12% + 58% × 1/9 = 18.44%，倒退 6%
-        q3.chance == 1844, q3.back == 600,
+        // 攻击第 3 点：门槛 16 点 12%、满额 25 点 70%、倒退 6%；3 个力量戒指 18 点 → 成功 12% + 58% × 2/9 = 24.88%，倒退 6%
+        q3.chance == 2488, q3.back == 600,
         roll(two, q3, q3.chance - 1) == Forge.Outcome.Up(plus("炼狱", ItemBonus(dc = 3, luck = 1)).copy(uid = two.uid)),
         roll(two, q3, q3.chance + q3.back - 1) == Forge.Outcome.Down(plus("炼狱", ItemBonus(dc = 1, luck = 1)).copy(uid = two.uid)),
         roll(two, q3, q3.chance + q3.back) == Forge.Outcome.Same,
-        near(odds(1), 0.1844), near(odds(-1), 0.06), near(odds(0), 1 - 0.1844 - 0.06)
+        near(odds(1), 0.2488), near(odds(-1), 0.06), near(odds(0), 1 - 0.2488 - 0.06)
       )
     },
     test("forge.tsv、forge-gold.tsv：每种属性从第 1 点连续写、满额不小于门槛；forge 写到的点金币表都要有；改表后报价跟着变") {
@@ -128,11 +132,11 @@ object ForgeSpec extends ZIOSpecDefault:
       def lines(t: String) = t.split("\n").toList
       val noLuck = errsOf(ForgeTable.File, t => lines(t).filterNot(_.startsWith("幸运\t")).mkString("\n"))
       val gap    = errsOf(ForgeTable.File, t => lines(t).filterNot(_.startsWith("攻击\t3\t")).mkString("\n"))
-      val upside = errsOf(ForgeTable.File, _.replace("攻击\t1\t8\t16\t", "攻击\t1\t8\t6\t"))
-      val backHi = errsOf(ForgeTable.File, _.replace("攻击\t2\t10\t19\t20\t80\t10\t10", "攻击\t2\t10\t19\t20\t80\t25\t10"))
+      val upside = errsOf(ForgeTable.File, _.replace("攻击\t1\t12\t20\t", "攻击\t1\t12\t6\t"))
+      val backHi = errsOf(ForgeTable.File, _.replace("攻击\t2\t14\t23\t20\t80\t10\t10", "攻击\t2\t14\t23\t20\t80\t25\t10"))
       val short  = Tables.decode(good.updated(ForgeGoldTable.File, lines(good(ForgeGoldTable.File)).filterNot(l => l.startsWith("9\t") || l.startsWith("10\t")).mkString("\n")))
         .map(t => Tables.check(t, catalog)).fold(identity, identity)
-      val easy   = Tables.decode(good.updated(ForgeTable.File, good(ForgeTable.File).replace("攻击\t1\t8\t16\t30\t90\t0\t0", "攻击\t1\t1\t2\t50\t100\t0\t0"))).toOption.get
+      val easy   = Tables.decode(good.updated(ForgeTable.File, good(ForgeTable.File).replace("攻击\t1\t12\t20\t30\t90\t0\t0", "攻击\t1\t1\t2\t50\t100\t0\t0"))).toOption.get
       val during = Tuning.withTables(easy)(quote(inst("炼狱"), UpgradeStat.Dc, Vector(inst("力量戒指"))))
       assertTrue(
         noLuck.exists(_.contains("幸运")),
