@@ -3,10 +3,10 @@ package mir.world
 import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantService, ScrollEffect}
 import mir.model.*
-import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
-import mir.tuning.{SocialParams, Tuning, WorldParams}
+import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
+import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
+import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -57,7 +57,7 @@ object PlayerOps:
     case GameCmd.Sell(npc, uid, n)      => result(w, p, sell(w, p, npc, uid, n))
     case GameCmd.Deposit(at, uid, n)    => result(w, p, deposit(w, p, at, uid, n))
     case GameCmd.Withdraw(at, uid, n)   => result(w, p, withdraw(w, p, at, uid, n))
-    case GameCmd.RefineWeapon(npc, weapon, materials) => result(w, p, refine(w, p, npc, weapon, materials))
+    case GameCmd.Forge(npc, item, stat, jewels, gold, chance) => result(w, p, forge(w, p, npc, item, stat, (jewels, gold, chance)))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
@@ -593,32 +593,33 @@ object PlayerOps:
     case _: Bot    => Left("人机不做这个")
 
   /**
-   * 升级手上的武器（#1286，规则见 WeaponRefine）：收钱和包裹里全部黑铁矿石、首饰，当场定结果。
-   * 玩家确认时看到的武器、材料和此刻的不一样就拒绝，让他重新确认。
+   * 铁匠强化一件装备的一项属性（#1661，规则见 Forge）：收金币和包裹里这项最高的几件首饰，当场定成败；成功这项附加 +1，失败装备不变。
+   * 玩家确认时看到的首饰、金币、成功率（seen）和此刻算出的不一样就拒绝，让他重新确认。
    */
-  def refine(w: World, p: Player, npc: ActorId, weaponUid: ItemUid, seen: Set[ItemUid]): Result =
-    val weapon = p.worn.get(EquipSlot.Weapon)
-    val m      = WeaponRefine.materials(p.bag.flatten, w.catalog.item)
+  def forge(w: World, p: Player, npc: ActorId, uid: ItemUid, stat: UpgradeStat, seen: (Set[ItemUid], Int, Int)): Result =
     for
-      smith  <- npcFor(w, p, npc, _ => true).filterOrElse(s => WeaponRefine.offeredBy(s.defn), "这个 NPC 不会升级武器")
-      _      <- WeaponRefine.refusal(weapon, p.gold.value, m).toLeft(())
-      wpn    <- weapon.filter(_.uid == weaponUid).toRight("手上的武器换了，请重新确认")
-      _      <- Either.cond(m.uids == seen, (), "包裹里的东西变了，请重新确认要收走的材料")
-      recipe <- WeaponRefine.recipe(m).toRight(s"包裹里没有${WeaponRefine.BlackIron.value}")
+      smith       <- npcFor(w, p, npc, _ => true).filterOrElse(s => Forge.offeredBy(s.defn), "这个 NPC 不会强化装备")
+      (place, it) <- Inventory.carried(p, uid).orElse(p.worn.collectFirst { case (s, it) if it.uid == uid => ItemPlace.Worn(s) -> it })
+                       .toRight("身上没有这件装备，请重新放上去")
+      d           <- defOf(w, it)
+      q            = Forge.quote(it, stat, p.bag.flatten, w.catalog.item)
+      _           <- Forge.refusal(d, q, p.gold.value).toLeft(())
+      _           <- Either.cond((q.uids, q.gold, q.chance) == seen, (), "包裹里的东西或强化的价钱变了，请重新确认")
     yield
       given Rng = w.rngOf
-      p.gold = p.gold - Gold(WeaponRefine.Price)
-      m.uids.foreach(uid => Inventory.take(p, uid, None, () => w.newUid()))
-      WeaponRefine.refine(wpn, recipe, p.job) match
-        case WeaponRefine.Result.Raised(aspect, by, better) =>
-          p.worn(EquipSlot.Weapon) = better
+      p.gold = p.gold - Gold(q.gold)
+      q.uids.foreach(j => Inventory.take(p, j, None, () => w.newUid()))
+      val name = RandomUpgrade.shownName(it)
+      Forge.attempt(it, q) match
+        case Some(better) =>
+          put(p, place, Some(better))
           w.out.selfSound(p, Sounds.money)
-          w.out.notice(p, s"${smith.defn.name}：升级成功！${wpn.name.value} ${aspect.label} +$by", Tone.Good)
-        case WeaponRefine.Result.Broken =>
-          p.worn.remove(EquipSlot.Weapon)
-          w.out.effect("magic", WeaponBreakFx + p.dir.ordinal * 10, 5, 120, Anchor.OnActor(p.id))
-          w.out.notice(p, s"${smith.defn.name}：升级失败，${wpn.name.value}碎了", Tone.Bad)
-      w.vitals.recalc(p)
+          w.out.notice(p, s"${smith.defn.name}：强化成功！$name ${stat.label} +${q.over + 1}", Tone.Good)
+        case None =>
+          w.out.notice(p, s"${smith.defn.name}：强化失败，$name 没有变化", Tone.Bad)
+      place match
+        case ItemPlace.Worn(_) => w.vitals.recalc(p)
+        case _                 => ()
       w.out.checkpoint(p)
 
   /**
@@ -643,9 +644,6 @@ object PlayerOps:
         case _                 => ()
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"${shop.defn.name}：${d.name.value}${kind.label}好了，花费 $cost 金币，持久 ${Durability.shown(fixed.dura)}/${Durability.shown(fixed.duraMax)}", Tone.Item)
-
-  /** 武器碎裂的光效（原版 HumActor.pas DoWeaponBreakEffect：Magic 库 WPEFFECTBASE + 方向×10，5 帧、每帧 120 毫秒） */
-  private val WeaponBreakFx = 3750
 
   // ---------------- 其他 ----------------
 

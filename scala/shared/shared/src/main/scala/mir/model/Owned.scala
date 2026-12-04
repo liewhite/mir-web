@@ -37,7 +37,7 @@ object ItemInstance:
   def fresh(uid: ItemUid, d: ItemDef): ItemInstance = ItemInstance(uid, d.name, d.dura, d.dura)
 
 /**
- * 极品附加属性（#1191，原版 UserItem.Desc）：怪物爆出的装备照原版随机生成（mir.rules.RandomUpgrade）、武器店升级（WeaponRefine）、
+ * 极品附加属性（#1191，原版 UserItem.Desc）：怪物爆出的装备照原版随机生成（mir.rules.RandomUpgrade）、铁匠强化（Forge，#1661）、
  * 祝福油（BlessOil，武器的幸运、诅咒）。#1655 起一个字段一个真实属性（和物品表的属性列、mir.data.ItemEffects 一一对应），
  * 防御、魔防、攻击、魔法、道术加在物品表那项的上限上，其余直接相加；强度只管武器砍怪时少磨持久，不是属性。
  * 全为 0 的不存（ItemInstance.bonus 为 None）。字段名进存档，改名要兼顾旧存档；存档只写不为 0 的字段。

@@ -140,7 +140,7 @@ final case class MerchantDef(
 ):
   def at: Cell = Cell(x, y)
 
-/** 会不会升级武器见 mir.rules.WeaponRefine.offeredBy（哪些商店算铁匠铺在 economy.tsv，#1582） */
+/** 会不会强化装备见 mir.rules.Forge.offeredBy（哪些商店算铁匠铺在 economy.tsv，#1582、#1661） */
 object MerchantDef:
   given JsonCodec[MerchantDef] = DeriveJsonCodec.gen
 
