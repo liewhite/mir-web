@@ -175,7 +175,8 @@ local_trial() {
   echo "-- 角色存档检查"
   "${ENV[@]}" "$JAVA_HOME/bin/java" -Xmx512m -jar "$JAR" check || local_fail "新版读不了现有的角色存档"
   echo "-- 开服"
-  "${ENV[@]}" "$JAVA_HOME/bin/java" -Xmx1024m -jar "$JAR" serve > "$T/serve.log" 2>&1 &
+  # 堆上限和线上 mir176.service 一样（600m，#1564），新版开服装不下时在这里就拦住
+  "${ENV[@]}" "$JAVA_HOME/bin/java" -Xmx600m -jar "$JAR" serve > "$T/serve.log" 2>&1 &
   PID=$!
   local t0; t0=$(date +%s)
   for _ in $(seq 1 150); do curl -sf -m 2 "http://127.0.0.1:$PORT/healthz" >/dev/null && break; kill -0 $PID 2>/dev/null || break; sleep 1; done

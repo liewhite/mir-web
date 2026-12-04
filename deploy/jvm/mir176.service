@@ -9,10 +9,14 @@ Group=mir176
 EnvironmentFile=/etc/mir176.env
 # 类缓存（AppCDS，#1290）：开服从约 3.4 秒降到约 2.2 秒。缓存要用同一个 jar 跑一次生成（部署时试启动那次带
 # -XX:ArchiveClassesAtExit，#1288）；文件不在或和 jar 对不上时 JVM 只打一行警告、照常不用缓存起服
-# 堆上限 1g：用户 11-27 #1394 定（原 1536m）
+# 堆上限 600m：用户 12-04 #1564 定（原 1g，11-27 #1394；更早 1536m）。mir 系统可用 1735MB，扣掉内核、journald、Caddy、
+# 阿里云盾和必要的文件缓存只剩约 950MB 给 java；1g 堆加元空间、代码缓存、线程栈约 1.3GB，放不下，被换进 swap，
+# GC 碰到换出的页要读盘，全服卡 3–16 秒。12-04 实测 58 人在线时老年代长期存活只有约 172MB，600m 有 3 倍余量。
 # GC 必须写明 G1（#1526）：JVM 只在内存 ≥1792MB 且 ≥2 核时默认 G1，游戏服 mir 只有 1735MB，不写就自动用
 # Serial GC（单线程、全停顿），老年代回收一次卡 0.5–1.2 秒，全服玩家一起卡。MaxGCPauseMillis 是 G1 的停顿目标
-ExecStart=/opt/mir176/jre/bin/java -Xms128m -Xmx1g -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Dfile.encoding=UTF-8 -XX:SharedArchiveFile=/opt/mir176/current/mir176.jsa -jar /opt/mir176/current/mir176.jar serve
+# GC 日志（#1564）：每次回收一行（停顿时长、回收前后堆占用），写 /var/lib/mir176/gc.log，10MB 一份轮转留 5 份，
+# 看活数据是不是在往 600m 涨（巡检时 `sudo tail /var/lib/mir176/gc.log`）
+ExecStart=/opt/mir176/jre/bin/java -Xms128m -Xmx600m -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xlog:gc:file=/var/lib/mir176/gc.log:time,uptime:filecount=5,filesize=10m -Dfile.encoding=UTF-8 -XX:SharedArchiveFile=/opt/mir176/current/mir176.jsa -jar /opt/mir176/current/mir176.jar serve
 # 停服时游戏线程把在线角色存档，给足时间
 TimeoutStopSec=30
 # JVM 收到 SIGTERM 正常退出时退出码是 143，不算失败
