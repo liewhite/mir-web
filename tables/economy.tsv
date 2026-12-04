@@ -1,7 +1,7 @@
-# 经济与物品（#1576，#1572 数值全部配表）：商店收购价、NPC 修理和修复油、铁匠强化装备、祝福油、挖矿、玩家交易、怪物爆出极品的总机会。
-# 公式的形状在 mir/rules 的 Pricing（Items.scala）、Repair、Forge、BlessOil、Mining、TradeRules、RandomUpgrade 里，这里只放数。
-# 相关的表：物品表价 items.tsv「价钱」列；强化装备各属性的成功率和金币 forge.tsv；祝福油各幸运点的机会 bless-oil.tsv；挖矿出哪种矿 mine-ores.tsv；极品总点数 upgrade-points.tsv、属性 upgrade-stats.tsv、持久 upgrade-dura.tsv。
-#   #1584 起同一玩法的数都在这里：本服改过的（原在 rates.tsv 的批量买、祝福油反被诅咒、挖矿出矿机会）备注写「本服改过」。
+# 经济与物品（#1576，#1572 数值全部配表）：商店收购价、NPC 修理和修复油、武器店升级、祝福油、挖矿、玩家交易、怪物爆出极品的总机会。
+# 公式的形状在 mir/rules 的 Pricing（Items.scala）、Repair、WeaponRefine、BlessOil、Mining、TradeRules、RandomUpgrade 里，这里只放数。
+# 相关的表：物品表价 items.tsv「价钱」列；武器升级各级基础成功率 refine.tsv；祝福油各幸运点的机会 bless-oil.tsv；挖矿出哪种矿 mine-ores.tsv；极品总点数 upgrade-points.tsv、属性 upgrade-stats.tsv、持久 upgrade-dura.tsv。
+#   #1584 起同一玩法的数都在这里：本服改过的（原在 rates.tsv 的批量买、武器升级首饰加成和封顶、祝福油反被诅咒、挖矿出矿机会）备注写「本服改过」。
 # 单位写在键名上（#1584）：…Points 是界面上显示的点数，…Milli 是千分之一点（存档单位，显示 ÷1000）；持久、纯度都这样记。
 # 键由代码认，不能增删、改名；改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启（已经在场的矿脉、已经爆出的装备不回改）。
 # 「说明」「备注」两列只给人看：备注写原版值和出处；本服改过的写谁定的、哪天、哪个 issue（改值时把新决定补进去）。

@@ -45,10 +45,6 @@ enum UpgradeStat(val label: String):
   case PoisonAvoid extends UpgradeStat("毒物躲避")
   // 强度（武器少磨持久）不是极品属性，不出也不算点数（用户 12-04 15:27 定：别让它占了极品加成）
 
-object UpgradeStat:
-  /** 协议里按名字（铁匠强化选的属性，#1661） */
-  given zio.json.JsonCodec[UpgradeStat] = mir.core.EnumCodec.byName(values, _.toString)
-
 /** 总点数表 upgrade-points.tsv：第 i 个是掷出 i + 1 点的机会（十万分之）；剩下的机会不加。 */
 final case class UpgradePointsTable(chances: Vector[Int]):
   /** 出极品（至少 1 点）的总机会（十万分之） */

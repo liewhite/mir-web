@@ -50,7 +50,8 @@ object TableTidySpec extends ZIOSpecDefault:
       assertTrue(
         names.filter(_.endsWith("Milli")).toSet == Set("mineWearRollMilli", "mineWearBaseMilli", "minePurityRollMilli", "minePurityBaseMilli", "minePurityBonusRollMilli"),
         names.filter(_.endsWith("Points")).toSet ==
-          Set("repairOilMaxPoints", "upgradeDuraCapPoints"),
+          Set("repairOilMaxPoints", "refineMaxPoints", "refineCutPoints", "refineRiskCutPoints", "refineGain1Points",
+            "refineGain2Points", "refineGain3Points", "upgradeDuraCapPoints"),
         CombatParams.keyNames.contains("weaponWearPerHitMilli")
       )
     },
@@ -61,10 +62,10 @@ object TableTidySpec extends ZIOSpecDefault:
     },
     test("跨键约束声明式：多条不对时一次列全，报出实际的数") {
       val both = errs(setKeys(BotParams.File, "rushMinDist" -> "5") ++
-        Map(PaceParams.File -> setKeys(PaceParams.File, "earlyMs" -> "600")(PaceParams.File)))
+        Map(EconomyParams.File -> setKeys(EconomyParams.File, "refineGain2At" -> "9")(EconomyParams.File)))
       assertTrue(
         both.contains("bot-tactics.tsv：要 rushMinDist ≤ rushMaxDist（现在是 5、3）"),
-        both.contains("pace.tsv：earlyMs（600）要小于 walkMs、runMs")
+        both.contains("economy.tsv：要 refineGain1At ≤ refineGain2At ≤ refineGain3At（现在是 1、9、8）")
       )
     },
     test("传送菜单要先解好地图表：地图表坏了只报地图表的错") {

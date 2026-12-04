@@ -114,8 +114,7 @@ final class ItemMenuWindow(ui: ClassicUi) extends Window:
     buttons.foreach { (act, r) =>
       ui.hit(toUi(r)) {
         act.run()
-        // 按钮自己换上了下一个菜单（如强化先选属性再确认，#1661）就不关
-        if !menu.keepOpen && this.menu.exists(_ eq m0) then close()
+        if !menu.keepOpen then close()
       }
     }
     box

@@ -1,9 +1,9 @@
 package mir.tuning
 
 /**
- * 经济与物品参数表 economy.tsv（#1576，#1572 第 4 批）：键值表（读法见 KeyValueSchema），商店收购价、NPC 修理和修复油、铁匠强化装备、
- * 祝福油、挖矿、玩家交易、怪物爆出极品的总机会（#1584 起本服改过的批量买、祝福油反被诅咒、挖矿出矿机会也在这里）。
- * 单位写在键名上：…Points 是界面上的点数，…Milli 是千分之一点（存档单位）。公式的形状在 mir.rules 的 Pricing、Repair、Forge、BlessOil、Mining、TradeRules、
+ * 经济与物品参数表 economy.tsv（#1576，#1572 第 4 批）：键值表（读法见 KeyValueSchema），商店收购价、NPC 修理和修复油、武器店升级、
+ * 祝福油、挖矿、玩家交易、怪物爆出极品的总机会（#1584 起本服改过的批量买、武器升级首饰加成和封顶、祝福油反被诅咒、挖矿出矿机会也在这里）。
+ * 单位写在键名上：…Points 是界面上的点数，…Milli 是千分之一点（存档单位）。公式的形状在 mir.rules 的 Pricing、Repair、WeaponRefine、BlessOil、Mining、TradeRules、
  * RandomUpgrade 里（每个键用在哪写在表的「说明」列），极品掷法在 upgrade-points.tsv、upgrade-stats.tsv、upgrade-dura.tsv。
  * 规则代码现查 `Tuning.current.economy(EconomyParams.键)`，换表后马上生效（已经在场的矿脉、已经爆出的装备不回改）。
  */
@@ -23,12 +23,34 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val repairSpecialWords     = names("repairSpecialWords", 0)
   val repairOilMaxPoints     = int("repairOilMaxPoints", 1, 65)
 
-  // ---------- 铁匠强化装备（#1661，成功率和金币在 forge.tsv） ----------
-  val forgeShopModes    = ints("forgeShopModes", 0, 255, 1)
-  val forgeSlots        = choices("forgeSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
-  val forgeJewelSlots   = choices("forgeJewelSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
-  val forgeJewelCount   = int("forgeJewelCount", 0, 100)
-  val forgeMaxChancePct = int("forgeMaxChancePct", 0, 100)
+  // ---------- 武器店升级 ----------
+  val refinePrice          = int("refinePrice", 0, 100_000_000)
+  val refineMaxPoints      = int("refineMaxPoints", 1, 255)
+  val refineOre            = word("refineOre")
+  val refineJewelModes     = ints("refineJewelModes", 0, 255, 0)
+  val refineShopModes      = ints("refineShopModes", 0, 255, 1)
+  val refineCutFloorDiv    = int("refineCutFloorDiv", 1, 100)
+  val refineTopOres        = int("refineTopOres", 1, 100)
+  val refineJewelPointsCap = int("refineJewelPointsCap", 0, 255)
+  /** 本服改过（#1584 从 rates.tsv 搬来）：首饰点数每点加几个百分点（基础成功率在 refine.tsv） */
+  val refineJewelPct       = int("refineJewelPct", 0, 100)
+  /** 本服改过（#1584 从 rates.tsv 搬来，原名 refineMaxChance）：成功率最高多少 % */
+  val refineMaxChancePct   = int("refineMaxChancePct", 0, 100)
+  val refineJewelTopDiv    = int("refineJewelTopDiv", 1, 100)
+  val refineJewelSecondDiv = int("refineJewelSecondDiv", 1, 100)
+  val refinePurityDiv      = int("refinePurityDiv", 1, 100)
+  val refineCutPurity      = int("refineCutPurity", 0, 255)
+  val refineCutPoints      = int("refineCutPoints", 0, 65)
+  val refineRiskPurity     = int("refineRiskPurity", 0, 255)
+  val refineRiskOdds       = int("refineRiskOdds", 0, 255)
+  val refineRiskCutPoints  = int("refineRiskCutPoints", 0, 65)
+  val refineKeepPurity     = int("refineKeepPurity", 0, 255)
+  val refineGain1At        = int("refineGain1At", 1, 255)
+  val refineGain1Points    = int("refineGain1Points", 0, 65)
+  val refineGain2At        = int("refineGain2At", 1, 255)
+  val refineGain2Points    = int("refineGain2Points", 0, 65)
+  val refineGain3At        = int("refineGain3At", 1, 255)
+  val refineGain3Points    = int("refineGain3Points", 0, 65)
 
   // ---------- 祝福油 ----------
   /** 本服改过（#1584 从 rates.tsv 搬来）：每瓶先有 1/这个数 的机会反被诅咒 */
@@ -62,3 +84,12 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val upgradeMonOdds     = int("upgradeMonOdds", 1, 1_000_000)
   val upgradeDuraCapPoints = int("upgradeDuraCapPoints", 1, 65)
 
+  // 纯度门槛、加持久的档从低到高
+  ascending(refineCutPurity, refineRiskPurity, refineKeepPurity)
+  ascending(refineGain1At, refineGain2At, refineGain3At)
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.economy, t.items)
+
+  /** 武器店升级收的矿石在物品表里有（矿石各段和 mineOreRoll 对不对得上在 MineOreTable.check） */
+  def check(v: Values, items: ItemTable): List[String] =
+    Option.when(items.item(mir.core.ItemName(v(refineOre))).isEmpty)(s"$file：refineOre 的「${v(refineOre)}」物品表 ${ItemTable.File} 里没有").toList

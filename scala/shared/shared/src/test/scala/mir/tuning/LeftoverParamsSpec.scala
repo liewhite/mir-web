@@ -2,7 +2,7 @@ package mir.tuning
 
 import mir.data.{Catalog, ItemKind, MerchantService}
 import mir.model.Capacity
-import mir.rules.{AutoRules, Durability, SpellRules, SwordRules, TradeRules, Forge}
+import mir.rules.{AutoRules, Durability, SpellRules, SwordRules, TradeRules, WeaponRefine}
 import mir.testkit.TestFiles
 import mir.world.MonsterAi
 import zio.test.*
@@ -42,21 +42,22 @@ object LeftoverParamsSpec extends ZIOSpecDefault:
         Tuning.current.skills(SkillParams.fireWallMcDiv) == 2,
         SwordRules.WideHitTurns == Vector(1, 2, 6, 7, 3, 5, 4),
         TradeRules.OpenRange == 1, Durability.WeaponWearPerHit == 1,
-        ec(EconomyParams.forgeShopModes) == Set(5, 6, 43),
+        ec(EconomyParams.refineShopModes) == Set(5, 6, 43), ec(EconomyParams.refineCutFloorDiv) == 2,
         (AutoRules.LootRadius, AutoRules.FightBackRange, AutoRules.ManualQuietMs) == (6, 3, 1000),
         Capacity.characters == 2
       )
     },
-    test("移位改成除法：非负数逐点一样（火墙时长、僵尸复活血上限）") {
+    test("移位改成除法：非负数逐点一样（火墙时长、僵尸复活血上限、武器升级失败持久）") {
       val divs = List(
         Tuning.current.skills(SkillParams.fireWallMcDiv),
-        Tuning.current.monsterAi(MonsterAiParams.reviveHpDiv)
+        Tuning.current.monsterAi(MonsterAiParams.reviveHpDiv),
+        Tuning.current.economy(EconomyParams.refineCutFloorDiv)
       )
       assertTrue(divs.forall(d => (0 to 200_000).forall(x => (x >> 1) == x / d)))
     },
-    test("会强化装备的 NPC 和搬表前会升级武器的一样（全部商人逐个比）") {
+    test("会升级武器的 NPC 和搬表前一样（全部商人逐个比）") {
       val ms = catalog.data.merchants
-      assertTrue(ms.nonEmpty, ms.forall(m => Forge.offeredBy(m) == oldSmith(m)), ms.exists(Forge.offeredBy))
+      assertTrue(ms.nonEmpty, ms.forall(m => WeaponRefine.offeredBy(m) == oldSmith(m)), ms.exists(WeaponRefine.offeredBy))
     },
     test("捆装拆几个写在物品表类别里，每种都和搬表前一样是 6 个") {
       val bundles = Tuning.current.items.all.collect { case d if d.kind.isInstanceOf[ItemKind.Bundle] => d.kind.asInstanceOf[ItemKind.Bundle] }
@@ -65,12 +66,12 @@ object LeftoverParamsSpec extends ZIOSpecDefault:
     test("换表后规则立刻读新值，换回来复原") {
       val edited = Tables.decode(
         setKeys(SkillParams.File, "wideHitTurns" -> "7 1 2", "flyMsPerCell" -> "50") ++
-          Map(EconomyParams.File -> setKeys(EconomyParams.File, "tradeOpenRange" -> "2", "forgeShopModes" -> "5 6")(EconomyParams.File)) ++
+          Map(EconomyParams.File -> setKeys(EconomyParams.File, "tradeOpenRange" -> "2", "refineShopModes" -> "5 6")(EconomyParams.File)) ++
           Map(AutoParams.File -> setKeys(AutoParams.File, "lootRadius" -> "4")(AutoParams.File)) ++
           Map(MonsterAiParams.File -> setKeys(MonsterAiParams.File, "struckMinMs" -> "150")(MonsterAiParams.File)) ++
           Map(CombatParams.File -> setKeys(CombatParams.File, "weaponWearPerHitMilli" -> "2")(CombatParams.File))
       ).fold(e => throw new AssertionError(e.mkString("\n")), identity)
-      def snapshot = (SwordRules.WideHitTurns, SpellRules.flyMs(3), TradeRules.OpenRange, Tuning.current.economy(EconomyParams.forgeShopModes),
+      def snapshot = (SwordRules.WideHitTurns, SpellRules.flyMs(3), TradeRules.OpenRange, Tuning.current.economy(EconomyParams.refineShopModes),
         AutoRules.LootRadius, MonsterAi.StruckMinMs, Durability.WeaponWearPerHit)
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
@@ -84,7 +85,7 @@ object LeftoverParamsSpec extends ZIOSpecDefault:
       val dupTurn  = errs(setKeys(SkillParams.File, "wideHitTurns" -> "1 1"))
       val zeroTurn = errs(setKeys(SkillParams.File, "wideHitTurns" -> "0 1"))
       val zeroDiv  = errs(setKeys(MonsterAiParams.File, "reviveHpDiv" -> "0"))
-      val noShop   = errs(setKeys(EconomyParams.File, "forgeShopModes" -> ""))
+      val noShop   = errs(setKeys(EconomyParams.File, "refineShopModes" -> ""))
       val noCount  = errs(good.updated(ItemTable.File, good(ItemTable.File).replace("捆装 金创药(小量) 6个", "捆装 金创药(小量)")))
       val cols     = good(MonsterTable.File).split("\n").find(_.startsWith("怪名\t")).get.split("\t", -1)
       val rt       = cols.indexOf("换目标")

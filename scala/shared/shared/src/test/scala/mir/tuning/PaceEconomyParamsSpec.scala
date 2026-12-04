@@ -30,7 +30,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     good.updated(file, good(file).split("\n", -1).toList.flatMap(l => if l.startsWith(prefix) then Option.when(line.nonEmpty)(line) else Some(l)).mkString("\n"))
 
   /** #1580 加进 economy.tsv 的非数字键（名单、物品名），在 NamesParamsSpec 比对 */
-  private val Since1580 = Set("repairModes", "repairSpecialWords", "forgeShopModes", "forgeSlots", "forgeJewelSlots") // forgeShopModes：#1582，在 LeftoverParamsSpec 比对；forgeSlots、forgeJewelSlots：#1661，在 NamesParamsSpec
+  private val Since1580 = Set("refineOre", "refineJewelModes", "repairModes", "repairSpecialWords", "refineShopModes") // refineShopModes：#1582，在 LeftoverParamsSpec 比对
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
       .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap
@@ -41,21 +41,23 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     // 冲一格、后退一格原是跑/走的一半（300 毫秒），#1584 改回写成「÷ 2」，算出来仍是 300（见下面 Pace.RushStepMs、BackstepMs）
     "rushStepDiv" -> 2, "rushDizzyMs" -> 300, "backstepDiv" -> 2, "pushedPauseMs" -> 800, "npcRange" -> 6
   )
-  /** 搬表前 Pricing、Repair、BlessOil、Mining、Quarry、TradeRules、RandomUpgrade 里写死的数（持久写成点数） */
+  /** 搬表前 Pricing、Repair、WeaponRefine、BlessOil、Mining、Quarry、TradeRules、RandomUpgrade 里写死的数（持久写成点数） */
   private val oldEconomy = Map(
     "sellPct" -> 50,
     "repairSpecialPriceRate" -> 3, "repairMaxLossDivisor" -> 30, "repairWornWorthDiv" -> 2, "repairWorthMin" -> 2, "repairCostDiv" -> 3,
     "repairOilMaxPoints" -> 5,
+    "refinePrice" -> 10000, "refineMaxPoints" -> 20, "refineTopOres" -> 5, "refineJewelPointsCap" -> 11, "refineJewelTopDiv" -> 5,
+    "refineJewelSecondDiv" -> 3, "refinePurityDiv" -> 5, "refineCutPurity" -> 8, "refineCutPoints" -> 3, "refineRiskPurity" -> 15,
+    "refineRiskOdds" -> 6, "refineRiskCutPoints" -> 1, "refineKeepPurity" -> 17, "refineGain1At" -> 1, "refineGain1Points" -> 1,
+    "refineGain2At" -> 5, "refineGain2Points" -> 2, "refineGain3At" -> 8, "refineGain3Points" -> 4,
     "blessMaxCurse" -> 10, "blessStepWidth" -> 5,
     "mineVeinMax" -> 200, "mineRefillMax" -> 80, "mineRefillMs" -> 600_000, "mineWearRollMilli" -> 15, "mineWearBaseMilli" -> 5, "mineOreRoll" -> 120,
     "minePurityRollMilli" -> 13000, "minePurityBaseMilli" -> 3000, "minePurityBonusOdds" -> 20,
     "minePurityBonusRollMilli" -> 10000, "mineHintGapMs" -> 10_000,
-    "tradeKeepRange" -> 2, "tradeOpenRange" -> 1, "tradeAskMs" -> 30_000, "tradeRepeatAskMs" -> 3_000, "tradeSettleMs" -> 1_000,
+    "tradeKeepRange" -> 2, "tradeOpenRange" -> 1, "refineCutFloorDiv" -> 2, "tradeAskMs" -> 30_000, "tradeRepeatAskMs" -> 3_000, "tradeSettleMs" -> 1_000,
     "upgradeMonOdds" -> 10, "upgradeDuraCapPoints" -> 65,
     // #1584 从 rates.tsv 搬来（数没变）
-    "maxPerBuy" -> 999, "blessCurseOdds" -> 100, "mineOdds" -> 2,
-    // #1661 铁匠强化新加（取代武器升级的 refine*）
-    "forgeJewelCount" -> 3, "forgeMaxChancePct" -> 95
+    "maxPerBuy" -> 999, "refineJewelPct" -> 2, "refineMaxChancePct" -> 95, "blessCurseOdds" -> 100, "mineOdds" -> 2
   )
 
   private val seeds = 0L until 300L
@@ -103,6 +105,18 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         case RepairKind.Special => it.copy(dura = it.duraMax)
     }
 
+  private def oldDuraMaxAfter(duraMax: Int, purity: Int)(using rng: Rng): Int =
+    if purity <= 8 then (if duraMax > 3000 then duraMax - 3000 else duraMax >> 1)
+    else if purity <= 15 then (if rng.random(purity) < 6 && duraMax > 1000 then duraMax - 1000 else duraMax)
+    else if purity <= 17 then duraMax
+    else
+      val add = rng.random(purity - 18) match
+        case n if n >= 8 => 4000
+        case n if n >= 5 => 2000
+        case n if n >= 1 => 1000
+        case _           => 0
+      math.min(65535, duraMax + add)
+
   private def oldOre(using rng: Rng): String =
     val n = rng.random(120)
     List(("金矿", 1, 2), ("银矿", 3, 20), ("铁矿", 21, 45), ("黑铁矿石", 46, 56)).find((_, a, b) => n >= a && n <= b).fold("铜矿")(_._1)
@@ -123,7 +137,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         tsvValues(GrowthParams.File) == Map("starterGold" -> 300, "startLevel" -> 10), // startLevel：#1584 从 rates.tsv 搬来
         Pace.WalkMs == 600, Pace.RunMs == 600, Pace.HitAnimMs == 510, Pace.SpellAnimMs == 600, Pace.EarlyMs == 300,
         Pace.RushStepMs == 300, Pace.RushDizzyMs == 300, Pace.BackstepMs == 300, Pace.PushedPauseMs == 800, Pace.NpcRange == 6,
-        Leveling.expToNext(46).value == 480_000_000L, BlessOil.MaxCurse == 10,
+        Leveling.expToNext(46).value == 480_000_000L, BlessOil.MaxCurse == 10, WeaponRefine.Price == 10000, WeaponRefine.MaxPoints == 20, WeaponRefine.TopOres == 5,
         Repair.SpecialPriceRate == 3, Repair.MaxLossDivisor == 30, Repair.OilMaxRestore == 5_000, Mining.VeinMax == 200, Mining.RefillMax == 80,
         Mining.RefillMs == 600_000L, TradeRules.KeepRange == 2, TradeRules.AskMs == 30_000L, TradeRules.RepeatAskMs == 3_000L,
         TradeRules.SettleMs == 1_000L, RandomUpgrade.MonOdds == 10
@@ -146,6 +160,25 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         cases.forall((d, it) => RepairKind.values.forall(k => Repair.cost(k, d, it) == oldCost(k, d, it))),
         cases.forall((_, it) => RepairKind.values.forall(k => Repair.oiled(k, it) == oldOiled(k, it))),
         cases.forall((_, it) => Repair.repaired(RepairKind.Normal, it).duraMax == it.duraMax - math.max(0, it.duraMax - it.dura) / 30)
+      )
+    },
+    test("武器升级：成功率、黑铁纯度分、持久上限变化和搬表前一样") {
+      val weapon = ItemInstance(ItemUid(1L), ItemName("炼狱"), 20_000, 20_000)
+      val recipes = for dc <- 0 to 30 by 3; mc <- 0 to 30 by 5; sc <- 0 to 30 by 7 yield WeaponRefine.Recipe(dc, mc, sc, 10)
+      def oldChance(r: WeaponRefine.Recipe, job: Job): Int =
+        val a = WeaponRefine.attempt(r, job, weapon).aspect
+        math.min(WeaponRefine.maxChance, WeaponRefine.levelChance(1) + math.min(11, WeaponRefine.pointsOf(r, a)) * WeaponRefine.jewelPct)
+      val ores = (1 to 9).map(i => ItemInstance(ItemUid(i.toLong), WeaponRefine.BlackIron, i * 2_700 + 3_100, 30_000)).toVector
+      def oldPurity(os: Vector[ItemInstance]): Int =
+        val top = os.map(o => math.rint(o.dura / 1000.0).toInt).sorted(using Ordering[Int].reverse).take(5)
+        val n   = top.size
+        math.rint(n + n * (top.sum.toDouble / n) / 5.0).toInt
+      val purities = (1 to ores.size).map(k => ores.take(k))
+      assertTrue(
+        recipes.forall(r => Job.values.forall(j => WeaponRefine.attempt(r, j, weapon).chance == oldChance(r, j))),
+        purities.forall(os => WeaponRefine.recipe(WeaponRefine.Materials(os, Vector.empty)).map(_.purity) == Some(oldPurity(os))),
+        (0 to 40).forall(p => List(500, 2_999, 3_001, 20_000, 64_000, 65_535).forall(m =>
+          sameDraws(r => WeaponRefine.duraMaxAfter(m, p)(using r), r => oldDuraMaxAfter(m, p)(using r))))
       )
     },
     test("祝福油的武器档、挖矿的矿石纯度磨损矿脉和搬表前用同一串随机数掷出来一样") {
@@ -172,7 +205,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     test("换表后规则立刻读新值，换回来复原") {
       val edited = Tables.decode(
         setKeys(PaceParams.File, "walkMs" -> "500", "npcRange" -> "4") ++
-          Map(EconomyParams.File -> setKeys(EconomyParams.File, "sellPct" -> "40", "forgeJewelCount" -> "2", "tradeKeepRange" -> "3",
+          Map(EconomyParams.File -> setKeys(EconomyParams.File, "sellPct" -> "40", "refinePrice" -> "20000", "tradeKeepRange" -> "3",
             "mineOreRoll" -> "60", "upgradeMonOdds" -> "5")(EconomyParams.File)) ++
           Map(ExpTable.File -> "等级\t升下一级经验\n1\t40\n") ++
           Map(LevelVitals.File -> setLine(LevelVitals.File, "战士\t血", "战士\t血\t100\t\t0\t\t0")(LevelVitals.File)) ++
@@ -182,16 +215,16 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val ring = items.find(_.mode == 22).get
       val sword = items.find(d => d.price >= 100).get
       def snapshot = (
-        Pace.WalkMs, Pace.NpcRange, Pricing.sell(sword), Tuning.current.economy(EconomyParams.forgeJewelCount), TradeRules.KeepRange, Leveling.expToNext(50).value,
+        Pace.WalkMs, Pace.NpcRange, Pricing.sell(sword), WeaponRefine.Price, TradeRules.KeepRange, Leveling.expToNext(50).value,
         Rules.levelAbility(Job.Warrior, 30).maxHp, Rules.levelAbility(Job.Warrior, 30).ac,
         RandomUpgrade.rollBonus(ring)(using Rng.lowest).map(RandomUpgrade.points), RandomUpgrade.MonOdds
       )
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before.take(6) == (600, 6, sword.price / 2, 3, 2, 480_000_000L),
+        before.take(6) == (600, 6, sword.price / 2, 10000, 2, 480_000_000L),
         before(6) == oldLevelAbility(Job.Warrior, 30).maxHp, before(7) == Span(0, 4),
-        during.take(6) == (500, 4, sword.price * 40 / 100, 2, 3, 40L),
+        during.take(6) == (500, 4, sword.price * 40 / 100, 20000, 3, 40L),
         during(6) == 100, during(7) == Span(0, 5),
         before(8) == Some(1), during(8) == Some(3), during(9) == 5,
         snapshot == before
@@ -204,6 +237,8 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val rush     = errs(setKeys(PaceParams.File, "rushStepDiv" -> "13"))
       val back     = errs(setKeys(PaceParams.File, "backstepDiv" -> "13"))
       val rushEdge = errs(setKeys(PaceParams.File, "rushStepDiv" -> "12", "backstepDiv" -> "12"))
+      val purity  = errs(setKeys(EconomyParams.File, "refineCutPurity" -> "16"))
+      val gains   = errs(setKeys(EconomyParams.File, "refineGain2At" -> "9"))
       val noHp    = errs(drop(LevelVitals.File, "法师\t血"))
       val dupStat = errs(good.updated(LevelStats.File, good(LevelStats.File) + "道士\t魔防\t上限\t6\t四舍五入\t1\t1\t0\t\n"))
       val badRnd  = errs(setLine(LevelStats.File, "法师\t防御\t上限", "法师\t防御\t上限\t7\t进位\t0\t1\t0\t"))
@@ -215,6 +250,8 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         early.exists(_.contains("earlyMs")),
         rush.exists(_.contains("冲撞一格 = runMs ÷ rushStepDiv（600 ÷ 13 = 46）不能小于 50 毫秒")), !rush.exists(_.contains("被推")),
         back.exists(_.contains("被推后退一格 = walkMs ÷ backstepDiv（600 ÷ 13 = 46）不能小于 50 毫秒")), rushEdge.isEmpty,
+        purity.exists(_.contains("refineCutPurity")),
+        gains.exists(_.contains("refineGain1At")),
         noHp.exists(_.contains("缺 法师血")),
         dupStat.exists(_.contains("道士魔防上限 写了 2 行")),
         badRnd.exists(_.contains("「取整」是「进位」")),

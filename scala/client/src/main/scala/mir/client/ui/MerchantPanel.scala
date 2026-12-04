@@ -5,22 +5,19 @@ import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.tuning.UpgradeStat
-import mir.rules.{Charges, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
+import mir.rules.{Charges, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, WeaponRefine}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
 enum MerchantMode:
   case Talk, Buy, Sell, Store, GetBack
   case Fix(kind: RepairKind)
-  /** 铁匠强化装备（#1661）：放进框里的装备点确定后选属性 */
-  case Forge
 
 /**
  * 商人和仓库（照 FState.pas DMerchantDlg / DMenuDlg / DSellDlg）：
  * 对话框里点「购买 / 出售 / 保管 / 取回」，买和取在物品列表（ItemList）里双击（手机点一下弹菜单），买时再问买几个；
  * 卖和存把物品放进出售框再点确定（手机在包裹里点物品选「卖出 / 保管」）。全部发指令给服务端。
  * 修理（#1411，原版 dmRepair）同样用这个框：放进去显示修理费，点确定修；身上穿着的也能放。
- * 手机在包裹或装备里点物品选「修理」。强化（#1661）也用这个框：放进装备点确定，再选属性、看确认框；手机点物品选「强化」。
+ * 手机在包裹或装备里点物品选「修理」。
  */
 final class MerchantPanel(ui: ClassicUi) extends Window:
   import MerchantPanel.*
@@ -58,9 +55,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   private def text(d: MerchantDef): String = d.service match
     case MerchantService.Storage => s"${d.name}：\\我替你保管物品，要存还是要取？\\ \\<保管物品/@store>   <取回物品/@getback>\\ \\<离开/@exit>"
     case MerchantService.WeaponUpgrade =>
-      s"${d.name}：\\我能帮你强化装备，挑一项属性，成功就 +1，失败也不会碎。\\会收走金币和包裹里这项最高的几件首饰，\\不想用的先存仓库。\\ \\<强化装备/@forge>   <离开/@exit>"
-    case MerchantService.Shop if Forge.offeredBy(d) =>
-      s"${d.name}：\\欢迎光临，买卖武器还是强化装备（失败不会碎）？\\<购买物品/@buy>   <出售物品/@sell>   <强化装备/@forge>${repairText(d)}\\<离开/@exit>"
+      s"${d.name}：\\我能帮你升级手上拿着的武器，每次 ${WeaponRefine.Price} 金币。\\包裹里的${WeaponRefine.BlackIron.value}和首饰我会全部收走，\\不想用的先存仓库。\\ \\<升级武器/@upgrade>   <离开/@exit>"
+    case MerchantService.Shop if WeaponRefine.offeredBy(d) =>
+      s"${d.name}：\\欢迎光临，买卖武器或者升级手上的武器（每次 ${WeaponRefine.Price} 金币）？\\升级时包裹里的${WeaponRefine.BlackIron.value}和首饰我会全部收走。\\<购买物品/@buy>   <出售物品/@sell>   <升级武器/@upgrade>${repairText(d)}\\<离开/@exit>"
     case MerchantService.Shop =>
       s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${repairText(d)}\\ \\<离开/@exit>"
     case MerchantService.Manor =>
@@ -122,7 +119,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       ui.button(Button(Rect(o.x + 399, o.y + 1, 16, 23), () => close(), img = Some(64)))
       mode match
         case MerchantMode.Buy | MerchantMode.GetBack => drawMenu(m, s)
-        case MerchantMode.Sell | MerchantMode.Store | MerchantMode.Fix(_) | MerchantMode.Forge => drawSell(m, s, o)
+        case MerchantMode.Sell | MerchantMode.Store | MerchantMode.Fix(_) => drawSell(m, s, o)
         case MerchantMode.Talk                       => ()
   }
 
@@ -133,7 +130,6 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case "@getback"  => Some(MerchantMode.GetBack)
     case "@repair"   => Some(MerchantMode.Fix(RepairKind.Normal))
     case "@s_repair" => Some(MerchantMode.Fix(RepairKind.Special))
-    case "@forge"    => Some(MerchantMode.Forge)
     case _           => None
 
   /** 修理入口的链接命令（原版脚本标签 @repair / @s_repair） */
@@ -145,6 +141,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     sellSpot = None
     list.reset()
     modeOf(cmd) match
+      case None if cmd == "@upgrade" => session.foreach(refine)
       case None if cmd == "@buildguild" =>
         session.foreach(s => ui.ask("建立行会：输入行会名（建好不能改）", "")(n => ui.send(GameCmd.FoundGuild(s.npc, n))))
       case None if cmd == "@guildwar" =>
@@ -162,25 +159,13 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
             case MerchantMode.Sell  => ui.message("点包裹里的物品，选「卖出」")
             case MerchantMode.Store => ui.message("点包裹里的物品，选「保管」")
             case MerchantMode.Fix(k) => ui.message(s"点包裹里或身上的装备，选「${k.label}」")
-            case MerchantMode.Forge  => ui.message("点包裹里或身上的装备，选「强化」")
             case _                  => ()
 
-  /** 强化（#1661）第一步：列出各项属性的成功率和金币，点一项进确认框。 */
-  private def forgePick(s: Session, it: ItemInstance): Unit = ui.me.foreach { m =>
-    val lines = ForgeInfo.pickLines(catalog, m.view, it)
-    val picks = UpgradeStat.values.toList.map(st => MenuAction(st.label, () => forgeConfirm(s, it.uid, st)))
-    ui.itemMenu.show(ItemMenu(lines, picks :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
-  }
-
-  /** 强化第二步：确认框列出会收走的首饰、金币和成功率，点「确定强化」才发；「返回」回去重选属性。 */
-  private def forgeConfirm(s: Session, uid: ItemUid, st: UpgradeStat): Unit = ui.me.foreach { m =>
-    ForgeInfo.find(m.view, uid) match
-      case None => ui.message("身上没有这件装备了", Tone.Bad)
-      case Some(it) =>
-        val (lines, quote) = ForgeInfo.confirm(catalog, m.view, m.stats.gold.value, it, st)
-        val go   = quote.map(q => MenuAction("确定强化", () => ui.send(GameCmd.Forge(s.npc, uid, st, q.uids, q.gold, q.chance))))
-        val back = MenuAction("返回", () => forgePick(s, it))
-        ui.itemMenu.show(ItemMenu(lines, go.toList ++ List(back, MenuAction("取消", () => ())), Rect(origin.x, origin.y, 416, 176)))
+  /** 升级武器（#1286）：先弹确认框，列出会收走什么和各种结果的概率，点「确定升级」才发。 */
+  private def refine(s: Session): Unit = ui.me.foreach { m =>
+    val (lines, offer) = RefineInfo(catalog, m.view, m.stats.gold.value, m.job)
+    val go = offer.map(o => MenuAction("确定升级", () => ui.send(GameCmd.RefineWeapon(s.npc, o.weapon.uid, o.materials))))
+    ui.itemMenu.show(ItemMenu(lines, go.toList :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }
 
   /** 试炼使者（#1515）：选了一档，弹确认框列门票、会收走的装备、奖励，下面三个键选对手职业；门票不够只有「取消」。 */
@@ -247,7 +232,6 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     g.img(Gfx.Main, 392, x, y)
     val title = mode match
       case MerchantMode.Store  => "放入要保管的物品"
-      case MerchantMode.Forge  => "放入要强化的装备"
       case MerchantMode.Fix(k) => s"放入要${k.label}的物品"
       case _                   => "放入要出售的物品"
     g.text(title, x + 12, y + 30)
@@ -258,7 +242,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       catalog.item(it.name).foreach { d =>
         g.item(d.look, it.count, spot)
         mode match
-          case MerchantMode.Store | MerchantMode.Forge => ()
+          case MerchantMode.Store  => ()
           case MerchantMode.Fix(k) =>
             quote(s, k, it).fold(_ => g.text("修不了", x + 30, y + 128, "#f66"), c => g.text(s"$c 金币", x + 30, y + 128, "#ff0"))
           case _ => g.text(s"${Pricing.sell(d, it.count)} 金币", x + 30, y + 128, "#ff0")
@@ -279,16 +263,14 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       sellSpot = None
     case (None, None) => ()
 
-  /** 身上穿着的也能放进框里（修理、强化） */
   private def repairing: Boolean = mode match
-    case MerchantMode.Fix(_) | MerchantMode.Forge => true
-    case _                                        => false
+    case MerchantMode.Fix(_) => true
+    case _                   => false
 
   private def confirm(s: Session): Unit = sellSpot.foreach { h =>
     sellSpot = None
     mode match
       case MerchantMode.Fix(k) => ui.me.flatMap(m => Hand.at(m.view, h.from)).filter(_.uid == h.item.uid).foreach(repair(s, k, _))
-      case MerchantMode.Forge  => ui.me.flatMap(m => Hand.at(m.view, h.from)).filter(_.uid == h.item.uid).foreach(forgePick(s, _))
       case _                   => sellOrStore(s, h.item)
   }
 
@@ -300,7 +282,6 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
           List(MenuAction(if it.count > 1 then s"卖出（${Pricing.sellUnit(d)} 金币）" else s"卖出 ${Pricing.sell(d, 1)} 金币", () => sellOrStore(s, it)))
         case MerchantMode.Store => List(MenuAction("保管", () => sellOrStore(s, it)))
         case MerchantMode.Fix(k) => repairAction(s, k, it)
-        case MerchantMode.Forge  => forgeAction(s, it, Some(d))
         case _                  => Nil
     }
 
@@ -309,13 +290,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     session.toList.flatMap { s =>
       mode match
         case MerchantMode.Fix(k) => repairAction(s, k, it)
-        case MerchantMode.Forge  => forgeAction(s, it, catalog.item(it.name))
         case _                   => Nil
     }
-
-  /** 「强化」按钮（#1661）：只给能强化的装备 */
-  private def forgeAction(s: Session, it: ItemInstance, d: Option[ItemDef]): List[MenuAction] =
-    d.filter(Forge.forgeable).toList.map(_ => MenuAction("强化", () => forgePick(s, it)))
 
   /** 「修理 N 金币」按钮；修不了的按钮只写「修理」，点了提示原因（持久满了、这家不修这种）。 */
   private def repairAction(s: Session, k: RepairKind, it: ItemInstance): List[MenuAction] =
