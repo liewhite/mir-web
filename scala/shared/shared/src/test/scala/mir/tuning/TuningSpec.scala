@@ -342,14 +342,14 @@ object TuningSpec extends ZIOSpecDefault:
     },
     test("换强化、祝福油、装备档位表后规则立刻读新值，换回来复原（#1477）") {
       val edited = good
-        .updated(ForgeTable.File, good(ForgeTable.File).replace("\n攻击\t80\t", "\n攻击\t50\t"))
+        .updated(ForgeTable.File, good(ForgeTable.File).replace("\n攻击\t90\t", "\n攻击\t50\t"))
         .updated(BlessOilTable.File, good(BlessOilTable.File).split("\n").filterNot(l => l.startsWith("7\t") || l.startsWith("8\t")).mkString("\n"))
         .updated(GearTierTable.File, good(GearTierTable.File).replace("\n屠龙\t赤月\t", "\n屠龙\t祖玛\t"))
       def snapshot = (Forge.quote(ItemInstance.fresh(ItemUid(1), catalog.item(ItemName("屠龙")).get), UpgradeStat.Dc, Nil, catalog.item).full, BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
-        before == (8000, 9, Some(15.0), Some(GearTier.Redmoon)),
+        before == (9000, 9, Some(15.0), Some(GearTier.Redmoon)),
         during == (5000, 7, None, Some(GearTier.Zuma)),
         snapshot == before
       )
