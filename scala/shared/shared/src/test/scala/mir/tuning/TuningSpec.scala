@@ -3,9 +3,10 @@ package mir.tuning
 import mir.data.Catalog
 import mir.core.MonsterName
 import mir.model.{MonsterRank, PetBreed}
-import mir.core.ItemName
+import mir.core.{ItemName, ItemUid}
+import mir.model.ItemInstance
 import mir.model.GearTier
-import mir.rules.{DeathDrops, BlessOil, GearTiers, Mining, Purchase, Rates, SpellRules, WeaponRefine}
+import mir.rules.{DeathDrops, BlessOil, Forge, GearTiers, Mining, Purchase, Rates, SpellRules}
 import mir.model.DeathDrop
 import mir.testkit.TestFiles
 import zio.test.*
@@ -97,7 +98,7 @@ object TuningSpec extends ZIOSpecDefault:
         t.rates(G.tamedMax) == 6, t.rates(G.summonsEach) == 2, t.rates(G.tameMaxHp) == 2000, t.rates(G.randomScrollAnywhere), t.rates(G.pocketStorageCalmMs) == 10_000L,
         // 搬走的：原 rates.tsv 的数
         t.skills(SkillParams.skillTrain) == 100,
-        t.economy(EconomyParams.refineJewelPct) == 2, t.economy(EconomyParams.refineMaxChancePct) == 95, t.economy(EconomyParams.blessCurseOdds) == 100,
+        t.economy(EconomyParams.blessCurseOdds) == 100,
         t.economy(EconomyParams.mineOdds) == 2, t.economy(EconomyParams.maxPerBuy) == 999,
         t.combat(CombatParams.struckRegenMs) == 5000, t.combat(CombatParams.struckRegenPct) == 20, t.combat(CombatParams.petCalmMs) == 5000,
         t.combat(CombatParams.petCalmRegenMs) == 2000, t.combat(CombatParams.petCalmRegenPct) == 10,
@@ -232,9 +233,7 @@ object TuningSpec extends ZIOSpecDefault:
         shield(t => drop("2\t")(t) + "\n2\t150\t0\t\n").count(_.contains("超出允许范围")) == 2
       )
     },
-    test("武器升级、祝福油：和迁移前的 WeaponRefine.LevelChance、BlessOil 公式逐级一样（#1477）") {
-      val oldLevels = Vector(80, 70, 40, 30, 20, 15, 10)
-      def oldLevel(level: Int) = oldLevels(math.max(0, math.min(level, oldLevels.size) - 1))
+    test("祝福油：和迁移前的 BlessOil 公式逐级一样（#1477）") {
       // 迁移前：0→1 必成，1→3 是 1/2，3 点起 (10 + 5 × (幸运 − 3)) × max(1, k) 次里中 2 次，9 封顶
       def oldOil(luck: Int, k: Int): Option[Double] =
         if luck >= 9 then None
@@ -242,9 +241,6 @@ object TuningSpec extends ZIOSpecDefault:
         else if luck < 3 then Some(2.0)
         else Some((10 + 5 * (luck - 3)) * math.max(1, k) / 2.0)
       assertTrue(
-        Tables.builtin.refine.levels == oldLevels,
-        (-1 to 30).forall(l => WeaponRefine.levelChance(l) == oldLevel(l)),
-        WeaponRefine.jewelPct == 2, WeaponRefine.maxChance == 95,
         BlessOil.maxLuck == 9, BlessOil.curseOdds == 100,
         (0 to 12).forall(l => (0 to 12).forall(k => BlessOil.odds(l, k).map(_.oneIn) == oldOil(l, k))),
         Mining.chipOdds == 2, Purchase.maxPerBuy == 999
@@ -329,20 +325,13 @@ object TuningSpec extends ZIOSpecDefault:
           .exists(_.contains("换表不能删掉或改名已有的物品「龙之戒指」"))
       )
     },
-    test("武器升级表、祝福油表、装备档位表：跳号、重复、超范围、空表、是否写错、两位小数、档位或物品名写错都不要，错误一次列全") {
+    test("祝福油表、装备档位表：跳号、重复、超范围、空表、是否写错、两位小数、档位或物品名写错都不要，错误一次列全") {
       def edit(f: String)(e: String => String) = good.updated(f, e(good(f)))
       def drop(prefix: String)(t: String)       = t.split("\n").filterNot(_.startsWith(prefix)).mkString("\n")
-      def refine(e: String => String)           = errs(edit(RefineTable.File)(e))
       def oil(e: String => String)              = errs(edit(BlessOilTable.File)(e))
       def gear(e: String => String)             = errs(edit(GearTierTable.File)(e))
-      val headOnly = (t: String) => t.split("\n").filter(l => l.startsWith("#") || l.startsWith("升到第几级")).mkString("\n")
       val typo     = Tables.load(edit(GearTierTable.File)(_ + "屠龙刀\t赤月\t\n"), catalog).left.getOrElse(Nil)
       assertTrue(
-        refine(drop("3\t")).exists(_.contains("要从 1 起连续写，缺 3")),
-        refine(_ + "2\t60\t\n").exists(_.contains("2 写了 2 行")),
-        refine(_ + "0\t90\t\n").exists(_.contains("要是 1～100 的整数")),
-        refine(t => drop("7\t")(t) + "\n7\t120\t\n").exists(_.contains("超出允许范围")),
-        refine(headOnly).exists(_.contains("至少要写一行")),
         oil(t => drop("8\t")(t) + "\n8\t17.25\t对\t\n").count(e => e.contains("一位小数") || e.contains("要写「是」或「否」")) == 2,
         oil(drop("4\t")).exists(_.contains("缺 4")),
         oil(_.replace("\t乘武器档k\t", "\t乘k\t")).exists(_.contains("列名要是")),
@@ -351,17 +340,17 @@ object TuningSpec extends ZIOSpecDefault:
         typo == List("gear-tiers.tsv：物品表 items.tsv 里没有物品「屠龙刀」")
       )
     },
-    test("换武器升级、祝福油、装备档位表后规则立刻读新值，换回来复原（#1477）") {
+    test("换强化、祝福油、装备档位表后规则立刻读新值，换回来复原（#1477）") {
       val edited = good
-        .updated(RefineTable.File, good(RefineTable.File).replace("\n1\t80\t", "\n1\t50\t"))
+        .updated(ForgeTable.File, good(ForgeTable.File).replace("\n攻击\t90\t", "\n攻击\t50\t"))
         .updated(BlessOilTable.File, good(BlessOilTable.File).split("\n").filterNot(l => l.startsWith("7\t") || l.startsWith("8\t")).mkString("\n"))
         .updated(GearTierTable.File, good(GearTierTable.File).replace("\n屠龙\t赤月\t", "\n屠龙\t祖玛\t"))
-      def snapshot = (WeaponRefine.levelChance(1), BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))
+      def snapshot = (Forge.quote(ItemInstance.fresh(ItemUid(1), catalog.item(ItemName("屠龙")).get), UpgradeStat.Dc, Nil, catalog.item).full, BlessOil.maxLuck, BlessOil.odds(7, 1).map(_.oneIn), GearTiers.of(ItemName("屠龙")))
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
-        before == (80, 9, Some(15.0), Some(GearTier.Redmoon)),
-        during == (50, 7, None, Some(GearTier.Zuma)),
+        before == (9000, 9, Some(15.0), Some(GearTier.Redmoon)),
+        during == (5000, 7, None, Some(GearTier.Zuma)),
         snapshot == before
       )
     },

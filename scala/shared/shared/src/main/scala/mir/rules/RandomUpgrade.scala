@@ -63,8 +63,8 @@ object RandomUpgrade:
           go(left - t(s).price, add(b, s, 1))
     go(budget, ItemBonus.none)
 
-  /** 某项属性在附加里的值 */
-  private def valueOf(b: ItemBonus, s: UpgradeStat): Int = s match
+  /** 附加里这项的点数（铁匠强化也用，#1661） */
+  def valueOf(b: ItemBonus, s: UpgradeStat): Int = s match
     case UpgradeStat.Ac          => b.ac
     case UpgradeStat.Mac         => b.mac
     case UpgradeStat.Dc          => b.dc
@@ -77,8 +77,8 @@ object RandomUpgrade:
     case UpgradeStat.MagicAvoid  => b.magicAvoid
     case UpgradeStat.PoisonAvoid => b.poisonAvoid
 
-  /** 加到附加上 */
-  private def add(b: ItemBonus, s: UpgradeStat, n: Int): ItemBonus = s match
+  /** 附加里这项加 n 点（铁匠强化也用，#1661） */
+  def add(b: ItemBonus, s: UpgradeStat, n: Int): ItemBonus = s match
     case UpgradeStat.Ac          => b.copy(ac = b.ac + n)
     case UpgradeStat.Mac         => b.copy(mac = b.mac + n)
     case UpgradeStat.Dc          => b.copy(dc = b.dc + n)

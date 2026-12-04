@@ -23,7 +23,7 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def jobs: JobTable                         = this(JobTable)
   def pets: PetTable                         = this(PetTable)
   def shield: ShieldTable                    = this(ShieldTable)
-  def refine: RefineTable                    = this(RefineTable)
+  def forge: ForgeTable                      = this(ForgeTable)
   def blessOil: BlessOilTable                = this(BlessOilTable)
   def gearTiers: GearTierTable               = this(GearTierTable)
   def botRanks: BotRankTable                 = this(BotRankTable)
@@ -67,7 +67,7 @@ object Tables:
    * 解好整份后按这个顺序各自 verify（和别的表、游戏数据对）。
    */
   val Registry: List[TableDef] = List(
-    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, RefineTable, BlessOilTable, GearTierTable, BotRankTable, BotOutfitTable,
+    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, ForgeTable, BlessOilTable, GearTierTable, BotRankTable, BotOutfitTable,
     TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
     BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
@@ -148,6 +148,8 @@ object Tuning:
 object Percent:
   /** 百分之百（百分比的单位） */
   val Whole = 100
+  /** 万分之（表里写到两位小数的百分数存成万分之几，见 Sheet.hundredths） */
+  val Basis = 10_000
   def of(v: Int, pct: Int): Int =
     if pct == 100 then v else Math.floorDiv(v.toLong * pct * 2 + 100, 200L).toInt
 

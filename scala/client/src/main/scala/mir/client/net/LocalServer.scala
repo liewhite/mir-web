@@ -118,7 +118,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     d.copy(level = 40, hp = Hp(99_999), mp = Mp(99_999), skills = skills.toList, bag = bag, worn = d.worn ++ charm.map(mir.model.EquipSlot.BraceletL -> _))
 
   /**
-   * 地址带 &miner（#1286，本机看挖矿、武器升级用）：新建的角色包裹里放鹤嘴锄、炼狱、几块不同纯度的黑铁矿石、
+   * 地址带 &miner（#1286，本机看挖矿、铁匠强化用）：新建的角色包裹里放鹤嘴锄、炼狱、几块不同纯度的黑铁矿石、
    * 力量戒指和绿色项链，5 万金币。
    */
   private def miner: Boolean = dom.window.location.search.contains("miner")

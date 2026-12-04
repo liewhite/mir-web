@@ -3,7 +3,7 @@ package mir.client.ui
 import mir.data.{Catalog, ItemDef, ItemEffects, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, KillerKind, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, RandomUpgrade, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
+import mir.rules.{Mining, RandomUpgrade, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
 import mir.data.dressSex
 import mir.model.DeathDrop
 
@@ -233,10 +233,7 @@ object Describe:
   /** 矿石（#1286）：纯度存在持久里。 */
   private def oreLines(d: ItemDef, inst: Option[ItemInstance]): List[Line] =
     val ore = mir.tuning.Tuning.current.mineOres.of(d.name)
-    inst.filter(_ => ore.isDefined).map(i => Line(s"纯度 ${Mining.shownPurity(i.dura)}")).toList ++
-      Option.when(d.name == WeaponRefine.BlackIron)(
-        Line(s"武器店升级武器的材料：纯度最高的 ${WeaponRefine.TopOres} 块定升级后持久上限怎么变，纯度越高越好", Tint.Dim)
-      )
+    inst.filter(_ => ore.isDefined).map(i => Line(s"纯度 ${Mining.shownPurity(i.dura)}")).toList
 
   /** 高级物品提醒（#1200）：换上它主属性净提升多少。 */
   private def upgradeLines(g: Option[Upgrade.Gain]): List[Line] =

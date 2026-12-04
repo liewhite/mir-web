@@ -36,7 +36,6 @@ rules/Items.scala	val PerPoint         = 1000	持久存成千分之一点（存�
 rules/Items.scala	val PerUse           = 100	护身符、药粉一次 = 持久 100（存档单位，原版记法）
 rules/Mining.scala	val PickaxeShape = 19	物品表的外观编号（鹤嘴锄），认物品用的，不是数值
 rules/TradeRules.scala	val MaxItems = 10	交易栏格数跟着界面的格子走（原版窗口 5×2，DealWindow 照它画），改了界面摆不下
-rules/WeaponRefine.scala	private val WordMax = 65535	原版持久存两个字节（Word）的上限（数据格式）
 rules/GroupRules.scala	b.lift(n - 2).getOrElse(b.last)	social.tsv 的 groupExpBonus 从 2 人写起：人数换成下标
 rules/DeathDrops.scala	def hits(perTenThousand: Int)(using rng: Rng): Boolean = perTenThousand > 0 && rng.random(10_000) < perTenThousand	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv、manor-ranks.tsv）
 model/DeathDrop.scala	val frac = f"${perTenThousand % 100}%02d".reverse.dropWhile(_ == '0').reverse	万分之几、百分数的单位换算和小数显示（掉率本身在 death-drop.tsv、bots.tsv）
@@ -72,7 +71,6 @@ world/Vitals.scala	case Defence.Blast      => Rules.afterArmor(blow.power / 2, t
 world/Placement.scala	w.out.selfSound(p, if stepFoot % 2 == 0 then pair._1 else pair._2)	左右脚的脚步声轮着放（两只脚）
 world/PlayerOps.scala	def pct(v: Int) = v.max(0).min(100)	百分比夹在 0～100（设置里的百分比，单位）
 world/PlayerOps.scala	re:\(1 to 8\)\.find\(k => |k >= 1 && k <= 8	技能快捷键 F1–F8（界面上的 8 个键，原版）
-world/PlayerOps.scala	private val WeaponBreakFx = 3750	特效图库里武器碎裂的起始帧（原版 HumActor.pas WPEFFECTBASE，素材画面）
 world/Spawner.scala	re:^val step   = if width < 50 then 2 else 3$|^val margin = if height >= 250 then 50 else if height < 30 then 2 else 20$|^val x = rng\.random\(width / 2\) \+ margin$|^Cell\(x, if height - margin - 1 > c\.y then c\.y \+ step else rng\.random\(height / 2\) \+ margin\)$|^\}\.take\(31\)$	原版 AddBaseObject 落脚点不能走时挪着找的算法（照原版 M2Server，挪法和试的格数是算法本身）
 world/Rush.scala	if level >= SpellRules.rushPushTwoLevel then w.occupant(p.cell.step(dir, 2)).filter(pushable).foreach(w.grid.pushBack(_, dir, 1))	前面那个身后紧挨的第 2 格（格子位置；几级起推在 skills.tsv 的 rushPushTwoLevel）
 world/Sounds.scala	val walkGround: (Int, Int) = (1, 2)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
