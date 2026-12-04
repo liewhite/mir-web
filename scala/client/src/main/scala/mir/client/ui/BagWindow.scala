@@ -3,6 +3,7 @@ package mir.client.ui
 import mir.client.input.Pt
 import mir.model.{ItemInstance, ItemPlace}
 import mir.protocol.GameCmd
+import mir.rules.RandomUpgrade
 
 /**
  * 包裹（照 FState.pas DItemBag）：8×N 格、金币、物品信息栏、「使用」框。
@@ -37,7 +38,7 @@ final class BagWindow(ui: ClassicUi) extends ToggleWindow:
     // 物品信息栏（电脑：鼠标停在哪件上，包裹、装备、快捷栏都算）
     ui.itemUnder(m).foreach { it =>
       catalog.item(it.name).foreach { d =>
-        g.text(d.name.value, o.x + 70, o.y + 215, "#ff0")
+        g.text(RandomUpgrade.shownName(d.name, it.bonus), o.x + 70, o.y + 215, "#ff0")
         // 说明的前两条（只取括号前的部分）；穿不了的要求标红
         ui.describe(m, it).slice(1, 3).zipWithIndex.foreach { (l, i) =>
           g.text(l.text.takeWhile(_ != '　'), o.x + 70, o.y + 229 + i * 14, l.tint match

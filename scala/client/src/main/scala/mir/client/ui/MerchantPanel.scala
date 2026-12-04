@@ -5,7 +5,7 @@ import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Charges, Durability, GuildRules, ManorRules, Pricing, Purchase, Repair, TrialRules, WeaponRefine}
+import mir.rules.{Charges, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, WeaponRefine}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
 enum MerchantMode:
@@ -193,7 +193,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       }
 
   private def withdraw(s: Session, it: ItemInstance): Unit =
-    ui.askCount(it, s"取回 ${it.name.value}", _ => None, n => ui.send(GameCmd.Withdraw(StorageAccess.AtNpc(s.npc), it.uid, Some(n))))
+    ui.askCount(it, s"取回 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Withdraw(StorageAccess.AtNpc(s.npc), it.uid, Some(n))))
 
   /**
    * 买（#1304）：弹数量框问买几个（默认 1，最多 = 金币、格子、一次上限取小）；只买得了 1 个就直接买，
@@ -312,10 +312,10 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   /** 卖出 / 保管：一叠先问数量（默认全部）。 */
   private def sellOrStore(s: Session, it: ItemInstance): Unit =
     if mode == MerchantMode.Store then
-      ui.askCount(it, s"保管 ${it.name.value}", _ => None, n => ui.send(GameCmd.Deposit(StorageAccess.AtNpc(s.npc), it.uid, Some(n))))
+      ui.askCount(it, s"保管 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Deposit(StorageAccess.AtNpc(s.npc), it.uid, Some(n))))
     else
       val price = (n: Int) => catalog.item(it.name).fold(0)(Pricing.sell(_, n))
-      ui.askCount(it, s"卖出 ${it.name.value}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
+      ui.askCount(it, s"卖出 ${RandomUpgrade.shownName(it)}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
 
 object MerchantPanel:
   /** 试炼使者对话里选档的链接：@trial0（沃玛）…@trial4（终极），数字是 GearTier 的序号 */

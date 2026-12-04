@@ -73,8 +73,8 @@ object TableTidySpec extends ZIOSpecDefault:
       assertTrue(broken.nonEmpty, broken.forall(_.startsWith(MapTable.File)))
     },
     test("极品表的部位名带原版类型号，每种类型只归一个部位，和原来代码里的分法一样（#1655 起 21 单拆一个部位）") {
-      import RandomUpgradeTable.Part
-      val old: Map[Int, Part] = Map(5 -> Part.Weapon, 6 -> Part.Weapon, 10 -> Part.Dress, 11 -> Part.Dress, 19 -> Part.Necklace19,
+      val Part = UpgradePart
+      val old: Map[Int, UpgradePart] = Map(5 -> Part.Weapon, 6 -> Part.Weapon, 10 -> Part.Dress, 11 -> Part.Dress, 19 -> Part.Necklace19,
         20 -> Part.Necklace, 21 -> Part.Necklace21, 24 -> Part.Necklace, 26 -> Part.Bracelet, 22 -> Part.Ring, 23 -> Part.Ring23, 15 -> Part.Helmet)
       assertTrue(
         (0 to 255).forall(m => Part.ofMode(m) == old.get(m)),

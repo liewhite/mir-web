@@ -91,7 +91,7 @@ object SettingRow:
       GameTier("法师装备：", Job.Wizard),
       GameTier("道士装备：", Job.Taoist),
       GameToggle(
-        s"自动捡小极品（极品附加比普通的高 ${AutoRules.SmallSpecialMinPoints} 点以上：聊天栏提示，开着总开关就不管档位都捡）",
+        s"自动捡小极品（名字里极品 +${AutoRules.SmallSpecialMinPoints} 及以上：聊天栏提示，开着总开关就不管档位都捡）",
         _.smallSpecial, (s, v) => s.copy(smallSpecial = v)),
       GamePercent("血低于多少喝普通红药（金创药，慢慢回）", _.autoHpPercent, (s, v) => s.copy(autoHpPercent = v)),
       GamePercent("血低于多少喝救急药（太阳水类，一口回）", _.rescueHpPercent, (s, v) => s.copy(rescueHpPercent = v)),

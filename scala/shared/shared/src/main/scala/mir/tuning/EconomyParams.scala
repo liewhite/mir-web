@@ -4,7 +4,7 @@ package mir.tuning
  * 经济与物品参数表 economy.tsv（#1576，#1572 第 4 批）：键值表（读法见 KeyValueSchema），商店收购价、NPC 修理和修复油、武器店升级、
  * 祝福油、挖矿、玩家交易、怪物爆出极品的总机会（#1584 起本服改过的批量买、武器升级首饰加成和封顶、祝福油反被诅咒、挖矿出矿机会也在这里）。
  * 单位写在键名上：…Points 是界面上的点数，…Milli 是千分之一点（存档单位）。公式的形状在 mir.rules 的 Pricing、Repair、WeaponRefine、BlessOil、Mining、TradeRules、
- * RandomUpgrade 里（每个键用在哪写在表的「说明」列），各部位极品怎么掷在 random-upgrade.tsv。
+ * RandomUpgrade 里（每个键用在哪写在表的「说明」列），极品掷法在 upgrade-points.tsv、upgrade-stats.tsv、upgrade-dura.tsv。
  * 规则代码现查 `Tuning.current.economy(EconomyParams.键)`，换表后马上生效（已经在场的矿脉、已经爆出的装备不回改）。
  */
 object EconomyParams extends KeyValueSchema("economy.tsv"):
@@ -82,7 +82,6 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
 
   // ---------- 极品 ----------
   val upgradeMonOdds     = int("upgradeMonOdds", 1, 1_000_000)
-  val upgradeSpeedUpOdds = int("upgradeSpeedUpOdds", 1, 1_000)
   val upgradeDuraCapPoints = int("upgradeDuraCapPoints", 1, 65)
 
   // 纯度门槛、加持久的档从低到高

@@ -95,11 +95,11 @@ object AutoRules:
   def SmallSpecialMinPoints: Int = k(AutoParams.smallSpecialMinPoints)
 
   /**
-   * 这件地上装备算不算小极品（#1628，用户 12-03 定「比正常属性高 2 点以上提示并自动拾取」）：极品附加合计（ItemBonus.points）
-   * 达到 auto.tsv 的 smallSpecialMinPoints，返回合计点数。设置里开了「自动捡小极品」时聊天栏提示、不管档位自动捡。
+   * 这件地上装备算不算小极品（#1628，用户 12-03 定「比正常属性高 2 点以上提示并自动拾取」）：极品总点数（RandomUpgrade.points，
+   * #1656 起各属性 × 价格的合计，稀有属性 1 点算 2 点）达到 auto.tsv 的 smallSpecialMinPoints，返回总点数。设置里开了「自动捡小极品」时聊天栏提示、不管档位自动捡。
    */
   def smallSpecial(bonus: Option[ItemBonus]): Option[Int] =
-    bonus.map(_.points).filter(_ >= SmallSpecialMinPoints)
+    bonus.map(RandomUpgrade.points).filter(_ >= SmallSpecialMinPoints)
 
   /**
    * 挑一瓶药（#1482）：只在这一档的药里（普通药慢慢回 / 救急药一口回）挑能回 amount 的、回得最多的。

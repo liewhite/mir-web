@@ -6,7 +6,7 @@ import mir.core.*
 import mir.data.{Catalog, GateLook, ItemKind}
 import mir.model.{ActKind, Affliction, Aura, BodyTint, Cover, FieldKind, Mood, Pilot}
 import mir.protocol.*
-import mir.rules.{GearTiers, PkStanding}
+import mir.rules.{GearTiers, PkStanding, RandomUpgrade}
 import org.scalajs.dom
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
 
@@ -402,9 +402,9 @@ final class Renderer(
         if x >= -40 && x <= width + 40 && y >= -20 && y <= height + 20 then
           val (name, color) = g.thing match
             case GroundThing.Coins(n) => (s"金币 ${n.value}", "#ffe08a")
-            case GroundThing.Item(n, _) if s.upgrades.contains(g.id) => (n.value, UpgradeItemColor)
-            case GroundThing.Item(n, _) if GearTiers.of(n).isDefined => (n.value, TierItemColor)
-            case GroundThing.Item(n, Some(_)) => (n.value, SpecialItemColor)
+            case GroundThing.Item(n, b) if s.upgrades.contains(g.id) => (RandomUpgrade.shownName(n, b), UpgradeItemColor)
+            case GroundThing.Item(n, b) if GearTiers.of(n).isDefined => (RandomUpgrade.shownName(n, b), TierItemColor)
+            case GroundThing.Item(n, b @ Some(_)) => (RandomUpgrade.shownName(n, b), SpecialItemColor)
             case GroundThing.Item(n, None) =>
               val equip = catalog.item(n).map(_.kind).exists(_.isInstanceOf[ItemKind.Equip])
               (n.value, if equip then "#ffd76b" else "#dddddd")

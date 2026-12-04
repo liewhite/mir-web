@@ -4,6 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.testkit.TestFiles
+import mir.tuning.{UpgradePart, UpgradeStat}
 import zio.json.*
 import zio.test.*
 
@@ -13,7 +14,7 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
 
   private def item(n: String) = catalog.item(ItemName(n)).get
 
-  def spec = suite("极品（#1191）")(
+  def spec = suite("极品（#1191、#1656）")(
     test("附加属性叠在物品表那项上：防御魔防攻魔道加上限，其余直接相加") {
       val sword = item("铁剑")
       val armor = item("重盔甲(男)")
@@ -29,25 +30,63 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
         ItemEffects.of(sword, None) == base
       )
     },
-    test("概率照原版：爆出的武器约 3% 带附加、衣服约 1.4%，药不会；高档越来越少") {
-      given Rng = Rng.seeded(1191)
-      val n      = 200_000
-      val sword  = item("铁剑")
-      val armor  = item("重盔甲(男)")
-      val potion = item("金创药(小量)")
-      def drops(d: ItemDef) = (1 to n).map(i => RandomUpgrade.monsterDrop(ItemInstance.fresh(ItemUid(i.toLong), d), d))
-      val sw    = drops(sword)
-      val ar    = drops(armor)
-      val rate  = (xs: Seq[ItemInstance]) => xs.count(_.special).toDouble / n
-      val dcs   = sw.flatMap(_.bonus).collect { case b: ItemBonus => b.dc }.filter(_ > 0)
-      // 武器：1/10 × (1 − (14/15)³ × (1 − P攻速) × 23/24 × 9/10) ≈ 3.0%；衣服：1/10 × (1 − (29/30)² × (39/40)³) ≈ 1.4%
+    test("#1656 总点数照 upgrade-points.tsv：约 20% 出极品、+5 及以上约 0.2%，点数全花在属性上（名字里的 N 就是掷出的点数）") {
+      given Rng = Rng.seeded(1656)
+      val n     = 400_000
+      val armor = item("重盔甲(男)")
+      val pts   = (1 to n).map(_ => RandomUpgrade.rollPoints())
+      val share = (p: Int => Boolean) => pts.count(p).toDouble / n
+      // 衣服能出的属性里有价格 1 的，点数总能花光
+      val spent = (1 to 10).forall(k => (1 to 300).forall(_ => RandomUpgrade.points(RandomUpgrade.spread(k, RandomUpgrade.eligible(armor, UpgradePart.Dress))) == k))
+      val drops = (1 to 100_000).map(i => RandomUpgrade.monsterDrop(ItemInstance.fresh(ItemUid(i.toLong), armor), armor))
+      val rate  = drops.count(_.special).toDouble / drops.size
       assertTrue(
-        rate(sw) > 0.027 && rate(sw) < 0.033,
-        rate(ar) > 0.012 && rate(ar) < 0.016,
-        drops(potion).forall(_.bonus.isEmpty),
-        dcs.count(_ == 1) > dcs.count(_ == 2) * 8,
-        sw.forall(i => i.dura == i.duraMax && i.duraMax >= sword.dura),
-        sw.exists(_.duraMax > sword.dura)
+        share(_ >= 1) > 0.195 && share(_ >= 1) < 0.205,
+        share(_ == 1) > 0.137 && share(_ == 1) < 0.143,
+        share(_ == 2) > 0.038 && share(_ == 2) < 0.042,
+        share(_ >= 5) > 0.0014 && share(_ >= 5) < 0.0027,
+        pts.max <= 10,
+        spent,
+        rate > 0.195 && rate < 0.205,
+        drops.forall(i => i.dura == i.duraMax && i.duraMax >= armor.dura),
+        drops.exists(_.duraMax > armor.dura)
+      )
+    },
+    test("#1656 职业属性只出本职业的：战士装只出攻击、法师装只出魔法、道士装只出道术，谁都算的看本身加什么、都不加的三项都能出；强度只在武器上，攻速只加不减") {
+      given Rng = Rng.seeded(42)
+      def got(name: String): Set[UpgradeStat] =
+        val d    = item(name)
+        val part = UpgradePart.ofMode(d.mode).get
+        (1 to 2000).map(_ => RandomUpgrade.spread(6, RandomUpgrade.eligible(d, part))).flatMap { b =>
+          UpgradeStat.values.filter(s => s match
+            case UpgradeStat.Dc => b.dc > 0
+            case UpgradeStat.Mc => b.mc > 0
+            case UpgradeStat.Sc => b.sc > 0
+            case UpgradeStat.Strength => b.strength > 0
+            case UpgradeStat.Speed => b.attackSpeed > 0
+            case UpgradeStat.Luck => b.luck > 0
+            case _ => false)
+        }.toSet
+      val job = Set(UpgradeStat.Dc, UpgradeStat.Mc, UpgradeStat.Sc)
+      val speeds = (1 to 2000).map(_ => RandomUpgrade.spread(10, RandomUpgrade.eligible(item("铁剑"), UpgradePart.Weapon)).attackSpeed)
+      assertTrue(
+        (got("骑士手镯") & job) == Set(UpgradeStat.Dc),       // 要求攻击：战士
+        (got("魔杖") & job) == Set(UpgradeStat.Mc),           // 只加魔法：法师
+        (got("白色虎齿项链") & job) == Set(UpgradeStat.Sc),   // 要求道术：道士
+        (got("死神手套") & job) == Set(UpgradeStat.Dc),       // 只加攻击：战士
+        (got("凤天魔甲") & job) == job,                       // 三项都加：谁都算
+        (got("重盔甲(男)") & job) == job,                     // 三项都不加：三项都能出
+        got("铁剑")(UpgradeStat.Strength), !got("重盔甲(男)")(UpgradeStat.Strength),
+        got("重盔甲(男)")(UpgradeStat.Luck), got("重盔甲(男)")(UpgradeStat.Speed),
+        speeds.forall(_ >= 0), speeds.exists(_ > 0)
+      )
+    },
+    test("#1656 剩下的点数付不起就停：3 点只能出幸运（1 点花 2）时加 1 点幸运、剩 1 点作废") {
+      given Rng = Rng.seeded(7)
+      assertTrue(
+        RandomUpgrade.spread(3, List(UpgradeStat.Luck)) == ItemBonus(luck = 1),
+        RandomUpgrade.spread(1, List(UpgradeStat.Luck)).isEmpty,
+        RandomUpgrade.points(RandomUpgrade.spread(4, List(UpgradeStat.Luck, UpgradeStat.Ac))) == 4
       )
     },
     test("强度让武器少磨：强度 0 每刀 1/3，越高越少，6 起不磨") {

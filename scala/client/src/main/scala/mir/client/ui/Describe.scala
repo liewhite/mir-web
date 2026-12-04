@@ -3,7 +3,7 @@ package mir.client.ui
 import mir.data.{Catalog, ItemDef, ItemEffects, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, KillerKind, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
+import mir.rules.{Mining, RandomUpgrade, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
 import mir.data.dressSex
 import mir.model.DeathDrop
 
@@ -207,7 +207,7 @@ object Describe:
       case ItemKind.ExpOrb(exp)               => List(Line(s"双击获得 $exp 经验"), Line("用掉一颗；经验够了会连升几级", Tint.Dim))
       case ItemKind.Material                  => oreLines(d, inst)
       case ItemKind.Other                     => Nil
-    val titleText = if inst.exists(_.special) then s"${d.name.value}（极品）" else d.name.value
+    val titleText = RandomUpgrade.shownName(d.name, inst.flatMap(_.bonus))
     val title = Line(titleText, if upgrade.isDefined then Tint.Upgrade else if inst.exists(_.special) then Tint.Special else Tint.Title)
     title :: upgradeLines(upgrade) ++ body ++ List(
       Line(s"商店收购价 ${if Charges.perPiece(d) > 1 then Pricing.sellUnit(d) else Pricing.sell(d).toString} 金币", Tint.Gold)

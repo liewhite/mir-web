@@ -4,7 +4,7 @@ import mir.client.input.Pt
 import mir.data.{Catalog, ItemKind}
 import mir.model.{ItemInstance, ItemPlace}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Durability, PocketStorage}
+import mir.rules.{Durability, PocketStorage, RandomUpgrade}
 
 /**
  * 随身仓库（#1487，原版没有）：包裹底部「仓库」键（电脑 J 键）在包裹左边打开，和仓库 NPC 那里是同一个仓库，
@@ -43,13 +43,13 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
     PocketStorage.refusal(ui.client.view.status.brawlAt, ui.client.serverNow).fold(f)(ui.message(_, Tone.Bad))
 
   private def withdraw(it: ItemInstance): Unit = whenUsable {
-    ui.askCount(it, s"取回 ${it.name.value}", _ => None, n => ui.send(GameCmd.Withdraw(StorageAccess.Pocket, it.uid, Some(n))))
+    ui.askCount(it, s"取回 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Withdraw(StorageAccess.Pocket, it.uid, Some(n))))
   }
 
   /** 存一件（包裹或快捷栏里的）：成叠的先问几个 */
   def deposit(it: ItemInstance): Unit = whenUsable {
     if ui.deal.offers(it.uid) then ui.message("交易栏里的东西先拿回来再存", Tone.Bad)
-    else ui.askCount(it, s"存仓库 ${it.name.value}", _ => None, n => ui.send(GameCmd.Deposit(StorageAccess.Pocket, it.uid, Some(n))))
+    else ui.askCount(it, s"存仓库 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Deposit(StorageAccess.Pocket, it.uid, Some(n))))
   }
 
   /** 电脑：拿着物品点进窗口 */
@@ -71,7 +71,7 @@ object StorageWindow:
         val dura = d.kind match
           case ItemKind.Equip(_, _) => s"${Durability.shown(it.dura)}/${Durability.shown(it.duraMax)}"
           case _                 => "-"
-        val label = if it.count > 1 then s"${it.name.value} ×${it.count}" else it.name.value
+        val label = if it.count > 1 then s"${it.name.value} ×${it.count}" else RandomUpgrade.shownName(it)
         MenuRow(label, dura, "", d, Some(it), MenuAction("取回", () => withdraw(it)))
       }
     }

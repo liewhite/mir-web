@@ -4,7 +4,7 @@ import mir.client.input.Pt
 import mir.core.*
 import mir.model.{ItemInstance, ItemPlace, Pilot}
 import mir.protocol.{DealOffer, DealView, GameCmd, Look, Tone}
-import mir.rules.TradeRules
+import mir.rules.{RandomUpgrade, TradeRules}
 
 /**
  * 交易窗口（#1222，照原版 FState.pas DDealRemoteDlg / DDealDlg）：右上角上面是对方的交易栏（prguse 390），
@@ -85,7 +85,7 @@ final class DealWindow(ui: ClassicUi) extends Window:
   /** 放进交易栏：一叠先问放几个（默认全部）。 */
   def put(it: ItemInstance): Unit =
     if offers(it.uid) then ui.message("已经放进交易栏了", Tone.Bad)
-    else ui.askCount(it, s"放入交易 ${it.name.value}", _ => None, n => ui.send(GameCmd.DealPut(it.uid, Some(n))))
+    else ui.askCount(it, s"放入交易 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.DealPut(it.uid, Some(n))))
 
   /** 手机上点包裹、快捷栏里的物品：交易中加「放入交易」或「拿回」。 */
   def bagActions(it: ItemInstance): List[MenuAction] =

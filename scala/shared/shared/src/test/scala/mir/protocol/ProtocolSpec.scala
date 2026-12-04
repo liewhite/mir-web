@@ -239,17 +239,21 @@ object ProtocolSpec extends ZIOSpecDefault:
       val off = CharSettings(smallSpecial = false)
       assertTrue(old.exists(s => s.smallSpecial && s.pickupTiers.warrior == PickupFloor.Zuma), off.toJson.fromJson[CharSettings] == Right(off))
     },
-    test("极品附加合计（#1628）：各属性相加、减速和诅咒扣分、强度不算（#1655 起幸运也算）；达到 auto.tsv 的门槛才算小极品") {
-      import mir.rules.AutoRules
+    test("极品总点数（#1628，#1656 起属性 × 价格）：攻防魔道攻速强度 1 点算 1、准确敏捷幸运两种躲避 1 点算 2，旧极品的恢复算 1、减速和诅咒扣分；达到 auto.tsv 的门槛才算小极品，名字写「(极品+N)」") {
+      import mir.rules.{AutoRules, RandomUpgrade}
       assertTrue(
-        ItemBonus(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3).points == 8,
-        ItemBonus(dc = 2, luck = 1, curse = 2).points == 1,
-        ItemBonus(agility = 1, magicAvoid = 1, poisonAvoid = 1, hpRegen = 1, mpRegen = 1, poisonRegen = 1).points == 6,
-        ItemBonus(dc = 2, attackSpeed = -1).points == 1,
-        ItemBonus(ac = 1, mac = 1, dc = 1, mc = 1, sc = 1).points == 5,
+        RandomUpgrade.points(ItemBonus(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3)) == 1 + 1 + 1 + 2 + 1 + 5 + 6,
+        RandomUpgrade.points(ItemBonus(dc = 2, luck = 1, curse = 2)) == 2,
+        RandomUpgrade.points(ItemBonus(agility = 1, magicAvoid = 1, poisonAvoid = 1, hpRegen = 1, mpRegen = 1, poisonRegen = 1)) == 9,
+        RandomUpgrade.points(ItemBonus(dc = 2, attackSpeed = -1)) == 1,
+        RandomUpgrade.points(ItemBonus(ac = 1, mac = 1, dc = 1, mc = 1, sc = 1)) == 5,
         AutoRules.smallSpecial(Some(ItemBonus(dc = 1, sc = 1))) == Some(2),
-        AutoRules.smallSpecial(Some(ItemBonus(strength = 3))).isEmpty,
-        AutoRules.smallSpecial(None).isEmpty
+        AutoRules.smallSpecial(Some(ItemBonus(luck = 1))) == Some(2),
+        AutoRules.smallSpecial(Some(ItemBonus(dc = 1))).isEmpty,
+        AutoRules.smallSpecial(None).isEmpty,
+        RandomUpgrade.shownName(ItemName("白色虎齿项链"), Some(ItemBonus(dc = 3, luck = 2))) == "白色虎齿项链(极品+7)",
+        RandomUpgrade.shownName(ItemName("铁剑"), Some(ItemBonus(curse = 1))) == "铁剑(极品)",
+        RandomUpgrade.shownName(ItemName("铁剑"), None) == "铁剑"
       )
     },
     test("#1301 前的旧设置（没有档位）一次性升级：打开自动捡、勾上装备、三个职业都赤月；新存档原样读回") {

@@ -2,6 +2,7 @@ package mir.server.game
 
 import mir.core.*
 import mir.data.Catalog
+import mir.rules.RandomUpgrade
 import mir.world.{Chronicle, DeathVerdict, Slayer}
 
 /**
@@ -28,12 +29,12 @@ object ChronicleLog:
       s"宝宝死亡：$who 的宝宝「${pet.value}」$level 级 ${mapName(catalog, map)} ${cell(at)}，被${slayer(by)}杀死"
     case Chronicle.PlayerSlain(victim, level, at, by, verdict, pk, lost) =>
       val who  = account(victim).fold(victim)(a => s"$victim（账号 $a）")
-      val drop = if lost.isEmpty then "" else s"，掉了：${lost.map(_.value).mkString("、")}"
+      val drop = if lost.isEmpty then "" else s"，掉了：${lost.map(RandomUpgrade.shownName).mkString("、")}"
       s"玩家死亡：$who $level 级 ${mapName(catalog, map)} ${cell(at)}，被${slayer(by)}杀死，${judged(verdict)}，死时 PK 值 $pk$drop"
     case Chronicle.PetStacked(master, pet, at) =>
       s"宝宝放不下：${master} 的宝宝「${pet.value}」在 ${mapName(catalog, map)} ${cell(at)} 周围 ${mir.world.Roster.PetSearchRadius} 格内没有空格，叠在主人脚下"
     case Chronicle.GarrisonSlain(name, at, owner, killer, lost, refill) =>
-      val drop = if lost.isEmpty then "没掉东西" else s"掉了：${lost.map(_.value).mkString("、")}"
+      val drop = if lost.isEmpty then "没掉东西" else s"掉了：${lost.map(RandomUpgrade.shownName).mkString("、")}"
       val next = refill.fold("表里没有这一档了或这档不补")(t => s"这组最早 ${time(t)} 补齐（到点这组还在打人、或图上没人就往后推）")
       s"boss 死亡：$name ${mapName(catalog, map)} ${cell(at)}，归属 ${owner.getOrElse("无")}，最后一下 ${killer.getOrElse("无")}，$drop，$next"
     case Chronicle.GarrisonMustered(post, names) =>

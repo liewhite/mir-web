@@ -1,0 +1,6 @@
+# 极品持久（#1656 前是 random-upgrade.tsv 的「持久」项，掷法、数都不变，照原版 UpgradeRandom* 的持久那一项）。
+# 怪物爆出的装备有 economy.tsv 的 upgradeMonOdds（1/10）机会掷一次加持久，和极品属性（upgrade-points.tsv、upgrade-stats.tsv）分开掷；只加持久不算极品。
+# 先掷档：连续掷「每次 1/几」，中了接着掷、不中就停，最多「掷几次」次，中几次就是几档；再掷「机会分子/机会分母」，中了加 (档 + 1) × 每档 点持久，封顶 economy.tsv 的 upgradeDuraCapPoints。
+# 部位写「名字(原版物品类型号)」：括号里是物品表「原版类型」列（StdMode）的哪几种算这个部位，由代码认，每个部位正好一行。
+# 改后照 deploy/jvm/tables.sh 重载即生效，不用重启（已经爆出的装备不回改）。
+部位	掷几次	每次1/几	机会分子	机会分母	每档	备注

@@ -7,7 +7,7 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind}
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{ItemSounds, Pricing}
+import mir.rules.{ItemSounds, Pricing, RandomUpgrade}
 import mir.view.ViewState
 import org.scalajs.dom
 
@@ -390,7 +390,7 @@ final class ClassicUi(
 
   /** 随时出售：一律先弹数量框确认（单个也问，免得误卖），确定后发 QuickSell。 */
   def quickSell(it: ItemInstance): Unit = sellable(it).foreach { d =>
-    askCount(it, s"出售 ${it.name.value}", n => Some(s"得到 ${Pricing.sell(d, n)} 金币"), n => send(GameCmd.QuickSell(it.uid, Some(n))), confirm = true)
+    askCount(it, s"出售 ${RandomUpgrade.shownName(it)}", n => Some(s"得到 ${Pricing.sell(d, n)} 金币"), n => send(GameCmd.QuickSell(it.uid, Some(n))), confirm = true)
   }
 
   def apply(step: HandStep): Unit =

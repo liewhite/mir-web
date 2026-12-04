@@ -786,7 +786,7 @@ object ClientSpec extends ZIOSpecDefault:
       assertTrue(
         lines.head.text == "青铜剑",
         // 极品：标题换色、总值已含附加、单列多了什么（#1191）
-        jpDesc.head == mir.client.ui.Line("青铜剑（极品）", Tint.Special),
+        jpDesc.head == mir.client.ui.Line("青铜剑(极品+4)", Tint.Special), // #1656：名字带总点数（攻击 2 + 强度 2）
         jpDesc.exists(_.text.startsWith(s"攻击 +${bronze.effects.dc.lo}-${bronze.effects.dc.hi + 2}")),
         jpDesc.exists(_.text == "极品：攻击上限 +2、强度 +2（比普通的青铜剑）"),
         lines.exists(_.text.startsWith("攻击 +")),
@@ -1038,7 +1038,7 @@ object ClientSpec extends ZIOSpecDefault:
       drop(4, "裁决之杖")
       got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.Off, taoist = PickupFloor.All))))
       drop(5, "屠龙")
-      // 小极品（#1628）：附加合计 ≥ 2 不管档位都提示，入档的合成一句；1 点、关了开关不提示
+      // 小极品（#1628）：总点数 ≥ 2 不管档位都提示（#1656 起准确 1 点算 2、名字带「(极品+N)」），入档的合成一句；1 点、关了开关不提示
       def special(id: Int, n: String, b: ItemBonus) =
         got(ServerMsg.GroundAppear(GroundView(GroundId(id), Cell(12, 34), GroundThing.Item(ItemName(n), Some(b)))))
       special(6, "铁剑", ItemBonus(dc = 1, hit = 1))
@@ -1048,7 +1048,7 @@ object ClientSpec extends ZIOSpecDefault:
       got(ServerMsg.Settings(CharSettings(smallSpecial = false)))
       special(9, "铁剑", ItemBonus(dc = 2))
       assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)",
-        "[极品] 铁剑（高 2 点）在 (12,34)", "[极品] 炼狱（沃玛，高 3 点）在 (12,34)"))
+        "[极品] 铁剑(极品+3) 在 (12,34)", "[极品] 炼狱(极品+3)（沃玛）在 (12,34)"))
     },
     test("服务端换的数值表页面解不开（页面旧了）：接着用手上的表，提示刷新；和手上一样的不提示（#1584）") {
       var notes = Vector.empty[(String, Tone)]

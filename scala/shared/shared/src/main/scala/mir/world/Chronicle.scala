@@ -1,6 +1,7 @@
 package mir.world
 
 import mir.core.*
+import mir.model.ItemInstance
 
 /**
  * 世界里值得写进服务端日志的事（#1277）：随 Outbox 交给服务端打日志，不发给玩家。
@@ -29,7 +30,7 @@ enum Chronicle:
    * 玩家死了（#1338）。level：死时等级；by：最后一下是谁打的；verdict：PK 怎么算；
    * pkPoints：死者死时的 PK 值；lost：死了掉在地上的东西（#1474；#1573 起按凶手类别查死亡掉落表 DeathDrops.slainBy，竞技地图、攻沙参战为空）。
    */
-  case PlayerSlain(victim: String, level: Int, at: Cell, by: Slayer, verdict: DeathVerdict, pkPoints: Int, lost: Vector[ItemName])
+  case PlayerSlain(victim: String, level: Int, at: Cell, by: Slayer, verdict: DeathVerdict, pkPoints: Int, lost: Vector[ItemInstance])
   /**
    * 刷回宝宝（上线、换图）时主人周围 Roster.PetSearchRadius 格内没有空格，宝宝叠在主人脚下（#1402）。
    * 宝宝没丢，记下来是为了查「宝宝怎么跑到我身上了」和窄处宝宝太多的情况。
@@ -39,7 +40,7 @@ enum Chronicle:
    * 人机站点上 bot-ranks.tsv「boss报告」档的人机死了（#1620，如卧龙庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人）；
    * lost 掉在地上的（身上装备和火龙珠）；refillAt 这组最早几点补齐（从组里死第一个人起算；到点时这组还在打人、或图上没人就往后推；表里没这档了为空）。
    */
-  case GarrisonSlain(name: String, at: Cell, owner: Option[String], killer: Option[String], lost: Vector[ItemName], refillAt: Option[Millis])
+  case GarrisonSlain(name: String, at: Cell, owner: Option[String], killer: Option[String], lost: Vector[ItemInstance], refillAt: Option[Millis])
   /** 人机站点上「boss报告」档的一组刷出（#1620）：开图放好或死后补齐。post 站点中心，names 这次刷出来的人 */
   case GarrisonMustered(post: Cell, names: Vector[String])
   /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */

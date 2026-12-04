@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{Anchor, GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, Repair, Rng, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
+import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, WeaponRefine, BlessOil, Wear}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -172,7 +172,7 @@ object PlayerOps:
     Inventory.take(p, uid, n, () => w.newUid()).toRight("包裹里没有这件物品")
 
   /** 提示里的叫法：一叠写成「金创药(小量) ×5」。 */
-  private def label(it: ItemInstance): String = if it.count > 1 then s"${it.name.value} ×${it.count}" else it.name.value
+  private def label(it: ItemInstance): String = if it.count > 1 then s"${it.name.value} ×${it.count}" else RandomUpgrade.shownName(it)
 
   /** p 现在捡不捡得起 g：怪掉的保护期内只有归属者和他的队友行（Ward，#1158）。 */
   def mayPick(w: World, p: Player, g: GroundItem): Boolean =

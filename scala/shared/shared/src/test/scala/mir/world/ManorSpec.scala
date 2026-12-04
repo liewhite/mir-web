@@ -288,7 +288,7 @@ object ManorSpec extends ZIOSpecDefault:
           opened == Vector(Chronicle.GarrisonMustered(Cell(75, 75), lords)),
           slain.map(_.name) == lords,
           slain.forall(e =>
-            e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.contains(Orb) && e.refillAt.contains(due)
+            e.owner.contains("勇士") && e.killer.contains("勇士") && e.lost.exists(_.name == Orb) && e.refillAt.contains(due)
           ),
           dead == Vector(GarrisonSpot("庄主", Cell(75, 75), lords.map(GarrisonMember(_, None)), Some(due))),
           later.collect { case e: Chronicle.GarrisonMustered => e } == Vector(Chronicle.GarrisonMustered(Cell(75, 75), lords)),

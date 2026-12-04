@@ -7,7 +7,7 @@ import mir.client.render.*
 import mir.core.*
 import mir.data.Catalog
 import mir.model.{GearTier, ItemBonus}
-import mir.rules.{AutoRules, GearTiers, Pace, Rates, Rules, Upgrade}
+import mir.rules.{AutoRules, GearTiers, Pace, RandomUpgrade, Rates, Rules, Upgrade}
 import mir.model.{Skill, SkillUse}
 import mir.protocol.*
 import mir.view.ViewState
@@ -264,7 +264,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
         t  <- GearTiers.worthAnnouncing(d, view.settings.pickupTiers, me.job)
       yield t
       val special = Option.when(view.settings.smallSpecial)(AutoRules.smallSpecial(bonus)).flatten
-      GameClient.dropHint(n, tier, special, g.cell).foreach { hint =>
+      GameClient.dropHint(n, bonus, tier, special, g.cell).foreach { hint =>
         announced += g.id
         ui.notice(hint, Tone.Item)
       }
@@ -488,12 +488,13 @@ object GameClient:
 
   /**
    * 地上出现好装备的聊天栏提示：入了档的（#1301）如「[掉落] 裁决之杖（祖玛）在 (123,45)」，
-   * 小极品（#1628，special 是比普通的高几点）如「[极品] 炙火剑（高 3 点）在 (123,45)」、「[极品] 裁决之杖（祖玛，高 2 点）在 …」；都不是为空。
+   * 小极品（#1628；special 是总点数，#1656 起名字里带「(极品+N)」）如「[极品] 炙火剑(极品+3) 在 (123,45)」、「[极品] 裁决之杖(极品+2)（祖玛）在 …」；
+   * 入档的极品也带名字后缀；都不是为空。
    */
-  def dropHint(name: ItemName, tier: Option[GearTier], special: Option[Int], at: Cell): Option[String] =
-    val tags = tier.map(_.label).toList ++ special.map(p => s"高 $p 点")
-    val head = if special.isDefined then "[极品]" else "[掉落]"
-    Option.when(tags.nonEmpty)(s"$head ${name.value}（${tags.mkString("，")}）在 (${at.x},${at.y})")
+  def dropHint(name: ItemName, bonus: Option[ItemBonus], tier: Option[GearTier], special: Option[Int], at: Cell): Option[String] =
+    val head  = if special.isDefined then "[极品]" else "[掉落]"
+    val shown = RandomUpgrade.shownName(name, bonus) + tier.fold(" ")(t => s"（${t.label}）")
+    Option.when(tier.isDefined || special.isDefined)(s"$head ${shown}在 (${at.x},${at.y})")
 
   /** boss 进入视野的提示（#1323），如「[BOSS] 沃玛教主出现在你东北方 (123,45)」；不知道自己在哪就不写方向 */
   def bossHint(name: MonsterName, me: Option[Cell], at: Cell): String =

@@ -3,6 +3,7 @@ package mir.client.ui
 import mir.core.ItemUid
 import mir.model.{ItemInstance, ItemPlace}
 import mir.protocol.GameCmd
+import mir.rules.RandomUpgrade
 
 /**
  * 点物品格时用哪种操作（#1300）：平时是原版的拿起/放下（手机弹菜单）；批量卖出时点包裹里的物品直接整叠卖掉、不确认。
@@ -32,7 +33,7 @@ object BulkSell:
   def click(place: ItemPlace, there: Option[ItemInstance], sellable: ItemInstance => Boolean, offered: ItemUid => Boolean): HandStep =
     (place, there) match
       case (ItemPlace.Bag(_), Some(it)) if offered(it.uid) => HandStep(None, note = Some("交易栏里的东西先拿回来再卖"))
-      case (ItemPlace.Bag(_), Some(it)) if !sellable(it)   => HandStep(None, note = Some(s"${it.name.value}不值钱，卖不了"))
+      case (ItemPlace.Bag(_), Some(it)) if !sellable(it)   => HandStep(None, note = Some(s"${RandomUpgrade.shownName(it)}不值钱，卖不了"))
       case (ItemPlace.Bag(_), Some(it))                    => HandStep(None, List(GameCmd.QuickSell(it.uid)))
       case (ItemPlace.Bag(_), None)                        => HandStep(None)
       case _ => HandStep(None, note = Some("批量卖出只卖包裹里的东西"))

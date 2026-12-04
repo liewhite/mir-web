@@ -8,7 +8,7 @@ import mir.testkit.TestFiles
 import zio.test.*
 
 /**
- * 第 4 批（#1576）：动作节奏 pace.tsv、经济与物品 economy.tsv、成长 growth.tsv、极品 random-upgrade.tsv、每级血蓝攻防 level-vitals.tsv / level-stats.tsv。
+ * 第 4 批（#1576）：动作节奏 pace.tsv、经济与物品 economy.tsv、成长 growth.tsv、极品 random-upgrade.tsv（#1656 起拆成 upgrade-points/upgrade-stats/upgrade-dura.tsv）、每级血蓝攻防 level-vitals.tsv / level-stats.tsv。
  * 内置的数和搬表前代码里写死的一样；改了写法的公式和搬表前的原写法逐点（随机的用同一串随机数逐次）一样；换表后规则立刻读新值；坏表整份不要。
  */
 object PaceEconomyParamsSpec extends ZIOSpecDefault:
@@ -55,7 +55,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     "minePurityRollMilli" -> 13000, "minePurityBaseMilli" -> 3000, "minePurityBonusOdds" -> 20,
     "minePurityBonusRollMilli" -> 10000, "mineHintGapMs" -> 10_000,
     "tradeKeepRange" -> 2, "tradeOpenRange" -> 1, "refineCutFloorDiv" -> 2, "tradeAskMs" -> 30_000, "tradeRepeatAskMs" -> 3_000, "tradeSettleMs" -> 1_000,
-    "upgradeMonOdds" -> 10, "upgradeSpeedUpOdds" -> 3, "upgradeDuraCapPoints" -> 65,
+    "upgradeMonOdds" -> 10, "upgradeDuraCapPoints" -> 65,
     // #1584 从 rates.tsv 搬来（数没变）
     "maxPerBuy" -> 999, "refineJewelPct" -> 2, "refineMaxChancePct" -> 95, "blessCurseOdds" -> 100, "mineOdds" -> 2
   )
@@ -123,62 +123,6 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
   private def oldPurity(using rng: Rng): Int =
     val base = rng.random(13000) + 3000
     if rng.random(20) == 0 then base + rng.random(10000) else base
-
-  /** 搬表前的 RandomUpgrade（GameItemSystem.cs UpgradeRandom*） */
-  private object OldUpgrade:
-    private def tier(count: Int, ran: Int)(using rng: Rng): Int =
-      Iterator.continually(rng.random(ran) == 0).take(count).takeWhile(identity).size
-    private final case class Roll(count: Int, ran: Int, odds: Int, value: Int => Int = 1 + _):
-      def apply()(using rng: Rng): Int =
-        val t = tier(count, ran)
-        if rng.random(odds) == 0 then value(t) else 0
-    private final case class DuraRoll(count: Int, ran: Int, num: Int, den: Int, step: Int):
-      def apply()(using rng: Rng): Int =
-        val t = tier(count, ran)
-        if rng.random(den) < num then (1 + t) * step else 0
-    private final case class GearTable(ac: Option[Roll], mac: Option[Roll], dc: Roll, mc: Roll, sc: Roll, dura: DuraRoll):
-      /** 搬表前按原版栏位掷，#1655 起按物品的原版类型换成真实属性再比 */
-      def apply(mode: Int)(using Rng): (ItemBonus, Int) =
-        val (a, m) = (ac.fold(0)(_()), mac.fold(0)(_()))
-        val g      = ItemBonus.fromLegacyGear(Some(mode), a, m, dc(), mc(), sc())
-        (g, dura())
-    private def r(count: Int, ran: Int, odds: Int) = Roll(count, ran, odds)
-    private val dress      = GearTable(Some(r(6, 15, 30)), Some(r(6, 15, 30)), r(6, 20, 40), r(6, 20, 40), r(6, 20, 40), DuraRoll(6, 10, 6, 8, 2000))
-    private val necklace   = GearTable(Some(r(6, 30, 60)), Some(r(6, 30, 60)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 15, 20, 1000))
-    private val necklace19 = GearTable(Some(r(6, 20, 40)), Some(r(6, 20, 40)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 10, 3, 4, 1000))
-    private val bracelet   = GearTable(Some(r(6, 20, 20)), Some(r(6, 20, 20)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 15, 20, 1000))
-    private val ring       = GearTable(None, None, r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 3, 4, 1000))
-    private val ring23     = GearTable(Some(r(6, 20, 40)), Some(r(6, 20, 40)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 3, 4, 1000))
-    private val helmet     = GearTable(Some(r(6, 20, 40)), Some(r(6, 20, 30)), r(6, 20, 30), r(6, 20, 30), r(6, 20, 30), DuraRoll(6, 12, 3, 4, 1000))
-    private def weapon()(using rng: Rng): (ItemBonus, Int) =
-      val dc    = r(12, 15, 15)()
-      val speed = Roll(12, 15, 20, t => (1 + t) / 3)() match
-        case 0 => 0
-        case n => if rng.random(3) != 0 then -n else n
-      val mc       = r(12, 15, 15)()
-      val sc       = r(12, 15, 15)()
-      val hit      = Roll(12, 15, 24, t => 1 + t / 2)()
-      val dura     = DuraRoll(12, 12, 2, 3, 2000)()
-      val strength = Roll(12, 15, 10, t => 1 + t / 2)()
-      (ItemBonus(dc = dc, mc = mc, sc = sc, hit = hit, attackSpeed = speed, strength = strength), dura)
-    def roll(d: ItemDef)(using Rng): Option[(Option[ItemBonus], Int)] =
-      val table: Option[() => (ItemBonus, Int)] = d.mode match
-        case 5 | 6        => Some(() => weapon())
-        case 10 | 11      => Some(() => dress(d.mode))
-        case 19           => Some(() => necklace19(d.mode))
-        case 20 | 21 | 24 => Some(() => necklace(d.mode))
-        case 26           => Some(() => bracelet(d.mode))
-        case 22           => Some(() => ring(d.mode))
-        case 23           => Some(() => ring23(d.mode))
-        case 15           => Some(() => helmet(d.mode))
-        case _            => None
-      table.map { t =>
-        val (b, dura) = t()
-        (Option.when(!b.isEmpty)(b), dura)
-      }
-    def monsterDrop(it: ItemInstance, d: ItemDef)(using rng: Rng): ItemInstance =
-      if rng.random(10) != 0 then it
-      else roll(d).fold(it)((bonus, dura) => it.copy(bonus = bonus, duraMax = math.min(65000, it.duraMax + dura), dura = math.min(65000, it.dura + dura)))
 
   private def items: Vector[ItemDef] = Tuning.current.items.all
   private def inst(d: ItemDef, dura: Int, duraMax: Int): ItemInstance = ItemInstance(ItemUid(1L), d.name, dura, duraMax)
@@ -249,16 +193,14 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         (0 to 40_000 by 997).forall(d => Mining.shownPurity(d) == math.rint(d / 1000.0).toInt)
       )
     },
-    test("怪物爆出的装备随机升级（极品）和搬表前用同一串随机数掷出来一样（每种装备）") {
-      val gear = items.filter(d => d.dura > 0)
-      assertTrue(
-        gear.exists(_.mode == 22), gear.exists(_.mode == 5),
-        gear.forall(d => sameDraws(r => RandomUpgrade.roll(d)(using r), r => OldUpgrade.roll(d)(using r))),
-        gear.forall { d =>
-          val it = inst(d, d.dura, d.dura)
-          sameDraws(r => RandomUpgrade.monsterDrop(it, d)(using r), r => OldUpgrade.monsterDrop(it, d)(using r))
-        }
+    test("极品持久表（#1656 从 random-upgrade.tsv 搬出）的数和搬表前原版 UpgradeRandom* 的持久那一项一样") {
+      import UpgradePart.*
+      val old = Map(
+        Weapon -> UpgradeDuraRoll(12, 12, 2, 3, 2), Dress -> UpgradeDuraRoll(6, 10, 6, 8, 2), Necklace19 -> UpgradeDuraRoll(6, 10, 3, 4, 1),
+        Necklace -> UpgradeDuraRoll(6, 12, 15, 20, 1), Necklace21 -> UpgradeDuraRoll(6, 12, 15, 20, 1), Bracelet -> UpgradeDuraRoll(6, 12, 15, 20, 1),
+        Ring -> UpgradeDuraRoll(6, 12, 3, 4, 1), Ring23 -> UpgradeDuraRoll(6, 12, 3, 4, 1), Helmet -> UpgradeDuraRoll(6, 12, 3, 4, 1)
       )
+      assertTrue(Tables.builtin.upgradeDura.rolls == old)
     },
     test("换表后规则立刻读新值，换回来复原") {
       val edited = Tables.decode(
@@ -268,14 +210,14 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
           Map(ExpTable.File -> "等级\t升下一级经验\n1\t40\n") ++
           Map(LevelVitals.File -> setLine(LevelVitals.File, "战士\t血", "战士\t血\t100\t\t0\t\t0")(LevelVitals.File)) ++
           Map(LevelStats.File -> setLine(LevelStats.File, "战士\t防御\t上限", "战士\t防御\t上限\t\t\t5\t1\t0")(LevelStats.File)) ++
-          Map(RandomUpgradeTable.File -> setLine(RandomUpgradeTable.File, "戒指(22)\t攻击", "戒指(22)\t攻击\t0\t1\t1\t1\t7\t1\t1")(RandomUpgradeTable.File))
+          Map(UpgradePointsTable.File -> "点数\t机会（十万分之）\n1\t0\n2\t0\n3\t100000\n")
       ).fold(e => throw new AssertionError(e.mkString("；")), identity)
       val ring = items.find(_.mode == 22).get
       val sword = items.find(d => d.price >= 100).get
       def snapshot = (
         Pace.WalkMs, Pace.NpcRange, Pricing.sell(sword), WeaponRefine.Price, TradeRules.KeepRange, Leveling.expToNext(50).value,
         Rules.levelAbility(Job.Warrior, 30).maxHp, Rules.levelAbility(Job.Warrior, 30).ac,
-        RandomUpgrade.roll(ring)(using Rng.lowest).flatMap(_._1), RandomUpgrade.MonOdds
+        RandomUpgrade.rollBonus(ring)(using Rng.lowest).map(RandomUpgrade.points), RandomUpgrade.MonOdds
       )
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
@@ -284,7 +226,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         before(6) == oldLevelAbility(Job.Warrior, 30).maxHp, before(7) == Span(0, 4),
         during.take(6) == (500, 4, sword.price * 40 / 100, 20000, 3, 40L),
         during(6) == 100, during(7) == Span(0, 5),
-        during(8).collect { case g: ItemBonus => g.dc } == Some(7), during(9) == 5,
+        before(8) == Some(1), during(8) == Some(3), during(9) == 5,
         snapshot == before
       )
     },
@@ -300,9 +242,10 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val noHp    = errs(drop(LevelVitals.File, "法师\t血"))
       val dupStat = errs(good.updated(LevelStats.File, good(LevelStats.File) + "道士\t魔防\t上限\t6\t四舍五入\t1\t1\t0\t\n"))
       val badRnd  = errs(setLine(LevelStats.File, "法师\t防御\t上限", "法师\t防御\t上限\t7\t进位\t0\t1\t0\t"))
-      val noItem  = errs(drop(RandomUpgradeTable.File, "武器(5,6)\t攻速"))
-      val badItem = errs(good.updated(RandomUpgradeTable.File, good(RandomUpgradeTable.File) + "戒指(22)\t准确\t6\t20\t1\t30\t1\t1\t1\t\n"))
-      val numDen  = errs(setLine(RandomUpgradeTable.File, "头盔(15)\t攻击", "头盔(15)\t攻击\t6\t20\t31\t30\t1\t1\t1"))
+      val noItem  = errs(drop(UpgradeStatTable.File, "攻速\t"))
+      val badItem = errs(good.updated(UpgradeStatTable.File, good(UpgradeStatTable.File) + "体力恢复\t1\t3\t出\t\t\t\t\t\t\t\t\t\n"))
+      val numDen  = errs(setLine(UpgradeDuraTable.File, "头盔(15)\t", "头盔(15)\t6\t20\t31\t30\t1"))
+      val over    = errs(setLine(UpgradePointsTable.File, "1\t", "1\t99000"))
       assertTrue(
         early.exists(_.contains("earlyMs")),
         rush.exists(_.contains("冲撞一格 = runMs ÷ rushStepDiv（600 ÷ 13 = 46）不能小于 50 毫秒")), !rush.exists(_.contains("被推")),
@@ -312,9 +255,10 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         noHp.exists(_.contains("缺 法师血")),
         dupStat.exists(_.contains("道士魔防上限 写了 2 行")),
         badRnd.exists(_.contains("「取整」是「进位」")),
-        noItem.exists(_.contains("武器(5,6)缺 攻速")),
-        badItem.exists(_.contains("戒指(22)没有「准确」")),
-        numDen.exists(_.contains("机会分子 31 大于分母 30"))
+        noItem.exists(_.contains("缺 攻速")),
+        badItem.exists(_.contains("「属性」是「体力恢复」")),
+        numDen.exists(_.contains("机会分子 31 大于分母 30")),
+        over.exists(_.contains("机会合计 105000 超过 100000"))
       )
     }
   )

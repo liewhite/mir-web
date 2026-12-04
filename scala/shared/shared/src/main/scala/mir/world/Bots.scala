@@ -219,7 +219,7 @@ final class Bots(w: World):
       p.claim = None
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       if q.standing.isDefined && q.vacantSince.isEmpty then q.vacantSince = Some(w.now)
-      report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), killer, lost.map(_.name), refillAt(q)))
+      report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), killer, lost, refillAt(q)))
     }
 
   /** 身上装备之外另掉的：人机爆率表 bot-drops.tsv 这档的行（#1625），掷法同打怪、不限件数，给归属者 */

@@ -63,17 +63,19 @@ object TableGuardsSpec extends ZIOSpecDefault:
         slope.exists(_.contains("战士魔法：下限随等级涨、上限不涨"))
       )
     },
-    test("极品表每个部位每项都要写一行，不掷的写「不掷」、数字格空着") {
-      val skipped = Tables.builtin.randomUpgrade
-      val noRow   = errs(setLine(RandomUpgradeTable.File, "戒指(22)\t防御", ""))
-      val filled  = errs(setLine(RandomUpgradeTable.File, "戒指(22)\t魔防", "戒指(22)\t魔防\t不掷\t20\t\t\t\t\t\t"))
-      val rolled  = Tables.decode(setLine(RandomUpgradeTable.File, "戒指(22)\t防御", "戒指(22)\t防御\t6\t20\t1\t40\t1\t1\t1\t")).toOption.get.randomUpgrade
-      import RandomUpgradeTable.{Item, Part}
+    test("极品属性表（#1656）每种属性一行、部位格只写「出」或空着、强度只能出在武器上；持久表每个部位一行") {
+      val noRow    = errs(setLine(UpgradeStatTable.File, "幸运\t", ""))
+      val badCell  = errs(setLine(UpgradeStatTable.File, "防御\t", "防御\t1\t10\t是\t\t\t\t\t\t\t\t\t"))
+      val strength = errs(setLine(UpgradeStatTable.File, "强度\t", "强度\t1\t3\t出\t出\t\t\t\t\t\t\t\t"))
+      val noDura   = errs(setLine(UpgradeDuraTable.File, "戒指(22)\t", ""))
+      val stats    = Tables.builtin.upgradeStats
       assertTrue(
-        skipped(Part.Ring, Item.Ac).isEmpty, skipped(Part.Ring, Item.Mac).isEmpty, skipped(Part.Ring23, Item.PoisonAvoid).isDefined,
-        noRow.exists(_.contains("戒指(22)缺 防御")),
-        filled.exists(_.contains("「掷几次」写了「不掷」，每次1/几要空着")),
-        rolled(Part.Ring, Item.Ac).isDefined
+        stats(UpgradeStat.Strength).parts == Set(UpgradePart.Weapon),
+        stats(UpgradeStat.Luck).price == 2, stats(UpgradeStat.Dc).price == 1,
+        noRow.exists(_.contains("缺 幸运")),
+        badCell.exists(_.contains("「是」要写「出」或空着")),
+        strength.exists(_.contains("强度只管武器")),
+        noDura.exists(_.contains("缺 戒指(22)"))
       )
     },
     test("死亡掉落表：试炼房、带 FIGHT 的图（竞技场和整张安全区的店铺等，#1587）每类凶手都要单写到那张图") {

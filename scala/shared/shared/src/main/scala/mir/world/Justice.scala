@@ -3,8 +3,8 @@ package mir.world
 import mir.core.*
 import mir.data.MapFlag
 import mir.protocol.{Look, Tone}
-import mir.model.{GuildTie, KillerKind}
-import mir.rules.{DeathDrops, Pk, SafeZone}
+import mir.model.{GuildTie, ItemInstance, KillerKind}
+import mir.rules.{DeathDrops, Pk, RandomUpgrade, SafeZone}
 
 /**
  * PK（#1225，规则在 mir.rules.Pk / SafeZone，照原版 M2Server）：谁能打谁（玩家之间、玩家和别人的宝宝）、
@@ -183,12 +183,12 @@ final class Justice(w: World):
     case None => KillerKind.Oneself
 
   /** 照死亡掉落表把东西撒在 v 脚边（Vitals.shed，没有掉落保护），告诉死者掉了什么。返回掉了的东西。 */
-  private def scatter(v: Player, by: Option[Actor]): Vector[ItemName] =
+  private def scatter(v: Player, by: Option[Actor]): Vector[ItemInstance] =
     val lost = w.vitals.shed(v, DeathDrops.slainBy(w.mapId, killerKind(v, by)), warden = None)
     if lost.nonEmpty then
-      val names = lost.map(_.name.value).mkString("、")
+      val names = lost.map(RandomUpgrade.shownName).mkString("、")
       val cause = slayer(by) match
         case Slayer.Pet(m, Some(h)) if h == v.charName => s"被你的宝宝 ${m.value} 杀死"
         case s                                         => killerText(s, v).fold("你死了")(k => s"被 $k 杀死")
       w.out.notice(v, s"$cause，掉了：$names", Tone.Bad)
-    lost.map(_.name)
+    lost

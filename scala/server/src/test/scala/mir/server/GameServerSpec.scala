@@ -23,6 +23,9 @@ object GameServerSpec extends ZIOSpecDefault:
   private lazy val catalog =
     Catalog.decode(Files.readString(assets.resolve("data/game.json"))).fold(e => throw AssertionError(e), identity)
 
+  /** 日志里掉了的东西（#1656 起带极品附加，名字写「(极品+N)」） */
+  private def lostItem(name: String, bonus: Option[mir.model.ItemBonus] = None) = mir.model.ItemInstance(ItemUid(1L), ItemName(name), 1000, 1000, 1, bonus)
+
   /** 记下发来的消息和是否被关的连接。 */
   private final class FakeLink(val id: LinkId, val account: Account) extends Link:
     val remote = "203.0.113.9"
@@ -431,7 +434,7 @@ object GameServerSpec extends ZIOSpecDefault:
           "星王长老 卧龙山庄(HERO1) (78,50)：活着 1/2：星王长老【法】 (79,51) 血 10/20；缺的 最早 11-25 14:00 补齐（还有 30 分钟；到点这组还在打人就等打完）",
         manor(elders.copy(members = elders.members.map(_.copy(alive = None))), due.value + 1) ==
           "星王长老 卧龙山庄(HERO1) (78,50)：死了，到点了，等图上有人、这组没在打人时补齐",
-        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.GarrisonSlain("卧龙庄主", Cell(78, 51), Some("甲"), Some("乙"), Vector(ItemName("火龙珠")), Some(due)), _ => None) ==
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.GarrisonSlain("卧龙庄主", Cell(78, 51), Some("甲"), Some("乙"), Vector(lostItem("火龙珠")), Some(due)), _ => None) ==
           "boss 死亡：卧龙庄主 卧龙山庄(HERO1) (78,51)，归属 甲，最后一下 乙，掉了：火龙珠，这组最早 11-25 14:00 补齐（到点这组还在打人、或图上没人就往后推）",
         ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.GarrisonMustered(Cell(78, 50), Vector("星王长老【法】", "星王长老【道】")), _ => None) ==
           "boss 刷出：星王长老【法】、星王长老【道】 卧龙山庄(HERO1) 站点 (78,50)",
@@ -444,8 +447,8 @@ object GameServerSpec extends ZIOSpecDefault:
           "boss 死亡：牛魔王 牛魔寺庙大厅(D2079) (53,50)，归属 甲，最后一下 无，下次刷新 11-25 14:00",
         ChronicleLog.line(catalog, MapId("D2079"), Chronicle.PlayerSlain("乙", 35, Cell(10, 12), Slayer.Pet(MonsterName("神兽"), Some("甲")), DeathVerdict.Murder, 0, Vector.empty), n => Option.when(n == "乙")("bob")) ==
           "玩家死亡：乙（账号 bob） 35 级 牛魔寺庙大厅(D2079) (10,12)，被甲的宝宝「神兽」杀死，算谋杀（凶手 PK 值涨），死时 PK 值 0",
-        ChronicleLog.line(catalog, MapId("D2079"), Chronicle.PlayerSlain("丙", 40, Cell(1, 2), Slayer.Human("丁"), DeathVerdict.Ordinary, 250, Vector(ItemName("金创药(中量)"), ItemName("裁决之杖"))), _ => None) ==
-          "玩家死亡：丙 40 级 牛魔寺庙大厅(D2079) (1,2)，被玩家「丁」杀死，不算 PK，死时 PK 值 250，掉了：金创药(中量)、裁决之杖",
+        ChronicleLog.line(catalog, MapId("D2079"), Chronicle.PlayerSlain("丙", 40, Cell(1, 2), Slayer.Human("丁"), DeathVerdict.Ordinary, 250, Vector(lostItem("金创药(中量)"), lostItem("裁决之杖", Some(mir.model.ItemBonus(dc = 2, luck = 1))))), _ => None) ==
+          "玩家死亡：丙 40 级 牛魔寺庙大厅(D2079) (1,2)，被玩家「丁」杀死，不算 PK，死时 PK 值 250，掉了：金创药(中量)、裁决之杖(极品+4)",
         ChronicleLog.line(catalog, MapId("D2079"), Chronicle.PetSlain("甲", MonsterName("虎卫"), 3, Cell(5, 6), Slayer.Mob(MonsterName("虎卫"))), n => Option.when(n == "甲")("alice")) ==
           "宝宝死亡：甲（账号 alice） 的宝宝「虎卫」3 级 牛魔寺庙大厅(D2079) (5,6)，被怪物「虎卫」杀死"
       )

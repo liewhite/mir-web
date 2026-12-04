@@ -64,13 +64,6 @@ final case class ItemBonus(
 ):
   def isEmpty: Boolean = this == ItemBonus.none
 
-  /**
-   * 比同名普通件高几点（#1628 小极品用）：各项属性附加相加，诅咒扣分、攻速减速是负数也扣分；强度只管少磨持久，不算。
-   * （#1655 之前分武器、防具两套栏位时，武器上祝福油加的幸运不算；合成一套后幸运一律算，祝福过的武器掉在地上也按幸运计点。）
-   */
-  def points: Int =
-    ac + mac + dc + mc + sc + hit + agility + attackSpeed + luck - curse + magicAvoid + poisonAvoid + hpRegen + mpRegen + poisonRegen
-
 object ItemBonus:
   val none: ItemBonus = ItemBonus()
 
