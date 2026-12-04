@@ -7,6 +7,7 @@ import mir.rules.DeathDrops.wornDrops
 import mir.rules.{BotSquads, Pk, Rng, Ward}
 import mir.model.DeathDrop
 import mir.model.Skill
+import mir.protocol.GameCmd
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
@@ -99,6 +100,38 @@ object BotSpec extends ZIOSpecDefault:
 
   private def clearMonsters(w: World): Unit =
     w.monsters.filter(_.master.isEmpty).foreach(w.remove)
+
+  /**
+   * 推人的场面（#1652）：70 级 job（学会 3 级冲撞、抗拒火环，蓝管够）站 (50,50)；20 级试炼祖玛档的战士人机在 (51,50)（同组别的挪走）；
+   * 一只钉住的蛤蟆在 (49,50)。返回（图、施法的人、人机、蛤蟆）。
+   */
+  private def shoveScene(job: Job): (World, Player, Player, Monster) =
+    val w = world()
+    clearMonsters(w)
+    val b = loneOf(w, crew(w, "试炼祖玛", Cell(51, 50), Some(20)), Job.Warrior, Cell(51, 50))
+    val d = CharacterData.newbie(catalog, "推手", job, Sex.Male, UidSource.counter(4242))
+    val p = w.player(w.join(d.copy(place = Place(w.mapId, Cell(50, 50)), level = 70))).get
+    p.skills ++= List(Skill.Rush, Skill.Repel).map(s => LearnedSkill(s.id, 3, 0, None))
+    p.stats = p.stats.copy(maxHp = 100_000, maxMp = 100_000)
+    p.hp = 100_000
+    p.mp = 100_000
+    p.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+    val m = w.spawner.spawnMonster(catalog.monster(MonsterName("蛤蟆")).get, None, Cell(49, 50), 0).get
+    m.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
+    (w, p, b, m)
+
+  /** p 对着 t 放技能 s */
+  private def cast(w: World, p: Player, s: Skill, t: Actor): Unit =
+    w.handle(p.id, GameCmd.Cast(s.id, Some(t.id), t.cell))
+    w.flush(): Unit
+
+  /** 内置表把试炼祖玛档改成「推不动」 */
+  private lazy val unpushableTrial: mir.tuning.Tables =
+    val f   = mir.tuning.BotRankTable.File
+    val txt = mir.tuning.Builtin.files(f).split("\n", -1).map { l =>
+      if l.startsWith("试炼祖玛\t") then l.split("\t", -1).updated(19, "是").mkString("\t") else l
+    }.mkString("\n")
+    mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(f, txt)).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
   def spec = suite("人机（#1440）")(
     test("装备表里的东西都在数据表里，且穿在对的位置上") {
@@ -313,6 +346,38 @@ object BotSpec extends ZIOSpecDefault:
       val hp = p.hp
       assertTrue(p.statuses.has(StatusKind.Invisible), focus(w, b).contains(p.id), hp < p.maxHp)
     },
+    suite("推不动（用户 12-04 #1652）")(
+      test("内置表：卧龙山庄各档推不动，试炼房的对手照等级规则") {
+        val t = mir.tuning.Tuning.current.botRanks
+        assertTrue(
+          List("护卫", "将军", "护法", "长老", "庄主").forall(k => t(k).exists(_.unpushable)),
+          GearTier.values.forall(g => t(s"试炼${g.label}").exists(!_.unpushable))
+        )
+      },
+      test("空着的档照等级规则：70 级战士冲撞推得动 20 级人机；法师抗拒火环推得开") {
+        val (w, p, b, _) = shoveScene(Job.Warrior)
+        cast(w, p, Skill.Rush, b)
+        val rushed = (b.cell != Cell(51, 50), p.cell != Cell(50, 50))
+        val (w2, q, b2, m2) = shoveScene(Job.Wizard)
+        cast(w2, q, Skill.Repel, b2)
+        assertTrue(rushed == (true, true), b2.cell != Cell(51, 50), m2.cell != Cell(49, 50))
+      },
+      test("表里写「是」后（不重刷人机，换表即生效）：冲撞撞上就停、人机不挨打；抗拒火环跳过人机，旁边的怪照推；人机的宝宝照推") {
+        val (w, p, b, _)  = shoveScene(Job.Warrior)
+        val (w2, q, b2, m2) = shoveScene(Job.Wizard)
+        val pet = w2.spawner.spawnMonster(catalog.monster(MonsterName("蛤蟆")).get, None, Cell(50, 51), 0).get
+        pet.adopt(b2)
+        val hp0 = b.hp
+        mir.tuning.Tuning.withTables(unpushableTrial) {
+          cast(w, p, Skill.Rush, b)
+          cast(w2, q, Skill.Repel, b2)
+        }
+        assertTrue(
+          b.cell == Cell(51, 50), b.hp == hp0, p.cell == Cell(50, 50),
+          b2.cell == Cell(51, 50), m2.cell != Cell(49, 50), pet.cell != Cell(50, 51)
+        )
+      }
+    ),
     suite("打法（用户 12-01 #1519、12-02 #1562 简化）")(
       test("药喝完了也不逃：两成血以下的法师人机照样放招打人") {
         val w = world(other)

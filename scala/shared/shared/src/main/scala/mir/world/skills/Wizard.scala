@@ -92,12 +92,12 @@ object Wizard:
         cells.filter(w.terrain.walkable).foreach(cell => w.conditions.addField(cell, FieldEffect.Fire(p.id, damage), secs * 1000L))
       })
 
-  /** 抗拒火环：推开身边比自己等级低的（MagPushArround）。 */
+  /** 抗拒火环：推开身边比自己等级低的（MagPushArround）；钉在原地的（原地不动的怪、推不动的人机，Shove）跳过。 */
   object Repel extends SkillHandler:
     override val castFx = fx(900)
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
-      enemiesAround(p.cell, 1).foreach { a =>
+      enemiesAround(p.cell, 1).filterNot(Shove.anchored(w, _)).foreach { a =>
         SpellRules.repelPush(p.level, levelOf(a), lv).foreach(n => w.grid.pushBack(a, p.cell.dirTo(a.cell), n): Unit)
       }
       c.fx("magic", 900, 6, 80, Anchor.OnActor(p.id))

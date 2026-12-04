@@ -255,9 +255,9 @@ object BotAi:
   private def cast(w: World, p: Player, s: Skill, target: Option[Actor]): Boolean =
     p.knows(s) && Combat.cast(w, p, s.id, SpellTarget(target.fold(p.cell)(_.cell), target)) == Outcome.Done
 
-  /** 冲撞面前这格冲得过去：空地，或站着推得动的（比自己等级低的敌人） */
+  /** 冲撞面前这格冲得过去：空地，或站着推得动的（不钉在原地、比自己等级低的敌人） */
   private def rushOpen(w: World, p: Player, front: Cell): Boolean =
-    w.grid.canEnter(front) || w.occupants(front).exists(a => valid(w, p, a) && levelOf(a) < p.level)
+    w.grid.canEnter(front) || w.occupants(front).exists(a => valid(w, p, a) && !Shove.anchored(w, a) && levelOf(a) < p.level)
 
   /** 朝 t 砍一刀半月砍得到的敌人（玩家和玩家的宝宝）：和半月实际砍到的格子一致（#1586） */
   private def wideFoes(w: World, p: Player, t: Actor): Int =

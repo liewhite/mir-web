@@ -21,7 +21,8 @@ final case class BotGait(walkMs: Int, runMs: Int)
  * - jobs 一组几个人、各什么职业（试炼房的对手是可挑的职业）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
  * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；
  * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；thirst 喝药方式；refillMs 站点上一组死了多久补齐（空 = 不补）；
- * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）。
+ * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；
+ * - unpushable 野蛮冲撞、抗拒火环推不动（#1652，判断在 world.Shove）。
  */
 final case class BotRank(
     key: String,
@@ -36,7 +37,8 @@ final case class BotRank(
     refillMs: Option[Long],
     scalePct: Int,
     gait: Option[BotGait],
-    watched: Boolean
+    watched: Boolean,
+    unpushable: Boolean
 ):
   /** 这一档的叫法（boss 现状里一组的标题）：名字里没有职业的就是名字（「卧龙庄主」），有的用名号（「星王长老」） */
   def title: String = if nameTemplate.contains(BotRank.JobWord) || nameTemplate.contains(BotRank.JobChar) then key else nameTemplate
@@ -75,10 +77,11 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val WalkCol   = "走一步毫秒"
   private val RunCol    = "跑一次毫秒"
   private val WatchCol  = "boss报告"
+  private val FixedCol  = "推不动"
   private val Yes       = "是"
   val Columns: Vector[String] = Vector(
     KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, HpCol, MpCol, UrgentCol, TalismanCol, GreyCol, YellowCol,
-    ThirstCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol
+    ThirstCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
   )
 
   /** 一分钟的毫秒数（表里写分钟） */
@@ -93,7 +96,7 @@ object BotRankTable extends TableOf[BotRankTable]:
     val rows = s.rows.map { row =>
       val at = s"$File 第 ${row.line} 行"
       List(KeyCol, NameCol, OutfitCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$at：「$c」不能空着"))
-      if !Set("", Yes)(row(WatchCol)) then r.fail(s"$at：$WatchCol 要么空着、要么写「$Yes」，现在是「${row(WatchCol)}」")
+      List(WatchCol, FixedCol).filterNot(c => Set("", Yes)(row(c))).foreach(c => r.fail(s"$at：$c 要么空着、要么写「$Yes」，现在是「${row(c)}」"))
       val words = row(JobsCol).split("\\s+").toList.filter(_.nonEmpty)
       val jobs  = words.flatMap { w =>
         val j = Job.values.find(_.label == w)
@@ -126,7 +129,8 @@ object BotRankTable extends TableOf[BotRankTable]:
         refillMs = opt(row, RefillCol)(int(row, RefillCol, 1, 100_000) * MinuteMs),
         scalePct = r.take(Sheet.hundredths(row, File, ScaleCol, 0.5, 3), 1),
         gait = gait,
-        watched = row(WatchCol) == Yes
+        watched = row(WatchCol) == Yes,
+        unpushable = row(FixedCol) == Yes
       )
     }
     if rows.isEmpty then r.fail(s"$File：至少要写一行")

@@ -11,7 +11,7 @@ import mir.rules.{Pace, Rng, SpellRules}
  * 战士野蛮冲撞（技能 27）：朝一个方向冲 max(2, 等级+1) 格。
  * 照 ref/Mir176 PlayObject.Base.cs DoMotaebo（冲撞）和 BaseObject.CharPushed（被推）。
  *
- * - 面前有人：推得动（比自己等级低、过成功率，宝宝和守卫等打不得的、钉在地上的推不动）就推它一格、自己跟进一格，
+ * - 面前有人：推得动（比自己等级低、过成功率，宝宝和守卫等打不得的、钉在地上的（Shove）推不动）就推它一格、自己跟进一格，
  *   推不动就停下；技能等级到 skills.tsv 的 rushPushTwoLevel（原版 3 级）起先把再后面一格的也推开。最后被推的那个挨一下：推着它走的格数越少越疼。
  * - 面前没人：一直往前冲，撞到别人就停；撞到墙停下，还剩冲劲时自己挨一下。
  * - 一步都没冲出去（推不动、贴墙）提示「冲撞力不够」。
@@ -27,10 +27,7 @@ private[world] object Rush:
     val steps = SpellRules.rushSteps(level)
 
     def pushable(a: Actor): Boolean =
-      val rooted = a match
-        case m: Monster => m.behavior.rooted
-        case _          => false
-      w.harms(p, a) && !rooted && SpellRules.rushPushes(p.level, skills.SpellCtx.levelOf(a), level)
+      w.harms(p, a) && !Shove.anchored(w, a) && SpellRules.rushPushes(p.level, skills.SpellCtx.levelOf(a), level)
 
     /** 面前有人时：每一步先推它、再跟进。返回（推成功几次、自己走了几格、最后推的对象）。 */
     @tailrec def shoveAlong(i: Int, pushes: Int, moved: Int, victim: Option[Actor]): (Int, Int, Option[Actor]) =

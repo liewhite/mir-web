@@ -192,6 +192,9 @@ final class Bots(w: World):
   /** 本图人机的组（测试、BotAi 看） */
   private[world] def squadOf(p: Player): Option[Squad] = byBot.get(p.id).map(_.squad)
 
+  /** 这个人机在人机档表里的那一档（现查生效的表；表里没这档了为空） */
+  private[world] def rankOf(b: Bot): Option[BotRank] = squadOf(b).flatMap(q => BotSquads.rank(q.rank))
+
   /**
    * 人机死了（Vitals.kill 调）：Ranked 的归属者拿经验（档表的经验，已含倍率；照打怪经验分给附近队友）、身上每件装备按档表的掉率掉地上
    * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），另照人机爆率表掉火龙珠等（#1625）；试炼房的对手交给 Trials 判胜负。
