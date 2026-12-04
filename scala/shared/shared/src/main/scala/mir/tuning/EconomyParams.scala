@@ -27,7 +27,6 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val forgeShopModes    = ints("forgeShopModes", 0, 255, 1)
   val forgeJewelSlots   = choices("forgeJewelSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
   val forgeJewelCount   = int("forgeJewelCount", 0, 100)
-  val forgeMaxChancePct = int("forgeMaxChancePct", 0, 100)
 
   // ---------- 祝福油 ----------
   /** 本服改过（#1584 从 rates.tsv 搬来）：每瓶先有 1/这个数 的机会反被诅咒 */

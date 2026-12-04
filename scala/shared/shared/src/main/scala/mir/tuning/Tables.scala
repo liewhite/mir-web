@@ -67,7 +67,7 @@ object Tables:
    * 解好整份后按这个顺序各自 verify（和别的表、游戏数据对）。
    */
   val Registry: List[TableDef] = List(
-    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, ForgeTable, BlessOilTable, GearTierTable, BotRankTable, BotOutfitTable,
+    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, ForgeTable, ForgeGoldTable, BlessOilTable, GearTierTable, BotRankTable, BotOutfitTable,
     TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
     BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,

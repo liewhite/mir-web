@@ -55,7 +55,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     // #1584 从 rates.tsv 搬来（数没变）
     "maxPerBuy" -> 999, "blessCurseOdds" -> 100, "mineOdds" -> 2,
     // #1661 铁匠强化新加（取代武器升级的 refine*）
-    "forgeJewelCount" -> 3, "forgeMaxChancePct" -> 95
+    "forgeJewelCount" -> 3
   )
 
   private val seeds = 0L until 300L
