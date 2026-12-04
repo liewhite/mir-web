@@ -249,6 +249,7 @@ final class Bots(w: World):
       p.level = level
       p.gait = rk.gait.map(g => Gait(g.walkMs, g.runMs))
       p.scale = rk.scalePct
+      p.rank = Some(rk.key)
       BotSquads.outfit(rk, s.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
       // 这张图不许喝的药不带（试炼房只带蓝药，#1515、#1562；卧龙山庄不带一次回满的，#1570）
       val drugs = Drugs.at(w.mapDef)

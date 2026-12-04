@@ -121,6 +121,14 @@ object Rules:
   def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills): Stats =
     computeStats(job, level, equips, passive, Rates.jobBonus(job))
 
+  /**
+   * 同上再加自带的属性（人机按档配的，bot-stats.tsv，#1663）：血量、魔法值上限直接加；其余和多穿一件装备一样跟装备一起汇总
+   * （同样受装备加成的封顶、乘职业加成、攻速并进装备攻速合计）。
+   */
+  def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills, innate: mir.data.Innate): Stats =
+    val s = computeStats(job, level, equips ++ List(innate.gear), passive)
+    s.copy(maxHp = s.maxHp + innate.hp, maxMp = s.maxMp + innate.mp)
+
   /** 同上，按给定的职业加成算（RulesGoldenSpec 和冻结的对照值比时用当时的倍率） */
   def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills, bonus: mir.tuning.JobBonus): Stats =
     val base = levelAbility(job, level)

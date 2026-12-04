@@ -37,13 +37,13 @@ object ItemTable extends TableOf[ItemTable]:
   private val KindCol = "类别"
   private val NeedCol = "要求"
   /** 写「下限-上限」的属性列（空着 = 0-0）和它在 ItemEffects 里的字段 */
-  private val SpanCols: List[(String, (ItemEffects, Span) => ItemEffects)] = List(
+  private[tuning] val SpanCols: List[(String, (ItemEffects, Span) => ItemEffects)] = List(
     "防御" -> ((e, v) => e.copy(ac = v)), "魔防" -> ((e, v) => e.copy(mac = v)), "攻击" -> ((e, v) => e.copy(dc = v)),
     "魔法" -> ((e, v) => e.copy(mc = v)), "道术" -> ((e, v) => e.copy(sc = v))
   )
 
   /** 写一个数的属性列（#1655 起一列一个属性，空着 = 0；只有攻速能为负）和它在 ItemEffects 里的字段 */
-  private val IntCols: List[(String, Boolean, (ItemEffects, Int) => ItemEffects)] = List(
+  private[tuning] val IntCols: List[(String, Boolean, (ItemEffects, Int) => ItemEffects)] = List(
     ("准确", false, (e, v) => e.copy(hit = v)),
     ("敏捷", false, (e, v) => e.copy(agility = v)),
     ("攻速", true, (e, v) => e.copy(attackSpeed = v)),
@@ -56,7 +56,7 @@ object ItemTable extends TableOf[ItemTable]:
     ("中毒恢复", false, (e, v) => e.copy(poisonRegen = v))
   )
   /** 一个数的属性列允许的绝对值（原版存一个字节） */
-  private val MaxStat = 255
+  private[tuning] val MaxStat = 255
 
   val Columns: Vector[String] =
     (List(Num.Id.column, NameCol, KindCol, Num.Mode.column, Num.Shape.column, Num.Weight.column, Num.Look.column, Num.Dura.column) ++
@@ -113,7 +113,7 @@ object ItemTable extends TableOf[ItemTable]:
   private val SpanText = "(0|[1-9][0-9]{0,5})-(0|[1-9][0-9]{0,5})".r
 
   /** 「下限-上限」格子，空着 = 0-0（照原版，下限可以大于上限，见表头） */
-  private def span(cell: String): Option[Span] = cell match
+  private[tuning] def span(cell: String): Option[Span] = cell match
     case ""                => Some(Span.zero)
     case SpanText(lo, hi)  => Some(Span(lo.toInt, hi.toInt))
     case _                 => None

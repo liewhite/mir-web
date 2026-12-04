@@ -173,6 +173,8 @@ sealed abstract class Player(
   def standing: PkStanding = Pk.standing(pkPoints, brawler)
   /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570） */
   def scalePct: Int = Look.FullScale
+  /** 不靠装备、自带的属性（Vitals.recalc 汇总时加上）：真人没有，人机按档查 bot-stats.tsv（#1663） */
+  def innate: mir.data.Innate = mir.data.Innate.none
   /** 行会名和头衔（#1603）：真人由 World.refreshGuilds 照行会（GuildHall）每步对一遍，人机没有 */
   private[world] var guild: Option[GuildTag] = None
   def look: Look   =
@@ -198,6 +200,10 @@ final class Bot(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, ce
   private[world] var gait: Option[Gait] = None
   private[world] var scale: Int         = Look.FullScale
   override def scalePct: Int            = scale
+  /** 哪一档（bot-ranks.tsv 的名号；刷出时定）：自带属性每次现查 bot-stats.tsv，换表后重算属性就跟着变（#1663） */
+  private[world] var rank: Option[String] = None
+  override def innate: mir.data.Innate =
+    rank.fold(mir.data.Innate.none)(mir.tuning.Tuning.current.botStats.of(_, job))
 
 /** 走一步、跑一次（两格）的时长（毫秒）：人机按档位改快慢用（#1570） */
 final case class Gait(walkMs: Int, runMs: Int)

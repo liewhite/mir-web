@@ -421,13 +421,13 @@ final class Vitals(w: World):
         case Some(_) => Recovery.pet(m.maxHp, math.min(sinceStruck.getOrElse(Long.MaxValue), w.now - m.lastAttack)))
     case _: Npc     => None
 
-  /** 重算属性：等级 + 身上装备（持久用完的不算；护身符和毒药不加属性）+ 被动技能。血蓝按新上限截。 */
+  /** 重算属性：等级 + 身上装备（持久用完的不算；护身符和毒药不加属性）+ 被动技能 + 自带的（人机按档，#1663）。血蓝按新上限截。 */
   private[world] def recalc(p: Player): Unit =
     val effects = p.worn.values.flatMap { it =>
       w.catalog.item(it.name).filter(d => it.dura > 0 && !d.kind.isInstanceOf[ItemKind.Amulet]).map(ItemEffects.of(_, it))
     }
     def lv(s: Skill): Option[Int] = p.skill(s.id).map(_.level)
-    val base = Rules.computeStats(p.job, p.level, effects, PassiveSkills(lv(Skill.OneSword), lv(Skill.SpiritSword), lv(Skill.PowerHit)))
+    val base = Rules.computeStats(p.job, p.level, effects, PassiveSkills(lv(Skill.OneSword), lv(Skill.SpiritSword), lv(Skill.PowerHit)), p.innate)
     p.stats = base.copy(ac = p.buffedAc(base.ac), mac = p.buffedMac(base.mac))
     p.hp = math.min(p.hp, p.stats.maxHp)
     p.mp = math.min(p.mp, p.stats.maxMp)

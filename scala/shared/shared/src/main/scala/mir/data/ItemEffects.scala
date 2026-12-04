@@ -52,6 +52,16 @@ final case class ItemEffects(
       poisonRegen = poisonRegen + b.poisonRegen
     )
 
+  /** 两份加成合起来（每一项相加，防御攻击等上下限各自相加）：人机固有属性几行合成一份用（#1663） */
+  def ++(o: ItemEffects): ItemEffects =
+    def sum(a: Span, b: Span) = Span(a.lo + b.lo, a.hi + b.hi)
+    ItemEffects(
+      ac = sum(ac, o.ac), mac = sum(mac, o.mac), dc = sum(dc, o.dc), mc = sum(mc, o.mc), sc = sum(sc, o.sc),
+      hit = hit + o.hit, agility = agility + o.agility, attackSpeed = attackSpeed + o.attackSpeed, luck = luck + o.luck,
+      curse = curse + o.curse, magicAvoid = magicAvoid + o.magicAvoid, poisonAvoid = poisonAvoid + o.poisonAvoid,
+      hpRegen = hpRegen + o.hpRegen, mpRegen = mpRegen + o.mpRegen, poisonRegen = poisonRegen + o.poisonRegen
+    )
+
 object ItemEffects:
   val none: ItemEffects = ItemEffects()
 
