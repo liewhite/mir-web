@@ -2,9 +2,10 @@ package mir.tuning
 
 /**
  * 强化一项属性升到某一点的要求（forge.tsv 的一行，#1661，用户 12-04 20:59 定门槛制）：首饰点数不到 minPoints 不能强化；
- * 到 minPoints 是 minChance，到 fullPoints 及以上是 fullChance，中间按点数线性算（规则见 mir.rules.Forge）。成功率按万分之存（表里写百分数，最多两位小数）。
+ * 到 minPoints 是 minChance，到 fullPoints 及以上是 fullChance，中间按点数线性算（规则见 mir.rules.Forge）；倒退率 minBack/fullBack 同样算
+ * （用户 12-04 21:19 定每一级有概率倒退、小于成功概率）。成功率、倒退率按万分之存（表里写百分数，最多两位小数）。
  */
-final case class ForgeStep(minPoints: Int, fullPoints: Int, minChance: Int, fullChance: Int)
+final case class ForgeStep(minPoints: Int, fullPoints: Int, minChance: Int, fullChance: Int, minBack: Int, fullBack: Int)
 
 /** 强化表 forge.tsv：每种属性从升到第 1 点起连续写，写到哪点就最多强化到哪点 */
 final case class ForgeTable(steps: Map[UpgradeStat, Vector[ForgeStep]]):
@@ -21,7 +22,9 @@ object ForgeTable extends TableOf[ForgeTable]:
   private val FullCol    = "首饰满额点数"
   private val MinPctCol  = "门槛成功率%"
   private val FullPctCol = "满额成功率%"
-  private val Columns    = Vector(StatCol, LevelCol, MinCol, FullCol, MinPctCol, FullPctCol)
+  private val MinBackCol  = "门槛倒退率%"
+  private val FullBackCol = "满额倒退率%"
+  private val Columns    = Vector(StatCol, LevelCol, MinCol, FullCol, MinPctCol, FullPctCol, MinBackCol, FullBackCol)
   private val MaxLevel   = 100
   private val MaxPoints  = 10_000L
 
@@ -36,9 +39,13 @@ object ForgeTable extends TableOf[ForgeTable]:
       st -> Sheet.ladder(sub, s"$File「${st.label}」", LevelCol, from = 1, upTo = MaxLevel, r) { row =>
         def int(col: String): Int = r.take(Sheet.int(row, File, col, 1, MaxPoints), 1L).toInt
         def pct(col: String): Int = r.take(Sheet.hundredths(row, File, col, 0, Percent.Whole), 0)
-        val step = ForgeStep(int(MinCol), int(FullCol), pct(MinPctCol), pct(FullPctCol))
+        val step = ForgeStep(int(MinCol), int(FullCol), pct(MinPctCol), pct(FullPctCol), pct(MinBackCol), pct(FullBackCol))
         if step.fullPoints < step.minPoints then r.fail(s"$File 第 ${row.line} 行：「$FullCol」${step.fullPoints} 小于「$MinCol」${step.minPoints}")
         if step.fullChance < step.minChance then r.fail(s"$File 第 ${row.line} 行：「$FullPctCol」小于「$MinPctCol」")
+        if step.minBack > step.minChance || step.fullBack > step.fullChance then
+          r.fail(s"$File 第 ${row.line} 行：倒退率不能大于同一端的成功率（用户 12-04 21:19 定倒退概率要小于成功概率）")
+        if step.minChance + step.minBack > Percent.Basis || step.fullChance + step.fullBack > Percent.Basis then
+          r.fail(s"$File 第 ${row.line} 行：成功率加倒退率超过 100%")
         step
       }
     }.toMap

@@ -56,9 +56,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   private def text(d: MerchantDef): String = d.service match
     case MerchantService.Storage => s"${d.name}：\\我替你保管物品，要存还是要取？\\ \\<保管物品/@store>   <取回物品/@getback>\\ \\<离开/@exit>"
     case MerchantService.WeaponUpgrade =>
-      s"${d.name}：\\我能帮你强化手上拿着的武器，挑一项属性，成功就 +1，失败也不会碎。\\会收走金币和包裹里这项最高的几件首饰，\\不想用的先存仓库。\\ \\<强化武器/@forge>   <离开/@exit>"
+      s"${d.name}：\\我能帮你强化手上拿着的武器，挑一项属性，成功就 +1，失败可能倒退，但不会碎。\\会收走金币和包裹里这项最高的几件首饰，\\不想用的先存仓库。\\ \\<强化武器/@forge>   <离开/@exit>"
     case MerchantService.Shop if Forge.offeredBy(d) =>
-      s"${d.name}：\\欢迎光临，买卖武器还是强化手上的武器（失败不会碎）？\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
+      s"${d.name}：\\欢迎光临，买卖武器还是强化手上的武器？\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
     case MerchantService.Shop =>
       s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${repairText(d)}\\ \\<离开/@exit>"
     case MerchantService.Manor =>
@@ -180,7 +180,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       case None => ui.message("手上的武器换了", Tone.Bad)
       case Some(it) =>
         val (lines, quote) = ForgeInfo.confirm(catalog, m.view, m.stats.gold.value, it, st)
-        val go   = quote.map(q => MenuAction("确定强化", () => ui.send(GameCmd.Forge(s.npc, uid, st, q.uids, q.gold, q.chance))))
+        val go   = quote.map(q => MenuAction("确定强化", () => ui.send(GameCmd.Forge(s.npc, uid, st, q.uids, q.gold, q.chance, q.back))))
         val back = MenuAction("返回", () => forgePick(s, it))
         ui.itemMenu.show(ItemMenu(lines, go.toList ++ List(back, MenuAction("取消", () => ())), Rect(origin.x, origin.y, 416, 176)))
   }

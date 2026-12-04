@@ -56,7 +56,7 @@ object ForgeWorldSpec extends ZIOSpecDefault:
     (p, n, sword, stuff)
 
   private def ask(s: Sim, p: Player, n: Npc, target: ItemInstance, st: UpgradeStat, q: Forge.Quote) =
-    s.cmd(p, GameCmd.Forge(n.id, target.uid, st, q.uids, q.gold, q.chance))
+    s.cmd(p, GameCmd.Forge(n.id, target.uid, st, q.uids, q.gold, q.chance, q.back))
 
   def spec = suite("挖矿、铁匠强化（#1286、#1661）")(
     test("强化穿着的武器：收金币和攻击最高的 3 件首饰（头盔、药、攻击最低的不收），成功攻击 +1、失败武器原样，都不碎") {
@@ -75,6 +75,23 @@ object ForgeWorldSpec extends ZIOSpecDefault:
         results.forall(_._1),
         results.exists(_._2 == Some(1)), // 成功过
         results.exists(_._2.isEmpty)     // 失败过（武器原样）
+      )
+    },
+    test("已有附加的再强化：成功 +1、倒退 −1（用户 12-04 21:19 定）、不进不退三种都会出，武器不碎") {
+      val results = (1L to 80L).map { seed =>
+        val s            = town(seed)
+        val (p, n, _, _) = ready(s)
+        val sword        = p.worn(EquipSlot.Weapon).copy(bonus = Some(ItemBonus(dc = 1)))
+        p.worn(EquipSlot.Weapon) = sword
+        p.gold = Gold(10_000_000)
+        val q = Forge.quote(sword, UpgradeStat.Dc, p.bag.flatten, s.w.catalog.item)
+        val r = ask(s, p, n, sword, UpgradeStat.Dc, q)
+        (q.chance, q.back, refused(r), p.worn.get(EquipSlot.Weapon).map(_.bonus.fold(0)(_.dc)))
+      }
+      assertTrue(
+        results.head._1 == 4000, results.head._2 == 1000,
+        results.forall(!_._3),
+        results.exists(_._4 == Some(2)), results.exists(_._4 == Some(0)), results.exists(_._4 == Some(1))
       )
     },
     test("只强化手上的武器（用户 12-04 20:44 定）：包裹里的武器、头盔不行，没拿武器提示先拿上，什么都不收") {
@@ -100,10 +117,10 @@ object ForgeWorldSpec extends ZIOSpecDefault:
       val (p, n, sword, stuff) = ready(s)
       val before               = s.bagItems(p)
       val q                    = Forge.quote(sword, UpgradeStat.Dc, p.bag.flatten, s.w.catalog.item)
-      val r1 = s.cmd(p, GameCmd.Forge(n.id, sword.uid, UpgradeStat.Dc, q.uids.drop(1), q.gold, q.chance))
-      val r2 = s.cmd(p, GameCmd.Forge(n.id, sword.uid, UpgradeStat.Dc, q.uids, q.gold - 1, q.chance))
-      val r3 = s.cmd(p, GameCmd.Forge(n.id, sword.uid, UpgradeStat.Dc, q.uids, q.gold, q.chance + 1))
-      val r4 = s.cmd(p, GameCmd.Forge(n.id, ItemUid(42), UpgradeStat.Dc, q.uids, q.gold, q.chance))
+      val r1 = s.cmd(p, GameCmd.Forge(n.id, sword.uid, UpgradeStat.Dc, q.uids.drop(1), q.gold, q.chance, q.back))
+      val r2 = s.cmd(p, GameCmd.Forge(n.id, sword.uid, UpgradeStat.Dc, q.uids, q.gold - 1, q.chance, q.back))
+      val r3 = s.cmd(p, GameCmd.Forge(n.id, sword.uid, UpgradeStat.Dc, q.uids, q.gold, q.chance + 1, q.back))
+      val r4 = s.cmd(p, GameCmd.Forge(n.id, ItemUid(42), UpgradeStat.Dc, q.uids, q.gold, q.chance, q.back))
       val potion = stuff.last
       val qp     = Forge.quote(potion, UpgradeStat.Dc, p.bag.flatten, s.w.catalog.item)
       val r5 = ask(s, p, n, potion, UpgradeStat.Dc, qp)

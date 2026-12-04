@@ -57,7 +57,7 @@ object PlayerOps:
     case GameCmd.Sell(npc, uid, n)      => result(w, p, sell(w, p, npc, uid, n))
     case GameCmd.Deposit(at, uid, n)    => result(w, p, deposit(w, p, at, uid, n))
     case GameCmd.Withdraw(at, uid, n)   => result(w, p, withdraw(w, p, at, uid, n))
-    case GameCmd.Forge(npc, item, stat, jewels, gold, chance) => result(w, p, forge(w, p, npc, item, stat, (jewels, gold, chance)))
+    case GameCmd.Forge(npc, item, stat, jewels, gold, chance, back) => result(w, p, forge(w, p, npc, item, stat, (jewels, gold, chance, back)))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
@@ -596,25 +596,28 @@ object PlayerOps:
    * 铁匠强化手上武器的一项属性（#1661，规则见 Forge）：收金币和包裹里这项最高的几件首饰，当场定成败；成功这项附加 +1，失败武器不变。
    * 玩家确认时看到的首饰、金币、成功率（seen）和此刻算出的不一样就拒绝，让他重新确认。
    */
-  def forge(w: World, p: Player, npc: ActorId, uid: ItemUid, stat: UpgradeStat, seen: (Set[ItemUid], Int, Int)): Result =
+  def forge(w: World, p: Player, npc: ActorId, uid: ItemUid, stat: UpgradeStat, seen: (Set[ItemUid], Int, Int, Int)): Result =
     for
       smith       <- npcFor(w, p, npc, _ => true).filterOrElse(s => Forge.offeredBy(s.defn), "这个 NPC 不会强化武器")
       it          <- p.worn.get(EquipSlot.Weapon).toRight(Forge.NoWeapon)
       _           <- Either.cond(it.uid == uid, (), "手上的武器换了，请重新确认")
       q            = Forge.quote(it, stat, p.bag.flatten, w.catalog.item)
       _           <- Forge.refusal(q, p.gold.value).toLeft(())
-      _           <- Either.cond((q.uids, q.gold, q.chance) == seen, (), "包裹里的东西或强化的价钱变了，请重新确认")
+      _           <- Either.cond((q.uids, q.gold, q.chance, q.back) == seen, (), "包裹里的东西或强化的价钱变了，请重新确认")
     yield
       given Rng = w.rngOf
       p.gold = p.gold - Gold(q.gold)
       q.uids.foreach(j => Inventory.take(p, j, None, () => w.newUid()))
       val name = RandomUpgrade.shownName(it)
       Forge.attempt(it, q) match
-        case Some(better) =>
+        case Forge.Outcome.Up(better) =>
           p.worn(EquipSlot.Weapon) = better
           w.out.selfSound(p, Sounds.money)
           w.out.notice(p, s"${smith.defn.name}：强化成功！$name ${stat.label} +${q.over + 1}", Tone.Good)
-        case None =>
+        case Forge.Outcome.Down(worse) =>
+          p.worn(EquipSlot.Weapon) = worse
+          w.out.notice(p, s"${smith.defn.name}：强化失败，倒退了！$name ${stat.label} 降到 +${q.over - 1}", Tone.Bad)
+        case Forge.Outcome.Same =>
           w.out.notice(p, s"${smith.defn.name}：强化失败，$name 没有变化", Tone.Bad)
       w.vitals.recalc(p)
       w.out.checkpoint(p)

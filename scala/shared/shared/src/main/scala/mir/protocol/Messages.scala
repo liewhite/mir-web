@@ -194,10 +194,10 @@ enum GameCmd:
   case Withdraw(at: StorageAccess, uid: ItemUid, count: Option[Int] = None)
   /**
    * 铁匠强化手上武器的一项属性（#1661，规则见 mir.rules.Forge，取代 #1286 的武器升级）：item 是玩家确认时手上拿的武器，换了就拒绝。
-   * jewels、gold、chance（万分之）是玩家确认时看到的要收走的首饰、金币和成功率：和服务端此刻算出的不一样（包裹变了、换了表）就拒绝，
+   * jewels、gold、chance、back（成功率、倒退率，万分之）是玩家确认时看到的要收走的首饰、金币和成功率：和服务端此刻算出的不一样（包裹变了、换了表）就拒绝，
    * 免得收走玩家没看到的东西。
    */
-  case Forge(npc: ActorId, item: ItemUid, stat: mir.tuning.UpgradeStat, jewels: Set[ItemUid], gold: Int, chance: Int)
+  case Forge(npc: ActorId, item: ItemUid, stat: mir.tuning.UpgradeStat, jewels: Set[ItemUid], gold: Int, chance: Int, back: Int)
   /**
    * 修理包裹里或身上穿着的一件装备（#1411，原版 CM_USERREPAIRITEM；价钱客户端按同一套 Repair 规则自己算出来给玩家看，
    * 服务端按此刻的持久重算、照实收）。
