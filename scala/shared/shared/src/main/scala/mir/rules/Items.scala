@@ -1,76 +1,12 @@
 package mir.rules
 
 import mir.core.ItemUid
-import mir.data.{ItemDef, ItemKind, Requirement, Span, dressSex}
+import mir.data.{ItemDef, ItemKind, Requirement, dressSex}
 import mir.model.*
 
 /**
- * 物品：实例，以及「这件东西到底是什么、加什么」。
- *
- * 1.76 的物品表把很多属性藏在 AC/MAC 的高低字节里（不同 StdMode 含义不同，物品表 items.tsv 照抄、表头写了各类型的含义），原版界面只显示
- * 「防御 0-2」这种字面值，玩家看不出项链其实加的是准确/敏捷。这里按服务端 ApplyItemParameters
- * （ref/Mir176 PlayObject.cs:4414）把每种 StdMode 翻成明确的效果，属性计算和物品说明都从这一处取。
+ * 物品：穿戴检查、喝药、持久、按次叠、买卖。一件东西加什么属性见 mir.data.ItemEffects（#1655 起物品表一列一个属性）。
  */
-
-/** 一件装备带来的全部加成，全部是明确含义的字段。 */
-final case class ItemEffects(
-    ac: Span = Span.zero,
-    mac: Span = Span.zero,
-    dc: Span = Span.zero,
-    mc: Span = Span.zero,
-    sc: Span = Span.zero,
-    /** 准确：命中率 */
-    hit: Int = 0,
-    /** 敏捷：闪避率 */
-    agility: Int = 0,
-    /** 攻击速度档位：每档攻击间隔缩短 60 毫秒 */
-    attackSpeed: Int = 0,
-    luck: Int = 0,
-    curse: Int = 0,
-    /** 魔法躲避 */
-    magicAvoid: Int = 0,
-    /** 毒物躲避 */
-    poisonAvoid: Int = 0,
-    /** 体力恢复、魔法恢复、中毒恢复 */
-    hpRegen: Int = 0,
-    mpRegen: Int = 0,
-    poisonRegen: Int = 0
-)
-
-object ItemEffects:
-  val none: ItemEffects = ItemEffects()
-
-  /** 武器 MAC 高字节是攻速：≤10 为减速，>10 为加速（GameItemSystem.RealAttackSpeed）。 */
-  private def weaponSpeed(v: Int): Int = if v <= 10 then -v else v - 10
-
-  def of(d: ItemDef): ItemEffects =
-    val base = ItemEffects(dc = d.dc, mc = d.mc, sc = d.sc)
-    d.mode match
-      case 5 | 6 =>
-        base.copy(hit = d.ac.hi, attackSpeed = weaponSpeed(d.mac.hi), luck = d.ac.lo, curse = d.mac.lo)
-      case 19      => base.copy(magicAvoid = d.ac.hi, curse = d.mac.lo, luck = d.mac.hi)
-      case 20 | 24 => base.copy(hit = d.ac.hi, agility = d.mac.hi)
-      case 21      => base.copy(hpRegen = d.ac.hi, mpRegen = d.mac.hi, attackSpeed = d.ac.lo - d.mac.lo)
-      case 23      => base.copy(poisonAvoid = d.ac.hi, poisonRegen = d.mac.hi, attackSpeed = d.ac.lo - d.mac.lo)
-      case 0 | 3 | 4 | 25 | 31 => base // 消耗品：AC/MAC 是药效，不是属性
-      // 衣服、头盔，勋章（30），以及靴子（52）、腰带（54）：AC/MAC 就是防御、魔防（1.80 ApplyItemParameters 默认配置 boAddUserItemNewValue 关）
-      case _       => base.copy(ac = d.ac, mac = d.mac)
-
-  /**
-   * 带极品附加的一件装备：照原版 GetUpgradeStdItem 把附加值加到物品表对应栏的上限（封顶 255），
-   * 再按普通物品解读；武器攻速是真实值相加。强度不是属性，见 Durability.weaponWears。
-   */
-  def of(d: ItemDef, bonus: Option[ItemBonus]): ItemEffects = bonus match
-    case None => of(d)
-    case Some(ItemBonus.Weapon(dc, mc, sc, hit, speed, _, luck, curse)) =>
-      val e = of(d.copy(dc = up(d.dc, dc), mc = up(d.mc, mc), sc = up(d.sc, sc), ac = up(d.ac, hit)))
-      e.copy(attackSpeed = e.attackSpeed + speed, luck = e.luck + luck, curse = e.curse + curse)
-    case Some(ItemBonus.Gear(ac, mac, dc, mc, sc)) =>
-      of(d.copy(ac = up(d.ac, ac), mac = up(d.mac, mac), dc = up(d.dc, dc), mc = up(d.mc, mc), sc = up(d.sc, sc)))
-
-  def of(d: ItemDef, it: ItemInstance): ItemEffects = of(d, it.bonus)
-
-  private def up(s: Span, n: Int): Span = if n == 0 then s else s.copy(hi = math.min(255, s.hi + n))
 
 /** 穿戴检查（服务端穿戴用；高级物品提醒不看它，#1215）。 */
 object Wear:

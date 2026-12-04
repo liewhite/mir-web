@@ -676,7 +676,7 @@ object ClientSpec extends ZIOSpecDefault:
         gain(who(Job.Taoist), "幽灵战衣(男)").map(_.amount).contains(5),
         gain(who(Job.Taoist), "幽灵战衣(女)").isEmpty,
         // 同名但极品多攻击上限 2：算提升
-        gain(who(Job.Warrior, EquipSlot.Weapon -> inst("青铜剑")), "青铜剑", Some(ItemBonus.Weapon(dc = 2))).map(_.amount).contains(2),
+        gain(who(Job.Warrior, EquipSlot.Weapon -> inst("青铜剑")), "青铜剑", Some(ItemBonus(dc = 2))).map(_.amount).contains(2),
         gain(who(Job.Warrior, EquipSlot.Weapon -> inst("青铜剑")), "青铜剑").isEmpty,
         // 身上那件持久 0 不加属性，按 0 算
         gain(who(Job.Warrior, EquipSlot.Weapon -> inst("铁剑", dura = 0)), "木剑").map(_.amount).contains(7),
@@ -781,13 +781,13 @@ object ClientSpec extends ZIOSpecDefault:
       val potion = Describe.itemLines(catalog, catalog.item(ItemName("金创药(小量)")).get, None, Job.Warrior, me, None)
       val stats  = Describe.statLines("甲", Job.Warrior, me, 15, 8)
       val fire   = catalog.skill(SkillId(1)).get
-      val jp     = mir.model.ItemInstance(ItemUid(5L), bronze.name, 9000, 9000, 1, Some(mir.model.ItemBonus.Weapon(dc = 2, strength = 2)))
+      val jp     = mir.model.ItemInstance(ItemUid(5L), bronze.name, 9000, 9000, 1, Some(mir.model.ItemBonus(dc = 2, strength = 2)))
       val jpDesc = Describe.itemLines(catalog, bronze, Some(jp), Job.Warrior, me, None)
       assertTrue(
         lines.head.text == "青铜剑",
         // 极品：标题换色、总值已含附加、单列多了什么（#1191）
         jpDesc.head == mir.client.ui.Line("青铜剑（极品）", Tint.Special),
-        jpDesc.exists(_.text.startsWith(s"攻击 +${bronze.dc.lo}-${bronze.dc.hi + 2}")),
+        jpDesc.exists(_.text.startsWith(s"攻击 +${bronze.effects.dc.lo}-${bronze.effects.dc.hi + 2}")),
         jpDesc.exists(_.text == "极品：攻击上限 +2、强度 +2（比普通的青铜剑）"),
         lines.exists(_.text.startsWith("攻击 +")),
         lines.exists(l => l.text.startsWith("换下 木剑")),
@@ -1041,12 +1041,12 @@ object ClientSpec extends ZIOSpecDefault:
       // 小极品（#1628）：附加合计 ≥ 2 不管档位都提示，入档的合成一句；1 点、关了开关不提示
       def special(id: Int, n: String, b: ItemBonus) =
         got(ServerMsg.GroundAppear(GroundView(GroundId(id), Cell(12, 34), GroundThing.Item(ItemName(n), Some(b)))))
-      special(6, "铁剑", ItemBonus.Weapon(dc = 1, hit = 1))
-      special(7, "铁剑", ItemBonus.Weapon(dc = 1))
+      special(6, "铁剑", ItemBonus(dc = 1, hit = 1))
+      special(7, "铁剑", ItemBonus(dc = 1))
       got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.All, taoist = PickupFloor.All))))
-      special(8, "炼狱", ItemBonus.Weapon(dc = 3))
+      special(8, "炼狱", ItemBonus(dc = 3))
       got(ServerMsg.Settings(CharSettings(smallSpecial = false)))
-      special(9, "铁剑", ItemBonus.Weapon(dc = 2))
+      special(9, "铁剑", ItemBonus(dc = 2))
       assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)",
         "[极品] 铁剑（高 2 点）在 (12,34)", "[极品] 炼狱（沃玛，高 3 点）在 (12,34)"))
     },
@@ -1177,7 +1177,8 @@ object ClientSpec extends ZIOSpecDefault:
     test("说明文字里的数和名字从表里拼（#1583）：改表后跟着变") {
       import mir.tuning.{Builtin, Tables, Tuning}
       import mir.client.ui.{BestiaryText, Describe, GroupWindow, SkillInfo, TrialInfo}
-      import mir.rules.{ItemEffects, Stats}
+      import mir.data.ItemEffects
+      import mir.rules.Stats
       /** 键值表某个键改成 v */
       def kv(fs: Map[String, String], file: String, key: String, v: String) =
         fs.updated(file, fs(file).linesIterator.map(l => if l.startsWith(key + "\t") then l.split("\t", -1).updated(1, v).mkString("\t") else l).mkString("", "\n", "\n"))

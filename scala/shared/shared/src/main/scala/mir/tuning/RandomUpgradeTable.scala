@@ -12,39 +12,49 @@ object RandomUpgradeTable extends TableOf[RandomUpgradeTable]:
 
   /**
    * 部位：哪些原版物品类型（StdMode，物品表「原版类型」列）算这个部位、掷哪几项（照原版 UpgradeRandom* 的分法）。
-   * 表里「部位」写 label：名字加类型号，如「项链(20,21,24)」（#1584：原来写「项链」「项链19」看不出包含哪些类型）。
+   * 表里「部位」写 label：名字加类型号，如「项链(20,24)」（#1584：原来写「项链」「项链19」看不出包含哪些类型）。
+   * 防具类先掷的两项是原版物品表防御、魔防两栏在这个部位的真实含义（#1655 起写真实属性名；原版同一个 UpgradeRandomNecklace
+   * 管 20、21、24 三种，21 的两栏是体力恢复、魔法恢复，所以拆成「项链(20,24)」「项链(21)」两个部位，掷法相同）。
    */
   enum Part(name: String, val modes: List[Int], val items: List[Item]):
     case Weapon     extends Part("武器", List(5, 6), List(Item.Dc, Item.Speed, Item.Mc, Item.Sc, Item.Hit, Item.Dura, Item.Strength))
-    case Dress      extends Part("衣服", List(10, 11), Part.gear)
-    case Necklace19 extends Part("项链", List(19), Part.gear)
-    case Necklace   extends Part("项链", List(20, 21, 24), Part.gear)
-    case Bracelet   extends Part("手镯", List(26), Part.gear)
-    case Ring       extends Part("戒指", List(22), Part.gear)
-    case Ring23     extends Part("戒指", List(23), Part.gear)
-    case Helmet     extends Part("头盔", List(15), Part.gear)
+    case Dress      extends Part("衣服", List(10, 11), Part.gear(Item.Ac, Item.Mac))
+    case Necklace19 extends Part("项链", List(19), Part.gear(Item.MagicAvoid, Item.Luck))
+    case Necklace   extends Part("项链", List(20, 24), Part.gear(Item.Hit, Item.Agility))
+    case Necklace21 extends Part("项链", List(21), Part.gear(Item.HpRegen, Item.MpRegen))
+    case Bracelet   extends Part("手镯", List(26), Part.gear(Item.Ac, Item.Mac))
+    case Ring       extends Part("戒指", List(22), Part.gear(Item.Ac, Item.Mac))
+    case Ring23     extends Part("戒指", List(23), Part.gear(Item.PoisonAvoid, Item.PoisonRegen))
+    case Helmet     extends Part("头盔", List(15), Part.gear(Item.Ac, Item.Mac))
 
     /** 表里「部位」的写法 */
     def label: String = s"$name(${modes.mkString(",")})"
 
   object Part:
-    /** 防具类的项（掷的先后照原版） */
-    private def gear: List[Item] = List(Item.Ac, Item.Mac, Item.Dc, Item.Mc, Item.Sc, Item.Dura)
+    /** 防具类的项（掷的先后照原版）：先掷原版防御栏、魔防栏在这个部位的属性 */
+    private def gear(first: Item, second: Item): List[Item] = List(first, second, Item.Dc, Item.Mc, Item.Sc, Item.Dura)
 
     /** 这种原版物品类型算哪个部位；不是能出极品的装备为 None */
     def ofMode(mode: Int): Option[Part] = values.find(_.modes.contains(mode))
 
   enum Item(val label: String):
-    case Ac       extends Item("防御")
-    case Mac      extends Item("魔防")
-    case Dc       extends Item("攻击")
-    case Mc       extends Item("魔法")
-    case Sc       extends Item("道术")
-    case Hit      extends Item("准确")
-    case Speed    extends Item("攻速")
-    case Strength extends Item("强度")
+    case Ac          extends Item("防御")
+    case Mac         extends Item("魔防")
+    case Dc          extends Item("攻击")
+    case Mc          extends Item("魔法")
+    case Sc          extends Item("道术")
+    case Hit         extends Item("准确")
+    case Agility     extends Item("敏捷")
+    case Speed       extends Item("攻速")
+    case Luck        extends Item("幸运")
+    case MagicAvoid  extends Item("魔法躲避")
+    case PoisonAvoid extends Item("毒物躲避")
+    case HpRegen     extends Item("体力恢复")
+    case MpRegen     extends Item("魔法恢复")
+    case PoisonRegen extends Item("中毒恢复")
+    case Strength    extends Item("强度")
     /** 每档写的是显示的点数 */
-    case Dura     extends Item("持久")
+    case Dura        extends Item("持久")
 
   /** 一项怎么掷 */
   final case class Roll(count: Int, ran: Int, num: Int, den: Int, from: Int, div: Int, step: Int)

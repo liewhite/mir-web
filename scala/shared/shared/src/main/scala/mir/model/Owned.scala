@@ -15,37 +15,113 @@ final case class ItemInstance(uid: ItemUid, name: ItemName, dura: Int, duraMax: 
   def special: Boolean = bonus.isDefined
 
 object ItemInstance:
-  given JsonCodec[ItemInstance] = DeriveJsonCodec.gen
+  private val BonusField = "bonus"
+  private val derived: JsonCodec[ItemInstance] = DeriveJsonCodec.gen
+
+  /**
+   * 读存档时极品附加要按物品换算旧写法（#1655）：#1655 之前的防具首饰附加按原版栏位存（Gear），含义随物品的原版类型变，
+   * 所以先读出物品名、查现用的物品表（mir.tuning.Tuning.current.items）拿到原版类型再换算；存回去就是新写法。
+   */
+  given JsonCodec[ItemInstance] = JsonCodec(
+    derived.encoder,
+    JsonDecoder[Json.Obj].mapOrFail { o =>
+      derived.decoder.fromJsonAST(Json.Obj(o.fields.filterNot(_._1 == BonusField))).flatMap { it =>
+        o.get(BonusField) match
+          case None | Some(Json.Null) => Right(it)
+          case Some(b) =>
+            ItemBonus.decode(b, mir.tuning.Tuning.current.items.item(it.name).map(_.mode)).map(nb => it.copy(bonus = Option.unless(nb.isEmpty)(nb)))
+      }
+    }
+  )
 
   def fresh(uid: ItemUid, d: ItemDef): ItemInstance = ItemInstance(uid, d.name, d.dura, d.dura)
 
 /**
- * 极品附加属性（#1191，原版 UserItem.Desc 按含义拆开）。怪物爆出的装备照原版随机生成（规则见 mir.rules.RandomUpgrade），
- * 加在物品表数值的上限上，怎么起作用仍由 ItemEffects 按 StdMode 解读。全为 0 的不存（ItemInstance.bonus 为 None）。
- * 字段名进存档，改名要兼顾旧存档。
+ * 极品附加属性（#1191，原版 UserItem.Desc）：怪物爆出的装备照原版随机生成（mir.rules.RandomUpgrade）、武器店升级（WeaponRefine）、
+ * 祝福油（BlessOil，武器的幸运、诅咒）。#1655 起一个字段一个真实属性（和物品表的属性列、mir.data.ItemEffects 一一对应），
+ * 防御、魔防、攻击、魔法、道术加在物品表那项的上限上，其余直接相加；强度只管武器砍怪时少磨持久，不是属性。
+ * 全为 0 的不存（ItemInstance.bonus 为 None）。字段名进存档，改名要兼顾旧存档；存档只写不为 0 的字段。
  */
-enum ItemBonus:
-  /**
-   * 武器：攻击/魔法/道术上限、准确、攻击速度（可为负：原版 2/3 的攻速附加是减速）、强度（砍怪时少磨持久），
-   * 以及祝福油加的幸运、被诅咒的诅咒（原版 btValue[3]、btValue[4]，见 BlessOil）。
-   */
-  case Weapon(dc: Int = 0, mc: Int = 0, sc: Int = 0, hit: Int = 0, attackSpeed: Int = 0, strength: Int = 0, luck: Int = 0, curse: Int = 0)
-  /**
-   * 衣服、头盔、项链、戒指、手镯：加在物品表 AC、MAC、DC、MC、SC 的上限上。
-   * AC、MAC 两栏的含义随部位变（衣服头盔是防御魔防，有的项链是准确敏捷、有的是幸运等），由 ItemEffects 解读。
-   */
-  case Gear(ac: Int = 0, mac: Int = 0, dc: Int = 0, mc: Int = 0, sc: Int = 0)
+final case class ItemBonus(
+    ac: Int = 0,
+    mac: Int = 0,
+    dc: Int = 0,
+    mc: Int = 0,
+    sc: Int = 0,
+    hit: Int = 0,
+    agility: Int = 0,
+    /** 攻击速度（可为负：原版 2/3 的攻速附加是减速） */
+    attackSpeed: Int = 0,
+    luck: Int = 0,
+    curse: Int = 0,
+    magicAvoid: Int = 0,
+    poisonAvoid: Int = 0,
+    hpRegen: Int = 0,
+    mpRegen: Int = 0,
+    poisonRegen: Int = 0,
+    /** 强度：武器砍怪时少磨持久（Durability.weaponWears） */
+    strength: Int = 0
+):
+  def isEmpty: Boolean = this == ItemBonus.none
 
   /**
-   * 比同名普通件高几点（#1628 小极品用）：各项附加属性点数相加。武器算攻击、魔法、道术、准确、攻速（减速是负数，扣分），
-   * 强度只管少磨持久、祝福油的幸运诅咒不是爆出来的，都不算；防具首饰五栏都算。
+   * 比同名普通件高几点（#1628 小极品用）：各项属性附加相加，诅咒扣分、攻速减速是负数也扣分；强度只管少磨持久，不算。
+   * （#1655 之前分武器、防具两套栏位时，武器上祝福油加的幸运不算；合成一套后幸运一律算，祝福过的武器掉在地上也按幸运计点。）
    */
-  def points: Int = this match
-    case w: Weapon => w.dc + w.mc + w.sc + w.hit + w.attackSpeed
-    case g: Gear   => g.ac + g.mac + g.dc + g.mc + g.sc
+  def points: Int =
+    ac + mac + dc + mc + sc + hit + agility + attackSpeed + luck - curse + magicAvoid + poisonAvoid + hpRegen + mpRegen + poisonRegen
 
 object ItemBonus:
-  given JsonCodec[ItemBonus] = DeriveJsonCodec.gen
+  val none: ItemBonus = ItemBonus()
+
+  private val derived: JsonCodec[ItemBonus] = DeriveJsonCodec.gen
+
+  /** #1655 之前的两种写法（存档里是 {"Weapon":{…}} / {"Gear":{…}}，缺的字段为 0） */
+  private final case class LegacyWeapon(dc: Int = 0, mc: Int = 0, sc: Int = 0, hit: Int = 0, attackSpeed: Int = 0, strength: Int = 0, luck: Int = 0, curse: Int = 0)
+  private final case class LegacyGear(ac: Int = 0, mac: Int = 0, dc: Int = 0, mc: Int = 0, sc: Int = 0)
+  private given JsonDecoder[LegacyWeapon] = DeriveJsonDecoder.gen
+  private given JsonDecoder[LegacyGear]   = DeriveJsonDecoder.gen
+  private val WeaponKey = "Weapon"
+  private val GearKey   = "Gear"
+
+  /**
+   * 旧写法的防具首饰附加（#1655 之前）：防御、魔防两栏照原版按物品的原版类型（StdMode）读（原版 ApplyItemParameters，
+   * 和 #1655 之前物品表的读法一样）：项链 19 = 魔法躲避、幸运；项链 20、手镯 24 = 准确、敏捷；项链 21 = 体力恢复、魔法恢复；
+   * 戒指 23 = 毒物躲避、中毒恢复；武器（不会出现：武器存的是 Weapon）= 准确、攻速；消耗品不加；其余（含查不到的物品）= 防御、魔防。
+   */
+  def fromLegacyGear(mode: Option[Int], ac: Int, mac: Int, dc: Int, mc: Int, sc: Int): ItemBonus =
+    val base = ItemBonus(dc = dc, mc = mc, sc = sc)
+    mode match
+      case Some(19)                  => base.copy(magicAvoid = ac, luck = mac)
+      case Some(20 | 24)             => base.copy(hit = ac, agility = mac)
+      case Some(21)                  => base.copy(hpRegen = ac, mpRegen = mac)
+      case Some(23)                  => base.copy(poisonAvoid = ac, poisonRegen = mac)
+      case Some(5 | 6)               => base.copy(hit = ac, attackSpeed = mac)
+      case Some(0 | 3 | 4 | 25 | 31) => base
+      case _                         => base.copy(ac = ac, mac = mac)
+
+  /** 读一份附加：新写法直接读；旧写法换算（防具首饰要物品的原版类型 mode，见 fromLegacyGear）。 */
+  def decode(j: Json, mode: => Option[Int]): Either[String, ItemBonus] = j match
+    case o: Json.Obj if o.contains(WeaponKey) =>
+      o.get(WeaponKey).get.as[LegacyWeapon].map(w =>
+        ItemBonus(dc = w.dc, mc = w.mc, sc = w.sc, hit = w.hit, attackSpeed = w.attackSpeed, strength = w.strength, luck = w.luck, curse = w.curse)
+      )
+    case o: Json.Obj if o.contains(GearKey) =>
+      o.get(GearKey).get.as[LegacyGear].map(g => fromLegacyGear(mode, g.ac, g.mac, g.dc, g.mc, g.sc))
+    case _ => derived.decoder.fromJsonAST(j)
+
+  /** 只写不为 0 的字段；读时认旧写法，但旧的防具首饰附加不知道是什么物品，只在 ItemInstance 里读（查得到原版类型）。 */
+  given JsonCodec[ItemBonus] = JsonCodec(
+    JsonEncoder[Json].contramap[ItemBonus](b => derived.encoder.toJsonAST(b).fold(_ => Json.Obj(), dropZeros)),
+    JsonDecoder[Json].mapOrFail {
+      case o: Json.Obj if o.contains(GearKey) => Left(s"旧写法的防具附加（$GearKey）要知道是什么物品，只能随物品一起读")
+      case j                                  => decode(j, None)
+    }
+  )
+
+  private def dropZeros(j: Json): Json = j match
+    case Json.Obj(fields) => Json.Obj(fields.filterNot { case (_, v) => v.asNumber.exists(_.value.signum == 0) })
+    case other            => other
 
 /** 包裹 40 格（原版 8x5）、快捷栏 6 格、每个账号 2 个角色（原版选人界面两个位）：都跟界面上的格子绑在一起，不进表。 */
 object Capacity:

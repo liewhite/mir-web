@@ -239,14 +239,16 @@ object ProtocolSpec extends ZIOSpecDefault:
       val off = CharSettings(smallSpecial = false)
       assertTrue(old.exists(s => s.smallSpecial && s.pickupTiers.warrior == PickupFloor.Zuma), off.toJson.fromJson[CharSettings] == Right(off))
     },
-    test("极品附加合计（#1628）：武器攻魔道准攻速相加、减速扣分、强度幸运不算；防具五栏相加；达到 auto.tsv 的门槛才算小极品") {
+    test("极品附加合计（#1628）：各属性相加、减速和诅咒扣分、强度不算（#1655 起幸运也算）；达到 auto.tsv 的门槛才算小极品") {
       import mir.rules.AutoRules
       assertTrue(
-        ItemBonus.Weapon(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3).points == 5,
-        ItemBonus.Weapon(dc = 2, attackSpeed = -1).points == 1,
-        ItemBonus.Gear(ac = 1, mac = 1, dc = 1, mc = 1, sc = 1).points == 5,
-        AutoRules.smallSpecial(Some(ItemBonus.Gear(dc = 1, sc = 1))) == Some(2),
-        AutoRules.smallSpecial(Some(ItemBonus.Weapon(strength = 3))).isEmpty,
+        ItemBonus(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3).points == 8,
+        ItemBonus(dc = 2, luck = 1, curse = 2).points == 1,
+        ItemBonus(agility = 1, magicAvoid = 1, poisonAvoid = 1, hpRegen = 1, mpRegen = 1, poisonRegen = 1).points == 6,
+        ItemBonus(dc = 2, attackSpeed = -1).points == 1,
+        ItemBonus(ac = 1, mac = 1, dc = 1, mc = 1, sc = 1).points == 5,
+        AutoRules.smallSpecial(Some(ItemBonus(dc = 1, sc = 1))) == Some(2),
+        AutoRules.smallSpecial(Some(ItemBonus(strength = 3))).isEmpty,
         AutoRules.smallSpecial(None).isEmpty
       )
     },

@@ -1,7 +1,7 @@
 package mir.tuning
 
 import mir.core.ItemName
-import mir.data.{Catalog, EquipPower, ItemDef, ItemKind, Requirement, ScrollEffect, Span}
+import mir.data.{Catalog, EquipPower, ItemDef, ItemEffects, ItemKind, Requirement, ScrollEffect, Span}
 import mir.model.{EquipSlot, Job, PoisonKind, RepairKind}
 
 /**
@@ -36,11 +36,31 @@ object ItemTable extends TableOf[ItemTable]:
   private val NameCol = "物品"
   private val KindCol = "类别"
   private val NeedCol = "要求"
-  private val SpanCols = List("防御", "魔防", "攻击", "魔法", "道术")
+  /** 写「下限-上限」的属性列（空着 = 0-0）和它在 ItemEffects 里的字段 */
+  private val SpanCols: List[(String, (ItemEffects, Span) => ItemEffects)] = List(
+    "防御" -> ((e, v) => e.copy(ac = v)), "魔防" -> ((e, v) => e.copy(mac = v)), "攻击" -> ((e, v) => e.copy(dc = v)),
+    "魔法" -> ((e, v) => e.copy(mc = v)), "道术" -> ((e, v) => e.copy(sc = v))
+  )
+
+  /** 写一个数的属性列（#1655 起一列一个属性，空着 = 0；只有攻速能为负）和它在 ItemEffects 里的字段 */
+  private val IntCols: List[(String, Boolean, (ItemEffects, Int) => ItemEffects)] = List(
+    ("准确", false, (e, v) => e.copy(hit = v)),
+    ("敏捷", false, (e, v) => e.copy(agility = v)),
+    ("攻速", true, (e, v) => e.copy(attackSpeed = v)),
+    ("幸运", false, (e, v) => e.copy(luck = v)),
+    ("诅咒", false, (e, v) => e.copy(curse = v)),
+    ("魔法躲避", false, (e, v) => e.copy(magicAvoid = v)),
+    ("毒物躲避", false, (e, v) => e.copy(poisonAvoid = v)),
+    ("体力恢复", false, (e, v) => e.copy(hpRegen = v)),
+    ("魔法恢复", false, (e, v) => e.copy(mpRegen = v)),
+    ("中毒恢复", false, (e, v) => e.copy(poisonRegen = v))
+  )
+  /** 一个数的属性列允许的绝对值（原版存一个字节） */
+  private val MaxStat = 255
 
   val Columns: Vector[String] =
     (List(Num.Id.column, NameCol, KindCol, Num.Mode.column, Num.Shape.column, Num.Weight.column, Num.Look.column, Num.Dura.column) ++
-      SpanCols ++ List(NeedCol, Num.Price.column)).toVector
+      SpanCols.map(_._1) ++ IntCols.map(_._1) ++ List(NeedCol, Num.Price.column)).toVector
 
   private def words(cell: String): List[String] = cell.split("\\s+").toList.filter(_.nonEmpty)
 
@@ -121,6 +141,11 @@ object ItemTable extends TableOf[ItemTable]:
       if n.blankIsZero && row(n.column).isEmpty then 0
       else r.take(Sheet.int(row, File, n.column, n.lo, n.hi), n.lo.toLong).toInt
     def spanOf(row: Sheet.Row, col: String): Span = parsed(row, col, "「下限-上限」或空着", Span.zero)(span)
+    def intOf(row: Sheet.Row, col: String, signed: Boolean): Int =
+      if row(col).isEmpty then 0 else r.take(Sheet.int(row, File, col, if signed then -MaxStat else 0, MaxStat), 0L).toInt
+    def effects(row: Sheet.Row): ItemEffects =
+      val spans = SpanCols.foldLeft(ItemEffects.none)((e, c) => c._2(e, spanOf(row, c._1)))
+      IntCols.foldLeft(spans)((e, c) => c._3(e, intOf(row, c._1, c._2)))
 
     val items = s.rows.map { row =>
       val name = row(NameCol)
@@ -134,11 +159,7 @@ object ItemTable extends TableOf[ItemTable]:
         weight = num(row, Num.Weight),
         look = num(row, Num.Look),
         dura = num(row, Num.Dura),
-        ac = spanOf(row, "防御"),
-        mac = spanOf(row, "魔防"),
-        dc = spanOf(row, "攻击"),
-        mc = spanOf(row, "魔法"),
-        sc = spanOf(row, "道术"),
+        effects = effects(row),
         requirement = parsed(row, NeedCol, "「等级 N」「攻击 N」「魔法 N」「道术 N」或空着", Requirement.Level(0))(need),
         price = num(row, Num.Price)
       )

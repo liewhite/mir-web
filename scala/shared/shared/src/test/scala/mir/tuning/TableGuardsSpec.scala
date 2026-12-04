@@ -70,7 +70,7 @@ object TableGuardsSpec extends ZIOSpecDefault:
       val rolled  = Tables.decode(setLine(RandomUpgradeTable.File, "戒指(22)\t防御", "戒指(22)\t防御\t6\t20\t1\t40\t1\t1\t1\t")).toOption.get.randomUpgrade
       import RandomUpgradeTable.{Item, Part}
       assertTrue(
-        skipped(Part.Ring, Item.Ac).isEmpty, skipped(Part.Ring, Item.Mac).isEmpty, skipped(Part.Ring23, Item.Ac).isDefined,
+        skipped(Part.Ring, Item.Ac).isEmpty, skipped(Part.Ring, Item.Mac).isEmpty, skipped(Part.Ring23, Item.PoisonAvoid).isDefined,
         noRow.exists(_.contains("戒指(22)缺 防御")),
         filled.exists(_.contains("「掷几次」写了「不掷」，每次1/几要空着")),
         rolled(Part.Ring, Item.Ac).isDefined

@@ -43,7 +43,7 @@ object GearTiers:
       case Requirement.Mc(_) => Some(Job.Wizard)
       case Requirement.Sc(_) => Some(Job.Taoist)
       case Requirement.Level(_) =>
-        (adds(d.dc), adds(d.mc), adds(d.sc)) match
+        (adds(d.effects.dc), adds(d.effects.mc), adds(d.effects.sc)) match
           case (_, false, true)     => Some(Job.Taoist)
           case (_, true, false)     => Some(Job.Wizard)
           case (true, false, false) => Some(Job.Warrior)

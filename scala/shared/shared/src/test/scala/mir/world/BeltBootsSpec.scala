@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{ItemEffects, Rng, TradeRules}
+import mir.data.ItemEffects
+import mir.rules.{Rng, TradeRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState
@@ -23,8 +24,8 @@ object BeltBootsSpec extends ZIOSpecDefault:
   private lazy val tables: mir.tuning.Tables =
     val b = mir.tuning.Builtin.files
     val f = mir.tuning.ItemTable.File
-    val rows = "9001\t测试腰带\t腰带\t54\t\t1\t0\t5000\t1-2\t0-1\t\t\t\t等级 1\t100\t\n" +
-      "9002\t测试靴子\t靴子\t52\t\t1\t0\t5000\t0-3\t1-1\t\t\t\t等级 1\t100\t\n"
+    val rows = "9001\t测试腰带\t腰带\t54\t\t1\t0\t5000\t1-2\t0-1\t\t\t\t\t\t\t\t\t\t\t\t\t\t等级 1\t100\t\n" +
+      "9002\t测试靴子\t靴子\t52\t\t1\t0\t5000\t0-3\t1-1\t\t\t\t\t\t\t\t\t\t\t\t\t\t等级 1\t100\t\n"
     mir.tuning.Tables.decode(b.updated(f, b(f) + rows)).fold(e => throw new AssertionError(e.mkString("；")), identity)
   private def withTemp[A](body: => A): A = mir.tuning.Tuning.withTables(tables)(body)
 

@@ -146,7 +146,8 @@ object MerchantDef:
 
 /**
  * 一种物品（#1541 起整行来自物品表 tables/items.tsv，见 mir.tuning.ItemTable；查物品用 Catalog.item）。
- * 用途（kind）和穿戴要求是表里直接写的；其余字段沿用 1.76 StdItems 的含义：mode=StdMode（防御、魔防两栏怎么读、男女装、商店收不收、声音），
+ * 用途（kind）、属性（effects，一列一个真实属性，#1655）和穿戴要求是表里直接写的；其余字段沿用 1.76 StdItems 的含义：
+ * mode=StdMode（男女装、商店收不收、声音、极品掷哪个部位、武器升级收哪些首饰；不再决定属性怎么读），
  * shape=Shape（衣服、武器的外观），look=图标号，dura=持久（原版单位）。原版的 AniCount（捆装里装什么）写进了 kind，Source 不用。
  */
 final case class ItemDef(
@@ -159,11 +160,8 @@ final case class ItemDef(
     weight: Int,
     look: Int,
     dura: Int,
-    ac: Span,
-    mac: Span,
-    dc: Span,
-    mc: Span,
-    sc: Span,
+    /** 穿上加的属性（物品表各属性列；消耗品的药效写在 kind，不在这里） */
+    effects: ItemEffects,
     requirement: Requirement,
     price: Int
 )

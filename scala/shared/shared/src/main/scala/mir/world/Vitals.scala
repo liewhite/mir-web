@@ -4,10 +4,10 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, ItemEffects, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, SpellRules, Summoning, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, SpellRules, Summoning, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
-import mir.data.ItemKind
+import mir.data.{ItemEffects, ItemKind}
 import mir.tuning.{Tuning, WorldParams}
 
 /**

@@ -92,7 +92,7 @@ object CharacterData:
     // 同名药叠成一格（#1159）：快捷栏一行一格，数量写总数
     val potions = kit.belt.toList.map((n, count) => item(n).map(_.copy(count = count)))
     val worn = kit.worn.toList.flatMap((s, n) => item(n).map(s -> _)).toMap
-    val effects = worn.values.flatMap(it => catalog.item(it.name).map(mir.rules.ItemEffects.of(_, it)))
+    val effects = worn.values.flatMap(it => catalog.item(it.name).map(mir.data.ItemEffects.of(_, it)))
     val stats   = mir.rules.Rules.computeStats(job, StarterKit.level, effects, mir.rules.PassiveSkills())
     CharacterData(
       name = name, job = job, sex = sex, hair = 1, level = StarterKit.level, exp = Exp.zero, gold = Gold(StarterKit.gold),

@@ -54,31 +54,31 @@ object LuckSpec extends ZIOSpecDefault:
         oneIn(8, 0).contains(17.5),
         oneIn(8, 2).contains(35.0),
         BlessOil.odds(9, 0).isEmpty,
-        k == math.abs(item("裁决之杖").dc.hi - item("裁决之杖").dc.lo) / 5
+        k == math.abs(item("裁决之杖").effects.dc.hi - item("裁决之杖").effects.dc.lo) / 5
       )
     },
     test("祝福油结果：加幸运、先抵诅咒、被诅咒先扣幸运，诅咒最多 10") {
       val d = item("铁剑")
       def use(b: Option[ItemBonus], rolls: Int*) = BlessOil(sword(b), d)(using Rng.sequence(rolls*))
-      def blessed(b: ItemBonus.Weapon) = BlessOil.Outcome.Blessed(sword(Some(b)))
-      def cursed(b: ItemBonus.Weapon)  = BlessOil.Outcome.Cursed(sword(Some(b)))
+      def blessed(b: ItemBonus) = BlessOil.Outcome.Blessed(sword(Some(b)))
+      def cursed(b: ItemBonus)  = BlessOil.Outcome.Cursed(sword(Some(b)))
       assertTrue(
-        use(None, 1) == blessed(ItemBonus.Weapon(luck = 1)),                              // 没被诅咒，0→1 必成
-        use(Some(ItemBonus.Weapon(dc = 2, luck = 1)), 1, 0) == blessed(ItemBonus.Weapon(dc = 2, luck = 2)),
-        use(Some(ItemBonus.Weapon(luck = 1)), 1, 1) == BlessOil.Outcome.NoEffect,
-        use(Some(ItemBonus.Weapon(curse = 2)), 1) == blessed(ItemBonus.Weapon(curse = 1)), // 先去诅咒
-        use(Some(ItemBonus.Weapon(luck = 3)), 0) == cursed(ItemBonus.Weapon(luck = 2)),     // 被诅咒先扣幸运
-        use(None, 0) == cursed(ItemBonus.Weapon(curse = 1)),
-        use(Some(ItemBonus.Weapon(curse = 10)), 0) == cursed(ItemBonus.Weapon(curse = 10)),
-        use(Some(ItemBonus.Weapon(luck = 8)), 1, 1) == blessed(ItemBonus.Weapon(luck = 9)), // 8→9 是 17.5×k 次里中 1 次（掷 2 次的数，0、1 算中）
-        use(Some(ItemBonus.Weapon(luck = 8)), 1, 2) == BlessOil.Outcome.NoEffect,
-        use(Some(ItemBonus.Weapon(luck = 9)), 1) == BlessOil.Outcome.NoEffect,
-        use(Some(ItemBonus.Weapon(luck = 1)), 0) == BlessOil.Outcome.Cursed(sword(None))  // 扣光了不留空附加
+        use(None, 1) == blessed(ItemBonus(luck = 1)),                              // 没被诅咒，0→1 必成
+        use(Some(ItemBonus(dc = 2, luck = 1)), 1, 0) == blessed(ItemBonus(dc = 2, luck = 2)),
+        use(Some(ItemBonus(luck = 1)), 1, 1) == BlessOil.Outcome.NoEffect,
+        use(Some(ItemBonus(curse = 2)), 1) == blessed(ItemBonus(curse = 1)), // 先去诅咒
+        use(Some(ItemBonus(luck = 3)), 0) == cursed(ItemBonus(luck = 2)),     // 被诅咒先扣幸运
+        use(None, 0) == cursed(ItemBonus(curse = 1)),
+        use(Some(ItemBonus(curse = 10)), 0) == cursed(ItemBonus(curse = 10)),
+        use(Some(ItemBonus(luck = 8)), 1, 1) == blessed(ItemBonus(luck = 9)), // 8→9 是 17.5×k 次里中 1 次（掷 2 次的数，0、1 算中）
+        use(Some(ItemBonus(luck = 8)), 1, 2) == BlessOil.Outcome.NoEffect,
+        use(Some(ItemBonus(luck = 9)), 1) == BlessOil.Outcome.NoEffect,
+        use(Some(ItemBonus(luck = 1)), 0) == BlessOil.Outcome.Cursed(sword(None))  // 扣光了不留空附加
       )
     },
     test("武器上祝福来的幸运、诅咒计入人物幸运") {
       val d = item("铁剑")
-      val e = ItemEffects.of(d, Some(ItemBonus.Weapon(luck = 3, curse = 1)))
+      val e = ItemEffects.of(d, Some(ItemBonus(luck = 3, curse = 1)))
       val s = Rules.computeStats(Job.Warrior, 10, List(e), PassiveSkills(None, None, None))
       assertTrue(e.luck == ItemEffects.of(d).luck + 3, e.curse == ItemEffects.of(d).curse + 1, s.luck == e.luck - e.curse)
     },
@@ -86,7 +86,7 @@ object LuckSpec extends ZIOSpecDefault:
       val old = """{"Weapon":{"dc":2,"mc":0,"sc":0,"hit":0,"attackSpeed":0,"strength":1}}"""
       assertTrue(
         item("祝福油").kind == ItemKind.Scroll(ScrollEffect.Bless),
-        zio.json.DecoderOps(old).fromJson[ItemBonus] == Right(ItemBonus.Weapon(dc = 2, strength = 1))
+        zio.json.DecoderOps(old).fromJson[ItemBonus] == Right(ItemBonus(dc = 2, strength = 1))
       )
     }
   )

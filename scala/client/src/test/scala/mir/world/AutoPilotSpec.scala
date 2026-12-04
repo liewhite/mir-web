@@ -704,10 +704,10 @@ object AutoPilotSpec extends ZIOSpecDefault:
         def special(n: String, b: ItemBonus, at: Cell): Unit =
           r.w.dropAt(at, Loot.Item(r.w.newItem(ItemName(n)).get.copy(bonus = Some(b))))
         r.drop("铁剑", Cell(32, 30))                                       // 比木剑强，但没到档
-        special("青铜剑", ItemBonus.Weapon(dc = 1, hit = 1), Cell(28, 30))  // 合计 2：小极品
-        special("青铜头盔", ItemBonus.Gear(ac = 2), Cell(30, 32))          // 合计 2：小极品
-        special("短剑", ItemBonus.Weapon(dc = 2, attackSpeed = -1), Cell(30, 28)) // 减速扣分，合计 1
-        special("古铜戒指", ItemBonus.Gear(ac = 1), Cell(31, 31))           // 合计 1
+        special("青铜剑", ItemBonus(dc = 1, hit = 1), Cell(28, 30))  // 合计 2：小极品
+        special("青铜头盔", ItemBonus(ac = 2), Cell(30, 32))          // 合计 2：小极品
+        special("短剑", ItemBonus(dc = 2, attackSpeed = -1), Cell(30, 28)) // 减速扣分，合计 1
+        special("古铜戒指", ItemBonus(ac = 1), Cell(31, 31))           // 合计 1
         r.run(8000)
         val off = r.w.groundItems.size == 5
         r.settings(_.copy(smallSpecial = true))

@@ -161,5 +161,5 @@ object Bestiary:
   /** 图鉴列的物品：装备（不含没有属性的照明物）和技能书 */
   private def listed(i: ItemDef): Boolean = i.kind match
     case ItemKind.Book(_, _) => true
-    case ItemKind.Equip(_, _)   => List(i.ac, i.mac, i.dc, i.mc, i.sc).exists(s => s.lo != 0 || s.hi != 0) || i.requirement.value > 0
+    case ItemKind.Equip(_, _)   => i.effects != mir.data.ItemEffects.none || i.requirement.value > 0
     case _                   => false

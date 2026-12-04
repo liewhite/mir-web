@@ -80,7 +80,7 @@ object TrialSpec extends ZIOSpecDefault:
   private def ready(s: Sim, name: String = "甲", job: Job = Job.Warrior): (Player, Npc, Vector[ItemInstance]) =
     val n = master(s)
     val p = s.join(name, n.cell.step(Dir.Down), job = job)
-    val fancy = s.item("力量戒指").copy(bonus = Some(ItemBonus.Gear(dc = 1)))
+    val fancy = s.item("力量戒指").copy(bonus = Some(ItemBonus(dc = 1)))
     val set = Vector(s.item("裁决之杖"), s.item("战神盔甲(男)"), s.item("黑铁头盔"), s.item("绿色项链"), fancy, s.item("力量戒指"))
     (set :+ s.item("金创药(小量)")).zipWithIndex.foreach((it, i) => p.bag(i) = Some(it))
     p.gold = Gold(1_600_000)
@@ -456,8 +456,8 @@ object TrialSpec extends ZIOSpecDefault:
     test("超级祝福油：每瓶必加 1 点（有诅咒先去诅咒），到上限用不了") {
       val sword = ItemInstance(ItemUid(1L), ItemName("炼狱"), 1000, 1000)
       val once  = BlessOil.surely(sword)
-      val cursed = sword.copy(bonus = Some(ItemBonus.Weapon(curse = 2)))
-      val full  = sword.copy(bonus = Some(ItemBonus.Weapon(luck = BlessOil.maxLuck)))
+      val cursed = sword.copy(bonus = Some(ItemBonus(curse = 2)))
+      val full  = sword.copy(bonus = Some(ItemBonus(luck = BlessOil.maxLuck)))
       assertTrue(
         once.map(BlessOil.blessing(_).luck).contains(1),
         BlessOil.surely(cursed).map(BlessOil.blessing(_).curse).contains(1),

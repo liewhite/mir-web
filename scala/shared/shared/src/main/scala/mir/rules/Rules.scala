@@ -1,6 +1,6 @@
 package mir.rules
 
-import mir.data.Span
+import mir.data.{ItemEffects, Span}
 import mir.model.Job
 import mir.tuning.{CombatParams, Percent, SkillParams, Tuning}
 import zio.json.*

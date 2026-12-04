@@ -53,7 +53,7 @@ object RefineSpec extends ZIOSpecDefault:
     },
     test("成功率：+1、+2 容易，+3 起变难；首饰点数每点 +2%（按要升的那一项算，道术按道术点数），封顶 95%") {
       import WeaponRefine.{Recipe, attempt}
-      def at(level: Int) = inst("炼狱").copy(bonus = Option.when(level > 0)(ItemBonus.Weapon(dc = level)))
+      def at(level: Int) = inst("炼狱").copy(bonus = Option.when(level > 0)(ItemBonus(dc = level)))
       def chance(r: Recipe, level: Int, job: Job = Job.Warrior) = attempt(r, job, at(level)).chance
       val none = Recipe(0, 0, 0, 10)
       assertTrue(
@@ -84,11 +84,11 @@ object RefineSpec extends ZIOSpecDefault:
       given Rng = Rng.sequence(0) // 每次都取 0：成功
       val sword  = inst("炼狱")
       val raised = WeaponRefine.refine(sword, WeaponRefine.Recipe(11, 0, 0, 30), Job.Warrior)
-      val full   = sword.copy(bonus = Some(ItemBonus.Weapon(dc = 15, mc = 5)))
+      val full   = sword.copy(bonus = Some(ItemBonus(dc = 15, mc = 5)))
       assertTrue(
         raised match
           case WeaponRefine.Result.Raised(WeaponRefine.Aspect.Dc, 1, w) =>
-            w.bonus.contains(ItemBonus.Weapon(dc = 1)) && w.duraMax == sword.duraMax // 纯度 30：Random(12) 取 0 不加
+            w.bonus.contains(ItemBonus(dc = 1)) && w.duraMax == sword.duraMax // 纯度 30：Random(12) 取 0 不加
           case _ => false
         ,
         WeaponRefine.refine(full, WeaponRefine.Recipe(11, 0, 0, 30), Job.Warrior) == WeaponRefine.Result.Broken,

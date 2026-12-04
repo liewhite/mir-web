@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.{ItemName, ItemUid}
-import mir.data.{ItemDef, Span}
+import mir.data.{ItemDef, ItemEffects, Span}
 import mir.model.{ItemBonus, ItemInstance, Job}
 
 /**
@@ -120,9 +120,7 @@ object WeaponRefine:
     Attempt(aspect, math.min(maxChance, levelChance(points(weapon) + 1) + n * jewelPct))
 
   /** 武器已有的攻击+魔法+道术附加 */
-  def points(weapon: ItemInstance): Int = weapon.bonus match
-    case Some(b: ItemBonus.Weapon) => b.dc + b.mc + b.sc
-    case _                         => 0
+  def points(weapon: ItemInstance): Int = weapon.bonus.fold(0)(b => b.dc + b.mc + b.sc)
 
   def capped(weapon: ItemInstance): Boolean = points(weapon) >= MaxPoints
 
@@ -172,9 +170,7 @@ object WeaponRefine:
     val by  = roll(a)
     if by == 0 || capped(weapon) then Result.Broken
     else
-      val b = weapon.bonus match
-        case Some(w: ItemBonus.Weapon) => w
-        case _                         => new ItemBonus.Weapon()
+      val b = weapon.bonus.getOrElse(ItemBonus.none)
       val raised = a.aspect match
         case Aspect.Dc => b.copy(dc = b.dc + by)
         case Aspect.Mc => b.copy(mc = b.mc + by)

@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{ItemEffects, Rates, Rng}
+import mir.data.ItemEffects
+import mir.rules.{Rates, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.view.ViewState

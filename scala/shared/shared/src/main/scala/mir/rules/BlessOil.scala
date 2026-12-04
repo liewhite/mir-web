@@ -11,7 +11,7 @@ import mir.model.{ItemBonus, ItemInstance}
  * - 没被诅咒时：武器有诅咒就先去掉 1 点（必成，原版）；没有诅咒就往上加 1 点幸运，机会查 bless-oil.tsv 现在几点那一行（odds），
  *   表里标了乘武器档的再乘 max(1, k)；表的最后一行加到的那一级就是上限（maxLuck）。
  *   k = 武器物品表攻击上限减下限 ÷ 5（economy.tsv 的 blessStepWidth，向下取整）：攻击区间越宽的好武器越难加。
- * - 这里的幸运、诅咒只算祝福油加上去的部分（ItemBonus.Weapon.luck/curse），物品表自带的幸运另算、不占上限（原版同）。
+ * - 这里的幸运、诅咒只算祝福油加上去的部分（极品附加 ItemBonus 的 luck/curse；武器的附加里没有别的来源），物品表自带的幸运另算、不占上限（原版同）。
  * - 原版杀人扣幸运、武器 1/5 机会被诅咒不做（用户 11-26 #1320 定暂时不做）。
  */
 object BlessOil:
@@ -42,7 +42,7 @@ object BlessOil:
   def stepWidth: Int = econ(mir.tuning.EconomyParams.blessStepWidth)
 
   /** k：武器物品表攻击上限减下限 ÷ stepWidth */
-  def steps(d: ItemDef): Int = math.abs(d.dc.hi - d.dc.lo) / stepWidth
+  def steps(d: ItemDef): Int = math.abs(d.effects.dc.hi - d.effects.dc.lo) / stepWidth
 
   /** 祝福幸运从 luck 加到 luck + 1 的机会（表 bless-oil.tsv）；已到上限为 None。 */
   def odds(luck: Int, k: Int): Option[Chance] =
@@ -51,10 +51,10 @@ object BlessOil:
       Chance(hits, outOf)
     }
 
-  /** 武器上祝福来的幸运、诅咒 */
-  def blessing(weapon: ItemInstance): ItemBonus.Weapon = weapon.bonus match
-    case Some(b: ItemBonus.Weapon) => b
-    case _                         => ItemBonus.Weapon()
+  /** 武器的极品附加（其中的幸运、诅咒是祝福来的） */
+  def blessing(weapon: ItemInstance): ItemBonus = weapon.bonus.getOrElse(ItemBonus.none)
+
+  private def put(weapon: ItemInstance, nb: ItemBonus): ItemInstance = weapon.copy(bonus = Option.unless(nb.isEmpty)(nb))
 
   /**
    * 超级祝福油（#1515，用户 12-01 定）：每瓶必加 1 点、不会被诅咒，上限同祝福油（maxLuck）。
@@ -62,19 +62,17 @@ object BlessOil:
    */
   def surely(weapon: ItemInstance): Option[ItemInstance] =
     val b = blessing(weapon)
-    def put(nb: ItemBonus.Weapon): ItemInstance = weapon.copy(bonus = Option.when(nb != ItemBonus.Weapon())(nb))
-    if b.curse > 0 then Some(put(b.copy(curse = b.curse - 1)))
-    else Option.when(b.luck < maxLuck)(put(b.copy(luck = b.luck + 1)))
+    if b.curse > 0 then Some(put(weapon, b.copy(curse = b.curse - 1)))
+    else Option.when(b.luck < maxLuck)(put(weapon, b.copy(luck = b.luck + 1)))
 
   /** 对手上的武器 weapon（物品表定义 d）用一瓶祝福油。 */
   def apply(weapon: ItemInstance, d: ItemDef)(using rng: Rng): Outcome =
     val b = blessing(weapon)
-    def put(nb: ItemBonus.Weapon): ItemInstance = weapon.copy(bonus = Option.when(nb != ItemBonus.Weapon())(nb))
     if rng.random(curseOdds) == 0 then
-      if b.luck > 0 then Outcome.Cursed(put(b.copy(luck = b.luck - 1)))
-      else Outcome.Cursed(put(b.copy(curse = math.min(MaxCurse, b.curse + 1))))
-    else if b.curse > 0 then Outcome.Blessed(put(b.copy(curse = b.curse - 1)))
+      if b.luck > 0 then Outcome.Cursed(put(weapon, b.copy(luck = b.luck - 1)))
+      else Outcome.Cursed(put(weapon, b.copy(curse = math.min(MaxCurse, b.curse + 1))))
+    else if b.curse > 0 then Outcome.Blessed(put(weapon, b.copy(curse = b.curse - 1)))
     else
       odds(b.luck, steps(d)).filter(_.roll) match
-        case Some(_) => Outcome.Blessed(put(b.copy(luck = b.luck + 1)))
+        case Some(_) => Outcome.Blessed(put(weapon, b.copy(luck = b.luck + 1)))
         case None    => Outcome.NoEffect

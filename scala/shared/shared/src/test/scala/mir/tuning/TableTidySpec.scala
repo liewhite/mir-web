@@ -72,13 +72,13 @@ object TableTidySpec extends ZIOSpecDefault:
       val broken = errs(good.updated(MapTable.File, "键\t值\n"))
       assertTrue(broken.nonEmpty, broken.forall(_.startsWith(MapTable.File)))
     },
-    test("极品表的部位名带原版类型号，每种类型只归一个部位，和原来代码里的分法一样") {
+    test("极品表的部位名带原版类型号，每种类型只归一个部位，和原来代码里的分法一样（#1655 起 21 单拆一个部位）") {
       import RandomUpgradeTable.Part
       val old: Map[Int, Part] = Map(5 -> Part.Weapon, 6 -> Part.Weapon, 10 -> Part.Dress, 11 -> Part.Dress, 19 -> Part.Necklace19,
-        20 -> Part.Necklace, 21 -> Part.Necklace, 24 -> Part.Necklace, 26 -> Part.Bracelet, 22 -> Part.Ring, 23 -> Part.Ring23, 15 -> Part.Helmet)
+        20 -> Part.Necklace, 21 -> Part.Necklace21, 24 -> Part.Necklace, 26 -> Part.Bracelet, 22 -> Part.Ring, 23 -> Part.Ring23, 15 -> Part.Helmet)
       assertTrue(
         (0 to 255).forall(m => Part.ofMode(m) == old.get(m)),
-        Part.values.map(_.label).toList == List("武器(5,6)", "衣服(10,11)", "项链(19)", "项链(20,21,24)", "手镯(26)", "戒指(22)", "戒指(23)", "头盔(15)")
+        Part.values.map(_.label).toList == List("武器(5,6)", "衣服(10,11)", "项链(19)", "项链(20,24)", "项链(21)", "手镯(26)", "戒指(22)", "戒指(23)", "头盔(15)")
       )
     },
     test("技能冷却按技能查表：烈火、冲撞照 skills.tsv，被动和开关没有，魔法按数据表间隔（至少一个施法间隔）") {

@@ -137,8 +137,10 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         val t = tier(count, ran)
         if rng.random(den) < num then (1 + t) * step else 0
     private final case class GearTable(ac: Option[Roll], mac: Option[Roll], dc: Roll, mc: Roll, sc: Roll, dura: DuraRoll):
-      def apply()(using Rng): (ItemBonus, Int) =
-        val g = ItemBonus.Gear(ac.fold(0)(_()), mac.fold(0)(_()), dc(), mc(), sc())
+      /** 搬表前按原版栏位掷，#1655 起按物品的原版类型换成真实属性再比 */
+      def apply(mode: Int)(using Rng): (ItemBonus, Int) =
+        val (a, m) = (ac.fold(0)(_()), mac.fold(0)(_()))
+        val g      = ItemBonus.fromLegacyGear(Some(mode), a, m, dc(), mc(), sc())
         (g, dura())
     private def r(count: Int, ran: Int, odds: Int) = Roll(count, ran, odds)
     private val dress      = GearTable(Some(r(6, 15, 30)), Some(r(6, 15, 30)), r(6, 20, 40), r(6, 20, 40), r(6, 20, 40), DuraRoll(6, 10, 6, 8, 2000))
@@ -158,24 +160,21 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val hit      = Roll(12, 15, 24, t => 1 + t / 2)()
       val dura     = DuraRoll(12, 12, 2, 3, 2000)()
       val strength = Roll(12, 15, 10, t => 1 + t / 2)()
-      (ItemBonus.Weapon(dc, mc, sc, hit, speed, strength), dura)
+      (ItemBonus(dc = dc, mc = mc, sc = sc, hit = hit, attackSpeed = speed, strength = strength), dura)
     def roll(d: ItemDef)(using Rng): Option[(Option[ItemBonus], Int)] =
       val table: Option[() => (ItemBonus, Int)] = d.mode match
         case 5 | 6        => Some(() => weapon())
-        case 10 | 11      => Some(() => dress())
-        case 19           => Some(() => necklace19())
-        case 20 | 21 | 24 => Some(() => necklace())
-        case 26           => Some(() => bracelet())
-        case 22           => Some(() => ring())
-        case 23           => Some(() => ring23())
-        case 15           => Some(() => helmet())
+        case 10 | 11      => Some(() => dress(d.mode))
+        case 19           => Some(() => necklace19(d.mode))
+        case 20 | 21 | 24 => Some(() => necklace(d.mode))
+        case 26           => Some(() => bracelet(d.mode))
+        case 22           => Some(() => ring(d.mode))
+        case 23           => Some(() => ring23(d.mode))
+        case 15           => Some(() => helmet(d.mode))
         case _            => None
       table.map { t =>
         val (b, dura) = t()
-        val empty = b match
-          case w: ItemBonus.Weapon => w == ItemBonus.Weapon()
-          case g: ItemBonus.Gear   => g == ItemBonus.Gear()
-        (Option.when(!empty)(b), dura)
+        (Option.when(!b.isEmpty)(b), dura)
       }
     def monsterDrop(it: ItemInstance, d: ItemDef)(using rng: Rng): ItemInstance =
       if rng.random(10) != 0 then it
@@ -242,7 +241,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val weapons = items.filter(d => ItemKind.slots(d.kind).contains(mir.model.EquipSlot.Weapon))
       assertTrue(
         weapons.nonEmpty,
-        weapons.forall(d => BlessOil.steps(d) == math.abs(d.dc.hi - d.dc.lo) / 5),
+        weapons.forall(d => BlessOil.steps(d) == math.abs(d.effects.dc.hi - d.effects.dc.lo) / 5),
         sameDraws(r => Mining.ore()(using r).item.value, r => oldOre(using r)),
         sameDraws(r => Mining.purity()(using r), r => oldPurity(using r)),
         sameDraws(r => Mining.wear()(using r), r => r.random(15) + 5),
@@ -285,7 +284,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         before(6) == oldLevelAbility(Job.Warrior, 30).maxHp, before(7) == Span(0, 4),
         during.take(6) == (500, 4, sword.price * 40 / 100, 20000, 3, 40L),
         during(6) == 100, during(7) == Span(0, 5),
-        during(8).collect { case g: ItemBonus.Gear => g.dc } == Some(7), during(9) == 5,
+        during(8).collect { case g: ItemBonus => g.dc } == Some(7), during(9) == 5,
         snapshot == before
       )
     },

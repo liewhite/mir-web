@@ -3,7 +3,8 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{ItemEffects, PassiveSkills, Rng, Rules, Wear}
+import mir.data.ItemEffects
+import mir.rules.{PassiveSkills, Rng, Rules, Wear}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*

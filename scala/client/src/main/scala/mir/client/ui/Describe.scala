@@ -1,9 +1,9 @@
 package mir.client.ui
 
-import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect, SkillDef, Span}
+import mir.data.{Catalog, ItemDef, ItemEffects, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, KillerKind, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, ItemEffects, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
+import mir.rules.{Mining, WeaponRefine, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
 import mir.data.dressSex
 import mir.model.DeathDrop
 
@@ -148,7 +148,7 @@ object Describe:
     need.toList ++ sex
 
   private def strengthOf(inst: Option[ItemInstance]): Int =
-    inst.flatMap(_.bonus).collect { case b: ItemBonus.Weapon => b.strength }.getOrElse(0)
+    inst.flatMap(_.bonus).fold(0)(_.strength)
 
   private def durabilityLines(slots: List[EquipSlot], inst: Option[ItemInstance]): List[Line] =
     inst.toList.flatMap { i =>

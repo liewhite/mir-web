@@ -32,30 +32,38 @@ object RandomUpgrade:
       if rng.random(r.den) < r.num then (t + r.from) / r.div * r.step * unit else 0
     }
 
-  /** 防具类：防御、魔防、攻击、魔法、道术、持久（原版的先后） */
-  private def gear(part: Part)(using Rng): (ItemBonus, Int) =
-    val ac  = roll(part, Item.Ac)
-    val mac = roll(part, Item.Mac)
-    val dc  = roll(part, Item.Dc)
-    val mc  = roll(part, Item.Mc)
-    val sc  = roll(part, Item.Sc)
-    (ItemBonus.Gear(ac, mac, dc, mc, sc), roll(part, Item.Dura))
+  /** 掷中的一项加到附加上（#1655 起一项就是一个真实属性；持久另算、不在这里） */
+  private def add(b: ItemBonus, item: Item, n: Int): ItemBonus = item match
+    case Item.Ac          => b.copy(ac = b.ac + n)
+    case Item.Mac         => b.copy(mac = b.mac + n)
+    case Item.Dc          => b.copy(dc = b.dc + n)
+    case Item.Mc          => b.copy(mc = b.mc + n)
+    case Item.Sc          => b.copy(sc = b.sc + n)
+    case Item.Hit         => b.copy(hit = b.hit + n)
+    case Item.Agility     => b.copy(agility = b.agility + n)
+    case Item.Speed       => b.copy(attackSpeed = b.attackSpeed + n)
+    case Item.Luck        => b.copy(luck = b.luck + n)
+    case Item.MagicAvoid  => b.copy(magicAvoid = b.magicAvoid + n)
+    case Item.PoisonAvoid => b.copy(poisonAvoid = b.poisonAvoid + n)
+    case Item.HpRegen     => b.copy(hpRegen = b.hpRegen + n)
+    case Item.MpRegen     => b.copy(mpRegen = b.mpRegen + n)
+    case Item.PoisonRegen => b.copy(poisonRegen = b.poisonRegen + n)
+    case Item.Strength    => b.copy(strength = b.strength + n)
+    case Item.Dura        => b
 
   /**
-   * 武器（UpgradeRandomWeapon）。攻速掷中时 1/upgradeSpeedUpOdds 的机会是加速、其余是减速。
-   * 原版把攻速存成 Desc[6]（≤10 减速、>10 加速），这里直接存真实值。
+   * 按部位的项逐项掷（先后照原版，见 RandomUpgradeTable.Part.items）：附加属性和加的持久。
+   * 武器（UpgradeRandomWeapon）的攻速掷中时 1/upgradeSpeedUpOdds 的机会是加速、其余是减速
+   * （原版把攻速存成 Desc[6]（≤10 减速、>10 加速），这里直接存真实值）。
    */
-  private def weapon()(using rng: Rng): (ItemBonus, Int) =
-    val dc    = roll(Part.Weapon, Item.Dc)
-    val speed = roll(Part.Weapon, Item.Speed) match
-      case 0 => 0
-      case n => if rng.random(econ(EconomyParams.upgradeSpeedUpOdds)) != 0 then -n else n
-    val mc       = roll(Part.Weapon, Item.Mc)
-    val sc       = roll(Part.Weapon, Item.Sc)
-    val hit      = roll(Part.Weapon, Item.Hit)
-    val dura     = roll(Part.Weapon, Item.Dura)
-    val strength = roll(Part.Weapon, Item.Strength)
-    (ItemBonus.Weapon(dc, mc, sc, hit, speed, strength), dura)
+  private def rollPart(part: Part)(using rng: Rng): (ItemBonus, Int) =
+    part.items.foldLeft((ItemBonus.none, 0)) { case ((b, dura), item) =>
+      val n = roll(part, item)
+      item match
+        case Item.Dura           => (b, dura + n)
+        case Item.Speed if n > 0 => (add(b, item, if rng.random(econ(EconomyParams.upgradeSpeedUpOdds)) != 0 then -n else n), dura)
+        case _                   => (add(b, item, n), dura)
+    }
 
   /** 原版物品类型（StdMode）→ 部位（哪些类型算哪个部位写在 RandomUpgradeTable.Part） */
   private def partOf(d: ItemDef): Option[Part] = Part.ofMode(d.mode)
@@ -63,13 +71,9 @@ object RandomUpgrade:
   /** 这件物品按部位掷一次随机升级：附加属性（全 0 为 None）和加的持久。不是装备的返回 None。 */
   def roll(d: ItemDef)(using Rng): Option[(Option[ItemBonus], Int)] =
     partOf(d).map { p =>
-      val (b, dura) = if p == Part.Weapon then weapon() else gear(p)
-      (Option.when(!isEmpty(b))(b), dura)
+      val (b, dura) = rollPart(p)
+      (Option.unless(b.isEmpty)(b), dura)
     }
-
-  private def isEmpty(b: ItemBonus): Boolean = b match
-    case w: ItemBonus.Weapon => w == ItemBonus.Weapon()
-    case g: ItemBonus.Gear   => g == ItemBonus.Gear()
 
   /** 持久上限封顶（原版 65000 千分之一点；表 economy.tsv 写点数） */
   private def duraCap: Int = econ(EconomyParams.upgradeDuraCapPoints) * Durability.PerPoint

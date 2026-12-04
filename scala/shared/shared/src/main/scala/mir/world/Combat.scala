@@ -168,7 +168,7 @@ object Combat:
       if p.powerHitCount == p.powerHitPoint then p.powerHitReady = true
     }
     p.worn.get(EquipSlot.Weapon).foreach { wpn =>
-      val strength = wpn.bonus.collect { case b: ItemBonus.Weapon => b.strength }.getOrElse(0)
+      val strength = wpn.bonus.fold(0)(_.strength)
       val wear     = if target.isDefined && Durability.weaponWears(strength) then Durability.WeaponWearPerHit else 0
       if wear > 0 then p.worn(EquipSlot.Weapon) = wpn.copy(dura = math.max(0, wpn.dura - wear))
     }
