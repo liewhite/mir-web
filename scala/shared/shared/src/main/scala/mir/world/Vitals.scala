@@ -267,7 +267,7 @@ final class Vitals(w: World):
     if exp.value > 0 then
       w.out.notice(p, s"获得经验 ${exp.value}", Tone.Good)
       val before = p.level
-      val after  = Leveling.gain(w.catalog, Progress(p.level, p.exp), exp)
+      val after  = Leveling.gain(Progress(p.level, p.exp), exp)
       p.level = after.level
       p.exp = after.exp
       if after.level > before then

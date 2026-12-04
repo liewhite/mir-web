@@ -328,8 +328,6 @@ final case class GameData(
     /** 地图 → 小地图图号 */
     minimaps: Map[MapId, Int],
     skills: List[SkillDef],
-    /** 等级 → 升到下一级要的经验 */
-    exp: Map[Int, Long],
     monsterActions: Map[String, MonsterActionTable],
     /** 画法、外观 → 用哪张动作表（原版 GetRaceByPM，tools/monact.json） */
     monsterActs: MonsterActs

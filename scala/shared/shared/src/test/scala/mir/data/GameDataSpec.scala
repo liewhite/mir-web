@@ -1,7 +1,6 @@
 package mir.data
 
 import mir.core.*
-import mir.rules.Leveling
 import mir.testkit.TestFiles
 import zio.json.*
 import zio.test.*
@@ -28,7 +27,6 @@ object GameDataSpec extends ZIOSpecDefault:
         monsters.exists(m => m.display != m.name),
         monsters.filter(m => m.display != m.name).forall(m => m.name.value.startsWith(m.display.value) && m.name.value.drop(m.display.value.length).forall(_.isDigit)),
         d.skills.size == 33,
-        d.exp.size == 47,
         d.monsterActions.size == 38
       )
     },
@@ -80,8 +78,6 @@ object GameDataSpec extends ZIOSpecDefault:
           RouteDef(MapId("H006"), 83, 25, MapId("H007"), 161, 172, Some(GateLook.ZombiePit))
         ),
         catalog.data.guards.head.direction == Dir.UpLeft,
-        catalog.expToNext(1).contains(Exp(100)),
-        (1 to Leveling.LinearFrom).forall(lv => catalog.expToNext(lv).isDefined),
         catalog.displayName(MonsterName("僵尸10")) == MonsterName("僵尸1"),
         catalog.merchant(MerchantRef(0)).map(_.name).contains("卫家店"),
         catalog.merchant(MerchantRef(-1)).isEmpty

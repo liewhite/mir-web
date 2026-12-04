@@ -192,23 +192,48 @@ object RulesSpec extends ZIOSpecDefault:
         assertTrue(Rates.killExp(5, 1.0) == Exp(500L), Rates.killExp(5, 0.5) == Exp(200L))
       },
       test("经验够了连升，扣掉每级要的") {
-        val need1 = catalog.expToNext(1).get.value
-        val need2 = catalog.expToNext(2).get.value
-        val p     = Leveling.gain(catalog, Progress(1, Exp(0L)), Exp(need1 + need2 + 7))
-        val none  = Leveling.gain(catalog, Progress(3, Exp(9L)), Exp(0L))
-        assertTrue(p == Progress(3, Exp(7L)), none == Progress(3, Exp(9L)))
+        val need1 = Leveling.expToNext(1).value
+        val need2 = Leveling.expToNext(2).value
+        val p     = Leveling.gain(Progress(1, Exp(0L)), Exp(need1 + need2 + 7))
+        val none  = Leveling.gain(Progress(3, Exp(9L)), Exp(0L))
+        assertTrue(need1 == 100L, p == Progress(3, Exp(7L)), none == Progress(3, Exp(9L)))
       },
-      test("不设等级上限：46 级起每级都按 46 级那档 4.8 亿（#1335）") {
-        val at46 = Leveling.expToNext(catalog, 46)
-        val p48  = Leveling.gain(catalog, Progress(48, Exp(0L)), Exp(at46.value * 3 + 5))
-        // 以前卡在满级（48）攒下的经验，下次得经验时连升
-        val stuck = Leveling.gain(catalog, Progress(48, Exp(at46.value * 2)), Exp(1L))
+      test("不设等级上限：经验表写到 46 级，47 级起都按 46 级那档 4.8 亿（#1335、#1651）") {
+        val at46 = Leveling.expToNext(46)
+        val p48  = Leveling.gain(Progress(48, Exp(0L)), Exp(at46.value * 3 + 5))
+        // 以前攒下的经验，下次得经验时连升
+        val stuck = Leveling.gain(Progress(48, Exp(at46.value * 2)), Exp(1L))
         assertTrue(
           at46 == Exp(480_000_000L),
-          Leveling.expToNext(catalog, 45) == Exp(120_000_000L),
-          List(47, 48, 60, 200).forall(lv => Leveling.expToNext(catalog, lv) == at46),
+          Leveling.expToNext(45) == Exp(120_000_000L),
+          List(47, 48, 60, 200).forall(lv => Leveling.expToNext(lv) == at46),
           p48 == Progress(51, Exp(5L)),
           stuck == Progress(50, Exp(1L))
+        )
+      },
+      test("经验表没写的等级按下面最近一个写了的算；换表即生效（#1651）") {
+        import mir.tuning.{ExpTable, Tables, Tuning}
+        val text   = "等级\t升下一级经验\t备注\n1\t100\t\n46\t460000000\t\n78\t1800000000\t\n"
+        val sparse = Tables.decode(Tables.builtin.files.updated(ExpTable.File, text)).toOption.get
+        val (at10, at46, at77, at78, at200) = Tuning.withTables(sparse)(
+          (Leveling.expToNext(10), Leveling.expToNext(46), Leveling.expToNext(77), Leveling.expToNext(78), Leveling.expToNext(200))
+        )
+        val p77 = Tuning.withTables(sparse)(Leveling.gain(Progress(77, Exp(0L)), Exp(460_000_000L + 1_800_000_000L + 3)))
+        assertTrue(
+          at10 == Exp(100L), at46 == Exp(460_000_000L), at77 == Exp(460_000_000L), at78 == Exp(1_800_000_000L), at200 == Exp(1_800_000_000L),
+          p77 == Progress(79, Exp(3L)),
+          Leveling.expToNext(78) == Exp(480_000_000L)
+        )
+      },
+      test("经验表：第 1 级必须写，等级不许重复，经验至少 1（#1651）") {
+        import mir.tuning.{ExpTable, Tables}
+        def errs(body: String) =
+          Tables.decode(Tables.builtin.files.updated(ExpTable.File, "等级\t升下一级经验\n" + body)).left.getOrElse(Nil)
+        assertTrue(
+          errs("2\t100\n").exists(_.contains("要写第 1 级")),
+          errs("1\t100\n5\t200\n5\t300\n").exists(_.contains("5 写了 2 行")),
+          errs("1\t0\n").exists(_.contains("超出允许范围")),
+          errs("1\t100\n").isEmpty
         )
       },
       test("爆率查表（#1520）：怪名 + 死在哪张图 + 物品，表里写多少就是多少；没单写的图用 * 行，都没有就不掉") {

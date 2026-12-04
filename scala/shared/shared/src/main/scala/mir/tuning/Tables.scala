@@ -44,6 +44,7 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def pace: PaceParams.Values                = this(PaceParams)
   def economy: EconomyParams.Values          = this(EconomyParams)
   def growth: GrowthParams.Values            = this(GrowthParams)
+  def exp: ExpTable                          = this(ExpTable)
   def randomUpgrade: RandomUpgradeTable      = this(RandomUpgradeTable)
   def levelVitals: LevelVitals               = this(LevelVitals)
   def levelStats: LevelStats                 = this(LevelStats)
@@ -66,7 +67,7 @@ object Tables:
   val Registry: List[TableDef] = List(
     GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, RefineTable, BlessOilTable, GearTierTable, BotRankTable, BotOutfitTable,
     TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
-    BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, RandomUpgradeTable, LevelVitals, LevelStats, PkParams, SocialParams,
+    BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, RandomUpgradeTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
     ManorParams, BotSpotTable, GuildParams, BotDropTable
   )

@@ -14,7 +14,6 @@ from catalog import load_catalog
 from monsters import ACT
 
 ROOT = Path(__file__).resolve().parent.parent
-EXP = ROOT / "ref/Mir176/content/level-experience.json"
 
 
 # 传送菜单 12-01 起是数值表 tables/teleports.tsv（#1532），图鉴栏目、安全区等地图规矩是 tables/maps.tsv（#1544），都不在 game.json；
@@ -74,7 +73,6 @@ def main() -> None:
         "merchants": [m for m in cat["merchants"] if in_maps(m)],
         "minimaps": {m["map"]: m["image"] for m in cat["minimaps"] if m["map"] in maps},
         "skills": skills,
-        "exp": json.loads(EXP.read_text())["experience_to_next_level"],
         "monsterActions": ACT["tables"],
         "monsterActs": {"byRaceImg": ACT["race"], "race50": ACT["race50"], "race50Default": ACT["race50_default"]},
     }

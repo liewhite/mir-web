@@ -191,10 +191,10 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         EconomyParams.keyNames.toSet -- Since1580 == oldEconomy.keySet,
         tsvValues(PaceParams.File) == oldPace,
         tsvValues(EconomyParams.File) == oldEconomy,
-        tsvValues(GrowthParams.File) == Map("expLinearFrom" -> 46, "starterGold" -> 300, "startLevel" -> 10), // startLevel：#1584 从 rates.tsv 搬来
+        tsvValues(GrowthParams.File) == Map("starterGold" -> 300, "startLevel" -> 10), // startLevel：#1584 从 rates.tsv 搬来
         Pace.WalkMs == 600, Pace.RunMs == 600, Pace.HitAnimMs == 510, Pace.SpellAnimMs == 600, Pace.EarlyMs == 300,
         Pace.RushStepMs == 300, Pace.RushDizzyMs == 300, Pace.BackstepMs == 300, Pace.PushedPauseMs == 800, Pace.NpcRange == 6,
-        Leveling.LinearFrom == 46, BlessOil.MaxCurse == 10, WeaponRefine.Price == 10000, WeaponRefine.MaxPoints == 20, WeaponRefine.TopOres == 5,
+        Leveling.expToNext(46).value == 480_000_000L, BlessOil.MaxCurse == 10, WeaponRefine.Price == 10000, WeaponRefine.MaxPoints == 20, WeaponRefine.TopOres == 5,
         Repair.SpecialPriceRate == 3, Repair.MaxLossDivisor == 30, Repair.OilMaxRestore == 5_000, Mining.VeinMax == 200, Mining.RefillMax == 80,
         Mining.RefillMs == 600_000L, TradeRules.KeepRange == 2, TradeRules.AskMs == 30_000L, TradeRules.RepeatAskMs == 3_000L,
         TradeRules.SettleMs == 1_000L, RandomUpgrade.MonOdds == 10
@@ -266,7 +266,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         setKeys(PaceParams.File, "walkMs" -> "500", "npcRange" -> "4") ++
           Map(EconomyParams.File -> setKeys(EconomyParams.File, "sellPct" -> "40", "refinePrice" -> "20000", "tradeKeepRange" -> "3",
             "mineOreRoll" -> "60", "upgradeMonOdds" -> "5")(EconomyParams.File)) ++
-          Map(GrowthParams.File -> setKeys(GrowthParams.File, "expLinearFrom" -> "40")(GrowthParams.File)) ++
+          Map(ExpTable.File -> "等级\t升下一级经验\n1\t40\n") ++
           Map(LevelVitals.File -> setLine(LevelVitals.File, "战士\t血", "战士\t血\t100\t\t0\t\t0")(LevelVitals.File)) ++
           Map(LevelStats.File -> setLine(LevelStats.File, "战士\t防御\t上限", "战士\t防御\t上限\t\t\t5\t1\t0")(LevelStats.File)) ++
           Map(RandomUpgradeTable.File -> setLine(RandomUpgradeTable.File, "戒指(22)\t攻击", "戒指(22)\t攻击\t0\t1\t1\t1\t7\t1\t1")(RandomUpgradeTable.File))
@@ -274,16 +274,16 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val ring = items.find(_.mode == 22).get
       val sword = items.find(d => d.price >= 100).get
       def snapshot = (
-        Pace.WalkMs, Pace.NpcRange, Pricing.sell(sword), WeaponRefine.Price, TradeRules.KeepRange, Leveling.LinearFrom,
+        Pace.WalkMs, Pace.NpcRange, Pricing.sell(sword), WeaponRefine.Price, TradeRules.KeepRange, Leveling.expToNext(50).value,
         Rules.levelAbility(Job.Warrior, 30).maxHp, Rules.levelAbility(Job.Warrior, 30).ac,
         RandomUpgrade.roll(ring)(using Rng.lowest).flatMap(_._1), RandomUpgrade.MonOdds
       )
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before.take(6) == (600, 6, sword.price / 2, 10000, 2, 46),
+        before.take(6) == (600, 6, sword.price / 2, 10000, 2, 480_000_000L),
         before(6) == oldLevelAbility(Job.Warrior, 30).maxHp, before(7) == Span(0, 4),
-        during.take(6) == (500, 4, sword.price * 40 / 100, 20000, 3, 40),
+        during.take(6) == (500, 4, sword.price * 40 / 100, 20000, 3, 40L),
         during(6) == 100, during(7) == Span(0, 5),
         during(8).collect { case g: ItemBonus.Gear => g.dc } == Some(7), during(9) == 5,
         snapshot == before
@@ -304,7 +304,6 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val noItem  = errs(drop(RandomUpgradeTable.File, "武器(5,6)\t攻速"))
       val badItem = errs(good.updated(RandomUpgradeTable.File, good(RandomUpgradeTable.File) + "戒指(22)\t准确\t6\t20\t1\t30\t1\t1\t1\t\n"))
       val numDen  = errs(setLine(RandomUpgradeTable.File, "头盔(15)\t攻击", "头盔(15)\t攻击\t6\t20\t31\t30\t1\t1\t1"))
-      val level   = Tables.load(setKeys(GrowthParams.File, "expLinearFrom" -> "999"), catalog).left.getOrElse(Nil)
       assertTrue(
         early.exists(_.contains("earlyMs")),
         rush.exists(_.contains("冲撞一格 = runMs ÷ rushStepDiv（600 ÷ 13 = 46）不能小于 50 毫秒")), !rush.exists(_.contains("被推")),
@@ -316,8 +315,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
         badRnd.exists(_.contains("「取整」是「进位」")),
         noItem.exists(_.contains("武器(5,6)缺 攻速")),
         badItem.exists(_.contains("戒指(22)没有「准确」")),
-        numDen.exists(_.contains("机会分子 31 大于分母 30")),
-        level.exists(_.contains("expLinearFrom = 999"))
+        numDen.exists(_.contains("机会分子 31 大于分母 30"))
       )
     }
   )

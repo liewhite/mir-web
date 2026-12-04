@@ -103,7 +103,7 @@ object LevelStats extends TableOf[LevelStats]:
     got
 
   /**
-   * 下限 ≤ 上限查到多少级：本服不设等级上限（#1335），46 级起每级要 4.8 亿经验，实际到不了这么高；
+   * 下限 ≤ 上限查到多少级：本服不设等级上限（#1335），高等级每级要几亿经验（exp.tsv），实际到不了这么高；
    * 再高的等级靠「下限涨得不比上限快」管（crossed）。
    */
   private val CheckUpTo = 1_000

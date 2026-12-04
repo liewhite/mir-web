@@ -31,8 +31,6 @@ final class Catalog(val data: GameData):
   /** 怪物的动作表（按画法、外观选，MonsterActs）；没有时为 None（画不出来）。 */
   def actions(m: MonsterDef): Option[MonsterActionTable] = data.monsterActs.of(m.raceImg, m.appr).flatMap(data.monsterActions.get)
 
-  /** 原版经验表里这一级升下一级要的经验，表外为 None；本服实际要的（不设上限）看 Leveling.expToNext。 */
-  def expToNext(level: Int): Option[Exp] = data.exp.get(level).map(Exp(_))
 
   /** 显示的名字（怪物表「显示名」列，没写的显示本名；不认识的怪原样） */
   def displayName(m: MonsterName): MonsterName = monster(m).fold(m)(_.display)
