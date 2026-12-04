@@ -786,7 +786,7 @@ object ClientSpec extends ZIOSpecDefault:
       assertTrue(
         lines.head.text == "青铜剑",
         // 极品：标题换色、总值已含附加、单列多了什么（#1191）
-        jpDesc.head == mir.client.ui.Line("青铜剑(极品+4)", Tint.Special), // #1656：名字带总点数（攻击 2 + 强度 2）
+        jpDesc.head == mir.client.ui.Line("青铜剑(极品+2)", Tint.Special), // #1656：名字带总点数（攻击 2；强度不算）
         jpDesc.exists(_.text.startsWith(s"攻击 +${bronze.effects.dc.lo}-${bronze.effects.dc.hi + 2}")),
         jpDesc.exists(_.text == "极品：攻击上限 +2、强度 +2（比普通的青铜剑）"),
         lines.exists(_.text.startsWith("攻击 +")),

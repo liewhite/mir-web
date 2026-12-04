@@ -13,7 +13,7 @@ import scala.annotation.tailrec
  * 2. 把点数一点一点分给属性：每次在这件能出、且剩下的点数付得起的属性里按权重挑一个，加 1 点、扣它的价格（upgrade-stats.tsv），
  *    花光或一项都付不起为止（等于「付不起就重摇」，不会卡死）；
  * 3. 持久照旧另掷：1/economy.tsv 的 upgradeMonOdds 机会按 upgrade-dura.tsv 加持久，只加持久不算极品。
- * 能出哪些属性：表里这个部位写了「出」的；攻击、魔法、道术另按装备归哪个职业限定（见 jobStats）。
+ * 能出哪些属性：表里这个部位写了「出」的；职业属性（表的「职业」列）另按装备归哪个职业限定（见 jobsOf）。
  * 总点数（points）= 各属性 × 价格的合计，小极品门槛、名字里的「(极品+N)」都用它，存档里不另存，按现在的表现算。
  */
 object RandomUpgrade:
@@ -28,30 +28,23 @@ object RandomUpgrade:
     val n = rng.random(UpgradePointsTable.Denominator)
     Tuning.current(UpgradePointsTable).chances.scanLeft(0)(_ + _).drop(1).indexWhere(n < _) + 1
 
-  /** 职业属性：哪个职业的装备出哪一项 */
-  private def jobStat(j: Job): UpgradeStat = j match
-    case Job.Warrior => UpgradeStat.Dc
-    case Job.Wizard  => UpgradeStat.Mc
-    case Job.Taoist  => UpgradeStat.Sc
-
-  private val JobStats: Set[UpgradeStat] = Job.values.map(jobStat).toSet
-
   /**
-   * 这件装备能出哪几项职业属性（用户 12-04 定）：归哪个职业（GearTiers.jobOf，同自动捡档位那套）就只出那个职业的；
-   * 谁都算的看它本身加什么（凤天魔甲三项都加 → 三项都能出），本身三项都不加的（布衣、幽灵手套）三项都能出。
+   * 这件装备算哪些职业的（用户 12-04 定）：归哪个职业（GearTiers.jobOf，同自动捡档位那套）就只算那个；
+   * 谁都算的看它本身加什么（加攻击算战士、加魔法算法师、加道术算道士，凤天魔甲三项都加 → 三个职业都算），本身三项都不加的（布衣、幽灵手套）三个职业都算。
+   * 职业属性（upgrade-stats.tsv「职业」列：攻击、准确归战士，魔法归法师，道术归道士）只出在算那个职业的装备上。
    */
-  private def jobStats(d: ItemDef): Set[UpgradeStat] = GearTiers.jobOf(d) match
-    case Some(j) => Set(jobStat(j))
+  private def jobsOf(d: ItemDef): Set[Job] = GearTiers.jobOf(d) match
+    case Some(j) => Set(j)
     case None =>
       def adds(s: Span): Boolean = s.lo > 0 || s.hi > 0
-      val own = Set(UpgradeStat.Dc -> d.effects.dc, UpgradeStat.Mc -> d.effects.mc, UpgradeStat.Sc -> d.effects.sc).collect { case (s, span) if adds(span) => s }
-      if own.isEmpty then JobStats else own
+      val own = Set(Job.Warrior -> d.effects.dc, Job.Wizard -> d.effects.mc, Job.Taoist -> d.effects.sc).collect { case (j, span) if adds(span) => j }
+      if own.isEmpty then Job.values.toSet else own
 
-  /** 这件装备能分到哪些属性（表里这个部位写了「出」、权重不为 0，职业属性再按 jobStats 限定），按表的属性顺序 */
+  /** 这件装备能分到哪些属性（表里这个部位写了「出」、权重不为 0，职业属性只出在算那个职业的装备上），按表的属性顺序 */
   def eligible(d: ItemDef, part: UpgradePart): List[UpgradeStat] =
-    val t   = stats
-    val job = jobStats(d)
-    UpgradeStat.values.toList.filter(s => t(s).parts(part) && t(s).weight > 0 && (!JobStats(s) || job(s)))
+    val t    = stats
+    val jobs = jobsOf(d)
+    UpgradeStat.values.toList.filter(s => t(s).parts(part) && t(s).weight > 0 && t(s).job.forall(jobs))
 
   /** 按权重挑一个 */
   private def pick(from: List[UpgradeStat])(using rng: Rng): UpgradeStat =
@@ -83,7 +76,6 @@ object RandomUpgrade:
     case UpgradeStat.Luck        => b.luck
     case UpgradeStat.MagicAvoid  => b.magicAvoid
     case UpgradeStat.PoisonAvoid => b.poisonAvoid
-    case UpgradeStat.Strength    => b.strength
 
   /** 加到附加上 */
   private def add(b: ItemBonus, s: UpgradeStat, n: Int): ItemBonus = s match
@@ -98,11 +90,10 @@ object RandomUpgrade:
     case UpgradeStat.Luck        => b.copy(luck = b.luck + n)
     case UpgradeStat.MagicAvoid  => b.copy(magicAvoid = b.magicAvoid + n)
     case UpgradeStat.PoisonAvoid => b.copy(poisonAvoid = b.poisonAvoid + n)
-    case UpgradeStat.Strength    => b.copy(strength = b.strength + n)
 
   /**
    * 极品总点数（#1656）：各属性 × upgrade-stats.tsv 的价格相加（稀有属性 1 点算 2 点）；#1656 前原版掷出的体力/魔法/中毒恢复
-   * （新算法不出）1 点算 1 点；诅咒 1 点扣 1 点，原版掷出的攻速减速是负数也扣。小极品门槛和名字里的「(极品+N)」都用它。
+   * （新算法不出）1 点算 1 点；诅咒 1 点扣 1 点，原版掷出的攻速减速是负数也扣；强度（原版掷出的）不算（用户 12-04 定极品里没有强度）。小极品门槛和名字里的「(极品+N)」都用它。
    */
   def points(b: ItemBonus): Int =
     val t = stats

@@ -63,18 +63,20 @@ object TableGuardsSpec extends ZIOSpecDefault:
         slope.exists(_.contains("战士魔法：下限随等级涨、上限不涨"))
       )
     },
-    test("极品属性表（#1656）每种属性一行、部位格只写「出」或空着、强度只能出在武器上；持久表每个部位一行") {
+    test("极品属性表（#1656）每种属性一行、部位格只写「出」或空着、没有强度这一行；持久表每个部位一行") {
       val noRow    = errs(setLine(UpgradeStatTable.File, "幸运\t", ""))
-      val badCell  = errs(setLine(UpgradeStatTable.File, "防御\t", "防御\t1\t10\t是\t\t\t\t\t\t\t\t\t"))
-      val strength = errs(setLine(UpgradeStatTable.File, "强度\t", "强度\t1\t3\t出\t出\t\t\t\t\t\t\t\t"))
+      val badCell  = errs(setLine(UpgradeStatTable.File, "防御\t", "防御\t1\t10\t\t是\t\t\t\t\t\t\t\t\t"))
+      val strength = errs(good.updated(UpgradeStatTable.File, good(UpgradeStatTable.File) + "强度\t1\t3\t\t出\t\t\t\t\t\t\t\t\t\n"))
+      val badJob   = errs(setLine(UpgradeStatTable.File, "敏捷\t", "敏捷\t2\t3\t刺客\t出\t出\t出\t出\t出\t出\t出\t出\t出\t"))
       val noDura   = errs(setLine(UpgradeDuraTable.File, "戒指(22)\t", ""))
       val stats    = Tables.builtin.upgradeStats
       assertTrue(
-        stats(UpgradeStat.Strength).parts == Set(UpgradePart.Weapon),
         stats(UpgradeStat.Luck).price == 2, stats(UpgradeStat.Dc).price == 1,
         noRow.exists(_.contains("缺 幸运")),
         badCell.exists(_.contains("「是」要写「出」或空着")),
-        strength.exists(_.contains("强度只管武器")),
+        strength.exists(_.contains("「属性」是「强度」")), // 强度不是极品属性（12-04 15:27）
+        badJob.exists(_.contains("「职业」：「刺客」要写 战士、法师、道士 之一或空着")),
+        stats(UpgradeStat.Hit).job.contains(mir.model.Job.Warrior), stats(UpgradeStat.Agility).job.isEmpty,
         noDura.exists(_.contains("缺 戒指(22)"))
       )
     },

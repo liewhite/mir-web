@@ -243,7 +243,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val dupStat = errs(good.updated(LevelStats.File, good(LevelStats.File) + "道士\t魔防\t上限\t6\t四舍五入\t1\t1\t0\t\n"))
       val badRnd  = errs(setLine(LevelStats.File, "法师\t防御\t上限", "法师\t防御\t上限\t7\t进位\t0\t1\t0\t"))
       val noItem  = errs(drop(UpgradeStatTable.File, "攻速\t"))
-      val badItem = errs(good.updated(UpgradeStatTable.File, good(UpgradeStatTable.File) + "体力恢复\t1\t3\t出\t\t\t\t\t\t\t\t\t\n"))
+      val badItem = errs(good.updated(UpgradeStatTable.File, good(UpgradeStatTable.File) + "体力恢复\t1\t3\t\t出\t\t\t\t\t\t\t\t\t\n"))
       val numDen  = errs(setLine(UpgradeDuraTable.File, "头盔(15)\t", "头盔(15)\t6\t20\t31\t30\t1"))
       val over    = errs(setLine(UpgradePointsTable.File, "1\t", "1\t99000"))
       assertTrue(

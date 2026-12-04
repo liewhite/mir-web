@@ -1,5 +1,7 @@
 package mir.tuning
 
+import mir.model.Job
+
 /**
  * 极品（#1656，用户 12-04 定，取代原版 UpgradeRandom* 的逐项掷骰）：怪物爆出的装备先按 upgrade-points.tsv 掷「总点数」，
  * 再按 upgrade-stats.tsv 把点数一点一点分给这件能出的属性（每次按权重在付得起的属性里挑一个，扣它的价格，花光或一项都付不起为止）。
@@ -28,7 +30,7 @@ object UpgradePart:
   /** 这种原版物品类型算哪个部位；不是能出极品的装备为 None */
   def ofMode(mode: Int): Option[UpgradePart] = values.find(_.modes.contains(mode))
 
-/** 极品能分到的属性（和物品表的属性列同名）。攻击、魔法、道术是职业属性：只出在本职业的装备上（规则见 mir.rules.RandomUpgrade）。 */
+/** 极品能分到的属性（和物品表的属性列同名）。哪些是职业属性（只出在本职业的装备上）写在 upgrade-stats.tsv 的「职业」列（规则见 mir.rules.RandomUpgrade）。 */
 enum UpgradeStat(val label: String):
   case Dc          extends UpgradeStat("攻击")
   case Mc          extends UpgradeStat("魔法")
@@ -41,8 +43,7 @@ enum UpgradeStat(val label: String):
   case Luck        extends UpgradeStat("幸运")
   case MagicAvoid  extends UpgradeStat("魔法躲避")
   case PoisonAvoid extends UpgradeStat("毒物躲避")
-  /** 只管武器砍怪少磨持久，只能出在武器上 */
-  case Strength    extends UpgradeStat("强度")
+  // 强度（武器少磨持久）不是极品属性，不出也不算点数（用户 12-04 15:27 定：别让它占了极品加成）
 
 /** 总点数表 upgrade-points.tsv：第 i 个是掷出 i + 1 点的机会（十万分之）；剩下的机会不加。 */
 final case class UpgradePointsTable(chances: Vector[Int]):
@@ -68,8 +69,8 @@ object UpgradePointsTable extends TableOf[UpgradePointsTable]:
     if chances.sum > Denominator then r.fail(s"$File：机会合计 ${chances.sum} 超过 $Denominator（十万分之）")
     r.result(UpgradePointsTable(chances))
 
-/** 一种属性：1 点花几点总点数、被挑中的相对机会、哪些部位能出 */
-final case class UpgradeStatRule(price: Int, weight: Int, parts: Set[UpgradePart])
+/** 一种属性：1 点花几点总点数、被挑中的相对机会、算哪个职业的属性（None = 通用）、哪些部位能出 */
+final case class UpgradeStatRule(price: Int, weight: Int, job: Option[Job], parts: Set[UpgradePart])
 
 /** 属性表 upgrade-stats.tsv：每种属性一行 */
 final case class UpgradeStatTable(rules: Map[UpgradeStat, UpgradeStatRule]):
@@ -80,7 +81,8 @@ object UpgradeStatTable extends TableOf[UpgradeStatTable]:
   private val StatCol   = "属性"
   private val PriceCol  = "价格"
   private val WeightCol = "权重"
-  private val Columns   = Vector(StatCol, PriceCol, WeightCol) ++ UpgradePart.values.map(_.label)
+  private val JobCol    = "职业"
+  private val Columns   = Vector(StatCol, PriceCol, WeightCol, JobCol) ++ UpgradePart.values.map(_.label)
   /** 部位格写它 = 这个部位能出 */
   val Yes = "出"
   private val MaxPrice  = 100
@@ -97,11 +99,16 @@ object UpgradeStatTable extends TableOf[UpgradeStatTable]:
           case ""  => false
           case x   => r.fail(s"$File 第 ${row.line} 行「${p.label}」：「$x」要写「$Yes」或空着"); false
       }.toSet
-      if row(StatCol) == UpgradeStat.Strength.label && parts.exists(_ != UpgradePart.Weapon) then
-        r.fail(s"$File 第 ${row.line} 行：强度只管武器，只能在「${UpgradePart.Weapon.label}」写「$Yes」")
+      val job = row(JobCol) match
+        case "" => None
+        case x =>
+          val j = Job.values.find(_.label == x)
+          if j.isEmpty then r.fail(s"$File 第 ${row.line} 行「$JobCol」：「$x」要写 ${Job.values.map(_.label).mkString("、")} 之一或空着（通用）")
+          j
       UpgradeStatRule(
         r.take(Sheet.int(row, File, PriceCol, 1, MaxPrice), 1L).toInt,
         r.take(Sheet.int(row, File, WeightCol, 0, MaxWeight), 0L).toInt,
+        job,
         parts
       )
     }

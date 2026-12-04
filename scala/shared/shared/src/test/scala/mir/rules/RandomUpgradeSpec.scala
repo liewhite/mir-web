@@ -52,7 +52,7 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
         drops.exists(_.duraMax > armor.dura)
       )
     },
-    test("#1656 职业属性只出本职业的：战士装只出攻击、法师装只出魔法、道士装只出道术，谁都算的看本身加什么、都不加的三项都能出；强度只在武器上，攻速只加不减") {
+    test("#1656 职业属性只出本职业的：战士装只出攻击（和准确）、法师装只出魔法、道士装只出道术，谁都算的看本身加什么、都不加的三项都能出；不出强度，攻速只加不减") {
       given Rng = Rng.seeded(42)
       def got(name: String): Set[UpgradeStat] =
         val d    = item(name)
@@ -62,13 +62,14 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
             case UpgradeStat.Dc => b.dc > 0
             case UpgradeStat.Mc => b.mc > 0
             case UpgradeStat.Sc => b.sc > 0
-            case UpgradeStat.Strength => b.strength > 0
             case UpgradeStat.Speed => b.attackSpeed > 0
             case UpgradeStat.Luck => b.luck > 0
+            case UpgradeStat.Hit => b.hit > 0
             case _ => false)
         }.toSet
       val job = Set(UpgradeStat.Dc, UpgradeStat.Mc, UpgradeStat.Sc)
-      val speeds = (1 to 2000).map(_ => RandomUpgrade.spread(10, RandomUpgrade.eligible(item("铁剑"), UpgradePart.Weapon)).attackSpeed)
+      val swords = (1 to 2000).map(_ => RandomUpgrade.spread(10, RandomUpgrade.eligible(item("铁剑"), UpgradePart.Weapon)))
+      val speeds = swords.map(_.attackSpeed)
       assertTrue(
         (got("骑士手镯") & job) == Set(UpgradeStat.Dc),       // 要求攻击：战士
         (got("魔杖") & job) == Set(UpgradeStat.Mc),           // 只加魔法：法师
@@ -76,9 +77,11 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
         (got("死神手套") & job) == Set(UpgradeStat.Dc),       // 只加攻击：战士
         (got("凤天魔甲") & job) == job,                       // 三项都加：谁都算
         (got("重盔甲(男)") & job) == job,                     // 三项都不加：三项都能出
-        got("铁剑")(UpgradeStat.Strength), !got("重盔甲(男)")(UpgradeStat.Strength),
+        // 准确算战士的职业属性（用户 12-04 15:26 定）：法师道士装不出，战士装和谁都算的出
+        got("骑士手镯")(UpgradeStat.Hit), !got("魔杖")(UpgradeStat.Hit), !got("白色虎齿项链")(UpgradeStat.Hit), got("重盔甲(男)")(UpgradeStat.Hit),
         got("重盔甲(男)")(UpgradeStat.Luck), got("重盔甲(男)")(UpgradeStat.Speed),
-        speeds.forall(_ >= 0), speeds.exists(_ > 0)
+        speeds.forall(_ >= 0), speeds.exists(_ > 0),
+        swords.forall(_.strength == 0) // 极品不出强度（用户 12-04 15:27 定）
       )
     },
     test("#1656 剩下的点数付不起就停：3 点只能出幸运（1 点花 2）时加 1 点幸运、剩 1 点作废") {

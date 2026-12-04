@@ -239,10 +239,10 @@ object ProtocolSpec extends ZIOSpecDefault:
       val off = CharSettings(smallSpecial = false)
       assertTrue(old.exists(s => s.smallSpecial && s.pickupTiers.warrior == PickupFloor.Zuma), off.toJson.fromJson[CharSettings] == Right(off))
     },
-    test("极品总点数（#1628，#1656 起属性 × 价格）：攻防魔道攻速强度 1 点算 1、准确敏捷幸运两种躲避 1 点算 2，旧极品的恢复算 1、减速和诅咒扣分；达到 auto.tsv 的门槛才算小极品，名字写「(极品+N)」") {
+    test("极品总点数（#1628，#1656 起属性 × 价格）：攻防魔道攻速 1 点算 1、强度不算、准确敏捷幸运两种躲避 1 点算 2，旧极品的恢复算 1、减速和诅咒扣分；达到 auto.tsv 的门槛才算小极品，名字写「(极品+N)」") {
       import mir.rules.{AutoRules, RandomUpgrade}
       assertTrue(
-        RandomUpgrade.points(ItemBonus(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3)) == 1 + 1 + 1 + 2 + 1 + 5 + 6,
+        RandomUpgrade.points(ItemBonus(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3)) == 1 + 1 + 1 + 2 + 1 + 6,
         RandomUpgrade.points(ItemBonus(dc = 2, luck = 1, curse = 2)) == 2,
         RandomUpgrade.points(ItemBonus(agility = 1, magicAvoid = 1, poisonAvoid = 1, hpRegen = 1, mpRegen = 1, poisonRegen = 1)) == 9,
         RandomUpgrade.points(ItemBonus(dc = 2, attackSpeed = -1)) == 1,
