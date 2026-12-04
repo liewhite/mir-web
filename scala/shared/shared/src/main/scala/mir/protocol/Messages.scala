@@ -193,7 +193,7 @@ enum GameCmd:
   /** 从仓库取；at、count 同上 */
   case Withdraw(at: StorageAccess, uid: ItemUid, count: Option[Int] = None)
   /**
-   * 铁匠强化一件装备的一项属性（#1661，规则见 mir.rules.Forge，取代 #1286 的武器升级）：item 是穿着的或包裹里的装备。
+   * 铁匠强化手上武器的一项属性（#1661，规则见 mir.rules.Forge，取代 #1286 的武器升级）：item 是玩家确认时手上拿的武器，换了就拒绝。
    * jewels、gold、chance（万分之）是玩家确认时看到的要收走的首饰、金币和成功率：和服务端此刻算出的不一样（包裹变了、换了表）就拒绝，
    * 免得收走玩家没看到的东西。
    */

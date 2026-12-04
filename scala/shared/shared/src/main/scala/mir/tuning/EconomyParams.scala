@@ -25,7 +25,6 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
 
   // ---------- 铁匠强化装备（#1661，成功率和金币在 forge.tsv） ----------
   val forgeShopModes    = ints("forgeShopModes", 0, 255, 1)
-  val forgeSlots        = choices("forgeSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
   val forgeJewelSlots   = choices("forgeJewelSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
   val forgeJewelCount   = int("forgeJewelCount", 0, 100)
   val forgeMaxChancePct = int("forgeMaxChancePct", 0, 100)

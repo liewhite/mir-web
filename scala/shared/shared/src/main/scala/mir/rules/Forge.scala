@@ -7,7 +7,7 @@ import mir.tuning.{EconomyParams as K, ForgeTable, Percent, Tuning, UpgradeStat}
 
 /**
  * 铁匠强化武器（#1661，用户 12-04 16:04 定，取代 #1286 的武器店升级武器：不要黑铁、失败不碎；20:37 定只强化武器、任意属性）。
- * - 把装备（穿着的或包裹里的，部位在 economy.tsv 的 forgeSlots）交给铁匠、选一项属性（极品那 11 项，不限职业、不限部位）。
+ * - 强化手上拿着的武器（用户 12-04 20:44 定，不用另选），选一项属性（极品那 11 项，不限职业）。
  * - 铁匠自动拿走包裹里这项最高的 forgeJewelCount 件首饰（项链、手镯、戒指，这项为 0 的不拿）和金币，成败都收。
  * - 「高出几点」n = 这件装备这项已有的附加（爆出的极品 + 以前强化来的）。成功这项附加 +1（名字里的「极品+N」随之变），失败装备不变。
  * - 成功率（用户 12-04 17:04 定按首饰点数算，各属性需要的点数不同）= 满额成功率 × min(1, 首饰点数 ÷ 需要点数)，再封顶 forgeMaxChancePct；
@@ -31,9 +31,6 @@ object Forge:
   private def slotsOf(d: ItemDef): List[EquipSlot] = d.kind match
     case ItemKind.Equip(s, _) => s
     case _                    => Nil
-
-  /** 能强化的装备（部位在 forgeSlots 里） */
-  def forgeable(d: ItemDef): Boolean = slotsOf(d).exists(econ(K.forgeSlots).contains)
 
   /** 能当首饰收走的（部位在 forgeJewelSlots 里） */
   def isJewel(d: ItemDef): Boolean = slotsOf(d).exists(econ(K.forgeJewelSlots).contains)
@@ -93,10 +90,12 @@ object Forge:
     val chance = (BigInt(full) * pts / need).min(BigInt(econ(K.forgeMaxChancePct) * perPct)).toInt
     Quote(s, n, js, grown(rule.firstGold, rule.goldGrowth, n), full, math.min(need, Int.MaxValue.toLong).toInt, chance)
 
+  /** 手上没拿武器时的提示 */
+  val NoWeapon = "手上没有武器：要强化哪把就先拿在手上"
+
   /** 不能强化的原因（客户端确认前和服务端执行时同一套） */
-  def refusal(d: ItemDef, q: Quote, gold: Int): Option[String] =
-    if !forgeable(d) then Some(s"${d.name.value}不能强化：能强化的是${econ(K.forgeSlots).map(_.label).distinct.mkString("、")}")
-    else if q.jewels.isEmpty then Some(s"包裹里没有带${q.stat.label}的项链、手镯、戒指，强化不了")
+  def refusal(q: Quote, gold: Int): Option[String] =
+    if q.jewels.isEmpty then Some(s"包裹里没有带${q.stat.label}的项链、手镯、戒指，强化不了")
     else if q.chance <= 0 then Some(s"${q.stat.label}已经强化到头了，成功率是 0")
     else if gold < q.gold then Some(s"金币不够，强化一次要 ${q.gold} 金币")
     else None

@@ -58,7 +58,7 @@ object ForgeSpec extends ZIOSpecDefault:
       assertTrue(
         gold(0) == 100_000, gold(9) == 51_200_000, gold(10) == 102_400_000,
         gold(14) == 1_638_400_000, gold(15) == Int.MaxValue, gold(30) == Int.MaxValue,
-        Forge.refusal(item("炼狱"), quote(plus("炼狱", ItemBonus(dc = 15)), UpgradeStat.Dc, Vector(inst("力量戒指"))).copy(chance = 1), Int.MaxValue - 1).exists(_.contains("金币不够"))
+        Forge.refusal(quote(plus("炼狱", ItemBonus(dc = 15)), UpgradeStat.Dc, Vector(inst("力量戒指"))).copy(chance = 1), Int.MaxValue - 1).exists(_.contains("金币不够"))
       )
     },
     test("首饰：只从包裹拿项链、手镯、戒指里这项最高的 3 件（取上限、含极品，0 的不拿，不拿要强化的那件）；成功率 = 满额 × min(1, 首饰点数 ÷ 需要点数)") {
@@ -84,18 +84,14 @@ object ForgeSpec extends ZIOSpecDefault:
         quote(sword, UpgradeStat.Sc, bag).jewels.map(_.item) == Vector(mind)
       )
     },
-    test("不能强化的原因：不是武器（用户 12-04 20:37 定只强化武器）、没有这项的首饰、钱不够、成功率已经是 0") {
+    test("不能强化的原因：没有这项的首饰、钱不够、成功率已经是 0") {
       val sword = inst("炼狱")
       val q     = quote(sword, UpgradeStat.Dc, Vector(inst("力量戒指")))
       assertTrue(
-        Forge.refusal(item("炼狱"), q, 100000).isEmpty,
-        Forge.refusal(item("炼狱"), q, 99999).exists(_.contains("金币不够")),
-        Forge.refusal(item("炼狱"), quote(sword, UpgradeStat.Dc), 100000).exists(_.contains("包裹里没有带攻击")),
-        Forge.refusal(item("黑铁矿石"), q, 100000).exists(_.contains("不能强化")),
-        Forge.refusal(item("骷髅头盔"), q, 100000).exists(_.contains("不能强化")),
-        Forge.refusal(item("力量戒指"), q, 100000).exists(_.contains("不能强化")),
-        Forge.refusal(item("荣誉勋章11号"), q, 100000).exists(_.contains("不能强化")),
-        Forge.refusal(item("炼狱"), q.copy(chance = 0), 100000).exists(_.contains("到头"))
+        Forge.refusal(q, 100000).isEmpty,
+        Forge.refusal(q, 99999).exists(_.contains("金币不够")),
+        Forge.refusal(quote(sword, UpgradeStat.Dc), 100000).exists(_.contains("包裹里没有带攻击")),
+        Forge.refusal(q.copy(chance = 0), 100000).exists(_.contains("到头"))
       )
     },
     test("掷成败：掷出小于成功率（万分之）就这项 +1，其余附加不变；否则装备原样") {

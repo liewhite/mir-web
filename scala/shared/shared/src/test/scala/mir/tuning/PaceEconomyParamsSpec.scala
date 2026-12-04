@@ -30,7 +30,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
     good.updated(file, good(file).split("\n", -1).toList.flatMap(l => if l.startsWith(prefix) then Option.when(line.nonEmpty)(line) else Some(l)).mkString("\n"))
 
   /** #1580 加进 economy.tsv 的非数字键（名单、物品名），在 NamesParamsSpec 比对 */
-  private val Since1580 = Set("repairModes", "repairSpecialWords", "forgeShopModes", "forgeSlots", "forgeJewelSlots") // forgeShopModes：#1582，在 LeftoverParamsSpec 比对；forgeSlots、forgeJewelSlots：#1661，在 NamesParamsSpec
+  private val Since1580 = Set("repairModes", "repairSpecialWords", "forgeShopModes", "forgeJewelSlots") // forgeShopModes：#1582，在 LeftoverParamsSpec 比对；forgeJewelSlots：#1661，在 NamesParamsSpec
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
       .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap

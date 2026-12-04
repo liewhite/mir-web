@@ -76,7 +76,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val room = tsvValues(TrialRoomParams.File)
       val t    = Tables.builtin
       assertTrue(
-        econ("forgeSlots") == "武器", // #1661 新加，12-04 20:37 改为只强化武器
         econ("forgeJewelSlots") == "项链 左手镯 右手镯 左戒指 右戒指",
         econ("repairModes").split(" ").map(_.toInt).toSet == OldDurable,
         econ("repairSpecialWords").split(" ").toList == OldSpecial,
@@ -148,7 +147,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
       )
     },
     test("坏表整份不要") {
-      val noOre     = errs(setKeys(EconomyParams.File, "forgeSlots" -> "武器 鞋子"))
       val badMode   = errs(setKeys(EconomyParams.File, "repairModes" -> "5 5"))
       val wrongKind = loadErrs(setKeys(BotParams.File, "hpPotion" -> "强效魔法药"))
       val badPrey   = errs(setKeys(BotParams.File, "targetOrder" -> "残血 牧师"))
@@ -162,7 +160,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val noShelf   = loadErrs(setLine(BestiaryTable.File, "圣域\t", ""))
       val badPick   = errs(setLine(BestiaryTable.File, "圣域\t", "圣域\t一半"))
       assertTrue(
-        noOre.exists(_.contains("鞋子")),
         badMode.exists(_.contains("写了不止一次")),
         wrongKind.exists(_.contains("hpPotion")),
         badPrey.exists(_.contains("牧师")), dupPrey.exists(_.contains("写了不止一次")),

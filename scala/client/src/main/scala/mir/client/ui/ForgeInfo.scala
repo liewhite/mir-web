@@ -1,6 +1,5 @@
 package mir.client.ui
 
-import mir.core.ItemUid
 import mir.data.Catalog
 import mir.model.ItemInstance
 import mir.rules.{Forge, RandomUpgrade}
@@ -12,10 +11,6 @@ import mir.view.ViewState
  * 纯函数，数值全部从 shared 的 Forge 现算（和服务端同一套）。
  */
 object ForgeInfo:
-  /** 身上（穿着的、包裹里的）这件装备此刻的样子；找不到为 None */
-  def find(view: ViewState, uid: ItemUid): Option[ItemInstance] =
-    view.bag.flatten.find(_.uid == uid).orElse(view.worn.values.find(_.uid == uid))
-
   def quote(catalog: Catalog, view: ViewState, it: ItemInstance, s: UpgradeStat): Forge.Quote =
     Forge.quote(it, s, view.bag.flatten, catalog.item)
 
@@ -40,7 +35,7 @@ object ForgeInfo:
   def confirm(catalog: Catalog, view: ViewState, money: Int, it: ItemInstance, s: UpgradeStat): (List[Line], Option[Forge.Quote]) =
     val q    = quote(catalog, view, it, s)
     val rule = Tuning.current(ForgeTable)(s)
-    val why  = catalog.item(it.name).fold(Some("数据表里没有这件物品"))(Forge.refusal(_, q, money))
+    val why  = Forge.refusal(q, money)
     val jewels =
       if q.jewels.isEmpty then Line(s"首饰：包裹里没有带${s.label}的项链、手镯、戒指", Tint.Bad)
       else Line(s"收走首饰：${q.jewels.map(j => s"${RandomUpgrade.shownName(j.item)}（${s.label} ${j.points}）").mkString("、")}")

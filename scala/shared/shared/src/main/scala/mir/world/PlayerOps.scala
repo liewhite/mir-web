@@ -593,17 +593,16 @@ object PlayerOps:
     case _: Bot    => Left("人机不做这个")
 
   /**
-   * 铁匠强化一件装备的一项属性（#1661，规则见 Forge）：收金币和包裹里这项最高的几件首饰，当场定成败；成功这项附加 +1，失败装备不变。
+   * 铁匠强化手上武器的一项属性（#1661，规则见 Forge）：收金币和包裹里这项最高的几件首饰，当场定成败；成功这项附加 +1，失败武器不变。
    * 玩家确认时看到的首饰、金币、成功率（seen）和此刻算出的不一样就拒绝，让他重新确认。
    */
   def forge(w: World, p: Player, npc: ActorId, uid: ItemUid, stat: UpgradeStat, seen: (Set[ItemUid], Int, Int)): Result =
     for
-      smith       <- npcFor(w, p, npc, _ => true).filterOrElse(s => Forge.offeredBy(s.defn), "这个 NPC 不会强化装备")
-      (place, it) <- Inventory.carried(p, uid).orElse(p.worn.collectFirst { case (s, it) if it.uid == uid => ItemPlace.Worn(s) -> it })
-                       .toRight("身上没有这件装备，请重新放上去")
-      d           <- defOf(w, it)
+      smith       <- npcFor(w, p, npc, _ => true).filterOrElse(s => Forge.offeredBy(s.defn), "这个 NPC 不会强化武器")
+      it          <- p.worn.get(EquipSlot.Weapon).toRight(Forge.NoWeapon)
+      _           <- Either.cond(it.uid == uid, (), "手上的武器换了，请重新确认")
       q            = Forge.quote(it, stat, p.bag.flatten, w.catalog.item)
-      _           <- Forge.refusal(d, q, p.gold.value).toLeft(())
+      _           <- Forge.refusal(q, p.gold.value).toLeft(())
       _           <- Either.cond((q.uids, q.gold, q.chance) == seen, (), "包裹里的东西或强化的价钱变了，请重新确认")
     yield
       given Rng = w.rngOf
@@ -612,14 +611,12 @@ object PlayerOps:
       val name = RandomUpgrade.shownName(it)
       Forge.attempt(it, q) match
         case Some(better) =>
-          put(p, place, Some(better))
+          p.worn(EquipSlot.Weapon) = better
           w.out.selfSound(p, Sounds.money)
           w.out.notice(p, s"${smith.defn.name}：强化成功！$name ${stat.label} +${q.over + 1}", Tone.Good)
         case None =>
           w.out.notice(p, s"${smith.defn.name}：强化失败，$name 没有变化", Tone.Bad)
-      place match
-        case ItemPlace.Worn(_) => w.vitals.recalc(p)
-        case _                 => ()
+      w.vitals.recalc(p)
       w.out.checkpoint(p)
 
   /**

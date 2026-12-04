@@ -77,24 +77,22 @@ object ForgeWorldSpec extends ZIOSpecDefault:
         results.exists(_._2.isEmpty)     // 失败过（武器原样）
       )
     },
-    test("包裹里的武器也能强化，成功后名字带极品点数；头盔等别的装备不能强化（用户 12-04 20:37 定只强化武器）") {
-      val tries = (1L to 40L).map { seed =>
-        val s            = town(seed)
-        val (p, n, _, _) = ready(s)
-        val spare        = s.item("木剑")
-        p.bag(6) = Some(spare)
-        val q            = Forge.quote(spare, UpgradeStat.Dc, p.bag.flatten, s.w.catalog.item)
-        val r            = ask(s, p, n, spare, UpgradeStat.Dc, q)
-        (refused(r), p.bag.flatten.find(_.uid == spare.uid).flatMap(_.bonus).map(_.dc))
-      }
+    test("只强化手上的武器（用户 12-04 20:44 定）：包裹里的武器、头盔不行，没拿武器提示先拿上，什么都不收") {
       val s            = town()
       val (p, n, _, _) = ready(s)
+      val spare        = s.item("木剑")
+      p.bag(6) = Some(spare)
       val helmet       = p.bag.flatten.find(_.name.value == "骷髅头盔").get
-      val gold         = p.gold
-      val rh           = ask(s, p, n, helmet, UpgradeStat.Dc, Forge.quote(helmet, UpgradeStat.Dc, p.bag.flatten, s.w.catalog.item))
+      val before       = s.bagItems(p)
+      def try1(it: ItemInstance) = ask(s, p, n, it, UpgradeStat.Dc, Forge.quote(it, UpgradeStat.Dc, p.bag.flatten, s.w.catalog.item))
+      val r1 = try1(spare)
+      val r2 = try1(helmet)
+      val sword = p.worn.remove(EquipSlot.Weapon).get
+      val r3 = try1(sword)
+      val why = r3.collect { case ServerMsg.Refused(m, _) => m }
       assertTrue(
-        tries.forall(!_._1), tries.exists(_._2 == Some(1)), tries.forall(t => t._2.isEmpty || t._2 == Some(1)),
-        refused(rh), p.gold == gold, p.bag.flatten.exists(_.uid == helmet.uid), p.bag.flatten.exists(_.name.value == "力量戒指")
+        refused(r1), refused(r2), refused(r3), why.exists(_.contains("手上没有武器")),
+        p.gold == Gold(1_000_000), s.bagItems(p) == before
       )
     },
     test("确认时看到的首饰、金币、成功率和此刻不一样、装备不在身上、离太远（也没首饰）、钱不够、不是装备：都拒绝，什么都不收") {

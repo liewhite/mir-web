@@ -119,7 +119,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
 
   /**
    * 地址带 &miner（#1286，本机看挖矿、铁匠强化用）：新建的角色包裹里放鹤嘴锄、炼狱、几块不同纯度的黑铁矿石、
-   * 力量戒指和绿色项链，5 万金币。
+   * 力量戒指和绿色项链，50 万金币（强化一次 10 万起）。
    */
   private def miner: Boolean = dom.window.location.search.contains("miner")
 
@@ -129,7 +129,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     val kit = List(one("鹤嘴锄"), one("炼狱"), one("力量戒指"), one("绿色项链")) ++
       List(17000, 15000, 12000, 9000).map(p => one("黑铁矿石", Some(p)))
     val free = d.bag.indices.filter(d.bag(_).isEmpty)
-    d.copy(gold = Gold(50_000), bag = free.zip(kit.flatten).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))))
+    d.copy(gold = Gold(500_000), bag = free.zip(kit.flatten).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))))
 
   /**
    * 地址带 &gear180（#1312，本机看 1.80 新装备的图标、外观、说明用）：新建的角色 60 级，穿本职业的雷霆/烈焰/光芒整套和终极武器、
