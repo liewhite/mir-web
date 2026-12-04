@@ -858,6 +858,10 @@ object ClientSpec extends ZIOSpecDefault:
         case row @ SettingRow.GameTier(_, _) =>
           row.shown(s0, touch = false) && !row.shown(s0.copy(autoPickup = false), touch = false) &&
             !row.shown(s0.copy(pickupKinds = Set(PickupKind.Gold)), touch = false)
+        // 小极品拖动条（#1662）：1–10 点加「不捡」，默认那挡在里面，常显
+        case row @ SettingRow.GameSpecial(_) =>
+          SettingRow.specialStops == (1 to 10).toList.map(SpecialFloor.AtLeast(_)) :+ SpecialFloor.Off &&
+            SettingRow.specialStops.contains(s0.smallSpecialAt) && row.shown(s0.copy(autoPickup = false), touch = true)
       }
       assertTrue(
         flipped.forall(identity),
@@ -1038,17 +1042,21 @@ object ClientSpec extends ZIOSpecDefault:
       drop(4, "裁决之杖")
       got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.Off, taoist = PickupFloor.All))))
       drop(5, "屠龙")
-      // 小极品（#1628）：总点数 ≥ 2 不管档位都提示（#1656 起准确 1 点算 2、名字带「(极品+N)」），入档的合成一句；1 点、关了开关不提示
+      // 小极品（#1628）：总点数 ≥ 2 不管档位都提示（#1656 起准确 1 点算 2、名字带「(极品+N)」），入档的合成一句；1 点、拖到不捡不提示
       def special(id: Int, n: String, b: ItemBonus) =
         got(ServerMsg.GroundAppear(GroundView(GroundId(id), Cell(12, 34), GroundThing.Item(ItemName(n), Some(b)))))
       special(6, "铁剑", ItemBonus(dc = 1, hit = 1))
       special(7, "铁剑", ItemBonus(dc = 1))
       got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers(warrior = PickupFloor.All, taoist = PickupFloor.All))))
       special(8, "炼狱", ItemBonus(dc = 3))
-      got(ServerMsg.Settings(CharSettings(smallSpecial = false)))
+      got(ServerMsg.Settings(CharSettings(smallSpecialAt = SpecialFloor.Off)))
       special(9, "铁剑", ItemBonus(dc = 2))
+      // 拖动条拖到 4（#1662）：3 点的不提示，4 点的提示
+      got(ServerMsg.Settings(CharSettings(smallSpecialAt = SpecialFloor.AtLeast(4))))
+      special(10, "铁剑", ItemBonus(dc = 3))
+      special(11, "铁剑", ItemBonus(dc = 4))
       assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)",
-        "[极品] 铁剑(极品+3) 在 (12,34)", "[极品] 炼狱(极品+3)（沃玛）在 (12,34)"))
+        "[极品] 铁剑(极品+3) 在 (12,34)", "[极品] 炼狱(极品+3)（沃玛）在 (12,34)", "[极品] 铁剑(极品+4) 在 (12,34)"))
     },
     test("服务端换的数值表页面解不开（页面旧了）：接着用手上的表，提示刷新；和手上一样的不提示（#1584）") {
       var notes = Vector.empty[(String, Tone)]

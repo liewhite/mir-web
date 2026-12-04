@@ -123,6 +123,7 @@ model/Owned.scala	val characters: Int = 2	包裹、快捷栏格数和每号角�
 model/Owned.scala	autoHpPercent: Int = 40,	新角色设置的默认值：旧存档缺这个字段时也用它，进表后一改表旧存档的设置会悄悄跟着变（#1572 评审定不搬）
 model/Owned.scala	rescueHpPercent: Int = 20,	新角色设置的默认值：旧存档缺这个字段时也用它，进表后一改表旧存档的设置会悄悄跟着变（#1572 评审定不搬）
 model/Owned.scala	autoMpPercent: Int = 20,	新角色设置的默认值：旧存档缺这个字段时也用它，进表后一改表旧存档的设置会悄悄跟着变（#1572 评审定不搬）
+model/Owned.scala	smallSpecialAt: SpecialFloor = SpecialFloor.AtLeast(2),	新角色设置的默认值（#1628 用户定的 2 点，#1662 起是玩家自己拖的拖动条）：旧存档缺这个字段时也用它，进表后一改表旧存档的设置会悄悄跟着变（同 #1572 评审定不搬的其他设置默认值）
 social/Groups.scala	parties.filter(g => g.size >= 2 && g.distinct.size == g.size && !g.exists(leaderOf.contains)).foreach { g =>	一个队至少 2 人（组队的定义；读存档时丢掉不成队的）
 terrain/Terrain.scala	def u16(at: Int): Int = (bytes(at) & 0xff) | ((bytes(at + 1) & 0xff) << 8)	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
 terrain/Terrain.scala	if bytes.length < 8 || new String(bytes.take(4), "US-ASCII") != "M176" then Left("地图文件格式不对（开头不是 M176）")	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身

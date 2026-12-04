@@ -254,7 +254,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
   /**
    * 视野里出现了达到设置档位的装备（不分谁打的，#1301）：聊天栏提示一句，同一件只提示一次。
    * 门槛是自动捡装备那张「职业 × 档位」表里这件所属职业那一行（#1485，不管开没开自动捡）。
-   * 开了「自动捡小极品」时小极品也提示（#1628，不管档位）；两样都算的合成一句。
+   * 过了「自动捡小极品」拖动条那一挡的小极品也提示（#1628，不管档位；#1662 起门槛是玩家自己拖的点数）；两样都算的合成一句。
    */
   private def spotted(g: GroundView): Unit = g.thing match
     case GroundThing.Item(n, bonus) if arrived && !announced(g.id) =>
@@ -263,7 +263,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
         d  <- catalog.item(n)
         t  <- GearTiers.worthAnnouncing(d, view.settings.pickupTiers, me.job)
       yield t
-      val special = Option.when(view.settings.smallSpecial)(AutoRules.smallSpecial(bonus)).flatten
+      val special = AutoRules.smallSpecial(view.settings.smallSpecialAt, bonus)
       GameClient.dropHint(n, bonus, tier, special, g.cell).foreach { hint =>
         announced += g.id
         ui.notice(hint, Tone.Item)

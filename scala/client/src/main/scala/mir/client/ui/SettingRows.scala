@@ -1,7 +1,7 @@
 package mir.client.ui
 
 import mir.client.render.ViewOptions
-import mir.model.{CharSettings, Job, PickupKind}
+import mir.model.{CharSettings, Job, PickupKind, SpecialFloor}
 import mir.rules.{AutoRules, SpellRules, SwordRules}
 
 /** 设置窗的一页 */
@@ -31,6 +31,8 @@ enum SettingRow(val label: String):
    * 管归这个职业的装备（谁都能穿的看自己职业那行）。只在开了自动捡、勾了「装备」时显示
    */
   case GameTier(text: String, job: Job) extends SettingRow(text)
+  /** 自动捡小极品的拖动条（#1662，样子同上面的档位滑条）：1–10 点、「不捡」，拖到 N = 极品总点数 ≥ N 的提示并不管档位捡 */
+  case GameSpecial(text: String) extends SettingRow(text)
   /** desktopOnly：只对鼠标有意义，触屏设备不显示 */
   case LocalToggle(text: String, get: ViewOptions => Boolean, set: (ViewOptions, Boolean) => ViewOptions, desktopOnly: Boolean = false)
       extends SettingRow(text)
@@ -54,6 +56,17 @@ object SettingRow:
    */
   def tierNote(row: Job, me: Job): Option[String] =
     Option.when(row == me)("本职业，通用的也按这行")
+
+  /**
+   * 小极品拖动条的各挡（#1662，用户 12-04 定「从 1 到 10，拖到 5 表示捡 5 以上的」）：1–10 点，最后一挡「不捡」（和档位滑条一样）。
+   * 只是拖动条能选的范围，由界面定；门槛是玩家存在角色上的值。
+   */
+  val SpecialMaxPoints = 10
+  val specialStops: List[SpecialFloor] = (1 to SpecialMaxPoints).toList.map(SpecialFloor.AtLeast(_)) :+ SpecialFloor.Off
+
+  def specialLabel(f: SpecialFloor): String = f match
+    case SpecialFloor.AtLeast(n) => n.toString
+    case SpecialFloor.Off        => "不捡"
 
   /** 百分比一次调多少、最大多少 */
   val PercentStep = 5
@@ -90,9 +103,7 @@ object SettingRow:
       GameTier("战士装备：", Job.Warrior),
       GameTier("法师装备：", Job.Wizard),
       GameTier("道士装备：", Job.Taoist),
-      GameToggle(
-        s"自动捡小极品（名字里极品 +${AutoRules.SmallSpecialMinPoints} 及以上：聊天栏提示，开着总开关就不管档位都捡）",
-        _.smallSpecial, (s, v) => s.copy(smallSpecial = v)),
+      GameSpecial("小极品（极品+N以上提示并捡）："),
       GamePercent("血低于多少喝普通红药（金创药，慢慢回）", _.autoHpPercent, (s, v) => s.copy(autoHpPercent = v)),
       GamePercent("血低于多少喝救急药（太阳水类，一口回）", _.rescueHpPercent, (s, v) => s.copy(rescueHpPercent = v)),
       GamePercent("血低于多少用随机卷飞走（安全区不飞）", _.fleeHpPercent, (s, v) => s.copy(fleeHpPercent = v)),

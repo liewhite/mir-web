@@ -234,12 +234,21 @@ object ProtocolSpec extends ZIOSpecDefault:
       val old = """{"autoPickup":true,"pickupValuableOnly":true,"autoHpPercent":55}""".fromJson[CharSettings]
       assertTrue(old == Right(CharSettings(autoHpPercent = 55)), old.exists(_.pickupKinds == PickupKind.values.toSet))
     },
-    test("#1628 前的设置（没有 smallSpecial）读出来「自动捡小极品」开着，关了的原样读回") {
-      val old = """{"autoPickup":true,"pickupTiers":{"warrior":"Zuma","wizard":"Redmoon","taoist":"Off"}}""".fromJson[CharSettings]
-      val off = CharSettings(smallSpecial = false)
-      assertTrue(old.exists(s => s.smallSpecial && s.pickupTiers.warrior == PickupFloor.Zuma), off.toJson.fromJson[CharSettings] == Right(off))
+    test("小极品门槛（#1662）：#1628 前（没有开关）和开着的读成 2 点、关着的读成不捡；拖过的点数、不捡原样读回") {
+      val tiers = """"pickupTiers":{"warrior":"Zuma","wizard":"Redmoon","taoist":"Off"}"""
+      def read(extra: String) = s"""{"autoPickup":true,$tiers$extra}""".fromJson[CharSettings].map(_.smallSpecialAt)
+      val five = CharSettings(smallSpecialAt = SpecialFloor.AtLeast(5))
+      val off  = CharSettings(smallSpecialAt = SpecialFloor.Off)
+      assertTrue(
+        read("") == Right(SpecialFloor.AtLeast(2)),
+        read(""","smallSpecial":true""") == Right(SpecialFloor.AtLeast(2)),
+        read(""","smallSpecial":false""") == Right(SpecialFloor.Off),
+        """{"pickupTiers":{},"smallSpecial":false}""".fromJson[CharSettings].exists(_.pickupTiers == PickupTiers()),
+        five.toJson.fromJson[CharSettings] == Right(five),
+        off.toJson.fromJson[CharSettings] == Right(off)
+      )
     },
-    test("极品总点数（#1628，#1656 起属性 × 价格）：攻防魔道攻速 1 点算 1、强度不算、准确敏捷幸运两种躲避 1 点算 2，旧极品的恢复算 1、减速和诅咒扣分；达到 auto.tsv 的门槛才算小极品，名字写「(极品+N)」") {
+    test("极品总点数（#1628，#1656 起属性 × 价格）：攻防魔道攻速 1 点算 1、强度不算、准确敏捷幸运两种躲避 1 点算 2，旧极品的恢复算 1、减速和诅咒扣分；过了设置拖动条那一挡（#1662）才算小极品，名字写「(极品+N)」") {
       import mir.rules.{AutoRules, RandomUpgrade}
       assertTrue(
         RandomUpgrade.points(ItemBonus(dc = 1, mc = 1, sc = 1, hit = 1, attackSpeed = 1, strength = 5, luck = 3)) == 1 + 1 + 1 + 2 + 1 + 6,
@@ -247,10 +256,13 @@ object ProtocolSpec extends ZIOSpecDefault:
         RandomUpgrade.points(ItemBonus(agility = 1, magicAvoid = 1, poisonAvoid = 1, hpRegen = 1, mpRegen = 1, poisonRegen = 1)) == 9,
         RandomUpgrade.points(ItemBonus(dc = 2, attackSpeed = -1)) == 1,
         RandomUpgrade.points(ItemBonus(ac = 1, mac = 1, dc = 1, mc = 1, sc = 1)) == 5,
-        AutoRules.smallSpecial(Some(ItemBonus(dc = 1, sc = 1))) == Some(2),
-        AutoRules.smallSpecial(Some(ItemBonus(luck = 1))) == Some(2),
-        AutoRules.smallSpecial(Some(ItemBonus(dc = 1))).isEmpty,
-        AutoRules.smallSpecial(None).isEmpty,
+        AutoRules.smallSpecial(SpecialFloor.AtLeast(2), Some(ItemBonus(dc = 1, sc = 1))) == Some(2),
+        AutoRules.smallSpecial(SpecialFloor.AtLeast(2), Some(ItemBonus(luck = 1))) == Some(2),
+        AutoRules.smallSpecial(SpecialFloor.AtLeast(2), Some(ItemBonus(dc = 1))).isEmpty,
+        AutoRules.smallSpecial(SpecialFloor.AtLeast(3), Some(ItemBonus(dc = 1, sc = 1))).isEmpty,
+        AutoRules.smallSpecial(SpecialFloor.AtLeast(1), Some(ItemBonus(dc = 1))) == Some(1),
+        AutoRules.smallSpecial(SpecialFloor.Off, Some(ItemBonus(dc = 5, luck = 3))).isEmpty,
+        AutoRules.smallSpecial(SpecialFloor.AtLeast(2), None).isEmpty,
         RandomUpgrade.shownName(ItemName("白色虎齿项链"), Some(ItemBonus(dc = 3, luck = 2))) == "白色虎齿项链(极品+7)",
         RandomUpgrade.shownName(ItemName("铁剑"), Some(ItemBonus(curse = 1))) == "铁剑(极品)",
         RandomUpgrade.shownName(ItemName("铁剑"), None) == "铁剑"

@@ -149,10 +149,11 @@ final case class CharSettings(
     /** 自动捡哪几类（#1178；存档里没有这个字段时全捡） */
     pickupKinds: Set[PickupKind] = PickupKind.values.toSet,
     /**
-     * 小极品（#1628，用户 12-03 加，默认开；存档里没有这个字段时按开）：地上装备的极品附加合计达到 auto.tsv 的 smallSpecialMinPoints
+     * 自动捡小极品的门槛（#1628 加开关，12-04 #1662 用户改成 1–10 点的拖动条，另有「不捡」）：地上装备的极品总点数达到这一挡
      * 就在聊天栏提示；开着自动捡总开关时不管档位、不管勾没勾「装备」都捡（见 mir.rules.AutoRules.smallSpecial）。
+     * 默认 2 点（#1628 用户定的门槛）；#1662 前的存档读法见 CharSettings 的解码（开 → 2 点，关 → 不捡）。
      */
-    smallSpecial: Boolean = true,
+    smallSpecialAt: SpecialFloor = SpecialFloor.AtLeast(2),
     /**
      * 自动捡装备的最低档位，按装备归哪个职业各一挡（#1485，用户 11-30 定做成「职业 × 档位」矩阵；#1301 起是不分职业的一条滑条，
      * 默认赤月）：只捡这一档及以上的装备（档位、装备归哪个职业见 mir.rules.GearTiers），别的种类不受影响。
@@ -226,10 +227,25 @@ object CharSettings:
   val OldTierField = "pickupTier"
   private val TiersField = "pickupTiers"
 
+  /** #1628–#1662 的「自动捡小极品」开关（字段名，布尔）；升级见 [[upgradeSpecial]] */
+  private val OldSpecialField = "smallSpecial"
+  private val SpecialField    = "smallSpecialAt"
+
+  /**
+   * #1662 前的存档只有开关：关着的读成「不捡」；开着或没有这个字段的取默认门槛（#1628 定的 2 点，与开关时的行为一样）。
+   * 存回去就是新字段。
+   */
+  private def upgradeSpecial(o: Json.Obj, s: CharSettings): CharSettings =
+    if !o.contains(SpecialField) && o.get(OldSpecialField).contains(Json.Bool(false)) then s.copy(smallSpecialAt = SpecialFloor.Off)
+    else s
+
   given JsonCodec[CharSettings] = JsonCodec(
     derived.encoder,
     JsonDecoder[Json.Obj].mapOrFail { o =>
-      derived.decoder.fromJsonAST(o).map(s => if o.contains(TiersField) || o.contains(OldTierField) then s else legacy(s))
+      derived.decoder.fromJsonAST(o).map { s =>
+        val tiered = if o.contains(TiersField) || o.contains(OldTierField) then s else legacy(s)
+        upgradeSpecial(o, tiered)
+      }
     }
   )
 
@@ -312,6 +328,22 @@ enum PickupFloor(val label: String, gate: Option[GearTier] => Boolean):
 
 object PickupFloor:
   given JsonCodec[PickupFloor] = EnumCodec.byName(values, _.toString)
+
+/**
+ * 自动捡小极品的门槛（#1662）：地上装备的极品总点数（mir.rules.RandomUpgrade.points）至少 points 才提示、才捡；Off 不提示不捡。
+ * 设置里拖动条的范围（1–10 点）在客户端 SettingRow。
+ */
+enum SpecialFloor:
+  case AtLeast(points: Int)
+  case Off
+
+  /** 总点数为 points 的装备过不过这一挡 */
+  def admits(points: Int): Boolean = this match
+    case AtLeast(min) => points >= min
+    case Off          => false
+
+object SpecialFloor:
+  given JsonCodec[SpecialFloor] = DeriveJsonCodec.gen
 
 /** 自动捡装备的「职业 × 档位」矩阵（#1485）：装备归哪个职业就看哪一行（不分职业的装备看自己职业那行，见 mir.rules.GearTiers.floorFor）。 */
 final case class PickupTiers(
