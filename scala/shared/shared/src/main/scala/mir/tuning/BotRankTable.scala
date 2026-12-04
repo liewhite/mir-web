@@ -18,7 +18,7 @@ final case class BotGait(walkMs: Int, runMs: Int)
 /**
  * 一档人机（人机档表 bot-ranks.tsv 的一行，#1626 由 bots.tsv、manor-ranks.tsv 合并）：
  * - key 名号（站点表、爆率表、试炼房表按它认）；nameTemplate 头顶的名字，「{职业}」「{职}」换成职业名、职业的第一个字；
- * - jobs 一组几个人、各什么职业（试炼房的对手是可挑的职业）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
+ * - jobs 一组几个人、各什么职业（试炼房的对手一档只一个职业，#1658）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
  * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；
  * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；thirst 喝药方式；refillMs 站点上一组死了多久补齐（空 = 不补）；
  * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；

@@ -128,13 +128,15 @@ object TuningSpec extends ZIOSpecDefault:
             jobs.forall(j => rk.nameOf(j) == oldManorName(name, j, jobs.size)))
       }
       // 合并前试炼房的对手：TrialRules.foeSupplies = bots.tsv 那档去掉红药急救药、蓝药换成 trial.tsv 的 300 瓶；名字 BotSquads.Slot.name「档位职业·组号」（房里只有 0 号组）
+      // 12-04 #1658 起一档按职业拆成三行（一组只一个职业），其余照旧
       val trialSame = GearTier.values.forall { g =>
-        val rk = t(Tables.builtin.trials(g).foe)
-        rk.exists(r =>
-          r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 600, 500, 500) && r.thirst == BotThirst.Tactics && r.gait.isEmpty &&
-            r.scalePct == 100 && r.outfit == g.label && r.jobs == Job.values.toList && Job.values.forall(j => r.nameOf(j) == s"${g.label}${j.label}·1"))
+        Job.values.forall { j =>
+          t(Tables.builtin.trials(g).foe(j)).exists(r =>
+            r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 600, 500, 500) && r.thirst == BotThirst.Tactics && r.gait.isEmpty &&
+              r.scalePct == 100 && r.outfit == g.label && r.jobs == List(j) && r.nameOf(j) == s"${g.label}${j.label}·1")
+        }
       }
-      assertTrue(manorSame, trialSame, t.rows.size == 10) // 12-03 #1627 星王长老并进庄主
+      assertTrue(manorSame, trialSame, t.rows.size == 20) // 12-03 #1627 星王长老并进庄主；12-04 #1658 试炼对手 5 档 × 3 职业
     },
     test("宝宝成长：和迁移前的 SpellRules.StandardGrowth（骷髅）、Rates.shinsuGrowth（神兽、白虎）一样") {
       val t        = Tables.builtin.pets
@@ -610,20 +612,20 @@ object TuningSpec extends ZIOSpecDefault:
         EquipSlot.Belt -> "星王腰带(战)", EquipSlot.Boots -> "星王战靴")
       assertTrue(
         o.rows.size == 18,
-        worn("试炼沃玛", Job.Warrior, Sex.Male) == Map(
+        worn("试炼沃玛战士", Job.Warrior, Sex.Male) == Map(
           EquipSlot.Weapon -> "炼狱", EquipSlot.Dress -> "重盔甲(男)", EquipSlot.Helmet -> "骷髅头盔", EquipSlot.Necklace -> "幽灵项链",
           EquipSlot.BraceletL -> "幽灵手套", EquipSlot.BraceletR -> "幽灵手套", EquipSlot.RingL -> "龙之戒指", EquipSlot.RingR -> "龙之戒指"
         ),
-        worn("试炼赤月", Job.Taoist, Sex.Female)(EquipSlot.Dress) == "天师长袍",
-        worn("试炼雷霆", Job.Wizard, Sex.Male)(EquipSlot.Weapon) == "嗜魂法杖", // 雷霆档借赤月档的武器
-        worn("试炼终极", Job.Taoist, Sex.Male).get(EquipSlot.Boots).contains("光芒道靴"),
-        !worn("试炼祖玛", Job.Warrior, Sex.Male).contains(EquipSlot.Belt),
+        worn("试炼赤月道士", Job.Taoist, Sex.Female)(EquipSlot.Dress) == "天师长袍",
+        worn("试炼雷霆法师", Job.Wizard, Sex.Male)(EquipSlot.Weapon) == "嗜魂法杖", // 雷霆档借赤月档的武器
+        worn("试炼终极道士", Job.Taoist, Sex.Male).get(EquipSlot.Boots).contains("光芒道靴"),
+        !worn("试炼祖玛战士", Job.Warrior, Sex.Male).contains(EquipSlot.Belt),
         List("护卫" -> "试炼祖玛", "将军" -> "试炼赤月", "护法" -> "试炼雷霆", "长老" -> "试炼终极").forall((m, t) =>
-          Job.values.forall(j => Sex.values.forall(s => worn(m, j, s) == worn(t, j, s)))),
+          Job.values.forall(j => Sex.values.forall(s => worn(m, j, s) == worn(t + j.label, j, s)))),
         worn("长老", Job.Warrior, Sex.Male)(EquipSlot.Helmet) == "圣龙盔",
         worn("庄主", Job.Warrior, Sex.Male) == king,
         worn("庄主", Job.Wizard, Sex.Female)(EquipSlot.Dress) == "星王魔衣(女)", worn("庄主", Job.Taoist, Sex.Male)(EquipSlot.Weapon) == "星王道剑",
-        BotSquads.supplies(BotSquads.rank("试炼沃玛").get, Job.Taoist).map((n, k) => (n.value, k)) ==
+        BotSquads.supplies(BotSquads.rank("试炼沃玛道士").get, Job.Taoist).map((n, k) => (n.value, k)) ==
           List("强效魔法药" -> 300, "护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500)
       )
     },
@@ -644,7 +646,7 @@ object TuningSpec extends ZIOSpecDefault:
         wrong.exists(_.contains("沃玛战士的「衣服(男)」「重盔甲(女)」 穿不到这个位置")),
         wrong.exists(_.contains("沃玛战士的「头盔」「龙之戒指」 穿不到这个位置")),
         high == List("bot-outfits.tsv：沃玛战士的「武器」「屠龙」 是赤月档，高过「档位上限」"),
-        gone.toSet == Set("bot-ranks.tsv：长老的套装「终极」在 bot-outfits.tsv 里没有道士的", "bot-ranks.tsv：试炼终极的套装「终极」在 bot-outfits.tsv 里没有道士的")
+        gone.toSet == Set("bot-ranks.tsv：长老的套装「终极」在 bot-outfits.tsv 里没有道士的", "bot-ranks.tsv：试炼终极道士的套装「终极」在 bot-outfits.tsv 里没有道士的")
       )
     },
     test("人机档表（#1626）：名号重复、职业写错、喝药写错、走跑只写一个、掉率多于两位小数、超范围都整份不要；站点用了没等级的档、试炼对手写了等级也不要") {
@@ -658,8 +660,8 @@ object TuningSpec extends ZIOSpecDefault:
       val fine    = errs(setCell("护卫", 5, "0.125"))
       val far     = errs(setCell("护卫", 15, "4"))
       val noLevel = Tables.load(setCell("护卫", 3, ""), catalog).left.getOrElse(Nil)
-      val leveled = Tables.load(setCell("试炼祖玛", 3, "40"), catalog).left.getOrElse(Nil)
-      val oneJob  = Tables.load(setCell("试炼祖玛", 2, "战士"), catalog).left.getOrElse(Nil)
+      val leveled = Tables.load(setCell("试炼祖玛战士", 3, "40"), catalog).left.getOrElse(Nil)
+      val oneJob  = Tables.load(setCell("试炼祖玛战士", 2, "法师"), catalog).left.getOrElse(Nil)
       assertTrue(
         dup.exists(_.contains("名号 护卫 写了 2 行")),
         badJob.exists(_.contains("不认识的职业「刺客」")),
@@ -668,8 +670,8 @@ object TuningSpec extends ZIOSpecDefault:
         fine.exists(_.contains("最多写两位小数")),
         far.exists(_.contains("「放大倍数」")),
         noLevel == List("bot-spots.tsv：护卫放在站点上要在 bot-ranks.tsv 写等级"),
-        leveled == List("trial.tsv：祖玛档的对手「试炼祖玛」在 bot-ranks.tsv 里等级要空着（和挑战者同级）"),
-        oneJob == List("trial.tsv：祖玛档的对手「试炼祖玛」在 bot-ranks.tsv 的「一组」要写全三个职业（挑战者挑对手职业）")
+        leveled == List("trial.tsv：祖玛档的战士对手「试炼祖玛战士」在 bot-ranks.tsv 里等级要空着（和挑战者同级）"),
+        oneJob == List("trial.tsv：祖玛档的战士对手「试炼祖玛战士」在 bot-ranks.tsv 的「一组」要只写一个战士")
       )
     },
     test("换人机档表后规则立刻读新值，换回来复原") {

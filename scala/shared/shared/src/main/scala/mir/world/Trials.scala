@@ -1,7 +1,7 @@
 package mir.world
 
 import mir.core.*
-import mir.model.{GearTier, Job}
+import mir.model.{GearTier, ItemInstance, Job}
 import mir.protocol.Tone
 import mir.rules.{Drugs, Rng, TrialRules}
 
@@ -113,7 +113,7 @@ final class Trials(w: World):
 
   private def begin(p: Player, t: TrialPass): Unit =
     w.bots.dismissTrial()
-    w.bots.challenge(TrialRules.tierOf(t.tier).foe, t.foe, p.level, TrialRules.FoeAt)
+    w.bots.challenge(TrialRules.tierOf(t.tier).foe(t.foe), t.foe, p.level, TrialRules.FoeAt)
     bout = Some(Bout(p, t))
     val left = ((t.until - w.now) + 59_999) / 60_000 max 1 // 向上取整：刚进房时说「10 分钟」
     w.out.notice(p, s"试炼开始：对手是${t.tier.label}档${t.foe.label}人机，打倒它就赢。限时约 $left 分钟，${Drugs.at(w.mapDef).inRoom}；用回城卷可以随时认输离开。", Tone.System)
@@ -135,20 +135,21 @@ final class Trials(w: World):
             w.out.notice(p, s"试炼还剩 ${TrialRules.WarnMs / 1000} 秒。", Tone.Bad)
   }
 
-  /** 对手人机倒下了（Bots.slain 调）：挑战者活着就算赢，发奖励。 */
-  private[world] def foeDown(): Unit = bout.filter(b => b.wonAt.isEmpty && !b.challenger.dead && w.present(b.challenger)).foreach { b =>
-    val p = b.challenger
-    b.wonAt = Some(w.now)
-    val names = TrialRules.prizes(b.pass.tier, b.pass.foe, p.sex, w.catalog.item)
-    names.flatMap(w.newItem).foreach { it =>
-      if PlayerOps.receive(w, p, Loot.Item(it)).isLeft then
-        w.dropAt(p.cell, Loot.Item(it), Some(p.charName))
+  /**
+   * 对手人机倒下了（Bots.slain 调）：挑战者活着就算赢，spoil 照档表和人机爆率表给他经验、掉东西（#1658，和卧龙山庄的人机一样：
+   * 祝福油直接进包裹，装备掉在尸体旁、带他的掉落保护），返回掉出的物品；没算赢（挑战者已死、不在房里）什么都不给。
+   */
+  private[world] def foeDown(spoil: Player => Vector[ItemInstance]): Vector[ItemInstance] =
+    bout.filter(b => b.wonAt.isEmpty && !b.challenger.dead && w.present(b.challenger)).fold(Vector.empty[ItemInstance]) { b =>
+      val p = b.challenger
+      b.wonAt = Some(w.now)
+      val got   = spoil(p)
+      val names = got.map(_.name).toList
+      val what  = if names.isEmpty then "" else s"掉出：${names.map(_.value).mkString("、")}（没进包裹的在对手尸体旁，记得捡）。"
+      w.out.notice(p, s"试炼胜利！$what${TrialRules.LeaveMs / 1000} 秒后送你回$exitTitle。", Tone.Good)
+      w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))
+      got
     }
-    w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回$exitTitle（包裹满了掉在脚下，记得捡）。", Tone.Good)
-    // 打赢的经验（trial.tsv「经验」，#1658）：房里只有自己，直接给挑战者、不分队友
-    w.vitals.gainExp(p, TrialRules.tierOf(b.pass.tier).exp)
-    w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))
-  }
 
   /**
    * 真人离开本图（换图、下线；Roster 在取存档前调）：他是挑战者就收场。限时内活着掉线的记「掉线」，

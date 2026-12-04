@@ -121,7 +121,7 @@ object PetFollowSpec extends ZIOSpecDefault:
     },
     test("人机死了，它的宝宝也跟着死") {
       val w = world()
-      w.bots.muster("试炼沃玛", Cell(70, 70), Watch(guard = 10, help = 15), Some(35))
+      w.bots.muster("试炼沃玛道士", Cell(70, 70), Watch(guard = 10, help = 15), Some(35))
       val tao = w.characters.collectFirst { case b: Bot if b.job == Job.Taoist => b }.get
       val pet = summon(w, tao, "神兽", tao.cell.step(Dir.Left))
       slay(w, tao, None)

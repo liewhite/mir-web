@@ -55,7 +55,7 @@ final class Bots(w: World):
 
   /**
    * 试炼房（#1515）放对手：rank 档（trial.tsv 的「对手」）、job 职业、level 级（和挑战者同级，用户 12-01 #1519）的人机，刷在 at 附近、
-   * 警戒 trial-room.tsv 的 foeGuard 格（整间房），房里就它一个、不用叫帮手；死了不重刷，不给经验、不掉身上的装备，由 Trials 发试炼的奖励。
+   * 警戒 trial-room.tsv 的 foeGuard 格（整间房），房里就它一个、不用叫帮手；死了不重刷，挑战者赢了才照档表和人机爆率表给经验、掉东西（#1658）。
    */
   private[world] def challenge(rank: String, job: Job, level: Int, at: Cell): Unit =
     form(rank, Spoils.Trial, BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0)), List(job), at, Some(level))(): Unit
@@ -196,26 +196,24 @@ final class Bots(w: World):
   private[world] def rankOf(b: Bot): Option[BotRank] = squadOf(b).flatMap(q => BotSquads.rank(q.rank))
 
   /**
-   * 人机死了（Vitals.kill 调）：Ranked 的归属者拿经验（档表的经验，已含倍率；照打怪经验分给附近队友）、身上每件装备按档表的掉率掉地上
-   * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），另照人机爆率表掉火龙珠等（#1625）；试炼房的对手交给 Trials 判胜负。
+   * 人机死了（Vitals.kill 调）：归属者拿经验（档表的经验，已含倍率；照打怪经验分给附近队友）、身上每件装备按档表的掉率掉地上
+   * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），另照人机爆率表掉火龙珠等（#1625）。试炼房的对手交给 Trials 判胜负，
+   * 算赢才照同样的表给挑战者（#1658，用户 12-04 定和卧龙山庄统一）。
    * 尸体照怪的时长留着。站点上的组记下从什么时候起缺人（补齐从这时算）；「boss报告」档的报一条死亡日志（#1620）。killer：最后一下是谁打的（宝宝算主人）。
    */
   private[world] def slain(p: Bot, killer: Option[String]): Unit =
     byBot.get(p.id).foreach { seat =>
       val q     = seat.squad
       val owner = w.vitals.claimant(p)
+      // 照档表给经验、掉身上装备、掷人机爆率表，掉的东西归 o
+      def spoil(o: Player): Vector[ItemInstance] =
+        BotSquads.rank(q.rank).fold(Vector.empty[ItemInstance]) { rk =>
+          w.vitals.killExp(o, rk.exp)
+          w.vitals.shed(p, BotSquads.deathDrop(rk), Some(o.charName)) ++ extras(rk, p, o)
+        }
       val lost: Vector[ItemInstance] = q.spoils match
-        case Spoils.Trial =>
-          w.trials.foeDown()
-          Vector.empty
-        case Spoils.Ranked =>
-          val dropped = for
-            o  <- owner
-            rk <- BotSquads.rank(q.rank)
-          yield
-            w.vitals.killExp(o, rk.exp)
-            w.vitals.shed(p, BotSquads.deathDrop(rk), Some(o.charName)) ++ extras(rk, p, o)
-          dropped.getOrElse(Vector.empty)
+        case Spoils.Trial  => w.trials.foeDown(spoil)
+        case Spoils.Ranked => owner.fold(Vector.empty[ItemInstance])(spoil)
       p.claim = None
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       if q.standing.isDefined && q.vacantSince.isEmpty then q.vacantSince = Some(w.now)
@@ -305,7 +303,7 @@ enum BotOrder:
 
   def watch: Watch
 
-/** 人机死了给什么：Ranked 照人机档表那一档给归属者经验、身上每件按掉率掉地上，另掉的照 bot-drops.tsv（#1625）；Trial 是试炼房的对手（#1515），由 Trials 发奖励。 */
+/** 人机死了给什么：Ranked 照人机档表那一档给归属者经验、身上每件按掉率掉地上，另掉的照 bot-drops.tsv（#1625）；Trial 是试炼房的对手（#1515），Trials 判赢了才照同样的表给挑战者（#1658）。 */
 enum Spoils:
   case Ranked, Trial
 

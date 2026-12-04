@@ -1205,12 +1205,12 @@ object ClientSpec extends ZIOSpecDefault:
       val fs1 = kv(kv(kv(kv(fs0, "skills.tsv", "healTickMaxCutMs", "300"), "monster-ai.tsv", "spitReach", "3"), "monster-ai.tsv", "boltLength", "7"), "monster-ai.tsv", "zumaHpSteps", "4")
       val fs2 = kv(kv(kv(kv(fs1, "monster-ai.tsv", "reviveHpDiv", "3"), "social.tsv", "groupShareRange", "15"), "combat.tsv", "hitSpeedDiv", "3"), "trial-room.tsv", "drugs", "不能用药")
       val fs3 = kv(kv(kv(fs2, "social.tsv", "sayMaxChars", "60"), "social.tsv", "whisperMaxChars", "80"), "skills.tsv", "tameRollMin", "4")
-      val fs4 = cell(cell(fs3, "trial.tsv", "档位", "终极", "必掉", "祝福油"), "monsters.tsv", "怪名", "触龙神", "不能诱惑", "")
+      val fs4 = cell(fs3.updated("bot-drops.tsv", fs3("bot-drops.tsv").replace("\t超级祝福油\t1\t1\t1\t打赢必得", "\t祝福油\t1\t1\t1\t打赢必得")), "monsters.tsv", "怪名", "触龙神", "不能诱惑", "")
       val after = Tuning.withTables(Tables.decode(fs4).toOption.get)(snapshot)
       assertTrue(
         // 现在的表：治愈术 40 级才最快（原来写错成 20 级）、试炼房只能喝魔法药（原来写错成不能用药）
         before.contains("不是一下回满：40 级以上每 0.2 秒回 5 点"),
-        before.contains("房里只能喝魔法药"), before.contains("祝福油（终极档是超级祝福油）"),
+        before.contains("房里只能喝魔法药"), before.contains("经验和祝福油（终极档是超级祝福油）"),
         before.exists(_.startsWith("对血 300 以下的怪")), before.exists(l => l.startsWith("诱惑不了：") && l.contains("鸡")), before.exists(_.contains("触龙神")),
         before.exists(_.contains("朝前方 2 格喷火")), before.contains("朝前方 2 格喷（魔法）"), before.contains("放 8 格电光（魔法），一条线上都挨打"),
         before.contains("血每掉 20% 召一批祖玛怪"), before.contains("死后可能原地复活（每复活一次血上限 ÷2、经验 ×0.5）"),
@@ -1218,7 +1218,7 @@ object ClientSpec extends ZIOSpecDefault:
         before.contains("100"), before.contains(s"${"/甲 ".length + 100}"),
         // 改表后
         after.contains("不是一下回满：30 级以上每 0.3 秒回 5 点"),
-        after.contains("房里不能用药"), after.contains("祝福油"), !after.exists(_.contains("超级祝福油")),
+        after.contains("房里不能用药"), after.contains("经验和祝福油"), !after.exists(_.contains("超级祝福油")),
         after.exists(_.startsWith("对血 500 以下的怪")), !after.exists(_.contains("触龙神")),
         after.exists(_.contains("朝前方 3 格喷火")), after.contains("朝前方 3 格喷（魔法）"), after.contains("放 7 格电光（魔法），一条线上都挨打"),
         after.contains("血每掉 25% 召一批祖玛怪"), after.contains("死后可能原地复活（每复活一次血上限 ÷3、经验 ×0.5）"),

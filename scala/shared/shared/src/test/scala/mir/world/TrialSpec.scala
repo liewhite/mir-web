@@ -298,14 +298,14 @@ object TrialSpec extends ZIOSpecDefault:
         me.cell == at
       )
     },
-    test("打赢：必得祝福油进包裹、拿到经验，记一条胜的日志；30 秒后送回盟重试炼使者旁边，对手清掉、房间空出来") {
+    test("打赢：照人机表拿到经验、必掉的祝福油进包裹，记一条胜的日志；30 秒后送回盟重试炼使者旁边，对手清掉、房间空出来") {
       val s = Sim()
       val (me, room) = entered(s)
       val foe = foes(room).head
       val (lv0, exp0) = (me.level, me.exp.value + 0L)
       room.vitals.damage(foe, 1_000_000, Some(me.id))
       s.settle()
-      val gotExp = me.level > lv0 || me.exp.value > exp0 // #1658：打赢给 trial.tsv 的经验
+      val gotExp = me.level > lv0 || me.exp.value > exp0 // #1658：打赢照对手那一档（bot-ranks.tsv）给经验
       val gotOil = (me.bag.flatten ++ me.belt.flatten).exists(_.name.value == "祝福油")
       val won = s.log.collectFirst { case Chronicle.TrialEnded("甲", GearTier.Zuma, Job.Wizard, TrialResult.Won, prizes) => prizes }
       s.run(TrialRules.LeaveMs + 200)
@@ -438,22 +438,20 @@ object TrialSpec extends ZIOSpecDefault:
       s.settle()
       assertTrue(data.trial.isEmpty, s.rooms.busy(room.now) == 0)
     },
-    test("奖励：高一档装备只挑对手职业或谁都能穿的、合挑战者性别的衣服；终极档没有；约 20% 打赢另得一件") {
-      val zumaWiz = TrialRules.upgradeChoices(GearTier.Zuma, Job.Wizard, Sex.Female, catalog.item)
-      val ult     = TrialRules.upgradeChoices(GearTier.Ultimate, Job.Warrior, Sex.Male, catalog.item)
-      val n       = 2000
-      val extra   = (1 to n).count(i => TrialRules.prizes(GearTier.Zuma, Job.Wizard, Sex.Female, catalog.item)(using Rng.seeded(i)).size == 2)
-      val ultPrize = TrialRules.prizes(GearTier.Ultimate, Job.Warrior, Sex.Male, catalog.item)(using Rng.seeded(1))
+    test("奖励（#1658 走人机表）：各档各职业的对手必掉祝福油（终极档超级祝福油），另掉的都是高一档、这个职业或谁都能穿的装备，合计 20%；终极档没有") {
+      val all = for t <- GearTier.values.toList; j <- Job.values.toList yield (t, j, TrialRules.reward(t, j))
+      val zumaWiz = TrialRules.reward(GearTier.Zuma, Job.Wizard).chancy.map(_.item)
       assertTrue(
-        zumaWiz.nonEmpty,
-        zumaWiz.forall(n => mir.rules.GearTiers.of(n).contains(GearTier.Redmoon)),
+        all.forall((t, _, r) => r.sure == List(ItemName(if t == GearTier.Ultimate then "超级祝福油" else "祝福油"))),
+        all.forall((t, j, r) =>
+          r.chancy.forall(l => mir.rules.GearTiers.of(l.item) == t.next && catalog.item(l.item).exists(d => mir.rules.GearTiers.jobOf(d).forall(_ == j)))
+        ),
+        all.forall((t, _, r) => if t.next.isEmpty then r.chancy.isEmpty else math.abs(r.chancyMean - 0.2) < 1e-9),
         zumaWiz.contains(ItemName("法神项链")),
         zumaWiz.contains(ItemName("霓裳羽衣")),
-        !zumaWiz.contains(ItemName("法神披风")),
         !zumaWiz.contains(ItemName("圣战项链")),
-        ult.isEmpty,
-        extra > n * 15 / 100 && extra < n * 25 / 100,
-        ultPrize == List(ItemName("超级祝福油"))
+        TrialRules.reward(GearTier.Zuma, Job.Warrior).exp == Exp(1_000_000L), // 用户 12-04 #1658：照卧龙护卫
+        TrialRules.reward(GearTier.Ultimate, Job.Taoist).exp == Exp(20_000_000L) // 照卧龙长老
       )
     },
     test("超级祝福油：每瓶必加 1 点（有诅咒先去诅咒），到上限用不了") {
@@ -467,21 +465,18 @@ object TrialSpec extends ZIOSpecDefault:
         BlessOil.surely(full).isEmpty
       )
     },
-    test("试炼房表：五档都要写，终极档的高一档掉率只能是 0，门票装备件数至少 1（现在各档 5 件）") {
+    test("试炼房表：五档都要写，门票装备件数至少 1（现在各档 5 件）；各职业的对手那一档「一组」只写这个职业") {
       val text = Tables.builtin.files(TrialTable.File)
-      val bad  = text.replace("终极\t3000000\t5\t超级祝福油\t0", "终极\t3000000\t5\t超级祝福油\t5")
       val none = text.replace("沃玛\t500000\t5\t", "沃玛\t500000\t0\t")
+      val swap = text.replace("试炼祖玛战士\t试炼祖玛法师", "试炼祖玛法师\t试炼祖玛法师")
       val dec  = (t: String) => Sheet.parse(TrialTable.File, t).flatMap(TrialTable.decode)
       assertTrue(
         dec(text).isRight,
-        dec(bad).left.exists(_.exists(_.contains("只能写 0"))),
         dec(none).left.exists(_.exists(_.contains("门票装备件数"))),
-        bad != text, none != text,
-        Tuning.current.trials(GearTier.Zuma).upgradePerMille == 200,
-        Tuning.current.trials(GearTier.Zuma).exp.value == 1_000_000L, // 用户 12-04 #1658：照卧龙护卫
-        Tuning.current.trials(GearTier.Ultimate).exp.value == 20_000_000L, // 照卧龙长老
+        dec(swap).toOption.exists(t => TrialTable.check(t, Tables.builtin.botRanks).exists(_.contains("只写一个战士"))),
+        none != text, swap != text,
         GearTier.values.forall(Tuning.current.trials(_).pieces == 5),
-        GearTier.values.forall(g => mir.rules.BotSquads.rank(Tuning.current.trials(g).foe).exists(_.supplies.mpPotions == 300)) // 用户 12-02 #1566：蓝够打满限时
+        GearTier.values.forall(g => Job.values.forall(j => TrialRules.foeRank(g, j).exists(_.supplies.mpPotions == 300))) // 用户 12-02 #1566：蓝够打满限时
       )
     }
   )

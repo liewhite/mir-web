@@ -46,13 +46,13 @@ object BotDropTableSpec extends ZIOSpecDefault:
       }
       assertTrue(
         perRank.values.forall(identity),
-        t.rows.keySet == before.keySet,
+        t.rows.keySet.filterNot(_.startsWith("试炼")) == before.keySet, // 试炼房的对手 #1658 起也走这张表，在 TrialSpec 查
         Tables.check(Tables.builtin, catalog).isEmpty
       )
     },
     test("按名号认：档表里有的进表") {
-      val t = Tables.decode(withRow("试炼赤月", "金币", "1/2", "1000", "2")).toOption.get
-      assertTrue(t.botDrops.on("试炼赤月") == List(DropLine(ItemName("金币"), DropOdds(1, 2), 1000, 2)))
+      val t = Tables.decode(withRow("试炼赤月战士", "金币", "1/2", "1000", "2")).toOption.get
+      assertTrue(t.botDrops.on("试炼赤月战士").contains(DropLine(ItemName("金币"), DropOdds(1, 2), 1000, 2)))
     },
     test("写错整份不要：名号、物品、掉率、空着") {
       def has(files: Map[String, String], word: String) = problems(files).exists(e => e.contains(BotDropTable.File) && e.contains(word))
