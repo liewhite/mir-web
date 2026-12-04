@@ -145,6 +145,8 @@ final class Trials(w: World):
         w.dropAt(p.cell, Loot.Item(it), Some(p.charName))
     }
     w.out.notice(p, s"试炼胜利！得到：${names.map(_.value).mkString("、")}。${TrialRules.LeaveMs / 1000} 秒后送你回$exitTitle（包裹满了掉在脚下，记得捡）。", Tone.Good)
+    // 打赢的经验（trial.tsv「经验」，#1658）：房里只有自己，直接给挑战者、不分队友
+    w.vitals.gainExp(p, TrialRules.tierOf(b.pass.tier).exp)
     w.out.chronicle(Chronicle.TrialEnded(p.charName, b.pass.tier, b.pass.foe, TrialResult.Won, names))
   }
 

@@ -1,6 +1,6 @@
 package mir.tuning
 
-import mir.core.{Gold, ItemName}
+import mir.core.{Exp, Gold, ItemName}
 import mir.model.GearTier
 
 /**
@@ -9,10 +9,11 @@ import mir.model.GearTier
  * - pieces：门票里要交几件本档装备（#1522 起进表，原为代码常量 5）；
  * - prize：打赢必得的东西；
  * - upgradePerMille：打赢后另得一件高一档装备的机会（千分之几）；
+ * - exp：打赢时挑战者拿到的经验（实际拿到的，不乘倍率；0 不给，#1658）；
  * - limitMs：限时；
  * - foe：对手是人机档表 bot-ranks.tsv 的哪一档（名号，#1626；装备、带的药符照那一档，等级和挑战者同级）。
  */
-final case class TrialTier(fee: Gold, pieces: Int, prize: ItemName, upgradePerMille: Int, limitMs: Long, foe: String)
+final case class TrialTier(fee: Gold, pieces: Int, prize: ItemName, upgradePerMille: Int, exp: Exp, limitMs: Long, foe: String)
 
 /** 试炼房表 trial.tsv：纵轴装备档位（五档都要写），横轴各项数。 */
 final case class TrialTable(rows: Map[GearTier, TrialTier]):
@@ -28,9 +29,10 @@ object TrialTable extends TableOf[TrialTable]:
   private val PiecesCol  = "门票装备件数"
   private val PrizeCol   = "必掉"
   private val UpgradeCol = "高一档装备掉率%"
+  private val ExpCol     = "经验"
   private val LimitCol   = "限时分钟"
   private val FoeCol     = "对手"
-  private val Columns    = Vector(TierCol, FeeCol, PiecesCol, PrizeCol, UpgradeCol, LimitCol, FoeCol)
+  private val Columns    = Vector(TierCol, FeeCol, PiecesCol, PrizeCol, UpgradeCol, ExpCol, LimitCol, FoeCol)
 
   def decode(s: Sheet): Either[List[String], TrialTable] =
     val r = Reader()
@@ -54,6 +56,7 @@ object TrialTable extends TableOf[TrialTable]:
             pieces = r.take(Sheet.int(row, File, PiecesCol, 1, 40), 1L).toInt,
             prize = ItemName(row(PrizeCol)),
             upgradePerMille = upgrade,
+            exp = Exp(r.take(Sheet.int(row, File, ExpCol, 0, 2_000_000_000L), 0L)),
             limitMs = r.take(Sheet.int(row, File, LimitCol, 1, 120), 1L) * 60_000L,
             foe = row(FoeCol)
           ))

@@ -29,13 +29,20 @@ object TrialInfo:
         (ticket match
           case Right(tk) => List(Line(s"会收走：${tk.pieces.map(_.name.value).mkString("、")}", Tint.Plain))
           case Left(why) => List(Line(why, Tint.Bad))) ++
-        List(Line(s"打赢必得：${t.prize.value}", Tint.Good)) ++ upgrade ++
+        List(Line(s"打赢必得：${t.prize.value}${expText(t.exp)}", Tint.Good)) ++ upgrade ++
         List(
           Line(s"限时 ${t.limitMs / 60_000} 分钟；${drugsText(long = true)}，回城卷可以随时认输离开", Tint.Dim),
           Line(s"输了、超时、认输门票都不退；死在房里${deathText(catalog)}，点「回城复活」出来", Tint.Dim),
           Line("下面选对手的职业：", Tint.Plain)
         )
     (lines, ticket.toOption.map(_.uids))
+
+  /** 打赢给的经验：「、经验 100 万」（trial.tsv「经验」，#1658；0 不写） */
+  private def expText(exp: mir.core.Exp): String =
+    val n = exp.value
+    if n <= 0 then ""
+    else if n % 10_000 == 0 then s"、经验 ${n / 10_000} 万"
+    else s"、经验 $n"
 
   /** 对手穿什么：「穿祖玛整套装备、」（对手那一档的套装，bot-ranks.tsv；表里查不到就不写） */
   private def outfitText(foe: String): String = mir.rules.BotSquads.rank(foe).fold("")(rk => s"穿${rk.outfit}整套装备、")

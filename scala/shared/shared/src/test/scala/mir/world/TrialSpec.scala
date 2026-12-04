@@ -298,18 +298,21 @@ object TrialSpec extends ZIOSpecDefault:
         me.cell == at
       )
     },
-    test("打赢：必得祝福油进包裹，记一条胜的日志；30 秒后送回盟重试炼使者旁边，对手清掉、房间空出来") {
+    test("打赢：必得祝福油进包裹、拿到经验，记一条胜的日志；30 秒后送回盟重试炼使者旁边，对手清掉、房间空出来") {
       val s = Sim()
       val (me, room) = entered(s)
       val foe = foes(room).head
+      val (lv0, exp0) = (me.level, me.exp.value + 0L)
       room.vitals.damage(foe, 1_000_000, Some(me.id))
       s.settle()
+      val gotExp = me.level > lv0 || me.exp.value > exp0 // #1658：打赢给 trial.tsv 的经验
       val gotOil = (me.bag.flatten ++ me.belt.flatten).exists(_.name.value == "祝福油")
       val won = s.log.collectFirst { case Chronicle.TrialEnded("甲", GearTier.Zuma, Job.Wizard, TrialResult.Won, prizes) => prizes }
       s.run(TrialRules.LeaveMs + 200)
       val back = s.me("甲")
       assertTrue(
         gotOil,
+        gotExp,
         won.exists(_.headOption.contains(ItemName("祝福油"))),
         s.where("甲").contains(s.town),
         back.cell.chebyshev(TrialRules.ExitAt) <= 3,
@@ -475,6 +478,8 @@ object TrialSpec extends ZIOSpecDefault:
         dec(none).left.exists(_.exists(_.contains("门票装备件数"))),
         bad != text, none != text,
         Tuning.current.trials(GearTier.Zuma).upgradePerMille == 200,
+        Tuning.current.trials(GearTier.Zuma).exp.value == 1_000_000L, // 用户 12-04 #1658：照卧龙护卫
+        Tuning.current.trials(GearTier.Ultimate).exp.value == 20_000_000L, // 照卧龙长老
         GearTier.values.forall(Tuning.current.trials(_).pieces == 5),
         GearTier.values.forall(g => mir.rules.BotSquads.rank(Tuning.current.trials(g).foe).exists(_.supplies.mpPotions == 300)) // 用户 12-02 #1566：蓝够打满限时
       )
