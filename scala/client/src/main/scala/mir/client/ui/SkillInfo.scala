@@ -88,7 +88,7 @@ object SkillInfo:
       case Some(SkillUse.Passive) => note("被动技能：学会就一直生效，不用放")
       case Some(SkillUse.Toggle)  => note("开关技能：按一下开、再按一下关，开关不耗魔法")
       case _ =>
-        val cd = skill.flatMap(SkillCost.cooldownMs(_, d)).fold("")(ms => s"，放完 ${sec(ms)}后才能再放")
+        val cd = skill.flatMap(SkillCost.cooldownMs(_, d, me.stats.spellCutMs)).fold("")(ms => s"，放完 ${sec(ms)}后才能再放")
         say(s"耗魔法 ${SkillCost.mana(d, lv)}$cd")
     val now = skill.fold(List(note("这个技能还没做，放不出来")))(k.effect(_, lv))
     val headline = skill.flatMap(k.headline)

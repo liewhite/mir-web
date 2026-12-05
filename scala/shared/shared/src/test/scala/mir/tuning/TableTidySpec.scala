@@ -83,12 +83,25 @@ object TableTidySpec extends ZIOSpecDefault:
     test("技能冷却按技能查表：烈火、冲撞照 skills.tsv，被动和开关没有，魔法按数据表间隔（至少一个施法间隔）") {
       val defs = Skill.values.toList.flatMap(s => catalog.skill(s.id).map(s -> _))
       val edited = Tables.decode(setKeys(SkillParams.File, "fireCooldownMs" -> "7000", "rushCooldownMs" -> "2000")).toOption.get
-      def cd(s: Skill) = defs.find(_._1 == s).flatMap((k, d) => SkillCost.cooldownMs(k, d))
+      def cd(s: Skill) = defs.find(_._1 == s).flatMap((k, d) => SkillCost.cooldownMs(k, d, 0))
       assertTrue(
         cd(Skill.FireSword) == Some(10_000), cd(Skill.Rush) == Some(3000),
         Tuning.withTables(edited)((cd(Skill.FireSword), cd(Skill.Rush))) == (Some(7000), Some(2000)),
-        defs.filter((s, _) => s.use == SkillUse.Passive || s.use == SkillUse.Toggle).forall((s, d) => SkillCost.cooldownMs(s, d).isEmpty),
-        defs.filter(_._1.use == SkillUse.Spell).forall((s, d) => SkillCost.cooldownMs(s, d) == Option.when(d.delay > 0)(math.max(Pace.SpellIntervalMs, d.delay)))
+        defs.filter((s, _) => s.use == SkillUse.Passive || s.use == SkillUse.Toggle).forall((s, d) => SkillCost.cooldownMs(s, d, 0).isEmpty),
+        defs.filter(_._1.use == SkillUse.Spell).forall((s, d) => SkillCost.cooldownMs(s, d, 0) == Option.when(d.delay > 0)(math.max(Pace.SpellIntervalMs, d.delay)))
+      )
+    },
+    test("攻速缩短魔法冷却（#1668）：减去 spellCutMs，不低于 spellIntervalMinMs；烈火、冲撞不受影响") {
+      val defs = Skill.values.toList.flatMap(s => catalog.skill(s.id).map(s -> _)).toMap
+      def cd(s: Skill, cut: Int) = SkillCost.cooldownMs(s, defs(s), cut)
+      assertTrue(
+        cd(Skill.FireBall, 80) == Some(720),   // 数据表 600，先抬到 800 再减
+        cd(Skill.Repel, 80) == Some(720),      // 数据表 300
+        cd(Skill.Thunder, 80) == Some(920),    // 数据表 1000
+        cd(Skill.FireWall, 400) == Some(800),  // 数据表 1200
+        cd(Skill.Thunder, 400) == Some(600), cd(Skill.FireBall, 400) == Some(600),
+        cd(Skill.MagicShield, 80).isEmpty,
+        cd(Skill.FireSword, 400) == Some(10_000)
       )
     }
   )

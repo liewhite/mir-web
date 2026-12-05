@@ -1116,7 +1116,7 @@ object WorldSpec extends ZIOSpecDefault:
         // 冷却比施法间隔长的（雷电术 1000 毫秒）按冷却的节奏发
         val thunder = SkillId(11)
         p.skills += LearnedSkill(thunder, 3, 0, None)
-        val cd = mir.model.Skill.of(thunder).flatMap(sk => s.w.catalog.skill(thunder).flatMap(mir.rules.SkillCost.cooldownMs(sk, _))).get
+        val cd = mir.model.Skill.of(thunder).flatMap(sk => s.w.catalog.skill(thunder).flatMap(mir.rules.SkillCost.cooldownMs(sk, _, 0))).get
         val cooled = paced(cd)(castAt(thunder))
         assertTrue(walked, hit, cast, cooled, cd > Pace.SpellIntervalMs)
       },
@@ -1145,7 +1145,7 @@ object WorldSpec extends ZIOSpecDefault:
         val thunder = SkillId(11)
         p.skills += LearnedSkill(thunder, 3, 0, None)
         val dummy = put(s.w, "鸡", p.cell.step(Dir.Up, 3))
-        val cd    = mir.model.Skill.of(thunder).flatMap(sk => s.w.catalog.skill(thunder).flatMap(mir.rules.SkillCost.cooldownMs(sk, _))).get
+        val cd    = mir.model.Skill.of(thunder).flatMap(sk => s.w.catalog.skill(thunder).flatMap(mir.rules.SkillCost.cooldownMs(sk, _, 0))).get
         val oks = Iterator.continually {
           s.run(50)
           p.mp = 1000

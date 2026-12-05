@@ -37,7 +37,7 @@ object Describe:
   /** 攻速让哪些职业放魔法变快（jobs.tsv「施法提速」，#1668），如「；法师、道士放魔法间隔 −40 毫秒」 */
   private def castSpeedNote: String =
     Job.values.toList.map(j => j -> Rates.jobBonus(j).spellStepMs).filter(_._2 > 0).groupBy(_._2).toList.sortBy(-_._1)
-      .map((ms, js) => s"；${js.map(_._1.label).mkString("、")}放魔法间隔 −$ms 毫秒").mkString
+      .map((ms, js) => s"；${js.map(_._1.label).mkString("、")}放魔法间隔和魔法冷却 −$ms 毫秒").mkString
 
   /** 一件装备的效果，逐项写成说明：加多少，以及这一项在规则里怎么起作用。 */
   def effectLines(e: ItemEffects): List[Line] =
@@ -310,7 +310,7 @@ object Describe:
         Tint.Good
       )),
       Option.when(bonus.spellStepMs > 0)(Line(
-        s"施法间隔 ${s.spellInterval} 毫秒：基础 ${SpellRules.SpellIntervalMs}，本服${job.label}全身攻速每 ${Rules.HitSpeedDiv} 点 −${bonus.spellStepMs}，最快 ${SpellRules.SpellIntervalMinMs}（有冷却的魔法冷却不变）"
+        s"施法间隔 ${s.spellInterval} 毫秒：基础 ${SpellRules.SpellIntervalMs}，本服${job.label}全身攻速每 ${Rules.HitSpeedDiv} 点 −${bonus.spellStepMs}，最快 ${SpellRules.SpellIntervalMinMs}，各魔法的冷却也少这么多（同样最快 ${SpellRules.SpellIntervalMinMs}）"
       )),
       Option.when(s.magicAvoid != 0)(Line(
         s"魔法躲避 ${s.magicAvoid}：被魔法打中的概率 ${pct(Rules.magicHitChance(s.magicAvoid))}（${Rules.MagicAvoidKeepPct}% 的 ${s.magicAvoid} 次方），其余整下躲开",

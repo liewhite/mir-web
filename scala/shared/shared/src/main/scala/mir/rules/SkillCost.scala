@@ -11,11 +11,15 @@ object SkillCost:
     val v      = math.floor(d.spell / levels * (level + 1) + d.defSpell / levels * (level + 1) + 0.5).toInt
     if v == 0 then d.spell else v
 
-  /** 放成功后同一个技能多久才能再放（毫秒）；None 不用等。魔法按数据表里的间隔，至少一个施法动作；蓄力、动作类按技能查 skills.tsv。 */
-  def cooldownMs(s: Skill, d: SkillDef): Option[Int] = s.use match
+  /**
+   * 放成功后同一个技能多久才能再放（毫秒）；None 不用等。蓄力、动作类按技能查 skills.tsv。
+   * 魔法按数据表里的间隔，至少一个基础施法间隔，再减去攻速缩短的 spellCutMs（Stats.spellCutMs），不低于 spellIntervalMinMs（#1668）。
+   */
+  def cooldownMs(s: Skill, d: SkillDef, spellCutMs: Int): Option[Int] = s.use match
     case SkillUse.Passive | SkillUse.Toggle => None
     case SkillUse.Charge | SkillUse.Act     => ownCooldownMs(s)
-    case SkillUse.Spell                     => Option.when(d.delay > 0)(math.max(SpellRules.SpellIntervalMs, d.delay))
+    case SkillUse.Spell                     =>
+      Option.when(d.delay > 0)(math.max(SpellRules.SpellIntervalMinMs, math.max(SpellRules.SpellIntervalMs, d.delay) - spellCutMs))
 
   /** 蓄力、动作类技能各自的冷却（skills.tsv，每次现查）；别的技能没有自己的冷却 */
   private def ownCooldownMs(s: Skill): Option[Int] = s match

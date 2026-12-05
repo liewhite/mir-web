@@ -21,7 +21,7 @@ object ProtocolSpec extends ZIOSpecDefault:
   private val t0   = Millis(123456789L)
   private val act  = ActionView(ActKind.Walk, t0, 600, from = Some(Cell(9, 20)))
   private val sp   = Span(1, 3)
-  private val stat = Stats(19, 15, sp, sp, sp, sp, sp, 5, 15, 900, 800, 0, 0, 0, 0, 0)
+  private val stat = Stats(19, 15, sp, sp, sp, sp, sp, 5, 15, 900, 0, 0, 0, 0, 0, 0)
 
   val clientSamples: List[ClientCmd] = List(
     SessionCmd.Login("liewhite", "密码"),

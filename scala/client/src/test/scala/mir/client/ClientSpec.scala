@@ -650,7 +650,7 @@ object ClientSpec extends ZIOSpecDefault:
       def inst(n: String, dura: Int = 9000, bonus: Option[ItemBonus] = None) =
         uid += 1
         ItemInstance(ItemUid(uid), ItemName(n), dura, 9000, 1, bonus)
-      val stats = Stats(100, 100, Span.zero, Span.zero, Span(0, 30), Span(0, 30), Span(0, 30), 5, 5, 1000, 800, 0, 0, 0, 0, 0)
+      val stats = Stats(100, 100, Span.zero, Span.zero, Span(0, 30), Span(0, 30), Span(0, 30), 5, 5, 1000, 0, 0, 0, 0, 0, 0)
       def who(job: Job, worn: (EquipSlot, ItemInstance)*) = Upgrade.Wearer(job, Sex.Male, worn.toMap)
       def gain(w: Upgrade.Wearer, n: String, bonus: Option[ItemBonus] = None) = Upgrade.gain(w, item(n), bonus, catalog.item)
       val warrior = who(Job.Warrior, EquipSlot.Weapon -> inst("木剑"))
@@ -821,7 +821,7 @@ object ClientSpec extends ZIOSpecDefault:
       import mir.rules.Stats
       // 宋体 12 像素：汉字和全角符号 12，半角 6
       def w(s: String): Double = s.map(c => if c < '\u2e80' then 6 else 12).sum.toDouble
-      val stats = Stats(300, 200, Span(5, 20), Span(5, 15), Span(10, 40), Span(8, 35), Span(8, 35), 15, 15, 1000, 800, 0, 0, 0, 0, 0)
+      val stats = Stats(300, 200, Span(5, 20), Span(5, 15), Span(10, 40), Span(8, 35), Span(8, 35), 15, 15, 1000, 0, 0, 0, 0, 0, 0)
       val me    = SelfStats(35, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
       val all   = catalog.data.skills.map(d => d -> Describe.skillLines(catalog, d, LearnedSkill(d.id, 1, 0, None), me))
       val fire  = all.find(_._1.id == SkillId(1)).get._2
@@ -1159,7 +1159,7 @@ object ClientSpec extends ZIOSpecDefault:
       import mir.tuning.{Builtin, Tables, Tuning}
       import mir.client.ui.SkillInfo
       import mir.rules.Stats
-      val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 800, 0, 0, 0, 0, 0)
+      val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 0, 0, 0, 0, 0, 0)
       val me    = SelfStats(30, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
       def text(skill: String) =
         val d = catalog.skillsByName(skill)
@@ -1198,7 +1198,7 @@ object ClientSpec extends ZIOSpecDefault:
         val lines = fs(file).linesIterator.toVector
         val c     = lines.find(_.startsWith(header + "\t")).get.split("\t", -1).indexOf(col)
         fs.updated(file, lines.map(l => if l.startsWith(row + "\t") then l.split("\t", -1).updated(c, v).mkString("\t") else l).mkString("", "\n", "\n"))
-      val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 800, 0, 0, 0, 0, 0)
+      val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 0, 0, 0, 0, 0, 0)
       val me    = SelfStats(30, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
       def skill(name: String) =
         val d = catalog.skillsByName(name)

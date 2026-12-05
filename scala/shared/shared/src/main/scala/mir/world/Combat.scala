@@ -196,7 +196,7 @@ object Combat:
                 val handler = SkillHandlers.of(skill)
                 def paid(): Unit =
                   if skill.costsMana then w.vitals.spendMp(p, cost)
-                  SkillCost.cooldownMs(skill, d).foreach { ms =>
+                  SkillCost.cooldownMs(skill, d, p.stats.spellCutMs).foreach { ms =>
                     val from = p.cooldown.get(skillId).filter(_ > w.now).getOrElse(w.now)
                     p.cooldown(skillId) = from + ms
                   }

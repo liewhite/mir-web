@@ -129,8 +129,8 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
           SpellRules.skeletonWalkMs(l) == 1200 - l * 250 && SpellRules.skeletonHitMs(l) == 3000 - l * 600 &&
             SpellRules.petWalkCap(l) == 1500 - l * 200 && SpellRules.petAttackCap(l) == 2000 - l * 200 &&
             SpellRules.shinsuWalkMs(l) == 500 - l * 50 && SpellRules.shinsuHitMs(l) == 1500 - l * 100 && SpellRules.rushSteps(l) == math.max(2, l + 1)),
-        SkillCost.cooldownMs(Skill.FireSword, skillDefs.head) == Some(10_000),
-        SkillCost.cooldownMs(Skill.Rush, skillDefs.head) == Some(3000),
+        SkillCost.cooldownMs(Skill.FireSword, skillDefs.head, 0) == Some(10_000),
+        SkillCost.cooldownMs(Skill.Rush, skillDefs.head, 0) == Some(3000),
         PotionRules.Ticks == 5 && PotionRules.TickMs == 400,
         Recovery.IntervalMs == 2000
       )
@@ -199,7 +199,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
       ).toOption.get
       def snapshot = (
         SpellRules.CastRange,
-        SkillCost.cooldownMs(Skill.FireSword, skillDefs.head),
+        SkillCost.cooldownMs(Skill.FireSword, skillDefs.head, 0),
         SpellRules.tameOriginal(0, SpellRules.TameTarget(100, SpellRules.TameKind.Ordinary))(using Rng.sequence(0, 1)),
         Rates.trainGain(using Rng.highest),
         Rules.computeStats(Job.Taoist, 30, Nil, PassiveSkills()).hit,
