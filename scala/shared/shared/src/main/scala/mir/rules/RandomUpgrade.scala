@@ -31,7 +31,7 @@ object RandomUpgrade:
   /**
    * 这件装备算哪些职业的（用户 12-04 定）：归哪个职业（GearTiers.jobOf，同自动捡档位那套）就只算那个；
    * 谁都算的看它本身加什么（加攻击算战士、加魔法算法师、加道术算道士，凤天魔甲三项都加 → 三个职业都算），本身三项都不加的（布衣、幽灵手套）三个职业都算。
-   * 职业属性（upgrade-stats.tsv「职业」列：攻击、准确归战士，魔法归法师，道术归道士）只出在算那个职业的装备上。
+   * 职业属性（upgrade-stats.tsv「职业」列：攻击、准确、攻速归战士，魔法归法师，道术归道士）只出在算那个职业的装备上。
    */
   private def jobsOf(d: ItemDef): Set[Job] = GearTiers.jobOf(d) match
     case Some(j) => Set(j)
