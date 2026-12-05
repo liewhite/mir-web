@@ -28,7 +28,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
 
   /** 搬表前 SpellRules、SwordRules、Skill、Rules、Recovery、PotionRules、Durability、Combat 里写死的数（键 → 值） */
   private val oldSkills = Map(
-    "castRange" -> 8, "spellIntervalMs" -> 800, "power13FixedDiv" -> 3, "blastRadius" -> 1, "thunderStormRadius" -> 2,
+    "castRange" -> 8, "spellIntervalMs" -> 800, "spellIntervalMinMs" -> 600, "power13FixedDiv" -> 3, "blastRadius" -> 1, "thunderStormRadius" -> 2,
     "hellFireLength" -> 5, "lightningLength" -> 8, "groupRadius" -> 1, "defenceRadius" -> 3,
     "fireWallBase" -> 10, "fireWallTickMs" -> 3000, "shieldBase" -> 15, "defenceUpBase" -> 60, "defenceUpScLoMul" -> 10,
     "defenceUpLevelDiv" -> 7, "invisibleBase" -> 30, "invisibleScMul" -> 3, "holyCurtainBase" -> 40, "holyCurtainScMul" -> 3,

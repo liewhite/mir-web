@@ -70,6 +70,8 @@ final case class Stats(
     agility: Int,
     /** 两次普通攻击的最短间隔（毫秒） */
     hitInterval: Int,
+    /** 放完一个魔法到能放下一个（毫秒）：基础施法间隔减去攻速档 × 职业的「施法提速」（#1668） */
+    spellInterval: Int,
     luck: Int,
     magicAvoid: Int,
     poisonAvoid: Int,
@@ -134,7 +136,7 @@ object Rules:
     val base = levelAbility(job, level)
     val start = Stats(
       maxHp = base.maxHp, maxMp = base.maxMp, ac = base.ac, mac = base.mac, dc = base.dc, mc = base.mc, sc = base.sc,
-      hit = c(CombatParams.baseHit), agility = baseAgility(job), hitInterval = HitIntervalBaseMs, luck = 0, magicAvoid = 0,
+      hit = c(CombatParams.baseHit), agility = baseAgility(job), hitInterval = HitIntervalBaseMs, spellInterval = SpellRules.SpellIntervalMs, luck = 0, magicAvoid = 0,
       poisonAvoid = 0, hpRegen = 0, mpRegen = 0
     )
     val worn = equips.foldLeft(start) { (s, e) =>
@@ -150,9 +152,10 @@ object Rules:
       passive.oneSword.fold(0)(SwordRules.oneSwordHit) +
         passive.spiritSword.fold(0)(SwordRules.spiritSwordHit) +
         passive.powerHit.fold(0)(SwordRules.powerHitHit)
+    val speed = speedLevel(equips.iterator.map(_.attackSpeed).sum, bonus.hitSpeed)
     worn.copy(
       dc = bonus.body(worn.dc), ac = bonus.body(worn.ac), mac = bonus.body(worn.mac),
-      hit = worn.hit + passiveHit, hitInterval = intervalOf(speedLevel(equips.iterator.map(_.attackSpeed).sum, bonus.hitSpeed))
+      hit = worn.hit + passiveHit, hitInterval = intervalOf(speed), spellInterval = spellIntervalOf(speed, bonus.spellStepMs)
     )
 
   /** 各职业敏捷的底数（combat.tsv） */
@@ -186,6 +189,10 @@ object Rules:
     math.min(HitSpeedMaxLevel, worn + extra)
 
   private def intervalOf(level: Int): Int = math.max(HitIntervalMinMs, HitIntervalBaseMs - level * HitIntervalStepMs)
+
+  /** 攻速档 → 施法间隔：每档缩短 stepMs（jobs.tsv「施法提速」），不低于 skills.tsv spellIntervalMinMs（#1668） */
+  def spellIntervalOf(level: Int, stepMs: Int): Int =
+    math.max(SpellRules.SpellIntervalMinMs, SpellRules.SpellIntervalMs - math.max(0, level) * stepMs)
 
   /**
    * 幸运/诅咒触发的机会是「N 次里 1 次」，N = 10 - min(9, |幸运|)（10 在 combat.tsv luckOddsBase）；幸运为 0 时不触发（None）。

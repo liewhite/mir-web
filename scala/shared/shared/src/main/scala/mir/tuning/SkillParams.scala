@@ -9,6 +9,8 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   // ---------- 魔法通用 ----------
   val castRange          = int("castRange", 1, 30)
   val spellIntervalMs    = int("spellIntervalMs", 100, 10_000)
+  val spellIntervalMinMs = int("spellIntervalMinMs", 100, 10_000)
+  ascending(spellIntervalMinMs, spellIntervalMs)
   val power13FixedDiv    = int("power13FixedDiv", 1, 100)
   val blastRadius        = int("blastRadius", 0, 10)
   val thunderStormRadius = int("thunderStormRadius", 0, 10)

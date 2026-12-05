@@ -43,6 +43,8 @@ object SpellRules:
   def CastRange: Int = k(K.castRange)
   /** 放完一个魔法到能放下一个（毫秒），也是带冷却的魔法的最短冷却 */
   def SpellIntervalMs: Int = k(K.spellIntervalMs)
+  /** 攻速把施法间隔缩到最短多少（#1668） */
+  def SpellIntervalMinMs: Int = k(K.spellIntervalMinMs)
   /** 爆裂火焰、冰咆哮：目标周围几格（FireBoomRage / SnowWindRange） */
   def BlastRadius: Int = k(K.blastRadius)
   /** 地狱雷光：自己周围几格（ElecBlizzardRange） */

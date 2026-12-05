@@ -207,7 +207,7 @@ object Combat:
                     handler.castFx.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnActor(p.id)))
                     w.grid.setAction(p, ActKind.Spell, Pace.SpellAnimMs, spellEffect = Some(d.effect))
                     p.busyFor(w.now, Pace.SpellAnimMs)
-                    p.spellUntil = (if p.spellUntil > w.now then p.spellUntil else w.now) + Pace.SpellIntervalMs
+                    p.spellUntil = (if p.spellUntil > w.now then p.spellUntil else w.now) + p.stats.spellInterval
                     if e == Effect.Cast then train(w, p, skillId, Rates.trainGain)
                     if !handler.keepsInvisible then reveal(w, p)
                     Outcome.Done

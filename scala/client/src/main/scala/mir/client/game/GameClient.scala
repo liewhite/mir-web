@@ -452,7 +452,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
   def canAct(s: ActorView, now: Millis): Boolean = motion.ready(now) && actionDone(s, now)
 
   /** 能放下一个魔法了：能做动作，而且离上一个魔法够了施法间隔（#1525）。 */
-  def canSpell(s: ActorView, now: Millis): Boolean = canAct(s, now) && pace.spellReady(s.action, now)
+  def canSpell(s: ActorView, now: Millis): Boolean = canAct(s, now) && pace.spellReady(s.action, spellInterval, now)
 
   /** 朝 dir 出一刀（挖矿也是它）：调用方先确认 actionDone。 */
   def attack(dir: Dir, target: Option[ActorId]): Unit =
@@ -470,7 +470,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
     send(GameCmd.Cast(skill, target, cell, quiet))
     // 隐身术放出来不现身，别的出手都现身（服务端 Combat.reveal）
     if !Skill.of(skill).contains(Skill.Invisible) then revealedAt = Some(now)
-    if likely then pace = pace.spellSent(now)
+    if likely then pace = pace.spellSent(now, spellInterval)
 
   private def castable(id: SkillId, now: Millis): Boolean =
     (for
@@ -482,6 +482,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       .getOrElse(false)
 
   private def hitInterval: Int = view.stats.fold(Rules.HitIntervalBaseMs)(_.stats.hitInterval)
+  private def spellInterval: Int = view.stats.fold(Pace.SpellIntervalMs)(_.stats.spellInterval)
 
 object GameClient:
   val RecentKeep = 20

@@ -3,7 +3,7 @@ package mir.client.ui
 import mir.data.{Catalog, ItemDef, ItemEffects, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, KillerKind, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, RandomUpgrade, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, Wear}
+import mir.rules.{Mining, RandomUpgrade, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, SpellRules, Wear}
 import mir.data.dressSex
 import mir.model.DeathDrop
 
@@ -34,6 +34,11 @@ object Describe:
   private def magicAvoidRule: String =
     s"被魔法伤害（技能、怪的魔法、火墙）打中的概率 = ${Rules.MagicAvoidKeepPct}% 的「全身魔法躲避」次方，没打中就整下躲开"
 
+  /** 攻速让哪些职业放魔法变快（jobs.tsv「施法提速」，#1668），如「；法师、道士放魔法间隔 −40 毫秒」 */
+  private def castSpeedNote: String =
+    Job.values.toList.map(j => j -> Rates.jobBonus(j).spellStepMs).filter(_._2 > 0).groupBy(_._2).toList.sortBy(-_._1)
+      .map((ms, js) => s"；${js.map(_._1.label).mkString("、")}放魔法间隔 −$ms 毫秒").mkString
+
   /** 一件装备的效果，逐项写成说明：加多少，以及这一项在规则里怎么起作用。 */
   def effectLines(e: ItemEffects): List[Line] =
     val step = Rules.HitIntervalStepMs
@@ -46,7 +51,7 @@ object Describe:
       Option.when(e.hit != 0)(Line(s"准确 ${signed(e.hit)}　命中率 =（准确+1）÷ 目标敏捷")),
       Option.when(e.agility != 0)(Line(s"敏捷 ${signed(e.agility)}　被打中率 =（对方准确+1）÷ 你的敏捷")),
       Option.when(e.attackSpeed != 0)(Line(
-        if e.attackSpeed > 0 then s"攻击速度 ${signed(e.attackSpeed)}　全身攻速合计每 ${Rules.HitSpeedDiv} 点，两刀间隔 −$step 毫秒"
+        if e.attackSpeed > 0 then s"攻击速度 ${signed(e.attackSpeed)}　全身攻速合计每 ${Rules.HitSpeedDiv} 点，两刀间隔 −$step 毫秒$castSpeedNote"
         else s"攻击速度 ${signed(e.attackSpeed)}　全身攻速合计为负时，从 −1 起每 ${Rules.HitSpeedDiv} 点两刀间隔 +$step 毫秒",
         if e.attackSpeed > 0 then Tint.Good else Tint.Bad
       )),
@@ -303,6 +308,9 @@ object Describe:
       Option.when(bonus.hitSpeed > 0)(Line(
         s"本服${job.label}加成：白送 ${bonus.hitSpeed} 档攻速（不穿攻速装 ${Rules.HitIntervalBaseMs} → ${Rules.hitInterval(0, job)} 毫秒一刀），和装备攻速叠加，上面已算进去",
         Tint.Good
+      )),
+      Option.when(bonus.spellStepMs > 0)(Line(
+        s"施法间隔 ${s.spellInterval} 毫秒：基础 ${SpellRules.SpellIntervalMs}，本服${job.label}全身攻速每 ${Rules.HitSpeedDiv} 点 −${bonus.spellStepMs}，最快 ${SpellRules.SpellIntervalMinMs}（有冷却的魔法冷却不变）"
       )),
       Option.when(s.magicAvoid != 0)(Line(
         s"魔法躲避 ${s.magicAvoid}：被魔法打中的概率 ${pct(Rules.magicHitChance(s.magicAvoid))}（${Rules.MagicAvoidKeepPct}% 的 ${s.magicAvoid} 次方），其余整下躲开",

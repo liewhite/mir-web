@@ -181,6 +181,18 @@ object RulesSpec extends ZIOSpecDefault:
           Rules.hitSpeedLevel(30, Job.Wizard) == 15
         )
       },
+      test("攻速让法师道士放魔法变快（#1668）：每档施法间隔 −40 毫秒，最快 600，攻速为负不变慢；战士不变") {
+        def stats(job: Job, speed: Int) = Rules.computeStats(job, 30, List(ItemEffects(attackSpeed = speed)), PassiveSkills())
+        assertTrue(
+          stats(Job.Wizard, 0).spellInterval == 800,
+          stats(Job.Wizard, 4).spellInterval == 720,
+          stats(Job.Taoist, 5).spellInterval == 720,
+          stats(Job.Taoist, 10).spellInterval == 600,
+          stats(Job.Wizard, 30).spellInterval == 600,
+          stats(Job.Wizard, -4).spellInterval == 800,
+          stats(Job.Warrior, 10).spellInterval == 800
+        )
+      },
       test("穿戴要求按人物当前值判断") {
         val stats = Rules.computeStats(Job.Warrior, 10, Nil, PassiveSkills())
         val dc    = Requirement.Dc(5)

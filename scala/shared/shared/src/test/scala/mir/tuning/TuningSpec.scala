@@ -390,13 +390,13 @@ object TuningSpec extends ZIOSpecDefault:
         t.specials("地狱雷光") == List(Versus.Common -> 10, Versus.Animal -> 10, Versus.Human -> 10)
       )
     },
-    test("职业加成：战士攻防魔防 180%、白送 3 档攻速，法师攻击技能 150%，道士不加成") {
+    test("职业加成：战士攻防魔防 180%、白送 3 档攻速，法师攻击技能 150%，法师道士攻速每档施法快 40 毫秒（#1668）") {
       import mir.model.Job
       val t = Tables.builtin.jobs
       assertTrue(
         t(Job.Warrior) == JobBonus(bodyPct = 180, spellPct = 100, hitSpeed = 3),
-        t(Job.Wizard) == JobBonus(bodyPct = 100, spellPct = 150, hitSpeed = 0),
-        t(Job.Taoist) == JobBonus.Plain
+        t(Job.Wizard) == JobBonus(bodyPct = 100, spellPct = 150, hitSpeed = 0, spellStepMs = 40),
+        t(Job.Taoist) == JobBonus(bodyPct = 100, spellPct = 100, hitSpeed = 0, spellStepMs = 40)
       )
     },
     test("怪物表的 boss 和名单：合并前的 25 个 boss 加原精英里的 12 种、后加的魔龙树妖、不能诱惑、boss报告，没写的是普通（#1536、#1548、#1565）") {
