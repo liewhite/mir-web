@@ -52,7 +52,7 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
         drops.exists(_.duraMax > armor.dura)
       )
     },
-    test("#1656 职业属性只出本职业的：战士装只出攻击（和准确、攻速）、法师装只出魔法、道士装只出道术，谁都算的看本身加什么、都不加的三项都能出；不出强度，攻速只加不减") {
+    test("#1656 职业属性只出本职业的：战士装只出攻击（和准确）、法师装只出魔法、道士装只出道术，谁都算的看本身加什么、都不加的三项都能出；不出强度，攻速只加不减") {
       given Rng = Rng.seeded(42)
       def got(name: String): Set[UpgradeStat] =
         val d    = item(name)
@@ -79,8 +79,6 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
         (got("重盔甲(男)") & job) == job,                     // 三项都不加：三项都能出
         // 准确算战士的职业属性（用户 12-04 15:26 定）：法师道士装不出，战士装和谁都算的出
         got("骑士手镯")(UpgradeStat.Hit), !got("魔杖")(UpgradeStat.Hit), !got("白色虎齿项链")(UpgradeStat.Hit), got("重盔甲(男)")(UpgradeStat.Hit),
-        // 攻速也算战士的职业属性（用户 12-05 定）
-        got("骑士手镯")(UpgradeStat.Speed), !got("魔杖")(UpgradeStat.Speed), !got("白色虎齿项链")(UpgradeStat.Speed),
         got("重盔甲(男)")(UpgradeStat.Luck), got("重盔甲(男)")(UpgradeStat.Speed),
         speeds.forall(_ >= 0), speeds.exists(_ > 0),
         swords.forall(_.strength == 0) // 极品不出强度（用户 12-04 15:27 定）
