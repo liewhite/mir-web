@@ -73,3 +73,5 @@ else
   rm -rf "${new}"; exit 1
 fi
 '"'"
+# 完整历史（含每一版数值表）推到服务器上的备份仓库（#1692）；失败只警告，表已经换上
+deploy/jvm/repo-backup.sh || echo "警告：仓库备份没成功（表已换上），之后单独跑 deploy/jvm/repo-backup.sh"

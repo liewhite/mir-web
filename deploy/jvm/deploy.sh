@@ -20,6 +20,7 @@
 #   /opt/mir176/current -> releases/…     在用的版本（systemd 单元和 mir176ctl 都经它找 jar）；留最近 3 版
 #   /opt/mir176/public/assets/            素材（各版本共用）
 #   /var/lib/mir176/mir.db                账号和角色；backup/ 每天一份留 30 天，另外每次部署、回滚前一份 predeploy-*.db 留 10 份
+#   /var/lib/mir176/backup/repo.git       本机仓库 master 的完整历史（含每一版数值表），每次部署成功后推一次，见 repo-backup.sh（#1692）
 #   /opt/mir176/bin/mir176ctl             命令行：mir176ctl account add <账号> 等
 #
 # 部署到别的服务器：用环境变量改目标（默认值就是作者自己的服务器 mir），第一次部署前的准备见 README.md「部署到服务器」。
@@ -333,3 +334,5 @@ LOCAL=$(shasum -a 256 "$JAR" | cut -d' ' -f1)
 REMOTE=$(ssh $H 'sha256sum /opt/mir176/current/mir176.jar' | cut -d' ' -f1)
 [[ $LOCAL == "$REMOTE" ]] || { echo "线上 jar 和本机不一致：本机 $LOCAL 线上 $REMOTE"; exit 1; }
 echo "ok $(git log --oneline -1)"
+# 完整历史（含每一版数值表）推到服务器上的备份仓库（#1692）；失败只警告，新版已经上线
+deploy/jvm/repo-backup.sh || echo "警告：仓库备份没成功（更新本身已完成），之后单独跑 deploy/jvm/repo-backup.sh"
