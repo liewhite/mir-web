@@ -125,7 +125,7 @@ object RandomUpgrade:
   /** 持久上限封顶（原版 65000 千分之一点；表 economy.tsv 写点数） */
   private def duraCap: Int = econ(EconomyParams.upgradeDuraCapPoints) * Durability.PerPoint
 
-  /** 怪物爆出的一件物品：掷极品属性，另有 1/MonOdds 的机会加持久（MonGen.cs:467）。不是能出极品的部位原样返回。 */
+  /** 怪物爆出的一件物品（人机刷出时身上的每件也照此掷，#1689）：掷极品属性，另有 1/MonOdds 的机会加持久（MonGen.cs:467）。不是能出极品的部位原样返回。 */
   def monsterDrop(it: ItemInstance, d: ItemDef)(using rng: Rng): ItemInstance =
     UpgradePart.ofMode(d.mode).fold(it) { part =>
       val bonus = rollBonus(d)

@@ -211,6 +211,25 @@ object BotSpec extends ZIOSpecDefault:
         ground.size == worn, ground.forall(_.ward == ward)
       )
     },
+    test("人机身上的装备照打怪爆装备的规则掷极品（#1689）：约两成件数是极品，属性算上极品，死了掉下来带着极品") {
+      val w  = world()
+      clearMonsters(w)
+      val bs = (1 to 30).toVector.flatMap(i => crew(w, "护卫", Cell(10 + i * 2, 50)))
+      val upgradable = bs.flatMap(_.worn.values).filter(it => catalog.item(it.name).exists(d => mir.tuning.UpgradePart.ofMode(d.mode).isDefined))
+      val share      = upgradable.count(_.bonus.isDefined).toDouble / upgradable.size
+      // 属性算上了极品：把极品去掉重算，属性变了
+      val b       = bs.find(_.worn.values.exists(_.bonus.exists(bo => bo.dc + bo.ac + bo.mac + bo.mc + bo.sc > 0))).get
+      val withIt  = b.stats
+      val special = b.worn.values.filter(_.bonus.isDefined).toSet
+      b.worn.mapValuesInPlace((_, it) => it.copy(bonus = None))
+      w.vitals.recalc(b)
+      val without = b.stats
+      // 掉下来的就是身上那几件（含极品）
+      val c     = bs.filterNot(_ eq b).find(_.worn.values.exists(_.bonus.isDefined)).get
+      val worn  = c.worn.values.toSet
+      val lost  = w.vitals.shed(c, DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = 10_000), None)
+      assertTrue(upgradable.size > 300, share > 0.12, share < 0.28, withIt != without, special.nonEmpty, lost.toSet == worn, lost.exists(_.bonus.isDefined))
+    },
     test("被人机杀是普通死亡：不涨谁的 PK 值，日志写人机；掉东西查死亡掉落表「人机」那行（#1573）") {
       // 「人机」那行改成 100%、其余 0：被人机杀死的东西全掉
       val text = s"地图\t图名\t凶手\t包裹%\t身上%\n*\t\t*\t0\t0\n*\t\t${KillerKind.Bot.label}\t100\t100\n"
@@ -493,7 +512,8 @@ object BotSpec extends ZIOSpecDefault:
         p.level = 40
         w.bots.challenge("试炼祖玛法师", Job.Wizard, 40, Cell(52, 50))
         val b = bots(w).head
-        assertTrue(chase(w, p, b, 20_000, () => b.mp = 0) >= 10)
+        // 发呆是 0 下；走上去砍 20 秒约 8～16 下（随种子和人机身上掷出的极品变，#1689），只要求确实在砍
+        assertTrue(chase(w, p, b, 20_000, () => b.mp = 0) >= 5)
       },
       test("玩家拿自己的火墙把身边一圈围起来：战士人机照样站在火里砍他，不会挪开又走回来") {
         val w = world(other)
@@ -524,14 +544,14 @@ object BotSpec extends ZIOSpecDefault:
         val b = bots(w).head
         w.grid.teleportActor(b, Cell(51, 50))
         run(w, 2500)
-        val hp0 = p.hp
         w.conditions.addStatus(b, Status.Poisoned(PoisonKind.Green, 5, w.now, Some(p.id)), 20_000): Unit
-        val spots = (1 to 20).map { _ =>
+        // 贴着一直砍看挨了几下（掉血次数）：只比首尾血量会被玩家 10 万血的自然回复盖掉（#1689 起人机身上掷极品，随机数一变就比不出）
+        val (spots, hits) = (1 to 20).foldLeft((Vector.empty[Cell], 0)) { case ((cs, n), _) =>
           w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
-          run(w, 500)
-          b.cell
+          val got = hitsTaken(w, p, 500)
+          (cs :+ b.cell, n + got)
         }
-        assertTrue(spots.forall(_ == Cell(51, 50)), p.hp < hp0)
+        assertTrue(spots.forall(_ == Cell(51, 50)), hits >= 5)
       }
     )
   )

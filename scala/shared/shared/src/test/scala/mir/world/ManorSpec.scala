@@ -321,7 +321,7 @@ object ManorSpec extends ZIOSpecDefault:
         join(w, "旁观", Cell(100, 140))
         val b = bots(w).find(_.job == Job.Warrior).get
         b.hp = b.maxHp * 8 / 10 // 照 bot-tactics.tsv 的门槛（一半）不会喝
-        run(w, 1_800) // 两次喝药至少隔 1.5 秒（从 0 算起）
+        run(w, 2_500) // 两次喝药至少隔 1.5 秒（从 0 算起）；之后最多再等一次走路（约 0.6 秒）加一轮反应（0.3～0.4 秒）才想到喝
         assertTrue(b.potions.nonEmpty)
       }
     },

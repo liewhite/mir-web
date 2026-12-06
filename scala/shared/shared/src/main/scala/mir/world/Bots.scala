@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.data.ItemKind
-import mir.rules.{Drugs, BotSquads, BotTactics, Rng, SpellRules, TrialRules}
+import mir.rules.{Drugs, BotSquads, BotTactics, RandomUpgrade, Rng, SpellRules, TrialRules}
 import mir.tuning.{BotRank, BotThirst, Tuning}
 import mir.model.Skill
 
@@ -233,7 +233,7 @@ final class Bots(w: World):
     minds.remove(p.id): Unit
 
   /**
-   * 在 near 附近刷出这个位的人机：照档表那一档起名字、定等级、穿套装、带药符，学会技能，满血满蓝，画面放大和走跑快慢（#1570）。
+   * 在 near 附近刷出这个位的人机：照档表那一档起名字、定等级、穿套装（每件照打怪爆装备掷极品，#1689）、带药符，学会技能，满血满蓝，画面放大和走跑快慢（#1570）。
    * 表里查不到这档了（换表删了）或定不出等级就不刷。
    */
   private def spawn(s: Seat, near: Cell): Unit =
@@ -250,7 +250,10 @@ final class Bots(w: World):
       p.gait = rk.gait.map(g => Gait(g.walkMs, g.runMs))
       p.scale = rk.scalePct
       p.rank = Some(rk.key)
-      BotSquads.outfit(rk, s.job, sex).foreach((place, name) => w.newItem(name).foreach(p.worn(place) = _))
+      // 身上每件照怪物爆装备的规则掷一次极品和加持久（用户 12-06 #1689 定：人机因此变强，死了掉下来带着这份极品）
+      BotSquads.outfit(rk, s.job, sex).foreach { (place, name) =>
+        for d <- w.catalog.item(name); it <- w.newItem(name) do p.worn(place) = RandomUpgrade.monsterDrop(it, d)(using rng)
+      }
       // 这张图不许喝的药不带（试炼房只带蓝药，#1515、#1562；卧龙山庄不带一次回满的，#1570）
       val drugs = Drugs.at(w.mapDef)
       def allowed(name: ItemName): Boolean = w.catalog.item(name).forall(_.kind match
