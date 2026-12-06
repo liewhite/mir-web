@@ -111,11 +111,11 @@ object TuningSpec extends ZIOSpecDefault:
       import mir.model.Job
       // 合并前 manor-ranks.tsv：名号 → (名字, 等级, 经验, 每件掉率万分之几, 补齐分钟, 放大百分数, 走, 跑, boss报告)；一组的职业原由 manor-outfits.tsv 推出
       val manor = Map(
-        "护卫" -> ("卧龙护卫", 45, 333_333L, 500, 15, 100, 600, 600, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
-        "将军" -> ("卧龙将军", 50, 666_667L, 200, 15, 110, 560, 560, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
-        "护法" -> ("卧龙护法", 55, 1_666_667L, 100, 15, 120, 520, 520, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
-        "长老" -> ("卧龙长老", 60, 6_666_667L, 50, 15, 130, 480, 480, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
-        "庄主" -> ("卧龙庄主", 80, 33_333_333L, 50, 60, 150, 450, 450, true, List(Job.Warrior, Job.Wizard, Job.Taoist))  // 12-03 #1627：补齐 60 分钟；星王长老并进来成三个庄主；12-04 #1642：每件 0.2% → 0.5%；12-06 用户定卧龙山庄经验都降到三分之一
+        "护卫" -> ("卧龙护卫", 45, 1_000_000L, 500, 15, 100, 600, 600, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "将军" -> ("卧龙将军", 50, 2_000_000L, 200, 15, 110, 560, 560, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "护法" -> ("卧龙护法", 55, 5_000_000L, 100, 15, 120, 520, 520, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "长老" -> ("卧龙长老", 60, 20_000_000L, 50, 15, 130, 480, 480, false, List(Job.Warrior, Job.Wizard, Job.Taoist)),
+        "庄主" -> ("卧龙庄主", 80, 100_000_000L, 50, 60, 150, 450, 450, true, List(Job.Warrior, Job.Wizard, Job.Taoist))  // 12-03 #1627：补齐 60 分钟；星王长老并进来成三个庄主；12-04 #1642：每件 0.2% → 0.5%
       )
       // 合并前 ManorRules.nameOf：一组几个职业的加「【职业第一个字】」
       def oldManorName(name: String, job: Job, size: Int) = if size > 1 then s"$name【${job.label.take(1)}】" else name
@@ -666,12 +666,12 @@ object TuningSpec extends ZIOSpecDefault:
     test("换人机档表后规则立刻读新值，换回来复原") {
       import mir.core.Exp
       import mir.rules.BotSquads
-      val edited = good.updated(BotRankTable.File, good(BotRankTable.File).replace("护卫\t卧龙护卫【{职}】\t战士 法师 道士\t45\t333333\t5\t", "护卫\t卧龙卫兵【{职}】\t战士 法师 道士\t30\t100000\t7.5\t"))
+      val edited = good.updated(BotRankTable.File, good(BotRankTable.File).replace("护卫\t卧龙护卫【{职}】\t战士 法师 道士\t45\t1000000\t5\t", "护卫\t卧龙卫兵【{职}】\t战士 法师 道士\t30\t100000\t7.5\t"))
       def snapshot = BotSquads.rank("护卫").map(rk => (rk.nameOf(mir.model.Job.Taoist), rk.level, rk.exp, BotSquads.deathDrop(rk).wornPerTenThousand))
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
-        before == Some(("卧龙护卫【道】", Some(45), Exp(333_333), 500)),
+        before == Some(("卧龙护卫【道】", Some(45), Exp(1_000_000), 500)),
         during == Some(("卧龙卫兵【道】", Some(30), Exp(100_000), 750)),
         snapshot == before
       )
