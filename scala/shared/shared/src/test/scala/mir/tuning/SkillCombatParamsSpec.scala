@@ -68,7 +68,9 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "weaponWearOdds" -> 3, "weaponWearPerHitMilli" -> 1,
     "paralyzeRingOdds" -> 5, "paralyzeRingMs" -> 5000,
     // #1608 新加（用户 12-03 定 0.9^点数）
-    "magicAvoidKeepPct" -> 90
+    "magicAvoidKeepPct" -> 90,
+    // #1688 新加（用户 12-06 定同魔法躲避）
+    "poisonAvoidKeepPct" -> 90
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */

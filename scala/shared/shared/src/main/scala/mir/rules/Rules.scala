@@ -224,15 +224,34 @@ object Rules:
    * 每点各掷一次，全部没躲开才挨打。原版 Random(10) >= 点数（每点 10%、10 点全躲），用户改成按点数连乘、永不全躲。
    * 原版人人自带 1 点，本服不加（怪没有这项属性，只有装备给的）。
    */
-  def evadesMagic(points: Int)(using rng: Rng): Boolean =
-    !(0 until math.max(0, points)).forall(_ => rng.random(Percent.Whole) < MagicAvoidKeepPct)
+  def evadesMagic(points: Int)(using Rng): Boolean = avoids(points, MagicAvoidKeepPct)
 
   /** 每点魔法躲避把被打中的概率乘上百分之几 */
   def MagicAvoidKeepPct: Int = c(CombatParams.magicAvoidKeepPct)
 
   /** 被魔法打中的概率（给说明用）：(magicAvoidKeepPct%)^点数 */
-  def magicHitChance(points: Int): Double =
-    math.pow(MagicAvoidKeepPct.toDouble / Percent.Whole, math.max(0, points).toDouble)
+  def magicHitChance(points: Int): Double = keptChance(points, MagicAvoidKeepPct)
+
+  /**
+   * 毒物躲避（#1688，用户 12-06 定：算法同魔法躲避，中毒和麻痹都判）：被上毒（绿毒、红毒）或麻痹前判一次，
+   * 躲开就这次的毒/麻痹不上（同一下的伤害照吃）。被上的概率 = (poisonAvoidKeepPct%)^点数。
+   * 原版施毒术、怪吐毒是 Random(毒物躲避 + 7) <= 6 才中（Magic.pas、ObjMon3.pas，中的概率 7/(点数+7)），用户改成和魔法躲避同一公式。
+   * 只有装备给的点数（怪和宝宝没有）。
+   */
+  def evadesPoison(points: Int)(using Rng): Boolean = avoids(points, PoisonAvoidKeepPct)
+
+  /** 每点毒物躲避把中毒/麻痹的概率乘上百分之几 */
+  def PoisonAvoidKeepPct: Int = c(CombatParams.poisonAvoidKeepPct)
+
+  /** 中毒/麻痹的概率（给说明用）：(poisonAvoidKeepPct%)^点数 */
+  def poisonHitChance(points: Int): Double = keptChance(points, PoisonAvoidKeepPct)
+
+  /** 每点各掷一次（keepPct% 没躲开），全部没躲开才算中；点数 ≤ 0 不掷 */
+  private def avoids(points: Int, keepPct: Int)(using rng: Rng): Boolean =
+    !(0 until math.max(0, points)).forall(_ => rng.random(Percent.Whole) < keepPct)
+
+  private def keptChance(points: Int, keepPct: Int): Double =
+    math.pow(keepPct.toDouble / Percent.Whole, math.max(0, points).toDouble)
 
   /** 物理伤害被防御抵消后的值（BaseObject.GetHitStruckDamage）。 */
   def afterArmor(power: Int, ac: Span)(using Rng): Int = math.max(0, power - roll(ac))

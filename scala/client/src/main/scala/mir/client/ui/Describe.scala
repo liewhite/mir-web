@@ -34,6 +34,10 @@ object Describe:
   private def magicAvoidRule: String =
     s"被魔法伤害（技能、怪的魔法、火墙）打中的概率 = ${Rules.MagicAvoidKeepPct}% 的「全身魔法躲避」次方，没打中就整下躲开"
 
+  /** 毒物躲避的规则（#1688）：按 combat.tsv 的 poisonAvoidKeepPct 现算 */
+  private def poisonAvoidRule: String =
+    s"被上毒（施毒术、怪吐毒）或麻痹的概率 = ${Rules.PoisonAvoidKeepPct}% 的「全身毒物躲避」次方，躲开就不中毒/不麻痹（伤害照吃）"
+
   /** 攻速让哪些职业放魔法变快（jobs.tsv「施法提速」，#1668），如「；法师、道士放魔法间隔 −40 毫秒」 */
   private def castSpeedNote: String =
     Job.values.toList.map(j => j -> Rates.jobBonus(j).spellStepMs).filter(_._2 > 0).groupBy(_._2).toList.sortBy(-_._1)
@@ -58,7 +62,7 @@ object Describe:
       Option.when(e.luck != 0)(Line(s"幸运 +${e.luck}　全身幸运 L>0 时每次普攻、攻击魔法、道术有 1/(${Rules.LuckOddsBase}−L) 机会打出上限", Tint.Good)),
       Option.when(e.curse != 0)(Line(s"诅咒 +${e.curse}　抵消幸运；幸运为负时每次普攻、攻击魔法、道术有 1/(${Rules.LuckOddsBase}−|L|) 机会只打出下限", Tint.Bad)),
       Option.when(e.magicAvoid != 0)(Line(s"魔法躲避 +${e.magicAvoid}　$magicAvoidRule", Tint.Good)),
-      Option.when(e.poisonAvoid != 0)(Line(s"毒物躲避 +${e.poisonAvoid}$notYet", Tint.Dim)),
+      Option.when(e.poisonAvoid != 0)(Line(s"毒物躲避 +${e.poisonAvoid}　$poisonAvoidRule", Tint.Good)),
       Option.when(e.hpRegen != 0)(Line(s"体力恢复 +${e.hpRegen}　每 ${sec(Recovery.IntervalMs)}自然回血多 ${e.hpRegen} 点")),
       Option.when(e.mpRegen != 0)(Line(s"魔法恢复 +${e.mpRegen}　每 ${sec(Recovery.IntervalMs)}自然回蓝多 ${e.mpRegen} 点")),
       Option.when(e.poisonRegen != 0)(Line(s"中毒恢复 +${e.poisonRegen}$notYet", Tint.Dim))
@@ -316,7 +320,10 @@ object Describe:
         s"魔法躲避 ${s.magicAvoid}：被魔法打中的概率 ${pct(Rules.magicHitChance(s.magicAvoid))}（${Rules.MagicAvoidKeepPct}% 的 ${s.magicAvoid} 次方），其余整下躲开",
         Tint.Good
       )),
-      Option.when(s.poisonAvoid != 0)(Line(s"毒物躲避 ${s.poisonAvoid}$notYet", Tint.Dim)),
+      Option.when(s.poisonAvoid != 0)(Line(
+        s"毒物躲避 ${s.poisonAvoid}：中毒、麻痹的概率 ${pct(Rules.poisonHitChance(s.poisonAvoid))}（${Rules.PoisonAvoidKeepPct}% 的 ${s.poisonAvoid} 次方），其余躲开（伤害照吃）",
+        Tint.Good
+      )),
       Some(Line("包裹、穿戴、武器都不限重量，包裹只看格子", Tint.Dim))
     ).flatten ++ pkLines(me.pkPoints)
 

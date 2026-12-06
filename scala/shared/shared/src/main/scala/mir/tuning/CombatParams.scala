@@ -45,6 +45,10 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   /** 被魔法打中的概率 = (这个数%)^魔法躲避点数（用户 12-03 定 90） */
   val magicAvoidKeepPct = int("magicAvoidKeepPct", 0, 100)
 
+  // ---------- 毒物躲避（#1688） ----------
+  /** 中毒、麻痹的概率 = (这个数%)^毒物躲避点数（用户 12-06 定同魔法躲避，90） */
+  val poisonAvoidKeepPct = int("poisonAvoidKeepPct", 0, 100)
+
   // ---------- 麻痹戒指（#1570） ----------
   /** 戴麻痹戒指近身砍中时 1/这个数 的机会麻痹对方（原版 AttackPosionRate） */
   val paralyzeRingOdds  = int("paralyzeRingOdds", 1, 1_000_000)

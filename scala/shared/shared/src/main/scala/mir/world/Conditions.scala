@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
-import mir.rules.SpellRules
+import mir.rules.{Rules, SpellRules}
 
 import scala.collection.mutable
 
@@ -31,18 +31,33 @@ final class Conditions(w: World):
    * 中毒：绿毒 PoisonTickMs 后掉第一次血。已中同种毒再下（#1212）：强度取新旧较大的，持续时间从现在重新算，
    * 下一跳的时刻不变（再下毒不推迟掉血），经验归新下毒的人。
    */
-  private[world] def poison(a: Actor, kind: PoisonKind, ms: Long, power: Int, by: ActorId): Unit =
-    val old = a.statuses.find { case p: Status.Poisoned if p.poison == kind => p }
-    val fresh = old.fold(Status.Poisoned(kind, power, w.now + SpellRules.PoisonTickMs, Some(by)))(o =>
-      o.copy(power = math.max(o.power, power), by = Some(by)))
-    addStatus(a, fresh, ms)
-    // 中毒那刻就算挨打：怪改打下毒的人、玩家记下谁下的毒、给人下毒算先动手（原版 RM_POISON，#1513）
+  private[world] def poison(a: Actor, kind: PoisonKind, ms: Long, power: Int, by: ActorId): Boolean =
+    val landed = !evaded(a)
+    if landed then
+      val old = a.statuses.find { case p: Status.Poisoned if p.poison == kind => p }
+      val fresh = old.fold(Status.Poisoned(kind, power, w.now + SpellRules.PoisonTickMs, Some(by)))(o =>
+        o.copy(power = math.max(o.power, power), by = Some(by)))
+      addStatus(a, fresh, ms)
+    // 中毒那刻就算挨打：怪改打下毒的人、玩家记下谁下的毒、给人下毒算先动手（原版 RM_POISON，#1513）；
+    // 被毒物躲避躲开的也算（下毒这一手已经出了）
     w.actor(by).foreach(w.vitals.assailed(a, _))
+    landed
 
-  /** 麻痹（原版 STONE 状态）：这段时间不能动；不会把还没到期的缩短。 */
-  private[world] def paralyze(a: Actor, ms: Long): Unit =
-    a.statuses.extend(Status.Paralyzed, w.now + ms)
-    a.statuses.until(StatusKind.Paralyzed).foreach(u => if a.busyUntil < u then a.busyUntil = u)
+  /** 麻痹（原版 STONE 状态）：这段时间不能动；不会把还没到期的缩短。被毒物躲避躲开返回 false。 */
+  private[world] def paralyze(a: Actor, ms: Long): Boolean =
+    val landed = !evaded(a)
+    if landed then
+      a.statuses.extend(Status.Paralyzed, w.now + ms)
+      a.statuses.until(StatusKind.Paralyzed).foreach(u => if a.busyUntil < u then a.busyUntil = u)
+    landed
+
+  /** 毒物躲避（#1688）：中毒、麻痹前按目标点数判一次（Rules.evadesPoison），躲开的玩家收到提示 */
+  private def evaded(a: Actor): Boolean =
+    val dodged = Rules.evadesPoison(a.poisonAvoid)(using w.rngOf)
+    a match
+      case p: Player if dodged => w.out.notice(p, "毒物躲避：躲开了中毒/麻痹", Tone.Good)
+      case _                   => ()
+    dodged
 
   /** 给对象加上神圣战甲术或幽灵盾；再放一次不会把还没到期的时间缩短。 */
   private[world] def defenceUp(a: Actor, magic: Boolean, amount: Int, secs: Int): Unit =

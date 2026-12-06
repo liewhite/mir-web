@@ -79,6 +79,8 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   def agility: Int
   /** 魔法躲避点数（#1608）：被魔法打中前按它整下躲开（Rules.evadesMagic）；只有玩家（含人机）有，来自装备 */
   def magicAvoid: Int
+  /** 毒物躲避点数（#1688）：被上毒、麻痹前按它躲开（Rules.evadesPoison）；只有玩家（含人机）有，来自装备 */
+  def poisonAvoid: Int
 
   def currentCell: Cell    = cell
   def currentDir: Dir      = dir
@@ -168,6 +170,7 @@ sealed abstract class Player(
   def mac: Span    = stats.mac
   def agility: Int = stats.agility
   def magicAvoid: Int = stats.magicAvoid
+  def poisonAvoid: Int = stats.poisonAvoid
   def brawler: Boolean = statuses.has(StatusKind.Brawler)
   /** PK 身份（名字颜色） */
   def standing: PkStanding = Pk.standing(pkPoints, brawler)
@@ -280,6 +283,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
   def body: PetBody = PetBody(maxHpNow, dc, baseAc, baseMac)
   def agility: Int = defn.speed
   def magicAvoid: Int = 0
+  def poisonAvoid: Int = 0
   def hit: Int     = defn.hit
   def isGuard: Boolean = defn.isGuard
   /** 此刻的状态（定住优先；宝宝不会发狂），也是名字颜色 */
@@ -308,6 +312,7 @@ final class Npc(id: ActorId, val ref: MerchantRef, val defn: MerchantDef, now: M
   def mac: Span    = Span.zero
   def agility: Int = 0
   def magicAvoid: Int = 0
+  def poisonAvoid: Int = 0
   def look: Look   = Look.Npc(ref)
 
 /** 地上的东西：一件物品（带实例，捡起来还是它）或一堆金币。 */

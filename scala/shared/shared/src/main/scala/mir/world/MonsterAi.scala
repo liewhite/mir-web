@@ -340,17 +340,17 @@ object MonsterAi:
     if magical(w, m, t, pw, checkHit = true).connected && !t.dead && w.rngOf.random(ai(Ai.gasParalyzeOdds)) == 0 then paralyze(w, t, ai(Ai.gasParalyzeMs))
 
   private def poisonGreen(w: World, t: Actor, m: Monster, ms: Int, pw: Int): Unit =
-    w.conditions.poison(t, PoisonKind.Green, ms, pw, m.id)
-    t match
-      case p: Player => w.out.notice(p, "你中毒了", mir.protocol.Tone.Bad)
-      case _         => ()
+    if w.conditions.poison(t, PoisonKind.Green, ms, pw, m.id) then
+      t match
+        case p: Player => w.out.notice(p, "你中毒了", mir.protocol.Tone.Bad)
+        case _         => ()
 
-  /** 麻痹（原版 STONE 状态）：这段时间不能动。 */
+  /** 麻痹（原版 STONE 状态）：这段时间不能动；被毒物躲避躲开就不提示（#1688）。 */
   private[world] def paralyze(w: World, t: Actor, ms: Int): Unit =
-    w.conditions.paralyze(t, ms)
-    t match
-      case p: Player => w.out.notice(p, s"你被麻痹了（${ms / 1000} 秒）", mir.protocol.Tone.Bad)
-      case _         => ()
+    if w.conditions.paralyze(t, ms) then
+      t match
+        case p: Player => w.out.notice(p, s"你被麻痹了（${ms / 1000} 秒）", mir.protocol.Tone.Bad)
+        case _         => ()
 
   private def explode(w: World, m: Monster): Unit =
     val pw = power(w, m)
