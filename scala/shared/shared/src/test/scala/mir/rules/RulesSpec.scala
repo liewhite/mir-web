@@ -210,7 +210,7 @@ object RulesSpec extends ZIOSpecDefault:
         val none  = Leveling.gain(Progress(3, Exp(9L)), Exp(0L))
         assertTrue(need1 == 100L, p == Progress(3, Exp(7L)), none == Progress(3, Exp(9L)))
       },
-      test("不设等级上限：经验表写到 46 级，47 级起都按 46 级那档 4.8 亿（#1335、#1651）") {
+      test("不设等级上限：47～111 级按 46 级那档 4.8 亿，112 级起每级 460 亿（#1335、#1651、#1690）") {
         val at46 = Leveling.expToNext(46)
         val p48  = Leveling.gain(Progress(48, Exp(0L)), Exp(at46.value * 3 + 5))
         // 以前攒下的经验，下次得经验时连升
@@ -218,7 +218,8 @@ object RulesSpec extends ZIOSpecDefault:
         assertTrue(
           at46 == Exp(480_000_000L),
           Leveling.expToNext(45) == Exp(120_000_000L),
-          List(47, 48, 60, 200).forall(lv => Leveling.expToNext(lv) == at46),
+          List(47, 48, 60, 111).forall(lv => Leveling.expToNext(lv) == at46),
+          List(112, 113, 200).forall(lv => Leveling.expToNext(lv) == Exp(46_000_000_000L)),
           p48 == Progress(51, Exp(5L)),
           stuck == Progress(50, Exp(1L))
         )
