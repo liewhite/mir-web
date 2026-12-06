@@ -15,7 +15,7 @@
 | `scala/` | 现在线上跑的版本：`shared/`（共用的游戏逻辑）、`server/`（服务端）、`client/`（浏览器客户端） | 在 |
 | `tools/` | Python 素材管线：把原版的 WZL/WIL 图库、MAP 地图、WAV 音效、数据表转成网页用的格式 | 在 |
 | `deploy/jvm/` | 部署脚本、systemd 单元、服务器上的运维小脚本 | 在 |
-| `tables/` | 本服在原版数据上改过的数值表 | 在 |
+| `tables/` | 本服在原版数据上改过的数值表 | 在（GitHub 公开仓库里只有表头，见下面「数值表」） |
 | `raw/` | 原版客户端素材（WZL 图库、地图、音效） | **不在**，自己放 |
 | `ref/` | 原版数据表、参考源码 | **不在**，自己放 |
 | `public/assets/` | 素材管线生成的网页素材（约 3.6 GB） | **不在**，自己生成 |
@@ -63,7 +63,11 @@ git clone https://github.com/suneveryday/Mir176.git ref/Mir176
 git -C ref/Mir176 checkout 7ffa93f   # 现在用的版本；新版本格式变了的话 tools/build_data.py 可能要跟着改
 ```
 
-要用到的是 `ref/Mir176/content/catalog.json` 和 `ref/Mir176/content/level-experience.json`。数据表之外加的内容（1.80 魔龙系列的地图、门、刷怪、NPC、怪物）在仓库的 `tools/data/*.json`，格式同 catalog.json，管线自动合并（见 `tools/catalog.py`）。
+要用到的是 `ref/Mir176/content/catalog.json` 和 `ref/Mir176/content/level-experience.json`。数据表之外加的内容（1.80 魔龙系列的地图、门、刷怪、NPC、怪物）放在 `tools/data/*.json`，格式同 catalog.json，管线自动合并（见 `tools/catalog.py`）。
+
+### 数值表 → `tables/`
+
+GitHub 公开仓库不带原版数据：`tables/*.tsv` 只留表头（每张表开头的说明和列名），数据行都去掉了；`tools/data/` 和测试用的冻结对照（`scala/testdata/*-golden.json`）也不在公开仓库里。要开服、跑测试，得自己照各表表头的说明，从原版数据表（上面的 `ref/Mir176`）把数填进去：怪物 `monsters.tsv`、物品 `items.tsv`、爆率 `drops.tsv`、刷怪 `spawns.tsv`、地图 `maps.tsv`、经验 `exp.tsv`、各职业每级属性 `level-stats.tsv` / `level-vitals.tsv` 等；倍率、开关类的键值表，有哪些键、什么类型看 `scala/shared/shared/src/main/scala/mir/tuning/` 里各表的定义。表填得不对，服务端开服时会整份校验并列出哪一行不对。
 
 另外，开发时对照原版行为用的 Delphi 客户端源码（`ref/mir2delphi`，来自 [baiyqukq/mir2](https://github.com/baiyqukq/mir2)）只是参考资料，跑游戏不需要。
 
