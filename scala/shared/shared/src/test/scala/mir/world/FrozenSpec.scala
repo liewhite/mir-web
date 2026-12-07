@@ -61,7 +61,7 @@ object FrozenSpec extends ZIOSpecDefault:
       assertTrue(
         decoded == Right(frozen),
         frozen.monsters.size == before.values.sum,
-        restored == Right((before.values.sum, 2)),
+        restored == Right(Thawed(before.values.sum, 2, 0)),
         boss2.map(m => (m.cell, m.hp, m.spawn)).contains(bossAt),
         boss.spawn.flatMap(w2.spawner.nextRefill) == refill,
         items == Set(
@@ -113,13 +113,13 @@ object FrozenSpec extends ZIOSpecDefault:
         List(FrozenGround(Cell(3, 3), Loot.Item(ItemInstance(ItemUid(9), ItemName("没有这件"), 1, 1)), Millis(0), None)),
         List(FrozenRefill(bogus, Millis(999_999)))
       )
-      assertTrue(w.thaw(f) == (0, 0), w.spawner.nextRefill(bogus).isEmpty)
+      assertTrue(w.thaw(f) == Thawed(0, 0, 0), w.spawner.nextRefill(bogus).isEmpty)
     },
     test("数据表把刷怪点只数改少了：只放回新的只数") {
       val w = world(Millis(0), 1)
       val (key, s) = firstSpot
       val extra = (0 until s.count + 3).toList.map(n => FrozenMonster(key, Cell(2 + n % 50, 2 + n / 50), Dir.Down, 1))
-      assertTrue(w.thaw(FrozenMap(extra, Nil, Nil)) == (s.count, 0))
+      assertTrue(w.thaw(FrozenMap(extra, Nil, Nil)) == Thawed(s.count, 0, 0))
     },
     test("数据表把刷新间隔改短了（#1437）：快照里更晚的补怪时刻提前到「现在 + 新间隔」，更早的照旧") {
       val (key, s) = firstSpot

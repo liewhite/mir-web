@@ -65,6 +65,9 @@ final class Mailbox(w: World):
   /** 写进服务端日志的事（#1277） */
   private[world] def chronicle(e: Chronicle): Unit = events += e
 
+  /** 收回一条还没取走的日志事（开图满员放的人机组接上停服快照后少了人，#1748）；没有就不动 */
+  private[world] def retract(e: Chronicle): Unit = events -= e: Unit
+
   /** 取走攒下的全部。 */
   private[world] def drain(): Pending =
     val out = Pending(personal.toVector.map((id, m) => id -> m.toVector), local.toVector, departed.toVector, saves.toSet, events.toVector)

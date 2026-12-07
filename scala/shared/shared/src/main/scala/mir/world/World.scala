@@ -294,15 +294,15 @@ final class World(
 
   // ---------------- 停服快照（#1279） ----------------
 
-  /** 停服前（玩家和宝宝已下线）：本图活着的野怪、地上的东西、各刷怪点的补怪时刻。 */
+  /** 停服前（玩家和宝宝已下线）：本图活着的野怪、地上的东西、各刷怪点的补怪时刻、缺人的人机站点组（#1748）。 */
   def freeze(): FrozenMap =
     val (alive, refills) = spawner.freeze()
-    FrozenMap(alive, ground.values.map(g => FrozenGround(g.cell, g.loot, g.droppedAt, g.ward)).toList, refills)
+    FrozenMap(alive, ground.values.map(g => FrozenGround(g.cell, g.loot, g.droppedAt, g.ward)).toList, refills, bots.freezeGarrisons())
 
   /**
-   * 刚开的图接上快照（在第一次 tick 之前调）。数据表里已没有的物品、怪丢掉。返回放回了几只怪、几件东西。
+   * 刚开的图接上快照（在第一次 tick 之前调）。数据表里已没有的物品、怪丢掉；开图满员放好的人机站点组，停服时缺人的撤下那几位、接着等补齐（#1748）。
    */
-  def thaw(f: FrozenMap): (Int, Int) =
+  def thaw(f: FrozenMap): Thawed =
     val monsters = spawner.thaw(f.monsters, f.refills)
     val items = f.ground.filter {
       case FrozenGround(_, Loot.Item(it), _, _) => catalog.item(it.name).isDefined
@@ -312,7 +312,7 @@ final class World(
       ground(GroundId(nextGround)) = GroundItem(GroundId(nextGround), g.cell, g.loot, g.droppedAt, g.ward.map(_.owner))
       nextGround += 1
     }
-    (monsters, items.size)
+    Thawed(monsters, items.size, bots.thawGarrisons(f.garrisons))
 
   private[world] def removeGround(id: GroundId): Unit = ground.remove(id).foreach(_ => ())
 

@@ -196,8 +196,9 @@ final class GameServer(
       maps.get(id) match
         case Right(w) =>
           guard(s"恢复地图 $id") {
-            val (monsters, items) = w.thaw(fm)
-            System.err.println(s"停服快照：地图 ${id.value} 放回 $monsters 只怪、$items 件地上的东西")
+            val t     = w.thaw(fm)
+            val squad = if t.garrisons > 0 then s"、${t.garrisons} 组人机接着等补齐" else ""
+            System.err.println(s"停服快照：地图 ${id.value} 放回 ${t.monsters} 只怪、${t.items} 件地上的东西$squad")
           }
         case Left(why) => System.err.println(s"停服快照：地图 ${id.value} 开不了，跳过（$why）")
     }

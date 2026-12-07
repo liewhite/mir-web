@@ -68,7 +68,7 @@ object ReachableSpec extends ZIOSpecDefault:
         !routesHere.exists(inPocket), // 这张图的门、落点都不在小块里，测试才成立
         spawned.nonEmpty, !spawned.exists(inPocket),
         spots.size == 2000, !spots.exists(inPocket),
-        restored._1 == frozen.monsters.size,
+        restored.monsters == frozen.monsters.size,
         boss2.nonEmpty, !boss2.exists(m => inPocket(m.cell))
       )
     },

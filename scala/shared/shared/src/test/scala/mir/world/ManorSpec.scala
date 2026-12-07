@@ -8,6 +8,7 @@ import mir.rules.{BotSquads, Drugs, ManorRules, Paralysis, RandomMove, Rng, Spel
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.tuning.{BotDropTable, BotRankTable, BotSpot, BotSpotTable, Builtin, SpotBeat, Tables, Tuning}
+import zio.json.*
 import zio.test.*
 
 /** 卧龙山庄（#1570）：卧龙笔记收门票放人、开关和放行账号、开图按人机站点表（#1626 起各图通用）放各组人机、全组仇恨和追出地盘回来、死了补齐、掉火龙珠、图里的规矩、麻痹戒指、火龙珠。 */
@@ -297,6 +298,59 @@ object ManorSpec extends ZIOSpecDefault:
           later.collect { case e: Chronicle.GarrisonMustered => e } == Vector(Chronicle.GarrisonMustered(Cell(75, 75), lords)),
           w.garrisonSpots.flatMap(_.members).forall(_.alive.isDefined),
           w.garrisonSpots.forall(_.refillAt.isEmpty)
+        )
+      }
+    },
+    test("停服快照（#1748）：死光的庄主组、死了一个的护卫组开服后照样缺人，到原来的补齐时刻才补；开服只报留下的人刷出；旧快照照表满员放") {
+      Tuning.withTables(tables()(Some(Vector(spot("庄主", Cell(75, 75)), spot("护卫", Cell(100, 100)))))) {
+        val w1    = open(manorDef.id)
+        val p     = join(w1, "勇士", Cell(75, 100))
+        val lords = bots(w1).filter(_.charName.startsWith("卧龙庄主"))
+        val guard = bots(w1).find(_.charName.startsWith("卧龙护卫")).get
+        (lords :+ guard).foreach { b =>
+          w1.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
+          while !b.dead do w1.vitals.damage(b, b.hp, Some(p.id))
+        }
+        run(w1, 1_000)
+        w1.leave(p.id): Unit
+        val due       = w1.garrisonSpots.head.refillAt
+        val guardsUp  = bots(w1).filter(b => !b.dead && b.charName.startsWith("卧龙护卫")).map(_.charName).toSet
+        val frozen    = w1.freeze()
+        val decoded   = frozen.toJson.fromJson[FrozenMap]
+        val oldFormat = frozen.copy(garrisons = Nil).toJson.replace(""","garrisons":[]""", "")
+
+        def reopen() = World(catalog, manorDef, Terrain.open(manorDef.width, manorDef.height), Rng.seeded(2), UidSource.counter(2_000_000), w1.now + 5_000)
+        val w2       = reopen()
+        val thawed   = decoded.map(w2.thaw)
+        val opened   = w2.flush().chronicle
+        val spot2    = w2.garrisonSpots
+        val guards2  = bots(w2).filter(b => !b.dead && b.charName.startsWith("卧龙护卫")).map(_.charName).toSet
+        join(w2, "路人", Cell(30, 30))
+        val dueAt    = due.get
+        // 护卫 15 分钟补齐：从死的那刻算，开服前的 6 秒也算过去了
+        run(w2, 15 * 60_000L - 7_000, 1_000)
+        val guardsBefore = bots(w2).count(b => !b.dead && b.charName.startsWith("卧龙护卫"))
+        run(w2, 60_000, 1_000)
+        val guardsAfter = bots(w2).count(b => !b.dead && b.charName.startsWith("卧龙护卫"))
+        run(w2, dueAt.value - w2.now.value - 2_000, 1_000)
+        val lordsBefore = w2.garrisonSpots.head.members.count(_.alive.isDefined)
+        run(w2, 4_000, 1_000)
+        val lordsAfter = w2.garrisonSpots.head.members.count(_.alive.isDefined)
+
+        val w3 = reopen()
+        val oldThawed = oldFormat.fromJson[FrozenMap].map(w3.thaw)
+        assertTrue(
+          !oldFormat.contains("garrisons"),
+          decoded == Right(frozen),
+          frozen.garrisons.map(_.fallen.size).sorted == List(1, 3),
+          thawed.map(_.garrisons) == Right(2),
+          opened.isEmpty,
+          spot2.map(s => (s.members.map(_.alive.isDefined), s.refillAt)) == Vector((Vector(false, false, false), due)),
+          guards2 == guardsUp, guards2.size == 2,
+          guardsBefore == 2, guardsAfter == 3,
+          lordsBefore == 0, lordsAfter == 3,
+          oldThawed.map(_.garrisons) == Right(0),
+          w3.garrisonSpots.flatMap(_.members).forall(_.alive.isDefined)
         )
       }
     },

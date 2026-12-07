@@ -26,8 +26,21 @@ final case class FrozenGround(cell: Cell, loot: Loot, droppedAt: Millis, ward: O
 /** 一个刷怪点下一次补怪的时刻。 */
 final case class FrozenRefill(spawn: SpawnKey, at: Millis)
 
-/** 一张图的快照：活着的野怪、地上的东西、各刷怪点的补怪时刻。NPC、守卫开图时照常放，不在这里。 */
-final case class FrozenMap(monsters: List[FrozenMonster], ground: List[FrozenGround], refills: List[FrozenRefill])
+/**
+ * 人机站点上一组缺人时的补齐计时（#1748）：tag 认这一组（同 Outposts 换表时认组的写法），fallen 组里死了、空着的是第几位（按档表「一组」的先后），
+ * since 开始缺人的时刻，shiftMs 那时掷好的补齐浮动。补齐时刻开服后照「since + 现在站点表的补齐分钟 + shiftMs」现算（#1572）。
+ * 活着的人机不存：开服照表满血放回。
+ */
+final case class FrozenGarrison(tag: String, fallen: List[Int], since: Millis, shiftMs: Long)
+
+/**
+ * 一张图的快照：活着的野怪、地上的东西、各刷怪点的补怪时刻、缺人的人机站点组（#1748 起；之前的快照没有这一项，读成空，开服照表满员放）。
+ * NPC、守卫开图时照常放，不在这里。
+ */
+final case class FrozenMap(monsters: List[FrozenMonster], ground: List[FrozenGround], refills: List[FrozenRefill], garrisons: List[FrozenGarrison] = Nil)
+
+/** 一张图接上快照的结果：放回几只怪、几件地上的东西、几组人机接着等补齐 */
+final case class Thawed(monsters: Int, items: Int, garrisons: Int)
 
 object SpawnKey:
   given JsonCodec[SpawnKey] = DeriveJsonCodec.gen
@@ -38,6 +51,8 @@ object FrozenGround:
   given JsonCodec[FrozenGround] = DeriveJsonCodec.gen
 object FrozenRefill:
   given JsonCodec[FrozenRefill] = DeriveJsonCodec.gen
+object FrozenGarrison:
+  given JsonCodec[FrozenGarrison] = DeriveJsonCodec.gen
 object FrozenMap:
   given JsonCodec[FrozenMap] = DeriveJsonCodec.gen
 

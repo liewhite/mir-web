@@ -207,6 +207,44 @@ final class Bots(w: World):
       r     <- q.refill
     yield since + r.afterMs + q.refillShiftMs
 
+  // ---------------- 停服快照（#1748） ----------------
+
+  /** 站点上缺人的组：哪几位死了或空着、从几点起缺人、掷好的补齐浮动（活着的不存，开服照表满血放回） */
+  private[world] def freezeGarrisons(): List[FrozenGarrison] =
+    squads.toList.flatMap { q =>
+      for
+        st    <- q.standing
+        since <- q.vacantSince
+      yield FrozenGarrison(st.tag, seatsOf(q).zipWithIndex.collect { case (s, i) if s.bot.forall(_.dead) => i }.toList, since, q.refillShiftMs)
+    }
+
+  /**
+   * 开图满员放好各组之后接上快照：停服时缺人的组撤下那几位、接着从原来的时刻等补齐（补齐分钟照现在的表）。认不出的组
+   * （换表删了站点）、位数对不上的组（档表改了「一组」）照开图满员放，同没有快照。开图时报的「刷出」改成只报留下的人。返回接上了几组。
+   */
+  private[world] def thawGarrisons(frozen: List[FrozenGarrison]): Int =
+    val have = garrisons
+    frozen.flatMap(f => have.get(f.tag).map(_ -> f)).count { (q, f) =>
+      val mine = seatsOf(q)
+      val fits = f.fallen.forall(mine.indices.contains)
+      if fits then
+        val mustered = Chronicle.GarrisonMustered(q.home, mates(q).map(_.charName))
+        f.fallen.map(mine).foreach { s =>
+          s.bot.foreach(clear)
+          s.bot = None
+          s.corpseGoneAt = None
+        }
+        q.vacantSince = Some(f.since)
+        q.refillShiftMs = f.shiftMs
+        w.out.retract(mustered)
+        val left = mates(q).map(_.charName)
+        if left.nonEmpty then report(q)(Chronicle.GarrisonMustered(q.home, left))
+      fits
+    }
+
+  /** 这一组的人机位（按档表「一组」的先后） */
+  private def seatsOf(q: Squad): Vector[Seat] = seats.toVector.filter(_.squad eq q)
+
   /** 「boss报告」档各组此刻的样子（管理命令「各 boss 现在怎样」查，#1620） */
   private[world] def garrisonSpots: Vector[GarrisonSpot] =
     squads.toVector.flatMap { q =>
