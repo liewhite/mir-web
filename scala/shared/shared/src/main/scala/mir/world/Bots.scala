@@ -242,7 +242,8 @@ final class Bots(w: World):
       level <- s.level.orElse(rk.level)
     do
       val rng  = w.rngOf
-      val cell = w.freeCellNear(near, BotTactics.SpawnSpread).filter(BotAi.allowed(w, _)).getOrElse(near)
+      val tac  = BotTactics.of(rk)
+      val cell = w.freeCellNear(near, tac.SpawnSpread).filter(BotAi.allowed(w, _)).getOrElse(near)
       val sex  = Sex.fromOrdinal(rng.random(Sex.values.length))
       val hair = 1 + rng.random(2) // 发型 1、2 两种（人物发型素材）
       val p    = Bot(w.newActorId(), rk.nameOf(s.job), s.job, sex, hair, cell, Dir.fromCode(rng.random(Dir.values.length)), w.now)
@@ -262,7 +263,7 @@ final class Bots(w: World):
       BotSquads.supplies(rk, s.job).filter((name, _) => allowed(name)).zipWithIndex.foreach { case ((name, count), i) =>
         if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
       }
-      p.skills ++= BotSquads.skills(s.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, BotSquads.SkillLevel, 0, None))
+      p.skills ++= BotSquads.skills(s.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, tac.SkillLevel, 0, None))
       p.longHitOn = true
       p.attackMode = AttackMode.All
       w.vitals.restore(p, Hp(Int.MaxValue), Mp(Int.MaxValue))
@@ -326,6 +327,8 @@ final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[wo
   private[world] var leg: Int = 0
   /** 什么时候喝药（档表的「喝药」，现查；表里没这档了照打法表） */
   private[world] def thirst: BotThirst = BotSquads.rank(rank).fold(BotThirst.Tactics)(_.thirst)
+  /** 照哪种风格打（档表的「风格」那一列 bot-tactics.tsv，现查；表里没这档了照标准，#1707） */
+  private[world] def tactics: BotTactics = BotSquads.tactics(rank)
 
 /** 一个人机此刻的心思：下次想事的时刻、上次喝药、正在打谁。 */
 final class BotMind(born: Millis):
@@ -339,6 +342,8 @@ final class BotMind(born: Millis):
   private[world] var ground: Option[Cell] = None
   /** 道士上一招放的是辅助（补召、加血、加防、加魔防），有目标时下一招要先攻击（BotAi.taoist，用户 12-03 #1604） */
   private[world] var owesAttack: Boolean = false
+  /** 上次做了事（走动、出手）或没目标的时刻：有目标时离现在太久算发呆（BotAi.watchdog，#1707） */
+  private[world] var lastActive: Millis = born
 
   /** 放下目标 */
   private[world] def forget(): Unit =

@@ -32,5 +32,5 @@ final class Outposts(w: World):
 object Outposts:
   /** 站点上的组怎么走：路线空着守着中心，写了就沿「中心 → 路线 → 折回」来回走；警戒范围是站点的「范围」 */
   def orderOf(spot: BotSpot): BotOrder =
-    val watch = Watch(spot.range, BotSquads.HelpRange)
+    val watch = Watch(spot.range, BotSquads.tactics(spot.rank).HelpRange)
     if spot.route.isEmpty then BotOrder.Hold(spot.at, watch) else BotOrder.Patrol(spot.loop, watch)

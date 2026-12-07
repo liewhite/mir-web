@@ -9,8 +9,8 @@ enum BotThirst(val label: String):
   case Tactics extends BotThirst("照打法表")
   case Full    extends BotThirst("不满就喝")
 
-/** 包裹里带几个（不会掉）：药，道士再带护身符和红绿药粉（次数）；是哪种物品在 bot-tactics.tsv 的 hpPotion 等 */
-final case class BotSupplies(hpPotions: Int, mpPotions: Int, urgent: Int, talisman: Int, greyPowder: Int, yellowPowder: Int)
+/** 包裹里带几个（不会掉）：药（sun 是太阳水，#1707），道士再带护身符和红绿药粉（次数）；是哪种物品在 bot-tactics.tsv 的 hpPotion 等 */
+final case class BotSupplies(hpPotions: Int, mpPotions: Int, urgent: Int, sun: Int, talisman: Int, greyPowder: Int, yellowPowder: Int)
 
 /** 走一步、跑一次（两格）的时长（毫秒）；人机档表里空着就照玩家（pace.tsv） */
 final case class BotGait(walkMs: Int, runMs: Int)
@@ -20,7 +20,7 @@ final case class BotGait(walkMs: Int, runMs: Int)
  * - key 名号（站点表、爆率表、试炼房表按它认）；nameTemplate 头顶的名字，「{职业}」「{职}」换成职业名、职业的第一个字；
  * - jobs 一组几个人、各什么职业（试炼房的对手一档只一个职业，#1658）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
  * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；
- * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；thirst 喝药方式；refillMs 站点上一组死了多久补齐（空 = 不补）；
+ * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；thirst 喝药方式；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；refillMs 站点上一组死了多久补齐（空 = 不补）；
  * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；
  * - unpushable 野蛮冲撞、抗拒火环推不动（#1652，判断在 world.Shove）。
  */
@@ -34,6 +34,7 @@ final case class BotRank(
     outfit: String,
     supplies: BotSupplies,
     thirst: BotThirst,
+    style: String,
     refillMs: Option[Long],
     scalePct: Int,
     gait: Option[BotGait],
@@ -68,10 +69,12 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val HpCol     = "回血药"
   private val MpCol     = "回魔药"
   private val UrgentCol = "急救药"
+  private val SunCol    = "太阳水"
   private val TalismanCol = "护身符"
   private val GreyCol   = "绿毒药粉"
   private val YellowCol = "红毒药粉"
   private val ThirstCol = "喝药"
+  private val StyleCol  = "风格"
   private val RefillCol = "补齐分钟"
   private val ScaleCol  = "放大倍数"
   private val WalkCol   = "走一步毫秒"
@@ -80,8 +83,8 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val FixedCol  = "推不动"
   private val Yes       = "是"
   val Columns: Vector[String] = Vector(
-    KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, HpCol, MpCol, UrgentCol, TalismanCol, GreyCol, YellowCol,
-    ThirstCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
+    KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, HpCol, MpCol, UrgentCol, SunCol, TalismanCol, GreyCol, YellowCol,
+    ThirstCol, StyleCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
   )
 
   /** 一分钟的毫秒数（表里写分钟） */
@@ -123,9 +126,11 @@ object BotRankTable extends TableOf[BotRankTable]:
         outfit = row(OutfitCol),
         supplies = BotSupplies(
           int(row, HpCol, 0, 100_000).toInt, int(row, MpCol, 0, 100_000).toInt, int(row, UrgentCol, 0, 100_000).toInt,
+          opt(row, SunCol)(int(row, SunCol, 0, 100_000).toInt).getOrElse(0),
           int(row, TalismanCol, 0, 100_000).toInt, int(row, GreyCol, 0, 100_000).toInt, int(row, YellowCol, 0, 100_000).toInt
         ),
         thirst = thirst.getOrElse(BotThirst.Tactics),
+        style = Option(row(StyleCol)).filter(_.nonEmpty).getOrElse(BotParams.Standard),
         refillMs = opt(row, RefillCol)(int(row, RefillCol, 1, 100_000) * MinuteMs),
         scalePct = r.take(Sheet.hundredths(row, File, ScaleCol, 0.5, 3), 1),
         gait = gait,
@@ -136,11 +141,13 @@ object BotRankTable extends TableOf[BotRankTable]:
     if rows.isEmpty then r.fail(s"$File：至少要写一行")
     r.result(BotRankTable(rows))
 
-  /** 每档「一组」里的职业在它那套装备（bot-outfits.tsv）里都写了 */
+  /** 每档「一组」里的职业在它那套装备（bot-outfits.tsv）里都写了；「风格」是 bot-tactics.tsv 里有的一列（#1707） */
   override def verify(t: Tables, catalog: Catalog): List[String] =
     val outfits = t.botOutfits
+    val styles  = t.botTactics.names
     t(this).rows.toList.flatMap { rk =>
-      rk.jobs.filterNot(outfits.jobs(rk.outfit)).map(j => s"$File：${rk.key}的套装「${rk.outfit}」在 ${BotOutfitTable.File} 里没有${j.label}的")
+      rk.jobs.filterNot(outfits.jobs(rk.outfit)).map(j => s"$File：${rk.key}的套装「${rk.outfit}」在 ${BotOutfitTable.File} 里没有${j.label}的") ++
+        Option.when(!styles.contains(rk.style))(s"$File：${rk.key}的风格「${rk.style}」${BotParams.File} 里没有这一列（有 ${styles.mkString("、")}）")
     }
 
 /**
@@ -175,7 +182,7 @@ object BotSpotTable extends TableOf[BotSpotTable]:
     def int(row: Sheet.Row, col: String, lo: Long, hi: Long): Int = r.take(Sheet.int(row, File, col, lo, hi), lo).toInt
     val rows = s.rows.map { row =>
       List(MapCol, RankCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$File 第 ${row.line} 行：「$c」不能空着"))
-      val route = row(RouteCol).split("\\s+").toList.filter(_.nonEmpty).flatMap(raw => r.take(KeyValueSchema.cellText(File, row, raw).map(Some(_)), None))
+      val route = row(RouteCol).split("\\s+").toList.filter(_.nonEmpty).flatMap(raw => r.take(KeyValueSchema.cellText(File, row, RouteCol, raw).map(Some(_)), None))
       row.line -> BotSpot(
         MapId(row(MapCol)), row(TitleCol), row(RankCol), Cell(int(row, XCol, 0, 10_000), int(row, YCol, 0, 10_000)),
         int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50), route

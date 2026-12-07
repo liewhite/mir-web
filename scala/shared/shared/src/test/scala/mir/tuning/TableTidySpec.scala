@@ -26,7 +26,8 @@ object TableTidySpec extends ZIOSpecDefault:
       kv.find((k, _) => cells.head == k).fold(line)((k, v) => (Array(k, v) ++ cells.drop(2)).mkString("\t"))
     }.mkString("\n"))
 
-  private def keyValueTables: List[KeyValueSchema] = Tables.Registry.collect { case k: KeyValueSchema => k }
+  /** 按键读的表（键值表和 #1707 的宽表） */
+  private def keyValueTables: List[KeySchema] = Tables.Registry.collect { case k: KeySchema => k }
 
   def spec = suite("配表收尾④：表结构整理（#1584）")(
     test("登记表正好是 tables/ 下的文件，文件名不重；内置表解得开、对得上游戏数据") {
@@ -63,7 +64,7 @@ object TableTidySpec extends ZIOSpecDefault:
       val both = errs(setKeys(BotParams.File, "rushMinDist" -> "5") ++
         Map(PaceParams.File -> setKeys(PaceParams.File, "earlyMs" -> "600")(PaceParams.File)))
       assertTrue(
-        both.contains("bot-tactics.tsv：要 rushMinDist ≤ rushMaxDist（现在是 5、3）"),
+        both.contains("bot-tactics.tsv「标准」列：要 rushMinDist ≤ rushMaxDist（现在是 5、3）"),
         both.contains("pace.tsv：earlyMs（600）要小于 walkMs、runMs")
       )
     },

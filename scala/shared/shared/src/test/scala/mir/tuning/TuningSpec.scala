@@ -125,7 +125,7 @@ object TuningSpec extends ZIOSpecDefault:
           rk.level.contains(lv) && rk.exp == Exp(exp) && rk.wornDropPerTenThousand == drop && rk.refillMs.contains(refill * 60_000L) &&
             rk.scalePct == scale && rk.gait.contains(BotGait(walk, run)) && rk.watched == watched && rk.jobs == jobs &&
             // manor.tsv 的 manorSupplyStock 9999：红药蓝药、道士的符和药粉，不带急救药；不满就喝（原代码 Thirst.Full）
-            rk.supplies == BotSupplies(9999, 9999, 0, 9999, 9999, 9999) && rk.thirst == BotThirst.Full &&
+            rk.supplies == BotSupplies(9999, 9999, 0, 0, 9999, 9999, 9999) && rk.thirst == BotThirst.Full &&
             jobs.forall(j => rk.nameOf(j) == oldManorName(name, j, jobs.size)))
       }
       // 合并前试炼房的对手：TrialRules.foeSupplies = bots.tsv 那档去掉红药急救药、蓝药换成 trial.tsv 的 300 瓶；名字 BotSquads.Slot.name「档位职业·组号」（房里只有 0 号组）
@@ -133,7 +133,7 @@ object TuningSpec extends ZIOSpecDefault:
       val trialSame = GearTier.values.forall { g =>
         Job.values.forall { j =>
           t(Tables.builtin.trials(g).foe(j)).exists(r =>
-            r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 600, 500, 500) && r.thirst == BotThirst.Tactics && r.gait.isEmpty &&
+            r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 0, 600, 500, 500) && r.thirst == BotThirst.Tactics && r.gait.isEmpty &&
               r.scalePct == 100 && r.outfit == g.label && r.jobs == List(j) && r.nameOf(j) == s"${g.label}${j.label}·1")
         }
       }
@@ -642,16 +642,18 @@ object TuningSpec extends ZIOSpecDefault:
     test("人机档表（#1626）：名号重复、职业写错、喝药写错、走跑只写一个、掉率多于两位小数、超范围都整份不要；站点用了没等级的档、试炼对手写了等级也不要") {
       def ranks(edit: String => String) = good.updated(BotRankTable.File, edit(good(BotRankTable.File)))
       def row(k: String) = good(BotRankTable.File).split("\n").find(_.startsWith(k + "\t")).get
-      def setCell(k: String, col: Int, v: String) = ranks(_.replace(row(k), row(k).split("\t", -1).updated(col, v).mkString("\t")))
+      val head = good(BotRankTable.File).split("\n").find(l => !l.startsWith("#") && l.trim.nonEmpty).get.split("\t", -1)
+      // 按列名改格子（#1707 加了太阳水、风格两列，不按位置数）
+      def setCell(k: String, col: String, v: String) = ranks(_.replace(row(k), row(k).split("\t", -1).updated(head.indexOf(col), v).mkString("\t")))
       val dup     = errs(ranks(_ + row("护卫") + "\n"))
-      val badJob  = errs(setCell("护卫", 2, "战士 刺客"))
-      val thirst  = errs(setCell("护卫", 13, "随便喝"))
-      val gait    = errs(setCell("护卫", 17, ""))
-      val fine    = errs(setCell("护卫", 5, "0.125"))
-      val far     = errs(setCell("护卫", 15, "4"))
-      val noLevel = Tables.load(setCell("护卫", 3, ""), catalog).left.getOrElse(Nil)
-      val leveled = Tables.load(setCell("试炼祖玛战士", 3, "40"), catalog).left.getOrElse(Nil)
-      val oneJob  = Tables.load(setCell("试炼祖玛战士", 2, "法师"), catalog).left.getOrElse(Nil)
+      val badJob  = errs(setCell("护卫", "一组", "战士 刺客"))
+      val thirst  = errs(setCell("护卫", "喝药", "随便喝"))
+      val gait    = errs(setCell("护卫", "跑一次毫秒", ""))
+      val fine    = errs(setCell("护卫", "每件装备掉率%", "0.125"))
+      val far     = errs(setCell("护卫", "放大倍数", "4"))
+      val noLevel = Tables.load(setCell("护卫", "等级", ""), catalog).left.getOrElse(Nil)
+      val leveled = Tables.load(setCell("试炼祖玛战士", "等级", "40"), catalog).left.getOrElse(Nil)
+      val oneJob  = Tables.load(setCell("试炼祖玛战士", "一组", "法师"), catalog).left.getOrElse(Nil)
       assertTrue(
         dup.exists(_.contains("名号 护卫 写了 2 行")),
         badJob.exists(_.contains("不认识的职业「刺客」")),

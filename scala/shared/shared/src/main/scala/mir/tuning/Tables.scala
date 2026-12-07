@@ -39,7 +39,7 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def deathDrops: DeathDropTable             = this(DeathDropTable)
   def skills: SkillParams.Values             = this(SkillParams)
   def combat: CombatParams.Values            = this(CombatParams)
-  def botTactics: BotParams.Values           = this(BotParams)
+  def botTactics: BotParams.Styles           = this(BotParams)
   def auto: AutoParams.Values                = this(AutoParams)
   def pace: PaceParams.Values                = this(PaceParams)
   def economy: EconomyParams.Values          = this(EconomyParams)

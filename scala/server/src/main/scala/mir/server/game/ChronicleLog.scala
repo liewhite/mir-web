@@ -8,7 +8,7 @@ import mir.world.{Chronicle, DeathVerdict, Slayer}
 /**
  * 世界报来的事（Chronicle）写成服务端日志的一行（journalctl 里查）：
  * boss 刷出、死亡、被诱惑（#1277、#1404，含虎卫、鹰卫；卧龙山庄的庄主、星王长老这类「boss报告」档人机的刷出、死亡，#1620；deploy/jvm/bosses.sh log 查），玩家死亡（#1338，deploy/jvm/deaths.sh 查），
- * 宝宝死亡（#1400，journalctl -u mir176 | grep 宝宝死亡）。
+ * 宝宝死亡（#1400，journalctl -u mir176 | grep 宝宝死亡），人机发呆（#1707，grep 人机发呆）。
  * 改这里的行首字样要同步改那两个脚本的 grep。
  */
 object ChronicleLog:
@@ -39,6 +39,8 @@ object ChronicleLog:
       s"boss 死亡：$name ${mapName(catalog, map)} ${cell(at)}，归属 ${owner.getOrElse("无")}，最后一下 ${killer.getOrElse("无")}，$drop，$next"
     case Chronicle.GarrisonMustered(post, names) =>
       s"boss 刷出：${names.mkString("、")} ${mapName(catalog, map)} 站点 ${cell(post)}"
+    case Chronicle.BotStalled(name, rank, at, target, why) =>
+      s"人机发呆：$rank $name ${mapName(catalog, map)} ${cell(at)}，目标在 ${cell(target)}，$why，已强行走向目标"
     case Chronicle.TrialEnded(name, tier, foe, result, prizes) =>
       val who  = account(name).fold(name)(a => s"$name（账号 $a）")
       val got  = if prizes.isEmpty then "" else s"，得到：${prizes.map(_.value).mkString("、")}"

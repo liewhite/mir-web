@@ -43,6 +43,11 @@ enum Chronicle:
   case GarrisonSlain(name: String, at: Cell, owner: Option[String], killer: Option[String], lost: Vector[ItemInstance], refillAt: Option[Millis])
   /** 人机站点上「boss报告」档的一组刷出（#1620）：开图放好或死后补齐。post 站点中心，names 这次刷出来的人 */
   case GarrisonMustered(post: Cell, names: Vector[String])
+  /**
+   * 人机有目标却好一阵没走动、没出手（#1707 看门狗）：name 头顶的名字，rank 人机档表的名号，at 站在哪，target 目标在哪，why 为什么（BotAi 给的原因）。
+   * 记下来查风格配错、地形卡住；人机随后被强行走向目标。
+   */
+  case BotStalled(name: String, rank: String, at: Cell, target: Cell, why: String)
   /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */
   case TrialEnded(challenger: String, tier: mir.model.GearTier, foe: mir.model.Job, result: TrialResult, prizes: List[ItemName])
 

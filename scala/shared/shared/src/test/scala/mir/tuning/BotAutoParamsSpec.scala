@@ -2,7 +2,7 @@ package mir.tuning
 
 import mir.core.Dir
 import mir.model.Sex
-import mir.rules.{AutoRules, BotSquads, BotTactics, SpellRules}
+import mir.rules.{AutoRules, BotTactics, SpellRules}
 import zio.test.*
 
 /**
@@ -42,7 +42,9 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
   )
 
   /** #1580 加进 bot-tactics.tsv 的非数字键（挑目标先后、带的物品），在 NamesParamsSpec 比对 */
-  private val Since1580 = Set("targetOrder", "hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder")
+  /** 以及 #1707 加的键（发呆看门狗、太阳水、出招先后），在 BotStyleSpec 测 */
+  private val Since1580 = Set("targetOrder", "hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder",
+    "botStallMs", "sunHpPct", "sunMpPct", "sunPotion", "warriorMoves", "wizardMoves", "taoistMoves")
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
       .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap
@@ -57,13 +59,14 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       )
     },
     test("规则读到的数和搬表前一样") {
-      import BotTactics.*
+      val t = BotTactics.standard
+      import t.*
       assertTrue(
         (ThinkMs, ThinkJitterMs, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 10_000L, 2, 30),
         (PotionHpPct, UrgentHpPct, ManaPct, PotionGapMs, Regroup, WanderPct) == (50, 20, 30, 1500L, 6, 5),
         (WideHitFoes, RushMinDist, RushMaxDist, MarchKeepUp, WaypointReach, StuckWaitMs, PathNodes, SpawnSpread) ==
           (2, 2, 3, 2, 2, 200, 2000, 6),
-        BotSquads.HomeLeash == 8, BotSquads.SkillLevel == 3,
+        HomeLeash == 8, SkillLevel == 3,
         (AutoRules.CastRetryMs, AutoRules.HealBelowPercent, AutoRules.ReHideAfterMs, AutoRules.HuntRadius, AutoRules.RandomQuietMs) ==
           (3000, 70, 5000, 8, 3000),
         (AutoRules.FleeGapMs, AutoRules.RandomRetryMs, AutoRules.BarrageRetryMs, AutoRules.PoisonRetryMs, AutoRules.PotionGapMs, AutoRules.RescueGapMs) ==
@@ -81,7 +84,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
         setKeys(BotParams.File, "switchNear" -> "3", "skillLevel" -> "2", "switchCooldownMs" -> "5000", "rushMaxDist" -> "4") ++
           Map(AutoParams.File -> setKeys(AutoParams.File, "huntRadius" -> "10", "healRetryExtraMs" -> "100", "randomRetryMs" -> "30000")(AutoParams.File))
       ).toOption.get
-      def snapshot = (BotTactics.SwitchNear, BotSquads.SkillLevel, BotTactics.SwitchCooldownMs, BotTactics.RushMaxDist,
+      def snapshot = (BotTactics.standard.SwitchNear, BotTactics.standard.SkillLevel, BotTactics.standard.SwitchCooldownMs, BotTactics.standard.RushMaxDist,
         AutoRules.HuntRadius, AutoRules.HealRetryMs - SpellRules.HealingDelayMs, AutoRules.RandomRetryMs)
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)

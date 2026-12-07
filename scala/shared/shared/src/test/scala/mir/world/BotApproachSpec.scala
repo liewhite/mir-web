@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{BotSquads, Pk, Rng}
+import mir.rules.{Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
@@ -125,12 +125,12 @@ object BotApproachSpec extends ZIOSpecDefault:
       val group = bots(w)
       group.zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(70 + i, 72)))
       val lead = group.head
-      val (trip, ms) = follow(w, lead, 30_000)(lead.cell.chebyshev(home) <= BotSquads.HomeLeash)
+      val (trip, ms) = follow(w, lead, 30_000)(lead.cell.chebyshev(home) <= mir.rules.BotTactics.standard.HomeLeash)
       follow(w, lead, 8000)(): Unit
       assertTrue(
-        lead.cell.chebyshev(home) <= BotSquads.HomeLeash,
-        trip.retreats(home) == 0, trip.bounces == 0, trip.runs > trip.farWalks(home, near = BotSquads.HomeLeash + 1),
-        group.forall(_.cell.chebyshev(home) <= BotSquads.HomeLeash + mir.rules.BotTactics.Regroup)
+        lead.cell.chebyshev(home) <= mir.rules.BotTactics.standard.HomeLeash,
+        trip.retreats(home) == 0, trip.bounces == 0, trip.runs > trip.farWalks(home, near = mir.rules.BotTactics.standard.HomeLeash + 1),
+        group.forall(_.cell.chebyshev(home) <= mir.rules.BotTactics.standard.HomeLeash + mir.rules.BotTactics.standard.Regroup)
       )
     },
     test("跟队：后面的人跟着领头的跑，不来回折返") {
@@ -142,7 +142,7 @@ object BotApproachSpec extends ZIOSpecDefault:
       group.zipWithIndex.foreach((b, i) => w.grid.teleportActor(b, Cell(70 + 4 * i, 72 - 6 * i)))
       val tail = group.last
       val (trip, _) = follow(w, tail, 30_000)()
-      assertTrue(trip.bounces == 0, trip.runs > 0, tail.cell.chebyshev(group.head.cell) <= mir.rules.BotTactics.Regroup)
+      assertTrue(trip.bounces == 0, trip.runs > 0, tail.cell.chebyshev(group.head.cell) <= mir.rules.BotTactics.standard.Regroup)
     },
     test("巡逻（#1626）：沿路线一路跑到最远的点，不折返；到了再原路往回走") {
       val w     = world()
@@ -152,13 +152,13 @@ object BotApproachSpec extends ZIOSpecDefault:
       dummy(w, Cell(95, 5)) // 图上没真人不推进
       val lead = bots(w).head
       val far  = spot.route.last
-      val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(far) <= mir.rules.BotTactics.WaypointReach)
-      val reached = lead.cell.chebyshev(far) <= mir.rules.BotTactics.WaypointReach
-      val (back, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(start) <= mir.rules.BotTactics.WaypointReach)
+      val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(far) <= mir.rules.BotTactics.standard.WaypointReach)
+      val reached = lead.cell.chebyshev(far) <= mir.rules.BotTactics.standard.WaypointReach
+      val (back, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(start) <= mir.rules.BotTactics.standard.WaypointReach)
       assertTrue(
         spot.loop == Vector(start, Cell(50, 40), Cell(60, 55), Cell(80, 55), Cell(60, 55), Cell(50, 40)),
         reached, trip.bounces == 0, trip.revisits == 0, trip.runs > 3 * trip.cells.zip(trip.cells.drop(1)).count((a, b) => a.chebyshev(b) == 1),
-        lead.cell.chebyshev(start) <= mir.rules.BotTactics.WaypointReach, back.bounces == 0
+        lead.cell.chebyshev(start) <= mir.rules.BotTactics.standard.WaypointReach, back.bounces == 0
       )
     },
     test("巡逻的组路上看到人就打，追远了放下、回到路上接着走（#1626）") {
@@ -175,7 +175,7 @@ object BotApproachSpec extends ZIOSpecDefault:
       w.grid.teleportActor(p, Cell(55, 90))
       follow(w, lead, 2000)(): Unit
       val dropped = w.bots.targetOf(lead).isEmpty
-      val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(Cell(80, 40)) <= mir.rules.BotTactics.WaypointReach)
-      assertTrue(hit, dropped, lead.cell.chebyshev(Cell(80, 40)) <= mir.rules.BotTactics.WaypointReach)
+      val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(Cell(80, 40)) <= mir.rules.BotTactics.standard.WaypointReach)
+      assertTrue(hit, dropped, lead.cell.chebyshev(Cell(80, 40)) <= mir.rules.BotTactics.standard.WaypointReach)
     }
   )

@@ -129,8 +129,10 @@ object BotSpec extends ZIOSpecDefault:
   /** 内置表把试炼祖玛战士档改成「推不动」 */
   private lazy val unpushableTrial: mir.tuning.Tables =
     val f   = mir.tuning.BotRankTable.File
-    val txt = mir.tuning.Builtin.files(f).split("\n", -1).map { l =>
-      if l.startsWith("试炼祖玛战士\t") then l.split("\t", -1).updated(19, "是").mkString("\t") else l
+    val lines = mir.tuning.Builtin.files(f).split("\n", -1)
+    val col   = lines.find(l => !l.startsWith("#") && l.trim.nonEmpty).get.split("\t", -1).indexOf("推不动")
+    val txt = lines.map { l =>
+      if l.startsWith("试炼祖玛战士\t") then l.split("\t", -1).updated(col, "是").mkString("\t") else l
     }.mkString("\n")
     mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(f, txt)).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
@@ -339,7 +341,7 @@ object BotSpec extends ZIOSpecDefault:
       val chased = focus(w, b).contains(p.id) && b.cell.chebyshev(post) > Guard
       w.grid.teleportActor(p, Cell(50 + testWatch.chase + 3, 50))
       run(w, 600)
-      assertTrue(chased, focus(w, b).isEmpty, b.cell.chebyshev(post) <= mir.rules.BotTactics.SpawnSpread)
+      assertTrue(chased, focus(w, b).isEmpty, b.cell.chebyshev(post) <= mir.rules.BotTactics.standard.SpawnSpread)
     },
     test("宝宝在追打范围里打人机，主人躲多远都追（用户 12-03 #1593：不能躲在圈外放宝宝打）") {
       val w = world()

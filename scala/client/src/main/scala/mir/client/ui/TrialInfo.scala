@@ -19,7 +19,7 @@ object TrialInfo:
     val rewards = Job.values.toList.map(j => j -> TrialRules.reward(tier, j))
     val lines =
       List(
-        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（和你同级、${outfitText(tier)}技能 ${mir.rules.BotSquads.SkillLevel} 级）", Tint.Title),
+        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（和你同级、${outfitText(tier)}技能 ${skillText(t)} 级）", Tint.Title),
         Line(s"门票：${TrialRules.ticketText(tier)}", Tint.Plain)
       ) ++
         (ticket match
@@ -100,3 +100,8 @@ object TrialInfo:
     TrialRules.rooms(catalog.data).map(r => DeathDrop.summary(DeathDrops.slainBy(r, mir.model.KillerKind.Bot))).distinct.mkString("或")
 
   private def decimal(x: Double): String = BigDecimal(x).bigDecimal.stripTrailingZeros.toPlainString
+
+  /** 对手学会的技能等级（各职业对手那档的风格里的 skillLevel，#1707）：都一样写一个数，不一样按职业列 */
+  private def skillText(t: mir.tuning.TrialTier): String =
+    val levels = Job.values.toList.map(j => j -> mir.rules.BotSquads.tactics(t.foe(j)).SkillLevel)
+    if levels.map(_._2).distinct.size == 1 then levels.head._2.toString else levels.map((j, n) => s"${j.label} $n").mkString("、")

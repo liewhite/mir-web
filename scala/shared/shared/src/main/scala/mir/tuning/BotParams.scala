@@ -1,6 +1,7 @@
 package mir.tuning
 
 import mir.data.ItemKind
+import mir.model.Job
 
 /** 人机挑目标先看的一条（bot-tactics.tsv 的 targetOrder，#1580）：对得上的排在前面 */
 enum BotPrey(val label: String):
@@ -12,13 +13,50 @@ enum BotPrey(val label: String):
   case Warrior   extends BotPrey("战士")
 
 /**
+ * 人机的一招（bot-tactics.tsv 的 warriorMoves 等，#1707）：每次想事情按表里写的先后从头试，第一招放出去了就停。
+ * job 哪个职业的招；support 是辅助（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）。
+ * 每招什么时候能放、放了做什么在 mir.world.BotAi（招式本身是代码，加新招 = 这里加一项、BotAi 加一种做法）。
+ * 菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
+ */
+enum BotMove(val label: String, val job: Job, val support: Boolean):
+  /** 贴身、烈火没蓄好时蓄上烈火再砍 */
+  case FireSword extends BotMove("烈火", Job.Warrior, false)
+  /** 砍得到就砍（身边敌人够 wideHitFoes 个开半月，刺杀位出刀） */
+  case Strike extends BotMove("砍", Job.Warrior, false)
+  /** 和目标在一条直线上、隔 rushMinDist～rushMaxDist 格、面前冲得过去时野蛮冲撞 */
+  case Rush extends BotMove("冲撞", Job.Warrior, false)
+  /** 自己没有魔法盾就开 */
+  case MagicShield extends BotMove("魔法盾", Job.Wizard, true)
+  /** 目标在施法距离内就冰咆哮 */
+  case IceStorm extends BotMove("冰咆哮", Job.Wizard, false)
+  /** 骷髅（48 级起白虎）不满就补召 */
+  case SummonSkeleton extends BotMove("补召骷髅", Job.Taoist, true)
+  /** 神兽不满就补召 */
+  case SummonShinsu extends BotMove("补召神兽", Job.Taoist, true)
+  /** 施法距离内组里（试炼房只有自己）没满血、没在回血的，给最残的加血 */
+  case Healing extends BotMove("治愈", Job.Taoist, true)
+  /** 施法距离内组里没神圣战甲术的补上 */
+  case HolyArmor extends BotMove("神圣战甲", Job.Taoist, true)
+  /** 施法距离内组里没幽灵盾的补上 */
+  case SoulShield extends BotMove("幽灵盾", Job.Taoist, true)
+  /** 目标在施法距离内、还能再中毒就下毒 */
+  case Poisoning extends BotMove("下毒", Job.Taoist, false)
+  /** 目标在施法距离内就灵魂火符 */
+  case SoulFireBall extends BotMove("火符", Job.Taoist, false)
+
+/**
  * 人机打法参数表 bot-tactics.tsv（#1575，#1572 第 3 批）：键值表（读法见 KeyValueSchema），人机的反应快慢、换目标、
  * 喝药门槛、走位的距离、学会的技能等级、站点上叫帮手的范围。打法本身（先做什么后做什么）在 mir.world.BotAi，各档的等级、药量、掉率在 bot-ranks.tsv。
  * #1580 起也放挑目标的先后（targetOrder）和包裹里带的药、符、药粉是哪种物品（带几个在 bot-ranks.tsv）。
- * 规则代码经 mir.rules.BotTactics / BotSquads 现查 `Tuning.current.botTactics(BotParams.键)`，换表后在场的人机下一次想事情就按新数
+ * 规则代码经 mir.rules.BotTactics（BotTactics.of(档) / standard 取一列，再 `.k(BotParams.键)`）现查，换表后在场的人机下一次想事情就按新数
  * （技能等级只管换表后新刷出的人机）。
+ * #1707 起是宽表（StyledKeySchema）：一种风格一列，「标准」列每格都写，别的风格空格子照标准；人机档表 bot-ranks.tsv「风格」选用哪一列。
+ * 出招先后（warriorMoves 等）也在这里，每种风格可以不同。
  */
-object BotParams extends KeyValueSchema("bot-tactics.tsv"):
+object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
+  /** 标准风格的列名：人机档表「风格」空着就是它 */
+  def Standard: String = baseColumn
+
   val botThinkMs          = int("botThinkMs", 50, 10_000)
   val botThinkJitterMs    = int("botThinkJitterMs", 1, 10_000)
   val switchCooldownMs = long("switchCooldownMs", 0, 600_000)
@@ -43,6 +81,23 @@ object BotParams extends KeyValueSchema("bot-tactics.tsv"):
   /** 站点上的人机：一个挨打（含它的宝宝），身边这么多格内的人机一起记仇（#1591 原为 manor.tsv 的 manorHelpRange，#1626 搬来） */
   val botHelpRange     = int("botHelpRange", 1, 50)
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
+  /** 有目标时多久没走动、没出手算发呆（毫秒）：打日志、强行走向目标（#1707 看门狗） */
+  val botStallMs       = long("botStallMs", 1000, 600_000)
+  /** 太阳水（一口回血回蓝）：血或蓝低于各自的百分比就喝（没带就不喝；带几瓶看 bot-ranks.tsv「太阳水」） */
+  val sunHpPct         = int("sunHpPct", 0, 100)
+  val sunMpPct         = int("sunMpPct", 0, 100)
+
+  // ---------- 出招先后（#1707）：从头试，第一招放出去就停；都放不了就「够得着砍、够不着走过去」 ----------
+  private def movesOf(job: Job): Seq[BotMove] = BotMove.values.toSeq.filter(_.job == job)
+  val warriorMoves = choices("warriorMoves", movesOf(Job.Warrior), _.label, 0)
+  val wizardMoves  = choices("wizardMoves", movesOf(Job.Wizard), _.label, 0)
+  val taoistMoves  = choices("taoistMoves", movesOf(Job.Taoist), _.label, 0)
+
+  /** 这个职业的出招先后 */
+  def moves(job: Job): Key[Vector[BotMove]] = job match
+    case Job.Warrior => warriorMoves
+    case Job.Wizard  => wizardMoves
+    case Job.Taoist  => taoistMoves
 
   // ---------- 包裹里带的是哪种物品（#1580） ----------
   val hpPotion     = word("hpPotion")
@@ -51,25 +106,31 @@ object BotParams extends KeyValueSchema("bot-tactics.tsv"):
   val talisman     = word("talisman")
   val greyPowder   = word("greyPowder")
   val yellowPowder = word("yellowPowder")
+  val sunPotion    = word("sunPotion")
 
-  /** 带的物品在物品表里有，而且是对的那一类（慢回的血药、蓝药，一口回的急救药，护身符，绿毒、红毒药粉） */
+  /** 带的物品在物品表里有，而且是对的那一类（报错不带文件名，verify 加上是哪几列）（慢回的血药、蓝药，一口回的急救药，护身符，绿毒、红毒药粉） */
   def check(v: Values, items: ItemTable): List[String] =
     import mir.model.PoisonKind
     val wants: List[(Key[String], String, ItemKind => Boolean)] = List(
       (hpPotion, "慢慢回血的药", { case k: ItemKind.Potion => !k.instant && k.hp > 0; case _ => false }),
       (mpPotion, "慢慢回蓝的药", { case k: ItemKind.Potion => !k.instant && k.hp <= 0 && k.mp > 0; case _ => false }),
       (urgentPotion, "一口回血的药", { case k: ItemKind.Potion => k.instant && k.hp > 0; case _ => false }),
+      (sunPotion, "一口回血又回蓝的药", { case k: ItemKind.Potion => k.instant && k.hp > 0 && k.mp > 0; case _ => false }),
       (talisman, "护身符", _ == ItemKind.Amulet(None)),
       (greyPowder, "绿毒药粉（灰色药粉）", _ == ItemKind.Amulet(Some(PoisonKind.Green))),
       (yellowPowder, "红毒药粉（黄色药粉）", _ == ItemKind.Amulet(Some(PoisonKind.Red)))
     )
     wants.flatMap { (k, what, ok) =>
       items.item(mir.core.ItemName(v(k))) match
-        case None                       => List(s"$file：${k.name} 的「${v(k)}」物品表 ${ItemTable.File} 里没有")
-        case Some(d) if !ok(d.kind)     => List(s"$file：${k.name} 的「${v(k)}」不是$what")
+        case None                       => List(s"${k.name} 的「${v(k)}」物品表 ${ItemTable.File} 里没有")
+        case Some(d) if !ok(d.kind)     => List(s"${k.name} 的「${v(k)}」不是$what")
         case _                          => Nil
     }
 
   ascending(rushMinDist, rushMaxDist)
 
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.botTactics, t.items)
+  /** 各风格带的物品都对（报错前面写是哪一列） */
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] =
+    val s = t.botTactics
+    val found = s.names.toList.flatMap(n => s(n).toList.flatMap(check(_, t.items)).map(_ -> n))
+    found.map(_._1).distinct.map(e => s"$file「${found.collect { case (`e`, n) => n }.mkString("、")}」列：$e")

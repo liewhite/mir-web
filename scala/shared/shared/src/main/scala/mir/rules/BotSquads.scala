@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.core.ItemName
 import mir.model.{EquipSlot, Job, Sex}
-import mir.tuning.{BotParams, BotRank, Tuning}
+import mir.tuning.{BotMove, BotParams, BotPrey, BotRank, Tuning}
 import mir.model.DeathDrop
 import mir.model.Skill
 
@@ -17,20 +17,17 @@ import mir.model.Skill
  * 道士照玩家的上限召满骷髅（48 级起是白虎）和神兽各 SpellRules.SummonsEach 只，死了有符有蓝就补召（用户 11-29 17:35 #1441）。
  */
 object BotSquads:
-  /** 没目标时回站点中心，离中心 HomeLeash 格内闲逛（表 bot-tactics.tsv） */
-  def HomeLeash: Int = BotTactics.k(BotParams.homeLeash)
-
-  /** 站点上的人机：一个挨打，身边几格内的人机一起记仇（bot-tactics.tsv 的 botHelpRange，#1591） */
-  def HelpRange: Int = BotTactics.k(BotParams.botHelpRange)
-
   /** 人机档表里的一档：每次用到时查现在生效的表，换表后新刷出、新死的人机按新数 */
   def rank(key: String): Option[BotRank] = Tuning.current.botRanks(key)
+
+  /** 这一档的打法（bot-ranks.tsv「风格」那一列，#1707）；表里没这档了照标准 */
+  def tactics(key: String): BotTactics = rank(key).fold(BotTactics.standard)(BotTactics.of)
 
   /** 一身装备（装备位 → 物品名）：这一档的套装里这个职业的（bot-outfits.tsv），衣服按性别；套装里没这个职业就光着 */
   def outfit(rk: BotRank, job: Job, sex: Sex): Map[EquipSlot, ItemName] =
     Tuning.current.botOutfits(rk.outfit, job).fold(Map.empty)(_.on(sex))
 
-  /** 学会的技能（等级都是 SkillLevel）：本职业打法里用得上的（用户 12-02 #1562 定的简化打法，见 mir.world.BotAi） */
+  /** 学会的技能（等级都是 BotTactics.SkillLevel）：本职业打法里用得上的（用户 12-02 #1562 定的简化打法，见 mir.world.BotAi） */
   def skills(job: Job): List[Skill] = job match
     case Job.Warrior =>
       List(Skill.OneSword, Skill.SpiritSword, Skill.PowerHit, Skill.LongHit, Skill.WideHit, Skill.FireSword, Skill.Rush)
@@ -39,17 +36,16 @@ object BotSquads:
     case Job.Taoist =>
       List(Skill.Healing, Skill.Poisoning, Skill.SoulFireBall, Skill.SoulShield, Skill.HolyArmor, Skill.SummonSkeleton, Skill.SummonShinsu)
 
-  /** 人机学会的技能都是这一级（表 bot-tactics.tsv；换表后新刷出的人机按新数） */
-  def SkillLevel: Int = BotTactics.k(BotParams.skillLevel)
-
   /**
-   * 包裹里带的（不会掉，数量在 bot-ranks.tsv，哪种物品在 bot-tactics.tsv，#1580）：药，道士再带护身符和红绿药粉（数量就是次数），写 0 的不带。
-   * 这张图不许喝的药由 Bots 刷出时按 DrugRule 去掉（试炼房只带蓝药，#1515、#1562）。
+   * 包裹里带的（不会掉，数量在 bot-ranks.tsv，哪种物品在 bot-tactics.tsv 这档风格那一列，#1580、#1707）：药（含太阳水），道士再带护身符和红绿药粉（数量就是次数），写 0 的不带。
+   * 这张图不许喝的药由 Bots 刷出时按 DrugRule 去掉（试炼房只带蓝药，#1515、#1562；卧龙山庄不带一次回的，#1570）。
    */
   def supplies(rk: BotRank, job: Job): List[(ItemName, Int)] =
-    def n(k: BotParams.Key[String]) = ItemName(BotTactics.k(k))
+    val tac     = BotTactics.of(rk)
+    def n(k: BotParams.Key[String]) = ItemName(tac.k(k))
     val t       = rk.supplies
-    val potions = List(n(BotParams.hpPotion) -> t.hpPotions, n(BotParams.mpPotion) -> t.mpPotions, n(BotParams.urgentPotion) -> t.urgent)
+    val potions = List(n(BotParams.hpPotion) -> t.hpPotions, n(BotParams.mpPotion) -> t.mpPotions, n(BotParams.urgentPotion) -> t.urgent,
+      n(BotParams.sunPotion) -> t.sun)
     val charms  = if job == Job.Taoist then List(n(BotParams.talisman) -> t.talisman, n(BotParams.greyPowder) -> t.greyPowder, n(BotParams.yellowPowder) -> t.yellowPowder) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
 
@@ -57,12 +53,12 @@ object BotSquads:
   def deathDrop(rk: BotRank): DeathDrop = DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = rk.wornDropPerTenThousand)
 
 /**
- * 人机打法的旋钮（#1440，难度：用户要「比较大」；不让人遛：用户 11-29 15:52 补充）。
- * 数都在 bot-tactics.tsv（#1575，每个键的意思写在表的「说明」列），这里每次现查，换表后在场的人机下一次想事情就按新数。
+ * 人机打法的旋钮（#1440，难度：用户要「比较大」；不让人遛：用户 11-29 15:52 补充）：bot-tactics.tsv 的一列（一种风格，#1707）。
+ * 数都在 bot-tactics.tsv（#1575，每个键的意思写在表的「说明」列）。别存着用：每次从 BotTactics.of / standard 现取，换表后在场的人机下一次想事情就按新数。
  */
-object BotTactics:
-  /** 人机打法表里一个键现在的值 */
-  def k[A](key: BotParams.Key[A]): A = Tuning.current.botTactics(key)
+final class BotTactics private (v: BotParams.Values):
+  /** 这一列里一个键的值 */
+  def k[A](key: BotParams.Key[A]): A = v(key)
 
   /** 反应延迟：每次想下一步至少隔这么久（毫秒），再加 0～ThinkJitterMs−1 的随机 */
   def ThinkMs: Int       = k(BotParams.botThinkMs)
@@ -77,10 +73,19 @@ object BotTactics:
   def PotionHpPct: Int = k(BotParams.potionHpPct)
   def UrgentHpPct: Int = k(BotParams.urgentHpPct)
   def ManaPct: Int     = k(BotParams.manaPct)
+  /** 太阳水：血低于 SunHpPct 或蓝低于 SunMpPct 就喝（#1707） */
+  def SunHpPct: Int = k(BotParams.sunHpPct)
+  def SunMpPct: Int = k(BotParams.sunMpPct)
   /** 两次喝药至少隔多久（同玩家自动喝药） */
   def PotionGapMs: Long = k(BotParams.botPotionGapMs)
   /** 没目标时离同组的人超过这么远就往回走 */
   def Regroup: Int = k(BotParams.regroup)
+  /** 没目标时回站点中心，离中心 HomeLeash 格内闲逛 */
+  def HomeLeash: Int = k(BotParams.homeLeash)
+  /** 站点上的人机：一个挨打，身边几格内的人机一起记仇（#1591） */
+  def HelpRange: Int = k(BotParams.botHelpRange)
+  /** 人机学会的技能都是这一级（换表后新刷出的人机按新数） */
+  def SkillLevel: Int = k(BotParams.skillLevel)
   /** 没目标闲逛时每次想事情有这么多 % 的机会随便走一步 */
   def WanderPct: Int = k(BotParams.botWanderPct)
   /** 战士身边能打到的敌人有这么多个起就开半月 */
@@ -99,14 +104,27 @@ object BotTactics:
   /** 刷出时在刷点这么多格内找空地 */
   def SpawnSpread: Int = k(BotParams.spawnSpread)
   /** 挑目标的先后（对得上前一条的先挑，都一样按远近；#1580） */
-  def TargetOrder: Vector[mir.tuning.BotPrey] = k(BotParams.targetOrder)
+  def TargetOrder: Vector[BotPrey] = k(BotParams.targetOrder)
+  /** 有目标时多久没走动没出手算发呆（#1707 看门狗） */
+  def StallMs: Long = k(BotParams.botStallMs)
+  /** 这个职业的出招先后（#1707） */
+  def moves(job: Job): Vector[BotMove] = k(BotParams.moves(job))
+
+object BotTactics:
+  /** 「标准」那一列 */
+  def standard: BotTactics = BotTactics(Tuning.current.botTactics.base)
+
+  /** 某种风格那一列；表里没有这一列（换表校验会拦，只防万一）照标准 */
+  def of(style: String): BotTactics = Tuning.current.botTactics(style).fold(standard)(BotTactics(_))
+
+  /** 这一档用的风格 */
+  def of(rk: BotRank): BotTactics = of(rk.style)
 
   /**
    * 一个玩家按挑目标的先后排的键（逐条：对得上为 false，false 排在前面，按字典序比）：lowHp = 血低于 SwitchLowHpPct，
    * withPets = 带着宝宝。
    */
-  def preyRank(order: Vector[mir.tuning.BotPrey], lowHp: Boolean, job: Job, withPets: Boolean): Vector[Boolean] =
-    import mir.tuning.BotPrey
+  def preyRank(order: Vector[BotPrey], lowHp: Boolean, job: Job, withPets: Boolean): Vector[Boolean] =
     order.map {
       case BotPrey.LowHp     => !lowHp
       case BotPrey.Wizard    => job != Job.Wizard
