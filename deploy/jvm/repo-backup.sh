@@ -16,6 +16,12 @@
 #   git clone --upload-pack='sudo -u mir176 git-upload-pack' mir:/var/lib/mir176/backup/repo.git mir-restore
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# 只从主仓库推：主仓库不设远端；在克隆里（如热换时 git clone 主仓库、改回线上的表再跑 tables.sh）推会把克隆里的临时提交
+# 推成备份的 master，之后主仓库推不上去（12-07 #1726 出过一次，手动 update-ref 改回）。
+if [ -n "$(git remote)" ]; then
+  echo "这是带远端的克隆（$(git remote | tr '\n' ' ')），不推仓库备份：备份只从主仓库推"
+  exit 0
+fi
 H=${MIR_DEPLOY_HOST:-mir}
 REPO=/var/lib/mir176/backup/repo.git
 AS="sudo -u mir176"
