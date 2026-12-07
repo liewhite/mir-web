@@ -43,6 +43,8 @@ enum ItemKind:
 enum EquipPower(val label: String):
   /** 麻痹（原版麻痹戒指 RING_MAKESTONE_ITEM）：近身砍中有机会让对方麻痹，几率和秒数在 combat.tsv（mir.rules.Paralysis） */
   case Paralyze extends EquipPower("麻痹")
+  /** 护身（原版护身戒指 AniCount 118）：掉血先折成蓝扣，倍数在 combat.tsv（mir.rules.ManaGuard，#1731） */
+  case ManaGuard extends EquipPower("护身")
 
 object ItemKind:
   /** 能放哪些装备位（不能穿戴的为空）。 */

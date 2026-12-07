@@ -56,6 +56,10 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   /** 麻痹多久（原版 AttackPosionTime 5 秒） */
   val paralyzeRingMs    = int("paralyzeRingMs", 0, 600_000)
 
+  // ---------- 护身戒指（#1731） ----------
+  /** 戴护身戒指掉血时每 1 点血改扣这么多百分之一点蓝（原版 1.5 倍） */
+  val manaGuardMpPct    = int("manaGuardMpPct", 1, 10_000)
+
   // 原版每刀磨损点数 Random(大小) + 底数 的平均要是整数（本服按「1/weaponWearOdds × 原版这刀的点数 ÷ 平均」判磨不磨，见 Durability）
   constraint { v =>
     val sum = (0 until v(wearRollSize)).map(_ + v(wearRollBase)).sum

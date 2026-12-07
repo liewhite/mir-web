@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Summoning, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Summoning, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
@@ -47,7 +47,7 @@ final class Vitals(w: World):
         damage(target, dmg, by.map(_.id), interrupt = blow.staggers)
         StrikeResult.Wounded(dmg)
 
-  /** 扣血：红毒加伤、魔法盾减伤、被打动作、死亡、经验。攻击走 strike；这里直接用的是不判敌我防御的（毒发、秒杀）。 */
+  /** 扣血：红毒加伤、魔法盾减伤、护身戒指先扣蓝、被打动作、死亡、经验。攻击走 strike；这里直接用的是不判敌我防御的（毒发、秒杀）。 */
   private[world] def damage(target: Actor, amount: Int, source: Option[ActorId], interrupt: Boolean = true, struck: Boolean = true): Unit =
     target match
       case _: Npc => ()
@@ -57,7 +57,7 @@ final class Vitals(w: World):
         val redPct   = target.statuses.find { case p: Status.Poisoned if p.poison == PoisonKind.Red => p.power }
         val poisoned = redPct.filter(_ => struck).fold(amount)(SpellRules.redPoisonDamage(amount, _))
         val dmg = target match
-          case p: Player => p.statuses.find { case s: Status.Shielded => s }.fold(poisoned)(shieldBlock(p, _, poisoned))
+          case p: Player => manaGuard(p, p.statuses.find { case s: Status.Shielded => s }.fold(poisoned)(shieldBlock(p, _, poisoned)))
           case _         => poisoned
         target.hp -= dmg
         val src = source.flatMap(w.actor)
@@ -153,6 +153,14 @@ final class Vitals(w: World):
       w.out.notice(p, "魔法盾被打破", Tone.Bad)
     else p.statuses.revise(s.copy(absorbed = hit.absorbed))
     hit.taken
+
+  /** 护身戒指（ManaGuard，#1731）：戴着的先从蓝里扣，返回还要掉的血。 */
+  private def manaGuard(p: Player, incoming: Int): Int =
+    if !ManaGuard.wears(p.worn.values, w.catalog.item) then incoming
+    else
+      val s = ManaGuard.split(incoming, p.mp)
+      spendMp(p, s.mp)
+      s.hp
 
   private[world] def miss(t: Actor): Unit = w.out.nearby(t.cell, ServerMsg.Miss(t.id))
 

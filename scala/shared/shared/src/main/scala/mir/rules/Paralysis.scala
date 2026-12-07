@@ -1,7 +1,7 @@
 package mir.rules
 
 import mir.core.ItemName
-import mir.data.{EquipPower, ItemDef, ItemKind}
+import mir.data.{EquipPower, ItemDef}
 import mir.model.ItemInstance
 import mir.tuning.{CombatParams, Tuning}
 
@@ -17,11 +17,7 @@ object Paralysis:
 
   /** 身上戴着麻痹的装备 */
   def wears(worn: Iterable[ItemInstance], item: ItemName => Option[ItemDef]): Boolean =
-    worn.exists(it => it.dura > 0 && item(it.name).exists(d => powers(d)(EquipPower.Paralyze)))
-
-  def powers(d: ItemDef): Set[EquipPower] = d.kind match
-    case ItemKind.Equip(_, ps) => ps
-    case _                     => Set.empty
+    EquipPowers.wears(worn, item, EquipPower.Paralyze)
 
   /** 这一下麻不麻 */
   def strikes(using rng: Rng): Boolean = rng.random(odds) == 0

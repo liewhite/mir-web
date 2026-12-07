@@ -229,6 +229,8 @@ object Describe:
     powers.toList.sortBy(_.ordinal).map {
       case mir.data.EquipPower.Paralyze =>
         Line(s"麻痹：近身砍中对方时 1/${mir.rules.Paralysis.odds} 机会让对方麻痹 ${mir.rules.Paralysis.ms / 1000} 秒（不能动）", Tint.Good)
+      case mir.data.EquipPower.ManaGuard =>
+        Line(s"护身：掉血前先扣蓝，每 1 点血改扣 ${mir.rules.ManaGuard.mpPct.toDouble / mir.tuning.Percent.Whole} 点蓝，蓝不够的部分才扣血", Tint.Good)
     }
 
   /** 鹤嘴锄（#1286） */

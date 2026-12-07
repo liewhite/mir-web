@@ -70,7 +70,9 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1608 新加（用户 12-03 定 0.9^点数）
     "magicAvoidKeepPct" -> 95,
     // #1688 新加（用户 12-06 定同魔法躲避）
-    "poisonAvoidKeepPct" -> 90
+    "poisonAvoidKeepPct" -> 90,
+    // #1731 新加（原版护身戒指 1.5 倍）
+    "manaGuardMpPct" -> 150
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */
