@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{BotTactics, Pk, Rng}
+import mir.rules.{Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import zio.test.*
@@ -77,15 +77,13 @@ object BotLayersSpec extends ZIOSpecDefault:
       val friend = person(w, "朋友", Cell(50, 50))
       friend.hp = 10_000
       val b      = loneTaoist(w, Cell(52, 50), List(Skill.Healing, Skill.SoulFireBall))
+      val far  = Solo(BotOrder.Hold(Cell(5, 5), Watch(0, help = 0)))
       val crew = new Crew:
-        def watch: Watch                                           = Watch(0, help = 0)
-        def post: Post                                             = Post.Fixed(Cell(5, 5))
-        def allies(me: Player): Vector[Player]                     = Vector(me, friend)
-        def cover(me: Player): Vector[Player]                      = Vector.empty
-        def comrades(w: World, me: Player): Vector[Player]         = Vector(me)
-        def disengage(w: World, me: Player)(using BotTactics): Unit = ()
-        def errand(w: World, me: Player)(using BotTactics): Errand = Errand.Stay
-        def mark: Option[Player]                                   = None
+        def aim: Targeting                          = far.aim
+        def allies(me: Player): Vector[Player]      = Vector(me, friend)
+        def cover(me: Player): Vector[Player]       = Vector.empty
+        def disengage(w: World, me: Player): Unit   = ()
+        def errand(w: World, me: Player): Errand    = Errand.Stay
       drive(w, b, crew, 3000)
       assertTrue(w.bots.squadOf(b).isEmpty, friend.hp > 10_000 || (friend.mendingLeft > 0), b.cell == Cell(52, 50))
     }

@@ -40,6 +40,7 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def skills: SkillParams.Values             = this(SkillParams)
   def combat: CombatParams.Values            = this(CombatParams)
   def botTactics: BotParams.Styles           = this(BotParams)
+  def botRules: BotRuleParams.Values         = this(BotRuleParams)
   def auto: AutoParams.Values                = this(AutoParams)
   def pace: PaceParams.Values                = this(PaceParams)
   def economy: EconomyParams.Values          = this(EconomyParams)
@@ -75,7 +76,7 @@ object Tables:
   val Registry: List[TableDef] = List(
     GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, ForgeTable, ForgeGoldTable, BlessOilTable, GearTierTable, BotRankTable, BotOutfitTable,
     TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
-    BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
+    BotParams, BotRuleParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
     ManorParams, BotSpotTable, GuildParams, BotDropTable, BotStatTable, DressSwapTable,
     HireTable, HireParams, BountyTable, BountyParams

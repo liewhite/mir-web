@@ -385,7 +385,7 @@ object GameServerSpec extends ZIOSpecDefault:
       Builtin.files
         .updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t2\t\t${wall.x}\t${wall.y}\t\n")
         .updated(MapTable.File, maps)
-        .updated(BotSpotTable.File, Builtin.files(BotSpotTable.File) + s"${manorMap.value}\t卧龙山庄\t护卫\t${wallM.x}\t${wallM.y}\t12\t1\t\n")
+        .updated(BotSpotTable.File, Builtin.files(BotSpotTable.File) + s"${manorMap.value}\t卧龙山庄\t护卫\t${wallM.x}\t${wallM.y}\t12\t1\t\t10\t15\t0\n")
         .foreach((n, t) => Files.writeString(dir.resolve(n), t))
       var got: Option[AdminReply] = None
       mir.server.game.TableFiles.read(dir).foreach(files => f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r)))

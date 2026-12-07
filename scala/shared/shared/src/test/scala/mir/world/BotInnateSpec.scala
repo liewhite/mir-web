@@ -23,7 +23,7 @@ object BotInnateSpec extends ZIOSpecDefault:
   /** 只放一组护卫（战法道三人）的山庄，表里人机固有属性换成 rows */
   private def tables(rows: String*): Tables =
     val t = Tables.decode(files(rows*)).fold(e => throw new AssertionError(e.mkString("；")), identity)
-    t.updated(BotSpotTable)(BotSpotTable(Vector(BotSpot(manorDef.id, "卧龙山庄", "护卫", mir.tuning.SpotBeat.Hold(Cell(100, 100)), 12, 1))))
+    t.updated(BotSpotTable)(BotSpotTable(Vector(BotSpot(manorDef.id, "卧龙山庄", "护卫", mir.tuning.SpotBeat.Hold(Cell(100, 100)), 12, 1, 10, None))))
 
   private def open(): World =
     World(catalog, manorDef, Terrain.open(manorDef.width, manorDef.height), Rng.seeded(1), UidSource.counter(1_000_000), Millis(0))

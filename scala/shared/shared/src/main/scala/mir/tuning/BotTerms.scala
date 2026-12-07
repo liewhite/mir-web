@@ -23,7 +23,7 @@ trait BotTermsRows:
 
 /**
  * 「档位 × 价钱、分钟、战士、法师、道士」这种表的读法和跨表校验（hire.tsv、bounty.tsv 共用）：纵轴装备档位，写了哪档就开哪档，至少写一档。
- * 校验：各职业用的档在 bot-ranks.tsv 里有、写了等级（不随谁的等级）、「一组」只写这一个职业、风格那一列的挑目标是 aim。
+ * 校验：各职业用的档在 bot-ranks.tsv 里有、写了等级（不随谁的等级）、「一组」只写这一个职业。
  */
 object BotTermsSheet:
   private val TierCol  = "档位"
@@ -58,7 +58,7 @@ object BotTermsSheet:
   def offered(rows: Map[GearTier, BotTerms]): List[(GearTier, BotTerms)] = GearTier.values.toList.flatMap(t => rows.get(t).map(t -> _))
 
   /** who：给人看的叫法（「雇佣兵」「赏金猎人」） */
-  def check(file: String, who: String, aim: BotAim, rows: Map[GearTier, BotTerms], ranks: BotRankTable, styles: BotParams.Styles): List[String] =
+  def check(file: String, rows: Map[GearTier, BotTerms], ranks: BotRankTable): List[String] =
     for
       (tier, row) <- rows.toList.sortBy(_._1.ordinal)
       job         <- Job.values.toList
@@ -67,14 +67,5 @@ object BotTermsSheet:
         case None => List(s"${where}${BotRankTable.File} 里没有")
         case Some(rk) =>
           Option.when(rk.level.isEmpty)(s"${where}在 ${BotRankTable.File} 里要写等级").toList ++
-            Option.when(rk.jobs != List(job))(s"${where}在 ${BotRankTable.File} 的「一组」要只写一个${job.label}") ++
-            aimError(where, who, rk, aim, styles)
+            Option.when(rk.jobs != List(job))(s"${where}在 ${BotRankTable.File} 的「一组」要只写一个${job.label}")
     yield err
-
-  /**
-   * 这档风格那一列的挑目标要是 aim：雇佣兵要护主、赏金猎人要追杀、站点和试炼房要守点警戒（#1737：组层和策略不是任意配都成立，
-   * 护主没主人挑不到目标、追杀没目标只打打自己的、守点警戒跟着主人时警戒圈是 0）。where 写在前面说是哪一格，who 是给人看的叫法。
-   */
-  def aimError(where: String, who: String, rk: BotRank, aim: BotAim, styles: BotParams.Styles): Option[String] =
-    styles(rk.style).map(_(BotParams.targeting)).filter(_ != aim)
-      .map(a => s"${where}的风格「${rk.style}」挑目标是「${a.label}」，${who}要「${aim.label}」")

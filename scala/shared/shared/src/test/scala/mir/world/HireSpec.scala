@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{HireRules, ManorRules, Rng, SafeZone, TrialRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotRankTable, Builtin, HireParams, HireTable, Tables, Tuning}
+import mir.tuning.{Builtin, HireParams, HireTable, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -92,22 +92,19 @@ object HireSpec extends ZIOSpecDefault:
         t.offered.map(_._1) == GearTier.values.toList,
         t.rows.values.forall(r => Job.values.forall(j => Tuning.current.botRanks(r.rank(j)).exists(rk => rk.level.isDefined && rk.jobs == List(j)))),
         HireRules.max == 3,
-        HireTable.check(t, Tuning.current.botRanks, Tuning.current.botTactics).isEmpty
+        HireTable.check(t, Tuning.current.botRanks).isEmpty
       )
     },
-    test("表的校验：引用的人机档没有、没写等级、一组不是这个职业、风格不是护主都报错") {
+    test("表的校验：引用的人机档没有、没写等级、一组不是这个职业都报错") {
       val t     = Tuning.current.hire
       val ranks = Tuning.current.botRanks
       val wom0  = t.rows(GearTier.Woma)
       def with_(job: Job, rank: String) = HireTable(t.rows.updated(GearTier.Woma, wom0.copy(ranks = wom0.ranks.updated(job, rank))))
-      val styles = Tuning.current.botTactics
       assertTrue(
-        HireTable.check(with_(Job.Warrior, "没有这档"), ranks, styles).exists(_.contains("没有")),
-        HireTable.check(with_(Job.Warrior, "试炼沃玛战士"), ranks, styles).exists(_.contains("要写等级")),
-        HireTable.check(with_(Job.Wizard, "雇佣沃玛战士"), ranks, styles).exists(_.contains("只写一个法师")),
-        HireTable.check(with_(Job.Warrior, "护卫"), ranks, styles).exists(e => e.contains("只写一个战士")) &&
-          HireTable.check(HireTable(t.rows), BotRankTable(ranks.rows.map(r => if r.key == "雇佣沃玛战士" then r.copy(style = "标准") else r)), styles)
-            .exists(_.contains("护主"))
+        HireTable.check(with_(Job.Warrior, "没有这档"), ranks).exists(_.contains("没有")),
+        HireTable.check(with_(Job.Warrior, "试炼沃玛战士"), ranks).exists(_.contains("要写等级")),
+        HireTable.check(with_(Job.Wizard, "雇佣沃玛战士"), ranks).exists(_.contains("只写一个法师")),
+        HireTable.check(with_(Job.Warrior, "护卫"), ranks).exists(e => e.contains("只写一个战士"))
       )
     },
     test("雇一个：扣价钱，刷在身边（城里也能站）、认主、跟着走；界面上列出名字、血、几点到期") {

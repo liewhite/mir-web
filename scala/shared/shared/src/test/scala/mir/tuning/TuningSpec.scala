@@ -122,7 +122,8 @@ object TuningSpec extends ZIOSpecDefault:
       val t = Tables.builtin.botRanks
       val manorSame = manor.forall { case (k, (name, lv, exp, drop, refill, scale, walk, run, watched, jobs)) =>
         t(k).exists(rk =>
-          rk.level.contains(lv) && rk.exp == Exp(exp) && rk.wornDropPerTenThousand == drop && rk.refillMs.contains(refill * 60_000L) &&
+          rk.level.contains(lv) && rk.exp == Exp(exp) && rk.wornDropPerTenThousand == drop &&
+            Tables.builtin.botSpots.rows.filter(_.rank == k).forall(_.refill.contains(BotRefill(refill * 60_000L, 0))) &&
             rk.scalePct == scale && rk.gait.contains(BotGait(walk, run)) && rk.watched == watched && rk.jobs == jobs &&
             // manor.tsv 的 manorSupplyStock 9999：红药蓝药、道士的符和药粉，不带急救药；不满就喝（原代码 Thirst.Full）
             rk.supplies == BotSupplies(9999, 9999, 0, 0, 9999, 9999, 9999) && rk.style == "卧龙山庄" && // 原「不满就喝」，#1707 改成风格列的门槛 100

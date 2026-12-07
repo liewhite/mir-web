@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{BotTactics, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotAim, BotMark, BotMove, BotParams, BotPlay, BotRankTable, Builtin, Tables, Tuning}
+import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRankTable, Builtin, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -94,15 +94,14 @@ object BotStyleSpec extends ZIOSpecDefault:
   private final case class Hired(hits: Int, stalls: Int, casts: Set[Skill], wide: Boolean, fire: Boolean, pets: Int)
 
   /**
-   * 雇佣兵护主打一场（#1711）：赤月档 job 人机（风格「雇佣兵X」）跟着主人，木桩在主人 6 格外：
+   * 雇佣兵护主打一场（#1711）：赤月档 job 人机（风格「雇佣兵」）跟着主人，木桩在主人 6 格外：
    * prey 是怪就放一只血很厚的怪、主人正打它；是人就放一个血很厚的玩家、刚打了主人（主人全体攻击模式）。跑 15 秒。
    * 放了哪些魔法看主人听到的、雇佣兵所在格的施法声音（Combat.cast 放成就响 Sounds.magic），蓄烈火听 Sounds.fireHitReady。
    */
   private def hireBout(job: Job, prey: BotMark): Hired =
-    // 表里现成的雇佣兵档（试炼房对手的档不许配护主，#1737 起有校验）
+    // 表里现成的雇佣兵档
     val rank = s"雇佣赤月${job.label}"
-    val tt   = tables(setRank(good, rank, "风格", s"雇佣兵${job.label}"))
-    Tuning.withTables(tt) {
+    Tuning.withTables(Tables.builtin) {
       val w      = world(9)
       val master = dummy(w, Cell(50, 50))
       master.attackMode = AttackMode.All
@@ -116,7 +115,7 @@ object BotStyleSpec extends ZIOSpecDefault:
           val q = dummy(w, Cell(56, 50), "对手", 9_000_000)
           master.hitBy = Some(Grudge(q.id, w.now))
           q
-      val b = w.bots.enlist(rank, job, master, Watch(0, help = 0), Some(45)).get
+      val b = w.bots.enlist(rank, job, master, Some(45)).get
       b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
       val pets  = w.roster.summoned(b).size
       val sound = Skill.values.map(s => Sounds.magic(s.id, Sounds.SpellPhase.Start) -> s).toMap
@@ -145,7 +144,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         val rev = mir.rules.BotSquads.tactics("试炼赤月战士")
         assertTrue(
           // addStyle 每次加在标准右边
-          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵战士", "雇佣兵法师", "雇佣兵道士", "试炼道士", "强盗", "赏金猎人"),
+          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵", "试炼道士", "强盗", "赏金猎人"),
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
           rev(BotParams.moves(Job.Warrior)) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev(BotParams.botThinkMs) == 500,
           rev(BotParams.switchNear) == std(BotParams.switchNear),
@@ -171,15 +170,14 @@ object BotStyleSpec extends ZIOSpecDefault:
         errs(styled) == Nil
       )
     },
-    test("每种守点风格 × 职业：空场打木桩 15 秒内都打出伤害、不报发呆（兜底：只会辅助也走上去砍；护主的雇佣兵列没主人不打，另测）") {
+    test("每种风格 × 职业：放在守点的一组里，空场打木桩 15 秒内都打出伤害、不报发呆（兜底：只会辅助也走上去砍）") {
       val t = tables(styled)
-      val sentries = t.botTactics.names.toList.filter(n => t.botTactics(n).exists(_(BotParams.targeting) == BotAim.Sentry))
       val results = for
-        style <- sentries
+        style <- t.botTactics.names.toList
         job   <- Job.values.toList
       yield (style, job, bout(t, style, job, 15_000))
       val idle = results.filter((_, _, r) => r._1 <= 0 || r._2.nonEmpty).map((s, j, r) => s"$s$j 打中 ${r._1} 次 发呆 ${r._2.size}")
-      assertTrue(results.size == 21, idle == Nil) // 标准、卧龙山庄、试炼道士、强盗（#1722）、测试加的一招/只辅助/倒序 7 列 × 3 职业
+      assertTrue(results.size == 27, idle == Nil) // 标准、卧龙山庄、雇佣兵、试炼道士、强盗（#1722）、赏金猎人、测试加的一招/只辅助/倒序 9 列 × 3 职业
     },
     test("出招带条件（#1711）：「招式@人/@怪」读得出；辅助招带条件、不认得的条件、两个 @ 整份不要；同一招对人对怪各写一次可以") {
       val both    = tables(addStyle(good, "双", "wizardMoves" -> "冰咆哮@人 冰咆哮@怪 雷电"))
@@ -187,7 +185,7 @@ object BotStyleSpec extends ZIOSpecDefault:
       val unknown = errs(addStyle(good, "乱", "wizardMoves" -> "雷电@狗"))
       val twoAt   = errs(addStyle(good, "乱", "wizardMoves" -> "雷电@怪@人"))
       val dup     = errs(addStyle(good, "乱", "wizardMoves" -> "雷电@怪 雷电@怪"))
-      val merc    = Tables.builtin.botTactics("雇佣兵法师").get(BotParams.wizardMoves)
+      val merc    = Tables.builtin.botTactics("雇佣兵").get(BotParams.wizardMoves)
       assertTrue(
         both.botTactics("双").get(BotParams.wizardMoves) ==
           Vector(BotPlay(BotMove.IceStorm, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Beast)), BotPlay.any(BotMove.Thunder)),
@@ -198,7 +196,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         dup.exists(e => e.contains("雷电@怪") && e.contains("不止一次"))
       )
     },
-    test("雇佣兵三种风格（#1711）：护主打怪、打人各自出对的招，都打出伤害、不报发呆") {
+    test("雇佣兵风格（#1711）：三个职业护主打怪、打人各自出对的招，都打出伤害、不报发呆") {
       val results = for
         job  <- Job.values.toList
         prey <- List(BotMark.Beast, BotMark.Person)
@@ -215,7 +213,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.IceStorm), !mage(BotMark.Person)(Skill.Thunder),
         // 战士：只一个敌人也开半月、蓄烈火（不冲撞：列里没有）
         war(BotMark.Beast).wide, war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
-        Tables.builtin.botTactics("雇佣兵战士").get(BotParams.warriorMoves) == Vector(BotMove.FireSword, BotMove.Strike).map(BotPlay.any),
+        Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(BotMove.FireSword, BotMove.Strike).map(BotPlay.any),
         // 道士：宝宝开局带满，给主人加防、下毒、火符
         tao(BotMark.Beast)(Skill.HolyArmor), tao(BotMark.Beast)(Skill.Poisoning), tao(BotMark.Beast)(Skill.SoulFireBall),
         tao(BotMark.Person)(Skill.Poisoning), tao(BotMark.Person)(Skill.SoulFireBall),

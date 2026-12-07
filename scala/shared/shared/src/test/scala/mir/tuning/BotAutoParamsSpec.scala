@@ -6,7 +6,7 @@ import mir.rules.{AutoRules, BotTactics, SpellRules}
 import zio.test.*
 
 /**
- * 人机打法参数表 bot-tactics.tsv、自动功能参数表 auto.tsv（#1575）：内置的数和搬表前代码里写死的一样；
+ * 人机打法参数表 bot-tactics.tsv（#1743 起走位刷法的几个在 bot-rules.tsv）、自动功能参数表 auto.tsv（#1575）：内置的数和搬表前代码里写死的一样；
  * 规则读到的就是这些数；换表后立刻读新值；坏表整份不要。
  * 打法本身没改（BotSpec、AutoPilotSpec 照旧通过）；改了写法的几处（挑目标的先后、刷出时掷性别和朝向）在这里核对等价。
  */
@@ -21,14 +21,18 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       kv.find((k, _) => cells.head == k).fold(line)((k, v) => (Array(k, v) ++ cells.drop(2)).mkString("\t"))
     }.mkString("\n"))
 
-  /** 搬表前 BotSquads、BotTactics、BotAi、Bots 里写死的数（键 → 值）；aggroRange、helpRange #1593 删了（警戒、叫帮手的范围改在各玩法的表） */
+  /**
+   * 搬表前 BotSquads、BotTactics、BotAi、Bots 里写死的数（键 → 值）；aggroRange、helpRange #1593 删了（警戒、叫帮手的范围改在各玩法的表）；
+   * #1743 起走位和刷法的几个挪到 bot-rules.tsv（oldRules），botHelpRange 挪到站点表「叫帮手」（ManorSpec 核对）
+   */
   private val oldBot = Map(
     "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "switchCooldownMs" -> 3000,
     "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
-    "regroup" -> 6, "homeLeash" -> 8, "botWanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
-    "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6,
-    // #1626：原 manor.tsv 的 manorHelpRange（用户 12-03 #1591 定，数没变）
-    "botHelpRange" -> 10
+    "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3
+  )
+  private val oldRules = Map(
+    "regroup" -> 6, "homeLeash" -> 8, "botWanderPct" -> 5,
+    "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6
   )
   /** 搬表前 AutoRules 里写死的数 */
   private val oldAuto = Map(
@@ -45,12 +49,12 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
   /** 以及 #1707 加的键（发呆看门狗、太阳水、出招先后），在 BotStyleSpec 测 */
   private val Since1580 = Set("targetOrder", "hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder",
     "botStallMs", "sunHpPct", "sunMpPct", "sunPotion", "warriorMoves", "wizardMoves", "taoistMoves",
-    // #1710 加的挑目标策略和护主的键，在 BotEscortSpec 测
-    "targeting", "escortOrder", "escortLeash", "followNear",
+    // #1710 加的护主的键，在 BotEscortSpec 测（挑目标策略 targeting #1743 删了，由来路定）
+    "escortOrder", "escortLeash", "followNear",
     // #1716 遛人的键（躲近战、魔法盾一破就补），在 BotKiteSpec 测
     "dodgeFrom", "dodgeNear", "dodgeLine", "dodgeHitMs", "dodgeGapMs", "coverJobs", "coverLeash", "shieldReflex",
-    // #1722 强盗的键（游荡、整图随机落点、补齐浮动），在 BanditSpec 测
-    "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway", "refillJitterPct",
+    // #1722 强盗的键（游荡、整图随机落点），在 BanditSpec 测（补齐浮动 #1743 挪到站点表）
+    "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway",
     // #1723 赏金猎人挑目标的先后，在 BountySpec 测
     "huntOrder",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
@@ -63,19 +67,22 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     test("内置表的键和值和搬表前代码里写死的一样") {
       assertTrue(
         BotParams.keyNames.toSet -- Since1580 == oldBot.keySet,
+        BotRuleParams.keyNames.toSet -- Since1580 == oldRules.keySet,
         AutoParams.keyNames.toSet -- Since1580 == oldAuto.keySet,
         tsvValues(BotParams.File) == oldBot,
+        tsvValues(BotRuleParams.File) == oldRules,
         tsvValues(AutoParams.File) == oldAuto
       )
     },
     test("规则读到的数和搬表前一样") {
       val t = BotTactics.standard
+      val r = Tuning.current.botRules
       assertTrue(
         (t(BotParams.botThinkMs), t(BotParams.botThinkJitterMs), t(BotParams.switchCooldownMs), t(BotParams.switchNear), t(BotParams.switchLowHpPct)) == (300, 100, 3000L, 2, 30),
-        (t(BotParams.potionHpPct), t(BotParams.urgentHpPct), t(BotParams.manaPct), t(BotParams.botPotionGapMs), t(BotParams.regroup), t(BotParams.botWanderPct)) == (50, 20, 30, 1500L, 6, 5),
-        (t(BotParams.wideHitFoes), t(BotParams.rushMinDist), t(BotParams.rushMaxDist), t(BotParams.marchKeepUp), t(BotParams.waypointReach), t(BotParams.stuckWaitMs), t(BotParams.botPathNodes), t(BotParams.spawnSpread)) ==
+        (t(BotParams.potionHpPct), t(BotParams.urgentHpPct), t(BotParams.manaPct), t(BotParams.botPotionGapMs), r(BotRuleParams.regroup), r(BotRuleParams.botWanderPct)) == (50, 20, 30, 1500L, 6, 5),
+        (t(BotParams.wideHitFoes), t(BotParams.rushMinDist), t(BotParams.rushMaxDist), r(BotRuleParams.marchKeepUp), r(BotRuleParams.waypointReach), r(BotRuleParams.stuckWaitMs), r(BotRuleParams.botPathNodes), r(BotRuleParams.spawnSpread)) ==
           (2, 2, 3, 2, 2, 200, 2000, 6),
-        t(BotParams.homeLeash) == 8, t(BotParams.skillLevel) == 3,
+        r(BotRuleParams.homeLeash) == 8, t(BotParams.skillLevel) == 3,
         (AutoRules.CastRetryMs, AutoRules.HealBelowPercent, AutoRules.ReHideAfterMs, AutoRules.HuntRadius, AutoRules.RandomQuietMs) ==
           (3000, 70, 5000, 8, 3000),
         (AutoRules.FleeGapMs, AutoRules.RandomRetryMs, AutoRules.BarrageRetryMs, AutoRules.PoisonRetryMs, AutoRules.PotionGapMs, AutoRules.RescueGapMs) ==

@@ -8,7 +8,7 @@ import mir.rules.{BountyRules, Rng, SafeZone, TrialRules}
 import mir.social.{BountyBoard, BountyLedger, BountyState}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotParams, BountyTable, Tuning}
+import mir.tuning.{BountyTable, Tuning}
 import zio.test.*
 
 /**
@@ -109,15 +109,9 @@ object BountySpec extends ZIOSpecDefault:
         catalog.data.merchants.count(m => m.service == MerchantService.Bounty && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.npc.cell), SafeZone.covers(s.town.mapId, s.npc.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
-        BountyTable.check(t, Tuning.current.botRanks, Tuning.current.botTactics).isEmpty,
+        BountyTable.check(t, Tuning.current.botRanks).isEmpty,
         t.rows.values.forall(r => Job.values.forall(j => Tuning.current.botRanks(r.rank(j)).exists(rk => rk.exp == mir.core.Exp.zero && rk.wornDropPerTenThousand == 0)))
       )
-    },
-    test("表的校验：引用的档风格不是追杀就报错") {
-      val t   = Tuning.current.bounty
-      val w0  = t.rows(GearTier.Woma)
-      val bad = BountyTable(t.rows.updated(GearTier.Woma, w0.copy(ranks = w0.ranks.updated(Job.Warrior, "雇佣沃玛战士"))))
-      assertTrue(BountyTable.check(bad, Tuning.current.botRanks, Tuning.current.botTactics).exists(_.contains("追杀")))
     },
     test("刷出 0 个猎人（#1737）：这份作废、不发「追上来了」，不卡在登记里") {
       val zero = Bounty(1L, "乙", "甲", GearTier.Woma, Job.Warrior, 1, 0, 600_000L, Pack.Fresh, Millis(0))
@@ -201,7 +195,7 @@ object BountySpec extends ZIOSpecDefault:
         hs.size == 2,
         hs.forall(h => h.job == Job.Taoist && h.charName == BountyRules.nameOf(GearTier.Woma, Job.Taoist) && h.master.isEmpty),
         hs.forall(h => !SafeZone.covers(s.town.mapId, h.cell)),
-        hs.forall(h => h.cell.chebyshev(b.cell) <= BountyRules.arriveMax + mir.rules.BotTactics.standard(BotParams.spawnSpread)),
+        hs.forall(h => h.cell.chebyshev(b.cell) <= BountyRules.arriveMax + Tuning.current.botRules(mir.tuning.BotRuleParams.spawnSpread)),
         s.notices("乙").exists(_.contains("追上来了"))
       )
     },

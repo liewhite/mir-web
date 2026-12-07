@@ -38,7 +38,9 @@ object ManorSpec extends ZIOSpecDefault:
     }.mkString("\n")
 
   /** 山庄图上的一个守点站点 */
-  private def spot(rank: String, at: Cell, range: Int = 12, groups: Int = 1): BotSpot = BotSpot(manorDef.id, "卧龙山庄", rank, SpotBeat.Hold(at), range, groups)
+  private def spot(rank: String, at: Cell, range: Int = 12, groups: Int = 1): BotSpot = BotSpot(manorDef.id, "卧龙山庄", rank, SpotBeat.Hold(at), range, groups, 10,
+      // 补齐照内置站点表：庄主 60 分钟，其余 15 分钟
+      Some(mir.tuning.BotRefill((if rank == "庄主" then 60 else 15) * 60_000L, 0)))
 
   /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots、人机档表再经 ranks 改；各档奖励用 rewards */
   private def tables(manorEdits: (String, String)*)(spots: Option[Vector[BotSpot]] = None, ranks: String => String = identity): Tables =
@@ -197,9 +199,9 @@ object ManorSpec extends ZIOSpecDefault:
       def bad(row: String) = Tables.load(Builtin.files.updated(BotSpotTable.File, spots + row + "\n"), catalog).left.getOrElse(Nil)
       assertTrue(
         dup.left.exists(_.exists(e => e.contains(s"${cols(0)} ${cols(2)} ${cols(3)},${cols(4)} 写了 2 行"))),
-        bad("HERO1\t卧龙\t护卫\t10\t10\t5\t1\t").exists(_.contains("地图 HERO1 叫「卧龙山庄」")),
-        bad("HERO1\t卧龙山庄\t门卫\t10\t10\t5\t1\t").exists(_.contains("名号「门卫」bot-ranks.tsv 里没有")),
-        bad("HERO1\t卧龙山庄\t护卫\t10\t10\t5\t1\t10,9999").exists(_.contains("超出 HERO1")),
+        bad("HERO1\t卧龙\t护卫\t10\t10\t5\t1\t\t10\t15\t0").exists(_.contains("地图 HERO1 叫「卧龙山庄」")),
+        bad("HERO1\t卧龙山庄\t门卫\t10\t10\t5\t1\t\t10\t15\t0").exists(_.contains("名号「门卫」bot-ranks.tsv 里没有")),
+        bad("HERO1\t卧龙山庄\t护卫\t10\t10\t5\t1\t10,9999\t10\t15\t0").exists(_.contains("超出 HERO1")),
         Tables.swapErrors(Tables.builtin, tables("manorMinLevel" -> "50")()).isEmpty
       )
     },

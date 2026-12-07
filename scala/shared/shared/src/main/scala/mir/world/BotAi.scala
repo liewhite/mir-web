@@ -5,7 +5,7 @@ import mir.model.Job
 import mir.rules.{BotSquads, BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, MoveKind, Percent, Tuning, WorldParams}
+import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRuleParams, MoveKind, Percent, Tuning, WorldParams}
 import mir.world.skills.Amulets
 import mir.data.ItemKind
 
@@ -18,7 +18,7 @@ import mir.data.ItemKind
  *
  * 这里是个人打法层（#1714）：所有人机都一样，不认识组；同伴是谁、警戒多大、守点还是游走、没目标时去哪都问组层 Crew（见 BotCrew.scala）。
  *
- * 选目标（#1710 起是可换的策略 Targeting，见 BotTargeting.scala；用哪种看这一列的 targeting）：
+ * 选目标（#1710 起是可换的策略 Targeting，见 BotTargeting.scala；#1743 起用哪种由组层按来路给，Crew.aim）：
  *  - 守点警戒（Sentry，站点上的组、试炼房的对手）：警戒圈里的真人都打，同伴挨打一起记仇，锁定后过了冷却才换；
  *  - 护主（Bodyguard，雇佣兵）：打主人的 → 打自己的 → 主人的目标 → 主人附近的怪（先后在表里），能打怪，离主人太远放下目标回去；
  *  - 追杀（Hunt，赏金猎人，#1723）：目标 → 打自己的 → 目标的随从（先后在表里），整张图追；
@@ -70,8 +70,12 @@ object BotAi:
     def unshielded = mind.shielded && !p.statuses.has(StatusKind.Shield) && tactics(p)(BotParams.shieldReflex)
     if !p.dead && w.now >= p.busyUntil && (w.now >= mind.nextThink || unshielded) then
       given t: BotTactics = tactics(p)
+      given aim: Targeting = crew.aim
       mind.nextThink = w.now + t(BotParams.botThinkMs).toLong + w.rngOf.random(t(BotParams.botThinkJitterMs))
-      val focus = aim.pick(w, p, mind, crew)
+      val held  = mind.focus.isDefined
+      val focus = aim.pick(w, p, mind)
+      // 放下目标时怎么收队问组层（守着的追出警戒圈瞬移回站点）
+      if focus.isEmpty && held then crew.disengage(w, p)
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(a => Engaged(a.id, w.now))
       drink(w, p, mind)
@@ -81,11 +85,6 @@ object BotAi:
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
       if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(t(BotParams.botThinkJitterMs))
       mind.shielded = p.statuses.has(StatusKind.Shield)
-
-  // ---------------- 选目标（#1710：可换的策略，BotTargeting.scala） ----------------
-
-  /** 这一列用的挑目标策略（换表后下一次想事情就换） */
-  private def aim(using t: BotTactics): Targeting = Targeting.of(t(BotParams.targeting))
 
   // ---------------- 喝药 ----------------
 
@@ -150,7 +149,7 @@ object BotAi:
    * 有目标没目标都走这里：按这一列的出招先后从头试，第一招放出去就停（道士有目标时上一招是辅助就跳过辅助，#1604）；
    * 都没放成：有目标兜底 fallback，没目标 idle。
    */
-  private def fight(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor])(using t: BotTactics): Step =
+  private def fight(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor])(using t: BotTactics, aim: Targeting): Step =
     val alternates = BotSquads.alternates(p.job)
     val skipSupport = alternates && mind.owesAttack && focus.isDefined
     val mates = crew.allies(p)
@@ -178,7 +177,7 @@ object BotAi:
   }
 
   /** 放一招：条件对、放出去了返回 true（各招的条件见 BotMove 的注释；对敌人的招另看表里写的「@人/@怪」，#1711） */
-  private def perform(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics): Boolean =
+  private def perform(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics, aim: Targeting): Boolean =
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
     def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(play, tg) && ok(tg) && act(tg))
@@ -223,18 +222,18 @@ object BotAi:
    *    这条先写在代码里，挪进表另议）；
    *  - 躲到哪：refuge。没有靠山、找不到格子就算没放成，接着试下一招（照常放技能，不发呆）。
    */
-  private def dodge(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor])(using t: BotTactics): Boolean =
+  private def dodge(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor])(using t: BotTactics, aim: Targeting): Boolean =
     lazy val threats = menaces(w, p)
     lazy val cover   = shelter(w, p, crew)
     w.now - mind.lastDodge >= t(BotParams.dodgeGapMs) && threats.exists(a => reaches(a.cell, p.cell)) && cover.nonEmpty &&
-      refuge(w, p, threats, cover, focus, anchor(mind, crew)).exists { s =>
+      refuge(w, p, threats, cover, focus, aim.arena(mind)).exists { s =>
         val moved = w.grid.move(p, s.dir, s.run)
         if moved then mind.lastDodge = w.now
         moved
       }
 
   /** 会追着我近战的敌人：dodgeFrom 里的职业、我的敌人，dodgeHitMs 内打过我或正盯着我打 */
-  private def menaces(w: World, p: Player)(using t: BotTactics): Vector[Player] =
+  private def menaces(w: World, p: Player)(using t: BotTactics, aim: Targeting): Vector[Player] =
     val jobs = t(BotParams.dodgeFrom).toSet
     val hitter = p.hitBy.filter(g => w.now - g.at <= t(BotParams.dodgeHitMs)).map(_.by)
     w.players.filter { q =>
@@ -252,20 +251,13 @@ object BotAi:
     val people = crew.cover(p).filter(q => jobs(q.job))
     if people.nonEmpty then people else w.retinue.petsOf(p).filter(m => !m.dead && w.present(m))
 
-  /**
-   * 躲的时候不许跑出去的圈（中心、半径）：守点的是站点，巡逻的是开打时站的地方，半径是警戒范围（用户 12-07 15:14 测到法师越跑越远）；
-   * 已经在圈外的不许躲得更远（离中心不超过现在的距离，可以贴着同一距离横着躲，见 refuge 的 inside）。
-   * 跟着主人、追人的（警戒中心不定）给空、不限圈；它们组层不给人选，配了「躲近战」的道士会拿自己的宝宝当靠山躲（shelter）。
-   */
-  private def anchor(mind: BotMind, crew: Crew): Option[(Cell, Int)] = crew.post match
-    case Post.Fixed(at) => Some(at -> crew.watch.guard)
-    case Post.Roving    => mind.ground.map(_ -> crew.watch.guard)
-
   /** 一步：朝 dir 走一格或跑两格，到 to */
   private final case class Hop(dir: Dir, run: Boolean, to: Cell)
 
   /**
-   * 躲到哪：走一格或跑一步（两格）能到的格子里，必须离开所有威胁的攻击范围、离最近的靠山不超过 coverLeash 格、不出 anchor 的圈；
+   * 躲到哪：走一格或跑一步（两格）能到的格子里，必须离开所有威胁的攻击范围、离最近的靠山不超过 coverLeash 格、不出 anchor 的圈
+   * （挑目标策略给的圈，Targeting.arena：守点的是站点，巡逻的是开打时站的地方，半径是警戒范围，用户 12-07 15:14 测到法师越跑越远；
+   * 已经在圈外的不许躲得更远，离中心不超过现在的距离，可以贴着同一距离横着躲；跟着主人、追人的不限圈）；
    * 再挑：靠山挡在我和每个威胁中间的 → 离目标还在施法距离内的 → 离靠山近的 → 走的（一样好就少走）。
    * 离靠山近优先于离敌人远：绕着战士转到他身后，不往外跑（用户 12-07 15:14：原来挑离敌人最远的，法师越跑越远）。
    */
@@ -301,13 +293,13 @@ object BotAi:
    *  - 战士：砍得到就砍，砍不到沿近身的路走过去；
    *  - 法师道士：超出施法距离走过去，否则 closeIn。
    */
-  private def fallback(w: World, p: Player, tg: Actor)(using t: BotTactics): Step = p.job match
+  private def fallback(w: World, p: Player, tg: Actor)(using t: BotTactics, aim: Targeting): Step = p.job match
     case Job.Warrior =>
       if canStrike(w, p, tg) then
         strike(w, p, tg)
         Step.Struck
       else
-        val path = MeleeReach.path(reachOf(p), walkable(w, p), w.terrain.walkable, p.cell, tg.cell, t(BotParams.botPathNodes))
+        val path = MeleeReach.path(reachOf(p), walkable(w, p), w.terrain.walkable, p.cell, tg.cell, botRule(BotRuleParams.botPathNodes))
         walked(follow(w, p, path, tg.cell))
     case Job.Wizard | Job.Taoist =>
       if p.cell.chebyshev(tg.cell) > SpellRules.CastRange then walked(approach(w, p, tg.cell)) else closeIn(w, p, tg)
@@ -322,7 +314,7 @@ object BotAi:
   private def canStrike(w: World, p: Player, t: Actor): Boolean = MeleeReach.canStrike(reachOf(p), p.cell, t.cell, w.terrain.walkable)
 
   /** 战士砍一刀：身边敌人够数就开半月 */
-  private def strike(w: World, p: Player, tg: Actor)(using t: BotTactics): Unit =
+  private def strike(w: World, p: Player, tg: Actor)(using t: BotTactics, aim: Targeting): Unit =
     p.wideHitOn = wideFoes(w, p, tg) >= t(BotParams.wideHitFoes)
     swing(w, p, tg)
 
@@ -333,7 +325,7 @@ object BotAi:
    * 法师道士在施法距离内、这一下没放出招：贴身就砍；列表里的攻击魔法都放不出了（没蓝、没符，或列表里没有）就走上去砍（用户 12-02 #1562；没符 #1737）。
    * 放得出只是冷却、施法间隔没到（#1525 起放完魔法 0.6 秒就能走、0.8 秒才能再放）就站着等下一招。
    */
-  private def closeIn(w: World, p: Player, tg: Actor)(using t: BotTactics): Step =
+  private def closeIn(w: World, p: Player, tg: Actor)(using BotTactics): Step =
     val ready = w.now >= p.busyUntil && w.now >= p.spellUntil
     if ready && p.cell.chebyshev(tg.cell) <= 1 then
       swing(w, p, tg)
@@ -375,11 +367,11 @@ object BotAi:
     p.knows(s) && Combat.cast(w, p, s.id, SpellTarget(target.fold(p.cell)(_.cell), target)) == Outcome.Done
 
   /** 冲撞面前这格冲得过去：空地，或站着推得动的（不钉在原地、比自己等级低的敌人） */
-  private def rushOpen(w: World, p: Player, front: Cell)(using BotTactics): Boolean =
+  private def rushOpen(w: World, p: Player, front: Cell)(using aim: Targeting): Boolean =
     w.grid.canEnter(front) || w.occupants(front).exists(a => aim.foe(w, p, a) && !Shove.anchored(w, a) && levelOf(a) < p.level)
 
   /** 朝 t 砍一刀半月砍得到的敌人（挑目标策略认的敌人，#1710）：和半月实际砍到的格子一致（#1586） */
-  private def wideFoes(w: World, p: Player, t: Actor)(using BotTactics): Int =
+  private def wideFoes(w: World, p: Player, t: Actor)(using aim: Targeting): Int =
     Combat.wideReach(w, p, p.cell.dirTo(t.cell)).count(a => aim.foe(w, p, a))
 
   private def inLine(a: Cell, b: Cell): Boolean =
@@ -390,19 +382,19 @@ object BotAi:
   private def walkable(w: World, p: Player)(c: Cell): Boolean = w.walkableFor(p)(c) && allowed(w, c, town = p.master.isDefined)
 
   /** 走到 to 身边；迈出去了返回 true */
-  private def approach(w: World, p: Player, to: Cell)(using t: BotTactics): Boolean =
-    val path = Path.find(walkable(w, p), p.cell, to, t(BotParams.botPathNodes), adjacent = true)
+  private def approach(w: World, p: Player, to: Cell): Boolean =
+    val path = Path.find(walkable(w, p), p.cell, to, botRule(BotRuleParams.botPathNodes), adjacent = true)
     follow(w, p, path, to)
 
   /**
    * 沿路迈一下：前两步同向就跑两格、跑不了改走，否则走一格（和玩家点怪、挂机同一条 Stride，#1622）。
    * 走不了就转过去等一下。迈出去了返回 true。
    */
-  private def follow(w: World, p: Player, path: Option[List[Dir]], to: Cell)(using t: BotTactics): Boolean =
+  private def follow(w: World, p: Player, path: Option[List[Dir]], to: Cell): Boolean =
     val moved = path.flatMap(Stride.along).exists(s => (s.run && w.grid.move(p, s.dir, run = true)) || w.grid.move(p, s.dir, run = false))
     if !moved then
       w.grid.face(p, p.cell.dirTo(to))
-      p.busyUntil = w.now + t(BotParams.stuckWaitMs).toLong
+      p.busyUntil = w.now + botRule(BotRuleParams.stuckWaitMs).toLong
     moved
 
   /**
@@ -411,14 +403,15 @@ object BotAi:
    *  - 守着 home：离远了走回去，在 homeLeash 格内偶尔随便走一步；
    *  - 原地不动。
    */
-  private def idle(w: World, p: Player, crew: Crew)(using t: BotTactics): Unit =
+  private def idle(w: World, p: Player, crew: Crew): Unit =
     val rng: Rng = w.rngOf
     crew.errand(w, p) match
       case Errand.Goto(to) => approach(w, p, to): Unit
       case Errand.Loiter(home) =>
-        if p.cell.chebyshev(home) > t(BotParams.homeLeash) then approach(w, p, home): Unit
-        else if rng.random(Percent.Whole) < t(BotParams.botWanderPct) then
+        val leash = botRule(BotRuleParams.homeLeash)
+        if p.cell.chebyshev(home) > leash then approach(w, p, home): Unit
+        else if rng.random(Percent.Whole) < botRule(BotRuleParams.botWanderPct) then
           val d    = Dir.fromCode(rng.random(Dir.values.length))
           val next = p.cell.step(d)
-          if walkable(w, p)(next) && home.chebyshev(next) <= t(BotParams.homeLeash) then w.grid.move(p, d, run = false): Unit
+          if walkable(w, p)(next) && home.chebyshev(next) <= leash then w.grid.move(p, d, run = false): Unit
       case Errand.Stay => ()

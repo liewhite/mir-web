@@ -52,7 +52,7 @@ final case class Carried(
  * 跟着主人换图的一个人机随从（#1709）：人机档表的哪一档、警戒圈、此刻的样子（装备、血蓝、技能、它的宝宝，落点是主人去的地方）；
  * 雇来的另带契约（#1712，剩多久从离开旧图那一刻算）。
  */
-final case class Retainer(rank: String, watch: Watch, data: CharacterData, hire: Option[Hireling] = None)
+final case class Retainer(rank: String, data: CharacterData, hire: Option[Hireling] = None)
 
 /**
  * 组队（#1220）在世界这边的样子：队伍本身跨地图、归服务端（mir.social.Social），世界只问「这个人和谁一队」来分打怪经验、判自己人（Hostility.allied）、攻击模式里的队友（编组模式不打队友，#1438）。

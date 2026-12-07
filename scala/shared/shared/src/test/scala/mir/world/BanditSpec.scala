@@ -3,10 +3,10 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{BotSquads, BotTactics, Rng, SafeZone}
+import mir.rules.{BotSquads, Rng, SafeZone}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotParams, BotRankTable, BotSeat, BotSpot, BotSpotTable, Builtin, SpotBeat, Tables, Tuning}
+import mir.tuning.{BotRankTable, BotRefill, BotRuleParams, BotSeat, BotSpot, BotSpotTable, Builtin, SpotBeat, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -28,8 +28,11 @@ object BanditSpec extends ZIOSpecDefault:
   /** 内置表，站点换成 spots */
   private def tables(spots: BotSpot*): Tables = Tables.builtin.updated(BotSpotTable)(BotSpotTable(spots.toVector))
 
+  /** 表里强盗站点的补齐：30 分钟、浮动 30% */
+  private val Refill = BotRefill(30 * 60_000L, 30)
+
   private def roamer(md: MapDef, from: Option[Cell], groups: Int, range: Int = 10): BotSpot =
-    BotSpot(md.id, md.title, Rank, SpotBeat.Roam(from), range, groups)
+    BotSpot(md.id, md.title, Rank, SpotBeat.Roam(from), range, groups, help = 10, refill = Some(Refill))
 
   private def join(w: World, at: Cell): Player =
     val d = CharacterData.newbie(catalog, "路人", Job.Warrior, Sex.Male, UidSource.counter(9_000))
@@ -63,10 +66,10 @@ object BanditSpec extends ZIOSpecDefault:
       val moLong  = Set("62", "61", "612", "621", "611", "613", "622", "63", "632", "631", "64", "65", "66").map(MapId(_))
       val illusion = (5 to 10).map(i => MapId(f"H$i%03d")).toSet
       assertTrue(
-        bad("66\t魔龙血域\t雷霆强盗\t\t\t10\t1\t").exists(_.contains("只能配「路线」写「游荡」")),
-        bad("66\t魔龙血域\t雷霆强盗\t\t\t10\t1\t10,10").exists(_.contains("只能配「路线」写「游荡」")),
-        bad("66\t魔龙血域\t雷霆强盗\t\t\t10\t1\t游荡").exists(_.contains("66 雷霆强盗 整图随机 写了 2 行")),
-        Tables.load(Builtin.files.updated(BotSpotTable.File, spots + "66\t魔龙血域\t雷霆强盗\t30\t30\t10\t1\t游荡\n"), catalog).isRight,
+        bad("66\t魔龙血域\t雷霆强盗\t\t\t10\t1\t\t10\t30\t30").exists(_.contains("只能配「路线」写「游荡」")),
+        bad("66\t魔龙血域\t雷霆强盗\t\t\t10\t1\t10,10\t10\t30\t30").exists(_.contains("只能配「路线」写「游荡」")),
+        bad("66\t魔龙血域\t雷霆强盗\t\t\t10\t1\t游荡\t10\t30\t30").exists(_.contains("66 雷霆强盗 整图随机 写了 2 行")),
+        Tables.load(Builtin.files.updated(BotSpotTable.File, spots + "66\t魔龙血域\t雷霆强盗\t30\t30\t10\t1\t游荡\t10\t30\t30\n"), catalog).isRight,
         // 用户 12-07 16:28：幻境五层以后、魔龙各图才有；魔龙血域 5 个雷霆、2 个终极，职业随机
         roams.map(_.map).toSet == moLong ++ illusion, inBlood == Map("雷霆强盗" -> 5, "终极强盗" -> 2),
         roams.forall(sp => BotSquads.rank(sp.rank).exists(rk => rk.level.isDefined && rk.style == "强盗" && rk.seats == List(BotSeat(Job.values.toList)))),
@@ -75,8 +78,9 @@ object BanditSpec extends ZIOSpecDefault:
         badJobs("战士|战士").exists(_.contains("「战士|战士」里职业写重了")),
         badJobs("战士|剑客").exists(_.contains("不认识的职业「剑客」")),
         badJobs("战士|法师 法师").isEmpty,
-        { val s = BotTactics.standard; (s(BotParams.roamMinDist), s(BotParams.roamMaxDist), s(BotParams.roamGiveUpMs), s(BotParams.landingAway), s(BotParams.refillJitterPct)) == (15, 40, 60_000L, 20, 0) },
-        BotTactics.of("强盗")(BotParams.refillJitterPct) == 30
+        { val s = Tuning.current.botRules; (s(BotRuleParams.roamMinDist), s(BotRuleParams.roamMaxDist), s(BotRuleParams.roamGiveUpMs), s(BotRuleParams.landingAway)) == (15, 40, 60_000L, 20) },
+        // 补齐 30 分钟、浮动 30%（#1743 起写在站点表）
+        roams.forall(_.refill.contains(Refill))
       )
     },
     test("整图随机落点：都在安全区外；死了照补齐分钟上下浮动重刷，重刷的离真人至少 landingAway 格；游荡不进安全区、满图走") {
@@ -84,9 +88,9 @@ object BanditSpec extends ZIOSpecDefault:
         val w     = open(town, 3)
         val first = bots(w)
         val p     = join(w, safeCell)
-        val t     = BotTactics.of(BotSquads.rank(Rank).get)
-        val refillMs = BotSquads.rank(Rank).get.refillMs.get
-        val spread   = refillMs * t(BotParams.refillJitterPct) / 100
+        val r     = Tuning.current.botRules
+        val refillMs = Refill.afterMs
+        val spread   = refillMs * Refill.jitterPct / 100
         // 游荡三分钟：每秒看一次
         val starts = first.map(b => b.id -> b.cell).toMap
         val seen   = scala.collection.mutable.Map.empty[ActorId, Set[Cell]].withDefaultValue(Set.empty)
@@ -117,11 +121,11 @@ object BanditSpec extends ZIOSpecDefault:
         assertTrue(
           first.size == 12, first.forall(b => !SafeZone.covers(town.id, b.cell)), first.map(_.job).toSet == Job.values.toSet,
           back.map(_.job).toSet == Job.values.toSet, back.map(_.job) != first.map(_.job),
-          t(BotParams.refillJitterPct) > 0, inSafe == 0,
-          farthest.forall(_ >= t(BotParams.roamMinDist)), seen.values.forall(_.size >= 60),
+          inSafe == 0,
+          farthest.forall(_ >= r(BotRuleParams.roamMinDist)), seen.values.forall(_.size >= 60),
           early == 0, middle > 0, middle < 12, back.size == 12,
           back.forall(b => !SafeZone.covers(town.id, b.cell)), landed.size == 12,
-          landed.values.forall(_.chebyshev(p.cell) >= t(BotParams.landingAway) - 2)
+          landed.values.forall(_.chebyshev(p.cell) >= r(BotRuleParams.landingAway) - 2)
         )
       }
     },
@@ -130,15 +134,15 @@ object BanditSpec extends ZIOSpecDefault:
         val w = open(field, 5)
         bots(w).foreach(b => w.bots.disband(s"$Rank@${BotSpotTable.placeText(None)}#0"))
         val p = join(w, Cell(50, 50))
-        val t = BotTactics.of(BotSquads.rank(Rank).get)
+        val away = Tuning.current.botRules(BotRuleParams.landingAway)
         val cells = (1 to 30).map { i =>
-          w.bots.garrison(s"t$i", Rank, None, BotOrder.Roam(Watch(1, 1)))
+          w.bots.garrison(s"t$i", Rank, None, BotOrder.Roam(Watch(1, 1)), Some(Refill))
           val b = bots(w).filter(!_.dead).last
           val c = b.cell
           w.bots.disband(s"t$i")
           c
         }
-        assertTrue(cells.forall(_.chebyshev(p.cell) >= t(BotParams.landingAway)), cells.distinct.size > 20)
+        assertTrue(cells.forall(_.chebyshev(p.cell) >= away), cells.distinct.size > 20)
       }
     },
     test("见人就打、不打怪：游荡中警戒圈里有玩家就砍他，身边的怪不碰") {

@@ -6,12 +6,12 @@ import mir.model.*
 import mir.rules.{BotSquads, BotTactics, Claim, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotParams, BotRankTable, Builtin, Tables, Tuning}
+import mir.tuning.{BotParams, BotRuleParams, Tuning}
 import zio.test.*
 
 /**
  * 人机挑目标拆成可换的策略（#1710）：护主（Bodyguard）+ 跟着主人的组层（Escort）。
- * 雇佣流程是 #1712 的事，这里用 Bots.enlist 直接给主人刷一个跟着他的人机，风格列 targeting 写「护主」。
+ * 雇佣流程是 #1712 的事，这里用 Bots.enlist 直接给主人刷一个跟着他的人机；#1743 起挑目标策略由来路定（跟着主人的护主），打法表里没有 targeting 了。
  * 守点警戒（Sentry）是原 BotAi.watch 原样搬过去的：固定种子 89 个场面（#1714 那套）逐 250 毫秒比对过，逐字一样（#1710 评论）。
  */
 object BotEscortSpec extends ZIOSpecDefault:
@@ -19,24 +19,6 @@ object BotEscortSpec extends ZIOSpecDefault:
   private val field = MapDef(MapId("T"), "T", "测试", Set.empty, 100, 100)
   private val Rank  = "雇佣祖玛战士"
   private val Tao   = "雇佣祖玛道士"
-
-  /** 打法表加一列「护主」（targeting = 护主，其余照标准），两档试炼祖玛用它 */
-  private lazy val escortTables: Tables =
-    val good  = Builtin.files
-    val style = good.updated(BotParams.File, good(BotParams.File).split("\n", -1).map { line =>
-      val c = line.split("\t", -1)
-      if line.startsWith("#") || line.trim.isEmpty then line
-      else if c.head == "键" then (c.take(2) ++ Array("护主") ++ c.drop(2)).mkString("\t")
-      else (c.take(2) ++ Array(if c.head == "targeting" then "护主" else "") ++ c.drop(2)).mkString("\t")
-    }.mkString("\n"))
-    val lines = style(BotRankTable.File).split("\n", -1)
-    val head  = lines.find(l => !l.startsWith("#") && l.trim.nonEmpty).get.split("\t", -1)
-    val i     = head.indexOf("风格")
-    val files = style.updated(BotRankTable.File, lines.map { l =>
-      val c = l.split("\t", -1)
-      if c.head == Rank || c.head == Tao then c.updated(i, "护主").mkString("\t") else l
-    }.mkString("\n"))
-    Tables.load(files, catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
   private def world(): World =
     val w = World(catalog, field, Terrain.open(100, 100), Rng.seeded(11), UidSource.counter(1_000_000), Millis(0))
@@ -53,26 +35,23 @@ object BotEscortSpec extends ZIOSpecDefault:
     p
 
   private def hire(w: World, master: Player, rank: String = Rank, job: Job = Job.Warrior): Bot =
-    val b = w.bots.enlist(rank, job, master, Watch(0, help = 0), Some(40)).get
+    val b = w.bots.enlist(rank, job, master, Some(40)).get
     b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
     b
 
   private def put(w: World, name: String, at: Cell): Monster =
     w.spawner.spawnMonster(catalog.monster(MonsterName(name)).getOrElse(throw new AssertionError(name)), None, at, 0).get
 
-  /** 让 b 这一下想挑谁（不走世界，只看挑目标策略） */
-  private def pick(w: World, b: Bot): Option[ActorId] =
-    given BotTactics = BotSquads.tactics(Rank)
-    val crew = w.bots.squadOf(b).get.crew
-    Targeting.of(summon[BotTactics](BotParams.targeting)).pick(w, b, w.bots.minds(b.id), crew).map(_.id)
+  /** 让 b 这一下想挑谁（不走世界，只看组层给的挑目标策略） */
+  private def pick(w: World, b: Bot): Option[ActorId] = pickAs(w, b, Rank)
 
-  /** 表里现成的雇佣兵档（风格「护主」） */
+  /** 表里现成的另一档雇佣兵 */
   private val Hired = "雇佣沃玛战士"
 
   /** 照 rank 那档的风格，b 这一下想挑谁 */
   private def pickAs(w: World, b: Bot, rank: String): Option[ActorId] =
-    given t: BotTactics = BotSquads.tactics(rank)
-    Targeting.of(t(BotParams.targeting)).pick(w, b, w.bots.minds(b.id), w.bots.squadOf(b).get.crew).map(_.id)
+    given BotTactics = BotSquads.tactics(rank)
+    w.bots.squadOf(b).get.crew.aim.pick(w, b, w.bots.minds(b.id)).map(_.id)
 
   /** 不经 Bots、没主人的人机（强盗、猎人这类人身子的人机） */
   private def loneBot(w: World, at: Cell): Bot =
@@ -91,13 +70,19 @@ object BotEscortSpec extends ZIOSpecDefault:
   }
 
   def spec = suite("人机挑目标策略：护主（#1710）")(
-    test("档表选风格、风格列选策略：标准列是守点警戒，「护主」列是护主") {
-      val std = BotTactics.standard(BotParams.targeting)
-      val esc = Tuning.withTables(escortTables)(BotSquads.tactics(Rank)(BotParams.targeting))
-      assertTrue(std == mir.tuning.BotAim.Sentry, esc == mir.tuning.BotAim.Bodyguard)
+    test("挑目标策略由来路定（#1743）：跟着主人的护主，放下的一组守点警戒") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50))
+      val b      = hire(w, master)
+      w.bots.muster("护卫", Cell(20, 20), Watch(5, help = 5), Some(40))
+      val guard = w.characters.collect { case g: Bot if g.id != b.id => g }.head
+      assertTrue(
+        w.bots.squadOf(b).get.crew.aim == Bodyguard,
+        w.bots.squadOf(guard).get.crew.aim.isInstanceOf[Sentry]
+      )
     },
     test("按顺序挑：主人附近的怪 → 主人的目标 → 打自己的 → 打主人的，前面一类出现了马上换（不等冷却）") {
-      Tuning.withTables(escortTables) {
+      locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50))
         val b      = hire(w, master)
@@ -152,18 +137,10 @@ object BotEscortSpec extends ZIOSpecDefault:
       val c      = join(w, "丙", Cell(48, 50))
       val target = join(w, "目标", Cell(60, 60))
       var marked = Option.empty[Player]
-      val crew = new Crew:
-        def watch: Watch                                           = Watch(0, help = 0)
-        def post: Post                                             = Post.Roving
-        def allies(me: Player): Vector[Player]                     = Vector(me)
-        def cover(me: Player): Vector[Player]                      = Vector.empty
-        def comrades(w: World, me: Player): Vector[Player]         = Vector(me)
-        def disengage(w: World, me: Player)(using BotTactics): Unit = ()
-        def errand(w: World, me: Player)(using BotTactics): Errand = Errand.Stay
-        def mark: Option[Player]                                   = marked
+      val hunt = Hunt(() => marked)
       given BotTactics = BotTactics.standard
       val mind = BotMind(w.now)
-      def aim() = Hunt.pick(w, hunter, mind, crew).map(_.id)
+      def aim() = hunt.pick(w, hunter, mind).map(_.id)
       hunter.hitBy = Some(Grudge(a.id, w.now))
       val first = aim()
       hunter.hitBy = Some(Grudge(c.id, w.now))
@@ -180,24 +157,11 @@ object BotEscortSpec extends ZIOSpecDefault:
       w.grid.teleportActor(merc, Cell(52, 50))
       guard.hitBy = Some(Grudge(merc.id, w.now))
       given BotTactics = BotTactics.standard
-      val got = Sentry.pick(w, guard, BotMind(w.now), Solo(BotOrder.Hold(Cell(50, 50), Watch(5, help = 0)))).map(_.id)
+      val got = Solo(BotOrder.Hold(Cell(50, 50), Watch(5, help = 0))).aim.pick(w, guard, BotMind(w.now)).map(_.id)
       assertTrue(got.contains(master.id))
     },
-    test("站点表、试炼表引用的档挑目标要是守点警戒（#1737）") {
-      def swapped(file: String, from: String, to: String): Either[List[String], Tables] =
-        val files = Builtin.files
-        val text  = files(file).split("\n", -1)
-        val i     = text.indexWhere(l => !l.startsWith("#") && l.split("\t", -1).contains(from))
-        Tables.load(files.updated(file, text.updated(i, text(i).split("\t", -1).map(c => if c == from then to else c).mkString("\t")).mkString("\n")), catalog)
-      val spot  = swapped("bot-spots.tsv", "护卫", Hired)
-      val trial = swapped("trial.tsv", "试炼沃玛战士", Hired)
-      assertTrue(
-        spot.left.exists(_.exists(e => e.contains("bot-spots.tsv") && e.contains("守点警戒"))),
-        trial.left.exists(_.exists(e => e.contains("trial.tsv") && e.contains("守点警戒")))
-      )
-    },
     test("打人看主人的攻击模式：路人打主人，主人和平模式不碰他，全体模式就打他") {
-      Tuning.withTables(escortTables) {
+      locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
         val other  = join(w, "路人", Cell(52, 52))
@@ -210,7 +174,7 @@ object BotEscortSpec extends ZIOSpecDefault:
       }
     },
     test("不打别人已归属的怪；主人自己的、队友的照打") {
-      Tuning.withTables(escortTables) {
+      locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50))
         val other  = join(w, "路人", Cell(70, 70))
@@ -224,22 +188,22 @@ object BotEscortSpec extends ZIOSpecDefault:
       }
     },
     test("离主人超过拴绳就放下目标走回主人身边（不瞬移回刷出点）") {
-      Tuning.withTables(escortTables) {
+      locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50))
         val b      = hire(w, master)
-        val leash  = BotSquads.tactics(Rank)(BotParams.escortLeash)
+        val leash  = Tuning.current.botRules(BotRuleParams.escortLeash)
         val mob    = put(w, "半兽人", Cell(50 + leash + 6, 50))
         w.grid.teleportActor(b, Cell(50 + leash + 5, 50))
         mob.hitBy = None
         b.hitBy = Some(Grudge(mob.id, w.now))
         val far = pick(w, b)
         run(w, 4000)
-        assertTrue(far.isEmpty, b.cell.chebyshev(master.cell) <= BotSquads.tactics(Rank)(BotParams.followNear) + 1)
+        assertTrue(far.isEmpty, b.cell.chebyshev(master.cell) <= Tuning.current.botRules(BotRuleParams.followNear) + 1)
       }
     },
     test("真打起来：跟着主人把附近的怪打死，经验归主人") {
-      Tuning.withTables(escortTables) {
+      locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
         val b      = hire(w, master)
@@ -249,8 +213,8 @@ object BotEscortSpec extends ZIOSpecDefault:
         assertTrue(mob.isDead, master.exp.value > exp0.value)
       }
     },
-    test("跟着主人的组层：同伴（加血给谁）是自己和主人，替主人记仇、不替别的雇主的人机记；道士给主人加血") {
-      Tuning.withTables(escortTables) {
+    test("跟着主人的组层：同伴（加血给谁）是自己和主人，不含别的雇主的人机；道士给主人加血") {
+      locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50))
         val boss2  = join(w, "另一个雇主", Cell(53, 50))
@@ -266,8 +230,7 @@ object BotEscortSpec extends ZIOSpecDefault:
         }
         assertTrue(
           crew.allies(tao).map(_.id).toSet == Set(tao.id, master.id),
-          crew.comrades(w, tao).map(_.id) == Vector(master.id),
-          !crew.comrades(w, tao).exists(_.id == other.id),
+          !crew.allies(tao).exists(_.id == other.id),
           healed
         )
       }

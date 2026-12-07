@@ -28,7 +28,7 @@ final case class TrialTable(rows: Map[GearTier, TrialTier]):
 object TrialTable extends TableOf[TrialTable]:
   val File = "trial.tsv"
 
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.trials, t.botRanks, t.botTactics)
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.trials, t.botRanks)
   private val TierCol    = "档位"
   private val FeeCol     = "门票金币"
   private val PiecesCol  = "门票装备件数"
@@ -61,10 +61,9 @@ object TrialTable extends TableOf[TrialTable]:
     r.result(TrialTable(rows))
 
   /**
-   * 各职业的对手在 bot-ranks.tsv 里有、等级空着（和挑战者同级，用户 12-01 #1519）、「一组」只写这一个职业（#1658）、
-   * 风格那一列的挑目标是守点警戒（#1737）。
+   * 各职业的对手在 bot-ranks.tsv 里有、等级空着（和挑战者同级，用户 12-01 #1519）、「一组」只写这一个职业（#1658）。
    */
-  def check(t: TrialTable, ranks: BotRankTable, styles: BotParams.Styles): List[String] =
+  def check(t: TrialTable, ranks: BotRankTable): List[String] =
     for
       (tier, row) <- t.rows.toList.sortBy(_._1.ordinal)
       job         <- Job.values.toList
@@ -72,6 +71,5 @@ object TrialTable extends TableOf[TrialTable]:
         case None => List(s"$File：${tier.label}档的${foeCol(job)}「${row.foe(job)}」${BotRankTable.File} 里没有")
         case Some(rk) =>
           Option.when(rk.level.isDefined)(s"$File：${tier.label}档的${foeCol(job)}「${rk.key}」在 ${BotRankTable.File} 里等级要空着（和挑战者同级）").toList ++
-            Option.when(rk.jobs != List(job))(s"$File：${tier.label}档的${foeCol(job)}「${rk.key}」在 ${BotRankTable.File} 的「一组」要只写一个${job.label}") ++
-            BotTermsSheet.aimError(s"$File：${tier.label}档的${foeCol(job)}「${rk.key}」", "试炼房对手", rk, BotAim.Sentry, styles)
+            Option.when(rk.jobs != List(job))(s"$File：${tier.label}档的${foeCol(job)}「${rk.key}」在 ${BotRankTable.File} 的「一组」要只写一个${job.label}")
     yield err

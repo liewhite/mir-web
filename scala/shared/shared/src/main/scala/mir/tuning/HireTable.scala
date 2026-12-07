@@ -11,13 +11,13 @@ final case class HireTable(rows: Map[GearTier, HireTier]) extends BotTermsRows
 object HireTable extends TableOf[HireTable]:
   val File = "hire.tsv"
 
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t(this), t.botRanks, t.botTactics)
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t(this), t.botRanks)
 
   def decode(s: Sheet): Either[List[String], HireTable] = BotTermsSheet.decode(File, s).map(HireTable(_))
 
-  /** 各职业用的档在 bot-ranks.tsv 里有、写了等级（雇佣兵不随主人等级）、「一组」只写这一个职业、风格那一列的挑目标是护主（不然它不跟着主人打）。 */
-  def check(t: HireTable, ranks: BotRankTable, styles: BotParams.Styles): List[String] =
-    BotTermsSheet.check(File, "雇佣兵", BotAim.Bodyguard, t.rows, ranks, styles)
+  /** 各职业用的档在 bot-ranks.tsv 里有、写了等级（雇佣兵不随主人等级）、「一组」只写这一个职业。 */
+  def check(t: HireTable, ranks: BotRankTable): List[String] =
+    BotTermsSheet.check(File, t.rows, ranks)
 
 /**
  * 雇佣兵的规矩 hire-rules.tsv（#1712）：键值表（读法见 KeyValueSchema）。规则代码（mir.rules.HireRules）现查

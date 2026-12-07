@@ -21,7 +21,7 @@ final case class BotGait(walkMs: Int, runMs: Int)
  * - key 名号（站点表、爆率表、试炼房表按它认）；nameTemplate 头顶的名字，「{职业}」「{职}」换成职业名、职业的第一个字；
  * - seats 一组几个人、各什么职业（一个人可以是几个职业里随机挑，#1722；试炼房的对手一档只一个职业，#1658）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
  * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；
- * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；refillMs 站点上一组死了多久补齐（空 = 不补）；
+ * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；
  * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；
  * - unpushable 野蛮冲撞、抗拒火环推不动（#1652，判断在 world.Shove）。
  */
@@ -35,7 +35,6 @@ final case class BotRank(
     outfit: String,
     supplies: BotSupplies,
     style: String,
-    refillMs: Option[Long],
     scalePct: Int,
     gait: Option[BotGait],
     watched: Boolean,
@@ -79,7 +78,6 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val GreyCol   = "绿毒药粉"
   private val YellowCol = "红毒药粉"
   private val StyleCol  = "风格"
-  private val RefillCol = "补齐分钟"
   private val ScaleCol  = "放大倍数"
   private val WalkCol   = "走一步毫秒"
   private val RunCol    = "跑一次毫秒"
@@ -88,7 +86,7 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val Yes       = "是"
   val Columns: Vector[String] = Vector(
     KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, HpCol, MpCol, UrgentCol, SunCol, TalismanCol, GreyCol, YellowCol,
-    StyleCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
+    StyleCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
   )
 
   /** 一分钟的毫秒数（表里写分钟） */
@@ -137,7 +135,6 @@ object BotRankTable extends TableOf[BotRankTable]:
           int(row, TalismanCol, 0, 100_000).toInt, int(row, GreyCol, 0, 100_000).toInt, int(row, YellowCol, 0, 100_000).toInt
         ),
         style = Option(row(StyleCol)).filter(_.nonEmpty).getOrElse(BotParams.Standard),
-        refillMs = opt(row, RefillCol)(int(row, RefillCol, 1, 100_000) * MinuteMs),
         scalePct = r.take(Sheet.hundredths(row, File, ScaleCol, 0.5, 3), 1),
         gait = gait,
         watched = row(WatchCol) == Yes,
@@ -181,9 +178,16 @@ enum SpotBeat:
     case _                 => anchor.toList
 
 /**
- * 人机站点（bot-spots.tsv 一行，#1626 由 manor-spots.tsv 改成各图通用）：哪张图、哪档、刷在哪怎么走（beat）、范围（警戒和地盘）、放几组。
+ * 站点上一组的补齐（bot-spots.tsv「补齐分钟」「补齐浮动%」，#1743 由档表和打法表挪来）：从死第一个人起过 afterMs、而且没在打人时补回死了的人；
+ * 补齐时刻在 afterMs 上下浮动 jitterPct %（死第一个人时掷，0 = 不浮动，#1722）。
  */
-final case class BotSpot(map: MapId, title: String, rank: String, beat: SpotBeat, range: Int, groups: Int)
+final case class BotRefill(afterMs: Long, jitterPct: Int)
+
+/**
+ * 人机站点（bot-spots.tsv 一行，#1626 由 manor-spots.tsv 改成各图通用）：哪张图、哪档、刷在哪怎么走（beat）、范围（警戒和地盘）、放几组、
+ * 叫帮手的范围（help，#1743 由 bot-tactics.tsv 的 botHelpRange 挪来）、补齐（refill，空 = 不补）。
+ */
+final case class BotSpot(map: MapId, title: String, rank: String, beat: SpotBeat, range: Int, groups: Int, help: Int, refill: Option[BotRefill])
 
 object BotSpot:
   /** 巡逻来回走的一圈：中心 → 路线各点 → 原路折回（不重复两头） */
@@ -205,9 +209,12 @@ object BotSpotTable extends TableOf[BotSpotTable]:
   private val RangeCol = "范围"
   private val CountCol = "组数"
   private val RouteCol = "路线"
+  private val HelpCol  = "叫帮手"
+  private val RefillCol = "补齐分钟"
+  private val JitterCol = "补齐浮动%"
   /** 「路线」写这个 = 游荡（#1722） */
   val RoamWord = "游荡"
-  val Columns: Vector[String] = Vector(MapCol, TitleCol, RankCol, XCol, YCol, RangeCol, CountCol, RouteCol)
+  val Columns: Vector[String] = Vector(MapCol, TitleCol, RankCol, XCol, YCol, RangeCol, CountCol, RouteCol, HelpCol, RefillCol, JitterCol)
 
   def decode(s: Sheet): Either[List[String], BotSpotTable] =
     val r = Reader()
@@ -228,7 +235,11 @@ object BotSpotTable extends TableOf[BotSpotTable]:
         case (raw, Some(c)) =>
           val route = raw.split("\\s+").toList.flatMap(cell => r.take(KeyValueSchema.cellText(File, row, RouteCol, cell).map(Some(_)), None))
           Some(SpotBeat.Patrol(c, route))
-      beat.map(b => row.line -> BotSpot(MapId(row(MapCol)), row(TitleCol), row(RankCol), b, int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50)))
+      val refill = Option.when(row(RefillCol).nonEmpty)(
+        BotRefill(int(row, RefillCol, 1, 100_000) * BotRankTable.MinuteMs, Option.when(row(JitterCol).nonEmpty)(int(row, JitterCol, 0, 100)).getOrElse(0))
+      )
+      if refill.isEmpty && row(JitterCol).nonEmpty then r.fail(s"$at：「$RefillCol」空着（不补）时「$JitterCol」也要空着")
+      beat.map(b => row.line -> BotSpot(MapId(row(MapCol)), row(TitleCol), row(RankCol), b, int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50), int(row, HelpCol, 0, 50), refill))
     }.flatten
     // 地图 + 名号 + 中心认一个站点（换表时按它对上在场的组；整图随机的中心算「空」）：两行一样会被当成同一个站点，组数要写在一行里（#1591）
     rows.groupBy((_, sp) => (sp.map, sp.rank, sp.beat.anchor)).collect {
@@ -260,6 +271,6 @@ object BotSpotTable extends TableOf[BotSpotTable]:
       ranks(k) match
         case None                       => List(s"$File：名号「$k」${BotRankTable.File} 里没有")
         case Some(rk) if rk.level.isEmpty => List(s"$File：${k}放在站点上要在 ${BotRankTable.File} 写等级")
-        case Some(rk)                   => BotTermsSheet.aimError(s"$File：名号「$k」", "站点上的人机", rk, BotAim.Sentry, t.botTactics).toList
+        case Some(_)                    => Nil
     }
     (maps ++ titles ++ known).toList.distinct

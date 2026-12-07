@@ -11,13 +11,13 @@ final case class BountyTable(rows: Map[GearTier, BountyTier]) extends BotTermsRo
 object BountyTable extends TableOf[BountyTable]:
   val File = "bounty.tsv"
 
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t(this), t.botRanks, t.botTactics)
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t(this), t.botRanks)
 
   def decode(s: Sheet): Either[List[String], BountyTable] = BotTermsSheet.decode(File, s).map(BountyTable(_))
 
-  /** 各职业用的档在 bot-ranks.tsv 里有、写了等级、「一组」只写这一个职业、风格那一列的挑目标是追杀（不然它不追目标）。 */
-  def check(t: BountyTable, ranks: BotRankTable, styles: BotParams.Styles): List[String] =
-    BotTermsSheet.check(File, "赏金猎人", BotAim.Hunt, t.rows, ranks, styles)
+  /** 各职业用的档在 bot-ranks.tsv 里有、写了等级、「一组」只写这一个职业。 */
+  def check(t: BountyTable, ranks: BotRankTable): List[String] =
+    BotTermsSheet.check(File, t.rows, ranks)
 
 /**
  * 悬赏的规矩 bounty-rules.tsv（#1723）：键值表（读法见 KeyValueSchema）。规则代码（mir.rules.BountyRules、mir.social.BountyBoard、

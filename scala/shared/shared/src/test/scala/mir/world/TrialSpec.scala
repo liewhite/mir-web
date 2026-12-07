@@ -479,7 +479,7 @@ object TrialSpec extends ZIOSpecDefault:
       assertTrue(
         dec(text).isRight,
         dec(none).left.exists(_.exists(_.contains("门票装备件数"))),
-        dec(swap).toOption.exists(t => TrialTable.check(t, Tables.builtin.botRanks, Tables.builtin.botTactics).exists(_.contains("只写一个战士"))),
+        dec(swap).toOption.exists(t => TrialTable.check(t, Tables.builtin.botRanks).exists(_.contains("只写一个战士"))),
         dec(empty).left.exists(_.exists(_.contains("至少写一档"))),
         dec(noWoma).toOption.map(_.offered) == Some(List(GearTier.Zuma, GearTier.Redmoon, GearTier.Thunder, GearTier.Ultimate)),
         none != text, swap != text, dataRows.size == 5,

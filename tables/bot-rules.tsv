@@ -1,0 +1,6 @@
+# 人机通用的走位和刷法（#1743 由 bot-tactics.tsv 拆出：这些数原来每种风格一格，各风格从没改过，和「怎么打」无关，挪到这里全体人机共用一份）。人机是本服加的（#1440，用户 11-29 定），原版没有，这些数都是本服自己定的。
+# 管什么：一组人跟队形（regroup、marchKeepUp）、守点闲逛（homeLeash、botWanderPct）、巡逻和游荡（waypointReach、roam*）、跟着主人（followNear、escortLeash）、刷出落点（spawnSpread、landingAway）、找路（stuckWaitMs、botPathNodes）。
+# 打法（反应、出招、喝药门槛、挑人先后、躲近战）在 bot-tactics.tsv；站点上的警戒范围、叫帮手、补齐在 bot-spots.tsv。
+# 键由代码认，不能增删、改名；改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启（在场的人机下一次想事情就按新数；spawnSpread、landingAway 管之后的刷出）。
+# 「说明」「备注」两列只给人看：备注写这个数的来历；改值时把谁定的、哪天、哪个 issue 补进去。
+键	值	说明	备注
