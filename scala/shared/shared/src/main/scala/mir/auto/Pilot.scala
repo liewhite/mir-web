@@ -333,22 +333,35 @@ object Pilot:
    */
   private def takeHitter(s: Sight, t: Turn): (Turn, Option[ActorView]) =
     val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(_ => s.view.settings.autoFightBack)
-      .flatMap(a => masterToHit(s, a).orElse(Some(a).filter(fightable(s))))
+      .flatMap(a => masterToHit(s, t.m, a).orElse(Some(a).filter(fightable(s))))
     (t.mind(m => m.copy(hitBy = None, retort = hitter.map(_.id).orElse(m.retort))), hitter)
 
   /** 还手够得着的：看得见的敌人（安全区停战的不算），在 fightBackRange 格内 */
   private def fightable(s: Sight)(a: ActorView): Boolean =
     s.isEnemy(a) && s.me.cell.chebyshev(a.cell) <= AutoRules.FightBackRange
 
-  /** a 的主人（人机的宝宝、有主人的人机），还手够得着时（#1751） */
-  private def masterToHit(s: Sight, a: ActorView): Option[ActorView] =
-    a.look.master.flatMap(actor(s, _)).filter(fightable(s))
+  /**
+   * a 的主人（人机的宝宝、有主人的人机），还手够得着、也打得到时（#1751）：用技能打在施法范围内，普通攻击真能走到出刀的位置。
+   * 隔墙、被围住走不到的主人不换，照旧打贴身咬人的宝宝（免得在墙这边站着挨咬）。
+   */
+  private def masterToHit(s: Sight, m: Pilot, a: ActorView): Option[ActorView] =
+    def hittable(o: ActorView): Boolean = barrageSpell(s, m) match
+      case Some(_) => s.me.cell.chebyshev(o.cell) <= SpellRules.CastRange
+      case None    => MeleeReach.canReach(reach(s), roam(s), s.walkable, s.me.cell, o.cell, PathNodes)
+    a.look.master.flatMap(actor(s, _)).filter(o => fightable(s)(o) && hittable(o))
 
-  /** 还手正打着宝宝，它主人此刻够得着了（走进视野、走近、出了安全区）就改打主人（#1751） */
+  /**
+   * 还手正打着宝宝，它主人此刻够得着了（走进视野、走近、出了安全区）就改打主人（#1751）。
+   * 要寻路，所以和闲着挑事一样隔 LookEveryMs 才看一次。
+   */
   private def toMaster(s: Sight, t: Turn): Turn =
-    t.m.chore.foe.filter(t.m.retort.contains).flatMap(actor(s, _)).flatMap(masterToHit(s, _)) match
-      case Some(o) => t.mind(m => m.copy(chore = m.chore.aimAt(o.id), retort = Some(o.id)))
-      case None    => t
+    val retorting = t.m.chore.foe.filter(t.m.retort.contains)
+    if retorting.isEmpty || s.now < t.m.nextLook then t
+    else
+      val t1 = t.mind(_.copy(nextLook = s.now + LookEveryMs))
+      retorting.flatMap(actor(s, _)).flatMap(masterToHit(s, t1.m, _)) match
+        case Some(o) => t1.mind(m => m.copy(chore = m.chore.aimAt(o.id), retort = Some(o.id)))
+        case None    => t1
 
   /**
    * 闲着时挑下一件事：先还手；然后默认附近能打的怪都打完才捡东西（用户 11-26 #1337）；

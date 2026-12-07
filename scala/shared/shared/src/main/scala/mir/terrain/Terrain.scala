@@ -138,6 +138,14 @@ object MeleeReach:
       case _ => false
 
   /**
+   * 真能走到出刀的位置打到 target（不像 path 那样到不了就退而走近）：站的地方就能出刀，或在 maxNodes 格内搜得到一条
+   * 走到能出刀的格子的路。挂机还手挑不挑人机宝宝的主人用（#1751：隔墙、被围住的主人不去打）。
+   */
+  def canReach(reach: Reach, canEnter: Cell => Boolean, ground: Cell => Boolean, from: Cell, target: Cell, maxNodes: Int): Boolean =
+    canStrike(reach, from, target, ground) ||
+      Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), _.chebyshev(target), maxNodes).isDefined
+
+  /**
    * 去打 target 的路：Adjacent 同 Path.find(adjacent = true)；Long 走到最近的「贴身或隔一格直线」的格子，
    * 那些格子都到不了时退回 Path.find 走近。canEnter 是能走进的格子，ground 是地形能走。
    */

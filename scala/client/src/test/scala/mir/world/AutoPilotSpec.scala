@@ -526,7 +526,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r2.run(1000)
         assertTrue(struckBack, a.settings.autoFightBack, r2.chore == Chore.Idle, b.hp == 100_000)
       },
-      test("被人机的宝宝打，还手打它主人；主人在还手距离外先打宝宝，主人走近了改打主人；玩家的宝宝打我不还手（#1751）") {
+      test("被人机的宝宝打，还手打它主人；主人在还手距离外先打宝宝，主人走近了改打主人；玩家的宝宝打我不还手；主人走不到身边照旧打宝宝（#1751）") {
         // 钉住不动、打不死的人机道士（强盗那样没主人的人机）和认它做主人的骷髅
         def bandit(r: Rig, at: Cell): (Bot, Monster) =
           val d = CharacterData.newbie(catalog, "强盗", Job.Taoist, Sex.Male, UidSource.counter(616161)).copy(place = Place(r.w.mapId, at), level = 40)
@@ -575,7 +575,21 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r3.deliver()
         bitten(r3, pet)
         r3.run(2000)
-        assertTrue(hitMaster == (true, true, true), first == (true, true), switched == (true, true), r3.chore == Chore.Idle, pet.hp == 100_000)
+        // 主人在 6 格内但被人围住、走不到身边：不换，打贴身的骷髅
+        val r4        = Rig()
+        r4.join()
+        r4.settings(_.copy(autoPickup = false))
+        val (b4, s4)  = bandit(r4, Cell(36, 30))
+        // 怪不挡人，用别的玩家围一圈
+        Dir.values.zipWithIndex.foreach((d, i) => r4.other(s"围$i", b4.cell.step(d)))
+        r4.deliver()
+        bitten(r4, s4)
+        r4.run(1500)
+        val walled    = (r4.chore.foe.contains(s4.id), s4.hp < 100_000, b4.hp == 1_000_000)
+        assertTrue(
+          hitMaster == (true, true, true), first == (true, true), switched == (true, true), r3.chore == Chore.Idle, pet.hp == 100_000,
+          walled == (true, true, true)
+        )
       },
       test("自动随机：附近没怪就用随机传送卷飞走，飞到有怪就停下打；不开自动打怪不飞（#1350）") {
         val r = Rig()
