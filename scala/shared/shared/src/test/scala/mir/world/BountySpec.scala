@@ -8,7 +8,7 @@ import mir.rules.{BountyRules, Rng, SafeZone, TrialRules}
 import mir.social.{BountyBoard, BountyLedger, BountyState}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BountyTable, Tuning}
+import mir.tuning.{BotHireTable, PaidUse, Tuning}
 import zio.test.*
 
 /**
@@ -99,17 +99,17 @@ object BountySpec extends ZIOSpecDefault:
   private def hunters(w: World): Vector[Bot] = w.characters.collect { case b: Bot if !b.dead && w.bots.squadOf(b).exists(q => q.origin match { case Origin.Hunter(_) => true; case _ => false }) => b }
   private def wom = BountyRules.open(GearTier.Woma).toOption.get
   /** 每档只追 1 分钟（#1733：按表里的 30 分钟逐 50 毫秒跑太慢） */
-  private lazy val oneMinute: mir.tuning.Tables = ShortTerms(BountyTable.File, 1, catalog)
+  private lazy val oneMinute: mir.tuning.Tables = ShortTerms(1, catalog)
 
   def spec = suite("赏金猎人（#1723）")(
-    test("游戏数据和表：盟重安全区外紧贴下边一格有赏金使者（#1739）；六档 × 战法道都有人机档，写了等级、只一个职业、风格是追杀；猎人打死不给经验不掉东西") {
+    test("游戏数据和表：盟重安全区外紧贴下边一格有赏金使者（#1739）；六档都有人机档，写了等级、三个职业任挑；猎人打死不给经验不掉东西") {
       val s = Sim()
-      val t = Tuning.current.bounty
+      val t = Tuning.current.botHire(PaidUse.Bounty)
       assertTrue(
         catalog.data.merchants.count(m => m.service == MerchantService.Bounty && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.npc.cell), SafeZone.covers(s.town.mapId, s.npc.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
-        BountyTable.check(t, Tuning.current.botRanks).isEmpty,
+        BotHireTable.check(Tuning.current.botHire, Tuning.current.botRanks).isEmpty,
         t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.exp.contains(mir.core.Exp.zero) && rk.wornDropPerTenThousand.contains(0) && rk.pickable))
       )
     },

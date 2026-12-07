@@ -1,24 +1,5 @@
 package mir.tuning
 
-import mir.model.GearTier
-
-/** 一档赏金猎人（悬赏表 bounty.tsv 的一行，#1723）：一个猎人的价钱、追多久（只算目标在线的时间）、各职业用哪档人机，写法见 BotTerms */
-type BountyTier = BotTerms
-
-/** 悬赏表 bounty.tsv（#1723）：纵轴装备档位，写了哪档就开哪档，至少写一档（读法同 hire.tsv，见 BotTermsSheet）。 */
-final case class BountyTable(rows: Map[GearTier, BountyTier]) extends BotTermsRows
-
-object BountyTable extends TableOf[BountyTable]:
-  val File = "bounty.tsv"
-
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t(this), t.botRanks)
-
-  def decode(s: Sheet): Either[List[String], BountyTable] = BotTermsSheet.decode(File, s).map(BountyTable(_))
-
-  /** 各职业用的档在 bot-ranks.tsv 里有、写了等级、「一组」只写这一个职业。 */
-  def check(t: BountyTable, ranks: BotRankTable): List[String] =
-    BotTermsSheet.check(File, t.rows, ranks, owned = false)
-
 /**
  * 悬赏的规矩 bounty-rules.tsv（#1723）：键值表（读法见 KeyValueSchema）。规则代码（mir.rules.BountyRules、mir.social.BountyBoard、
  * mir.world.Bots）现查，换表后马上生效（上限改小了已下的单不撤，只是不能再下）。

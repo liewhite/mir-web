@@ -4,7 +4,7 @@ import mir.core.{Gold, Millis}
 import mir.model.{GearTier, Job}
 import mir.protocol.HirelingView
 import mir.rules.{BotSquads, BotTactics, HireRules}
-import mir.tuning.{BotParams, HireTier}
+import mir.tuning.{BotParams, BotTerms}
 
 /**
  * 雇佣兵（#1712）在界面上的话：头领的对话、选了一档后的确认说明、身上雇着的还剩多久。
@@ -40,11 +40,11 @@ object HireInfo:
         (lines, Option.when(refusal.isEmpty)(row.price))
 
   /** 「50 级，穿赤月套」 */
-  private def bodyText(row: HireTier): String =
+  private def bodyText(row: BotTerms): String =
     BotSquads.rank(row.rank).fold("")(rk => s"${rk.level.fold("")(l => s"$l 级，")}穿${rk.outfit}套")
 
   /** 出招先后：「魔法盾、雷电（打怪）、冰咆哮（打人）」 */
-  private def movesText(row: HireTier, job: Job): String =
+  private def movesText(row: BotTerms, job: Job): String =
     BotSquads.rank(row.rank).fold("")(rk => BotTactics.of(rk)(BotParams.moves(job)).map(p => p.move.label + p.on.fold("")(c => s"（打${c.label}）")).mkString("、"))
 
   /** 一个雇佣兵还剩多久：「1小时05分」「12分30秒」「45秒」；在外面等的加「（在外面等）」 */

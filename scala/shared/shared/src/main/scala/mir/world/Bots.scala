@@ -330,7 +330,7 @@ final class Bots(w: World):
   // ---------------- 雇佣兵（#1712） ----------------
 
   /**
-   * 给 owner 雇一个 tier 档、job 职业的雇佣兵（钱和名额 PlayerOps.hire 查过）：照雇佣表 hire.tsv 那一档引用的人机刷在主人身边，
+   * 给 owner 雇一个 tier 档、job 职业的雇佣兵（钱和名额 PlayerOps.hire 查过）：照人机雇佣表 bot-hire.tsv 那一档引用的人机刷在主人身边，
    * 跟雇佣表的分钟数。返回刷出的人机（表里没这档、刷不出为空）。
    */
   private[world] def hire(owner: Player, tier: GearTier, job: Job): Option[Bot] =

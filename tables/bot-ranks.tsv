@@ -1,4 +1,4 @@
-# 人机档表（#1626 由 bots.tsv、manor-ranks.tsv 合并；人机是本服加的，原版没有）：一档一行，按「名号」认（站点表 bot-spots.tsv、爆率表 bot-drops.tsv、固有属性表 bot-stats.tsv、试炼房表 trial.tsv、雇佣表引用它），名号不能重复。
+# 人机档表（#1626 由 bots.tsv、manor-ranks.tsv 合并；人机是本服加的，原版没有）：一档一行，按「名号」认（站点表 bot-spots.tsv、爆率表 bot-drops.tsv、固有属性表 bot-stats.tsv、试炼房表 trial.tsv、人机雇佣表 bot-hire.tsv 引用它），名号不能重复。
 # 一档是人机的「身子」：叫什么、几个人几种职业、几级、穿哪套、带哪包补给、照哪种风格打、打死给多少。人机还由另外几个轴拼出来（#1743）：
 #   怎么来的、挑谁打（站点上的组 = 守点警戒，试炼房的对手 = 守点警戒，雇佣兵 = 护主，赏金猎人 = 追杀）由引用它的玩法定，警戒范围、叫帮手、补齐在站点表；
 #   怎么出招、喝药门槛在 bot-tactics.tsv（「风格」选哪一列）；装备在 bot-outfits.tsv，药符在 bot-supplies.tsv，自带属性在 bot-stats.tsv，另掉什么在 bot-drops.tsv。

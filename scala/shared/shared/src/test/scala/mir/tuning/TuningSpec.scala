@@ -675,7 +675,7 @@ object TuningSpec extends ZIOSpecDefault:
         leveled == List("trial.tsv：祖玛档的对手「试炼祖玛」在 bot-ranks.tsv 里等级要空着（和挑战者同级）"),
         oneJob.contains("trial.tsv：祖玛档的对手「试炼祖玛」在 bot-ranks.tsv 的「一组」要写一个人「战士|法师|道士」（职业由玩家挑）"),
         halfSpoil.exists(_.contains("要么都写、要么都空着")),
-        hireExp == List("hire.tsv：沃玛档的人机「雇佣沃玛」在 bot-ranks.tsv 的「经验」「每件装备掉率%」要空着（有主人的死了谁也不给）"),
+        hireExp == List("bot-hire.tsv：雇佣兵的沃玛档「雇佣沃玛」在 bot-ranks.tsv 的「经验」「每件装备掉率%」要空着（有主人的死了谁也不给）"),
         noPack == List("bot-ranks.tsv：护卫的补给「没有的包」bot-supplies.tsv 里没有这一包")
       )
     },

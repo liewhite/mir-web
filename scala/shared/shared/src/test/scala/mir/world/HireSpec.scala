@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{HireRules, ManorRules, Rng, SafeZone, TrialRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{Builtin, HireParams, HireTable, Tables, Tuning}
+import mir.tuning.{BotHireTable, BotTermsRows, Builtin, HireParams, PaidUse, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -80,31 +80,32 @@ object HireSpec extends ZIOSpecDefault:
     Tables.load(f.updated(HireParams.file, f(HireParams.file).replace("hireMax\t3\t", s"hireMax\t$n\t")), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
   /** 每档只雇 1 分钟（#1733：按表里的 60 分钟逐 50 毫秒跑，Node 上一个用例一分多钟） */
-  private lazy val oneMinute: Tables = ShortTerms(HireTable.File, 1, catalog)
+  private lazy val oneMinute: Tables = ShortTerms(1, catalog)
 
   def spec = suite("雇佣兵（#1712）")(
-    test("游戏数据和表：盟重安全区外紧贴下边一格有雇佣兵头领（#1739）；六档（沃玛～星王）× 战法道都有人机档，写了等级、只一个职业、风格是护主；上限 3") {
+    test("游戏数据和表：盟重安全区外紧贴下边一格有雇佣兵头领（#1739）；六档（沃玛～星王）都有人机档，写了等级、三个职业任挑、经验掉率空着；上限 3") {
       val s = Sim()
-      val t = Tuning.current.hire
+      val t = Tuning.current.botHire(PaidUse.Hire)
       assertTrue(
         catalog.data.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
         t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.level.isDefined && rk.pickable && rk.spoils.contains(false))),
         HireRules.max == 3,
-        HireTable.check(t, Tuning.current.botRanks).isEmpty
+        BotHireTable.check(Tuning.current.botHire, Tuning.current.botRanks).isEmpty
       )
     },
     test("表的校验：引用的人机档没有、没写等级、一组不是这个职业都报错") {
-      val t     = Tuning.current.hire
+      val all   = Tuning.current.botHire
+      val t     = all(PaidUse.Hire)
       val ranks = Tuning.current.botRanks
       val wom0  = t.rows(GearTier.Woma)
-      def with_(rank: String) = HireTable(t.rows.updated(GearTier.Woma, wom0.copy(rank = rank)))
+      def with_(rank: String) = BotHireTable(all.uses.updated(PaidUse.Hire, BotTermsRows(t.rows.updated(GearTier.Woma, wom0.copy(rank = rank)))))
       assertTrue(
-        HireTable.check(with_("没有这档"), ranks).exists(_.contains("没有")),
-        HireTable.check(with_("试炼沃玛"), ranks).exists(_.contains("等级要写")),
-        HireTable.check(with_("护卫"), ranks).exists(e => e.contains("战士|法师|道士")),
-        HireTable.check(with_("赏金沃玛"), ranks).exists(e => e.contains("要空着（有主人的死了谁也不给）"))
+        BotHireTable.check(with_("没有这档"), ranks).exists(_.contains("没有")),
+        BotHireTable.check(with_("试炼沃玛"), ranks).exists(_.contains("等级要写")),
+        BotHireTable.check(with_("护卫"), ranks).exists(e => e.contains("战士|法师|道士")),
+        BotHireTable.check(with_("赏金沃玛"), ranks).exists(e => e.contains("要空着（有主人的死了谁也不给）"))
       )
     },
     test("雇一个：扣价钱，刷在身边（城里也能站）、认主、跟着走；界面上列出名字、血、几点到期") {

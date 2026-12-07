@@ -1,10 +1,10 @@
 package mir.rules
 
 import mir.core.*
-import mir.tuning.{BotTermsRows, BountyParams, BountyTier, TrialRoomParams, Tuning}
+import mir.tuning.{BotTerms, BountyParams, PaidUse, TrialRoomParams, Tuning}
 
 /**
- * 赏金猎人（#1723，用户 12-07 #1721 定，原版没有）：在盟重找「赏金使者」，输入要追杀的角色名、挑一档（bounty.tsv 写了的档）、职业和个数，
+ * 赏金猎人（#1723，用户 12-07 #1721 定，原版没有）：在盟重找「赏金使者」，输入要追杀的角色名、挑一档（bot-hire.tsv 用途「赏金猎人」写了的档）、职业和个数，
  * 交金币雇赏金猎人（人机）追杀他。
  *
  * - 三件事先到为准就结束：目标被猎人杀死一次（他身上的悬赏全部结束、猎人都走）、这一份的猎人全被打死、到时间。
@@ -16,9 +16,8 @@ import mir.tuning.{BotTermsRows, BountyParams, BountyTier, TrialRoomParams, Tuni
  * 开了哪些档、时长和名字给人看、试炼房进不进和雇佣兵共用（PaidBots，#1738）。
  * 全服的登记和公告板在 mir.social.BountyBoard，猎人在图上追、换图跟着在 mir.world.Bots。
  */
-object BountyRules extends PaidBots("赏金猎人"):
-  protected def table: BotTermsRows = Tuning.current.bounty
-  protected def inTrial: Boolean    = Tuning.current.trialRoom(TrialRoomParams.hunters)
+object BountyRules extends PaidBots(PaidUse.Bounty):
+  protected def inTrial: Boolean = Tuning.current.trialRoom(TrialRoomParams.hunters)
 
   private def rules = Tuning.current.bountyRules
 
@@ -32,10 +31,10 @@ object BountyRules extends PaidBots("赏金猎人"):
   def history: Int     = rules(BountyParams.bountyHistory)
 
   /** count 个这一档的总价（金币，算成 Long 免得乘爆） */
-  def price(row: BountyTier, count: Int): Long = row.price.value.toLong * count
+  def price(row: BotTerms, count: Int): Long = row.price.value.toLong * count
 
   /** 下单时在世界这边能查的（个数、金币、价钱对不对）；全服才查得到的（目标在不在、几级、上限）在 BountyBoard */
-  def refusal(row: BountyTier, count: Int, gold: Gold, seen: Long): Option[String] =
+  def refusal(row: BotTerms, count: Int, gold: Gold, seen: Long): Option[String] =
     if count < 1 || count > maxPerOrder then Some(s"一份悬赏雇 1～$maxPerOrder 个猎人")
     else if price(row, count) != seen then Some("悬赏的价钱变了，请重新确认")
     else if gold.value.toLong < price(row, count) then Some(s"雇 $count 个要 ${price(row, count)} 金币，你的不够")

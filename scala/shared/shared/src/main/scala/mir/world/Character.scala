@@ -66,7 +66,7 @@ final case class CharacterData(
   def allItems: List[ItemInstance] = bag.flatten.toList ++ belt.flatten ++ worn.values ++ storage
 
 /**
- * 一份雇佣契约（#1712）：雇的哪一档（hire.tsv）、什么职业、还剩多少毫秒（只算主人在线、雇佣兵跟在身边的时间）。
+ * 一份雇佣契约（#1712）：雇的哪一档（bot-hire.tsv 用途「雇佣兵」）、什么职业、还剩多少毫秒（只算主人在线、雇佣兵跟在身边的时间）。
  * ticket 认这一份：换图、停服快照时人机随从（Retainer.hire）和存档（CharacterData.hires）各带一份，进图时同一份只放一个。
  */
 final case class Hireling(ticket: Long, tier: GearTier, job: Job, leftMs: Long)

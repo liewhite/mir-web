@@ -2,16 +2,17 @@ package mir.rules
 
 import mir.data.{MapDef, MapFlag}
 import mir.model.{GearTier, Job}
-import mir.tuning.{BotTerms, BotTermsRows}
+import mir.tuning.{BotTerms, PaidUse, Tuning}
 
 /**
  * 按档花钱叫人机（雇佣兵 HireRules #1712、赏金猎人 BountyRules #1723）共用的规矩（#1738：原来两边逐行抄了一份）：
- * 价目表（BotTerms，hire.tsv / bounty.tsv）开了哪些档、某档不开时的理由、时长和名字给人看、试炼房进不进。
- * who：给人看的叫法（「雇佣兵」「赏金猎人」）；table：现在生效的价目表；inTrial：试炼房许不许进（trial-room.tsv 那一项）。
+ * 价目（人机雇佣表 bot-hire.tsv 里 use 这种用途的几行，#1743 两张表并成一张）开了哪些档、某档不开时的理由、时长和名字给人看、试炼房进不进。
+ * inTrial：试炼房许不许进（trial-room.tsv 那一项）。
  */
-abstract class PaidBots(who: String):
-  protected def table: BotTermsRows
+abstract class PaidBots(use: PaidUse):
   protected def inTrial: Boolean
+  private def table = Tuning.current.botHire(use)
+  private def who   = use.label
 
   /** 开了的档和各档的数，从低到高 */
   def offered: List[(GearTier, BotTerms)] = table.offered
