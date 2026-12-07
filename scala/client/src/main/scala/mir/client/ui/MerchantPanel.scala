@@ -6,7 +6,7 @@ import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{EquipSlot, GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
 import mir.tuning.UpgradeStat
-import mir.rules.{BountyRules, Charges, DressSwap, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
+import mir.rules.{BountyRules, Charges, DressSwap, Durability, GuildRules, HireRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）、裁缝铺给衣服换性别（#1703）。 */
 enum MerchantMode:
@@ -220,11 +220,22 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     ui.itemMenu.show(ItemMenu(lines, go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }
 
-  /** 雇佣兵头领（#1712）：选了一档，弹确认框列价钱、时长、各职业的打法和规矩，下面三个键选职业；钱不够、满了只有「取消」。 */
+  /**
+   * 雇佣兵头领（#1712）：选了一档，弹框列每小时价钱、各职业的打法和规矩，下面每个时长一个键（写总价，#1744）；满了只有「取消」。
+   * 选了时长再选职业（hireJob）。
+   */
   private def hire(s: Session, tier: GearTier): Unit = ui.me.foreach { m =>
-    val (lines, price) = HireInfo(m.view.status.hirelings.size, m.stats.gold, tier)
-    val go = price.toList.flatMap(g => Job.values.toList.map(j => MenuAction(s"雇${j.label}", () => ui.send(GameCmd.Hire(s.npc, tier, j, g.value)))))
+    val (lines, terms) = HireInfo(m.view.status.hirelings.size, tier)
+    val go = terms.map((minutes, cost) => MenuAction(s"${HireRules.termText(minutes)} ${HireInfo.money(cost)}", () => hireJob(s, tier, minutes)))
     ui.itemMenu.show(ItemMenu(lines, go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
+  }
+
+  /** 雇佣兵选了时长：写总价，钱够下面三个键选职业；钱不够（含超过金币上限）写金币不足、只有「返回」「取消」。 */
+  private def hireJob(s: Session, tier: GearTier, minutes: Int): Unit = ui.me.foreach { m =>
+    val (lines, cost) = HireInfo.term(m.stats.gold, tier, minutes)
+    val go   = cost.toList.flatMap(c => Job.values.toList.map(j => MenuAction(s"雇${j.label}", () => ui.send(GameCmd.Hire(s.npc, tier, j, minutes, c)))))
+    val back = MenuAction("返回", () => hire(s, tier))
+    ui.itemMenu.show(ItemMenu(lines, go ++ List(back, MenuAction("取消", () => ())), Rect(origin.x, origin.y, 416, 176)))
   }
 
   /**

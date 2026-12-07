@@ -215,10 +215,10 @@ enum GameCmd:
   /** 卧龙笔记：交门票进卧龙山庄（#1570，规则见 ManorRules） */
   case EnterManor(npc: ActorId)
   /**
-   * 雇佣兵头领：交金币雇一个 tier 档、job 职业的雇佣兵（#1712，规则见 mir.rules.HireRules）。gold 是玩家确认时看到的价钱，
-   * 和服务端此刻查表的不一样（换了表）就拒绝。
+   * 雇佣兵头领：交金币雇一个 tier 档、job 职业、跟 minutes 分钟的雇佣兵（#1712，规则见 mir.rules.HireRules；时长 #1744）。
+   * gold 是玩家确认时看到的总价（Long：每小时单价 × 小时数可能超过金币上限），和服务端此刻查表的不一样（换了表）就拒绝。
    */
-  case Hire(npc: ActorId, tier: GearTier, job: Job, gold: Int)
+  case Hire(npc: ActorId, tier: GearTier, job: Job, minutes: Int, gold: Long)
   /**
    * 赏金使者：交金币悬赏 target（角色名），雇 count 个 tier 档、job 职业的赏金猎人追杀他（#1723，规则见 mir.rules.BountyRules）。
    * gold 是玩家确认时看到的总价，和服务端此刻查表的不一样（换了表）就拒绝。

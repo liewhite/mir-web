@@ -67,7 +67,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     GameCmd.SwapDress(ActorId(6), ItemUid(45L), 1_000_000),
     GameCmd.EnterTrial(ActorId(6), GearTier.Zuma, Job.Wizard, Set(ItemUid(46L), ItemUid(47L))),
     GameCmd.EnterManor(ActorId(6)),
-    GameCmd.Hire(ActorId(6), GearTier.Star, Job.Taoist, 60_000_000),
+    GameCmd.Hire(ActorId(6), GearTier.Star, Job.Taoist, 10_080, 10_080_000_000L),
     GameCmd.Bounty(ActorId(6), "乙", GearTier.Zuma, Job.Wizard, 2, 20_000_000),
     GameCmd.ViewBounties(ActorId(6)),
     GameCmd.FoundGuild(ActorId(6), "天下"),

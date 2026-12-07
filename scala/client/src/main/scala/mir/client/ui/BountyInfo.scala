@@ -46,7 +46,7 @@ object BountyInfo:
       (if can.isEmpty then List(Line("金币不够雇一个", Tint.Bad)) else Nil)
 
   /** 「50 级，穿赤月套」 */
-  private def bodyText(row: BotTerms): String =
+  private def bodyText(row: BotTerms[?]): String =
     BotSquads.rank(row.rank).fold("")(rk => s"${rk.level.fold("")(l => s"$l 级，")}穿${rk.outfit}套")
 
   /** 公告板：还在追的（目标、雇主、几个猎人还活几个、还剩多久），最近的结果 */

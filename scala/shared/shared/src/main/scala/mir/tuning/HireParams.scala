@@ -7,3 +7,8 @@ package mir.tuning
 object HireParams extends KeyValueSchema("hire-rules.tsv"):
   /** 一人最多同时几个雇佣兵（用户 12-07 13:31 定 3） */
   val hireMax = int("hireMax", 0, 20)
+  /**
+   * 雇一次可以挑的时长（分钟，按写的先后列给玩家；用户 12-07 #1744 定 1小时/3小时/6小时/1天/1周）：总价 = bot-hire.tsv 的每小时单价 × 小时数，
+   * 只算主人在线的时间。最长 30 天。
+   */
+  val hireTerms = intSeq("hireTerms", 1, 43_200, 1)

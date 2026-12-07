@@ -8,7 +8,7 @@ import mir.rules.{BountyRules, Rng, SafeZone, TrialRules}
 import mir.social.{BountyBoard, BountyLedger, BountyState}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotHireTable, PaidUse, Tuning}
+import mir.tuning.{BotHireTable, Tuning}
 import zio.test.*
 
 /**
@@ -104,7 +104,7 @@ object BountySpec extends ZIOSpecDefault:
   def spec = suite("赏金猎人（#1723）")(
     test("游戏数据和表：盟重安全区外紧贴下边一格有赏金使者（#1739）；六档都有人机档，写了等级、三个职业任挑；猎人打死不给经验不掉东西") {
       val s = Sim()
-      val t = Tuning.current.botHire(PaidUse.Bounty)
+      val t = Tuning.current.botHire.bounty
       assertTrue(
         catalog.data.merchants.count(m => m.service == MerchantService.Bounty && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.npc.cell), SafeZone.covers(s.town.mapId, s.npc.cell.step(Dir.Up)),
@@ -232,7 +232,7 @@ object BountySpec extends ZIOSpecDefault:
         hs.size == 1,
         hs.forall(h => !SafeZone.covers(s.town.mapId, h.cell)),
         b.hp >= hp0,
-        s.board.board(s.town.now).open.head.leftMs == wom.termMs - BountyRules.catchUpMs - 30_000
+        s.board.board(s.town.now).open.head.leftMs == wom.term - BountyRules.catchUpMs - 30_000
       )
     },
     test("猎人被打死：死一个少一个，全死了这份结束（猎人全灭）；打死猎人不记 PK、不给经验") {
@@ -308,14 +308,14 @@ object BountySpec extends ZIOSpecDefault:
       s.settle()
       val gone = hunters(s.town).isEmpty
       val left = s.board.board(s.town.now).open.head
-      s.run(2 * wom.termMs) // 离线比整份悬赏的时长还久，计时的话早就到时间了
+      s.run(2 * wom.term) // 离线比整份悬赏的时长还久，计时的话早就到时间了
       val still = s.board.board(s.town.now).open.head.leftMs
       s.town.join(data)
       s.run(BountyRules.catchUpMs + 500)
       assertTrue(
         gone,
         !left.running,
-        left.leftMs == wom.termMs - BountyRules.catchUpMs - 500,
+        left.leftMs == wom.term - BountyRules.catchUpMs - 500,
         still == left.leftMs,
         hunters(s.town).size == 1
       )
@@ -331,7 +331,7 @@ object BountySpec extends ZIOSpecDefault:
       s.settle()
       val told = s.notices("乙").exists(_.contains("甲出钱悬赏你"))
       s.run(BountyRules.catchUpMs + 500)
-      assertTrue(ok.isEmpty, !paused.running, paused.leftMs == wom.termMs, told, hunters(s.town).size == 1)
+      assertTrue(ok.isEmpty, !paused.running, paused.leftMs == wom.term, told, hunters(s.town).size == 1)
     },
     test("到时间：只算目标在线的时间，到了结束、猎人走掉，告诉双方")(Tuning.withTables(oneMinute) {
       val s = Sim()
@@ -341,7 +341,7 @@ object BountySpec extends ZIOSpecDefault:
       s.order(a, "乙")
       b.stats = b.stats.copy(maxHp = 1_000_000_000)
       b.hp = 1_000_000_000
-      s.run(wom.termMs + 1000)
+      s.run(wom.term + 1000)
       val board = s.board.board(s.town.now)
       s.run(1000)
       assertTrue(

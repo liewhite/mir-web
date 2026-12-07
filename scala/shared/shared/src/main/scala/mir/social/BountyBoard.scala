@@ -62,7 +62,7 @@ final class BountyBoard(lookup: BountyLookup, ledger: BountyLedger = BountyLedge
       _          <- Either.cond(mine < BountyRules.maxOrders, (), s"你已经挂了 $mine 份悬赏，最多同时 ${BountyRules.maxOrders} 份")
     yield
       settle(name, now)
-      val b = Bounty(nextId, name, employer, tier, job, count, count, row.termMs, Pack.Fresh, now)
+      val b = Bounty(nextId, name, employer, tier, job, count, count, row.term, Pack.Fresh, now)
       nextId += 1
       open(b.id) = b
       if clocks.contains(name) then announce(b)

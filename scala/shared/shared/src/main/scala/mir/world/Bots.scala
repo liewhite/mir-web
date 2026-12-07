@@ -338,10 +338,10 @@ final class Bots(w: World):
 
   /**
    * 给 owner 雇一个 tier 档、job 职业的雇佣兵（钱和名额 PlayerOps.hire 查过）：照人机雇佣表 bot-hire.tsv 那一档引用的人机刷在主人身边，
-   * 跟雇佣表的分钟数。返回刷出的人机（表里没这档、刷不出为空）。
+   * 跟 termMs（雇时挑的时长，#1744）。返回刷出的人机（表里没这档、刷不出为空）。
    */
-  private[world] def hire(owner: Player, tier: GearTier, job: Job): Option[Bot] =
-    HireRules.open(tier).toOption.flatMap(row => engage(owner, Hire(w.newUid().value, tier, job, OnlineClock.running(row.termMs, w.now))))
+  private[world] def hire(owner: Player, tier: GearTier, job: Job, termMs: Long): Option[Bot] =
+    engage(owner, Hire(w.newUid().value, tier, job, OnlineClock.running(termMs, w.now)))
 
   /**
    * 存档里的契约放回身边（上线、从试炼房出来）：照现在的雇佣表刷一个新的（满血满药），接着算剩下的时长。

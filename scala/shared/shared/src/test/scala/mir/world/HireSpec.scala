@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{HireRules, ManorRules, Rng, SafeZone, TrialRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotHireTable, BotTermsRows, Builtin, HireParams, PaidUse, Tables, Tuning}
+import mir.tuning.{BotHireTable, BotTermsRows, Builtin, HireParams, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -68,11 +68,15 @@ object HireSpec extends ZIOSpecDefault:
 
     def boss: Npc = town.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Hire => n }.get
 
-    def hire(p: Player, n: Npc, tier: GearTier = GearTier.Woma, job: Job = Job.Taoist): Option[String] =
-      cmd(p, GameCmd.Hire(n.id, tier, job, HireRules.open(tier).toOption.get.price.value))
+    /** 雇 minutes 分钟（默认表里第一个时长），带上此刻的总价 */
+    def hire(p: Player, n: Npc, tier: GearTier = GearTier.Woma, job: Job = Job.Taoist, minutes: Int = HireRules.terms.head): Option[String] =
+      cmd(p, GameCmd.Hire(n.id, tier, job, minutes, HireRules.price(HireRules.open(tier).toOption.get, minutes)))
 
   private def hired(w: World, p: Player): Vector[Bot] = w.bots.hirelings(p).map(_._1)
   private def wom = HireRules.open(GearTier.Woma).toOption.get
+  /** 默认雇的时长（表里第一个）和它的总价 */
+  private def termMs = mir.core.Minutes.ms(HireRules.terms.head.toLong)
+  private def cost   = HireRules.price(wom, HireRules.terms.head)
 
   /** 改 hire-rules.tsv 的上限 */
   private def capped(n: Int): Tables =
@@ -85,8 +89,10 @@ object HireSpec extends ZIOSpecDefault:
   def spec = suite("雇佣兵（#1712）")(
     test("游戏数据和表：盟重安全区外紧贴下边一格有雇佣兵头领（#1739）；六档（沃玛～星王）都有人机档，写了等级、三个职业任挑、经验掉率空着；上限 3") {
       val s = Sim()
-      val t = Tuning.current.botHire(PaidUse.Hire)
+      val t = Tuning.current.botHire.hire
       assertTrue(
+        HireRules.terms == List(60, 180, 360, 1440, 10080),
+        HireRules.terms.map(HireRules.termText) == List("1小时", "3小时", "6小时", "1天", "1周"),
         catalog.data.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
@@ -97,10 +103,10 @@ object HireSpec extends ZIOSpecDefault:
     },
     test("表的校验：引用的人机档没有、没写等级、一组不是这个职业都报错") {
       val all   = Tuning.current.botHire
-      val t     = all(PaidUse.Hire)
+      val t     = all.hire
       val ranks = Tuning.current.botRanks
       val wom0  = t.rows(GearTier.Woma)
-      def with_(rank: String) = BotHireTable(all.uses.updated(PaidUse.Hire, BotTermsRows(t.rows.updated(GearTier.Woma, wom0.copy(rank = rank)))))
+      def with_(rank: String) = all.copy(hire = BotTermsRows(t.rows.updated(GearTier.Woma, wom0.copy(rank = rank))))
       assertTrue(
         BotHireTable.check(with_("没有这档"), ranks).exists(_.contains("没有")),
         BotHireTable.check(with_("试炼沃玛"), ranks).exists(_.contains("等级要写")),
@@ -118,31 +124,53 @@ object HireSpec extends ZIOSpecDefault:
       val st = s.town.visibility.selfView(p).status.hirelings
       assertTrue(
         why.isEmpty,
-        p.gold == Gold(100_000_000 - wom.price.value),
+        p.gold == Gold(100_000_000 - cost.toInt),
         bs.size == 1,
         b.master.contains(p.id),
         b.charName == "沃玛道士【雇】",
         b.level == 40,
         b.cell.chebyshev(p.cell) <= 3,
-        st.size == 1 && st.head.name == b.charName && st.head.endsAt.contains(Millis(0) + wom.termMs) && st.head.hp > 0,
+        st.size == 1 && st.head.name == b.charName && st.head.endsAt.contains(Millis(0) + termMs) && st.head.hp > 0,
         // 道士开局带满宝宝（随从的随从）
         s.town.retinue.retinueOf(p).count(_.isInstanceOf[Monster]) == 4
       )
     },
     test("钱不够、价钱对不上（换了表）、离头领太远：都拒绝，不扣钱、不刷人") {
       val s      = Sim()
-      val (p, n) = s.join("甲", gold = wom.price.value - 1)
+      val (p, n) = s.join("甲", gold = cost.toInt - 1)
       val poor   = s.hire(p, n)
       p.gold = Gold(100_000_000)
-      val stale = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, wom.price.value + 1))
+      val stale = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, HireRules.terms.head, cost + 1))
       s.town.grid.teleportActor(p, Cell(n.cell.x + 15, n.cell.y + 15))
       val far = s.hire(p, n)
       assertTrue(
-        poor.exists(_.contains("不够")),
+        poor.exists(_.contains("金币不足")),
         stale.exists(_.contains("价钱变了")),
         far.exists(_.contains("太远")),
         p.gold == Gold(100_000_000),
         hired(s.town, p).isEmpty
+      )
+    },
+    test("挑时长（#1744）：总价 = 每小时单价 × 小时数、跟挑的时长；1 周高档总价超过金币上限照样报价、只提示金币不足；表里没有的时长拒绝") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      val three  = s.hire(p, n, minutes = 180)
+      val st     = s.town.visibility.selfView(p).status.hirelings
+      val star   = HireRules.open(GearTier.Star).toOption.get
+      val week   = HireRules.price(star, 10_080)
+      p.gold = Gold(Int.MaxValue)
+      val rich  = s.hire(p, n, tier = GearTier.Star, minutes = 10_080)
+      val odd   = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, 120, wom.price.value.toLong * 2))
+      assertTrue(
+        three.isEmpty,
+        st.size == 1 && st.head.endsAt.contains(Millis(0) + 3 * 3_600_000L),
+        HireRules.price(wom, 180) == 3L * wom.price.value,
+        HireRules.price(wom, 1440) == 24L * wom.price.value,
+        week == 168L * star.price.value && week > Int.MaxValue,
+        rich.exists(_.contains("金币不足")),
+        odd.exists(_.contains("没有这个时长")),
+        p.gold == Gold(Int.MaxValue),
+        hired(s.town, p).size == 1
       )
     },
     test("满额：雇满 3 个第 4 个拒绝；换表把上限改成 1，已雇的 3 个不赶走、还是不能再雇；改成 5 能再雇") {
@@ -168,7 +196,7 @@ object HireSpec extends ZIOSpecDefault:
       val s      = Sim()
       val (p, n) = s.join("甲")
       s.hire(p, n)
-      s.run(wom.termMs - 1000)
+      s.run(termMs - 1000)
       val still = hired(s.town, p).size
       s.got("甲") = Vector.empty
       s.run(2000)
@@ -189,15 +217,15 @@ object HireSpec extends ZIOSpecDefault:
       val data = s.town.leave(p.id).get
       s.settle()
       val gone = s.town.characters.collect { case b: Bot => b }.isEmpty
-      s.run(2 * wom.termMs) // 离线比整个雇佣期还长，计时的话早就到期了
+      s.run(2 * termMs) // 离线比整个雇佣期还长，计时的话早就到期了
       val q = s.town.player(s.town.join(data)).get
       s.settle()
       val back = s.town.bots.hirelings(q)
       assertTrue(
         gone,
-        data.hires.size == 1 && data.hires.head.leftMs == wom.termMs - 20_000,
+        data.hires.size == 1 && data.hires.head.leftMs == termMs - 20_000,
         back.size == 1,
-        back.head._2.clock.left(s.town.now) == wom.termMs - 20_000,
+        back.head._2.clock.left(s.town.now) == termMs - 20_000,
         back.head._1.master.contains(q.id)
       )
     }),
@@ -223,7 +251,7 @@ object HireSpec extends ZIOSpecDefault:
         w1.mapId == CharacterData.start.map,
         got1.size == 1,
         hp1 == hp,
-        left1 == wom.termMs - 1000,
+        left1 == termMs - 1000,
         w2.mapId == ManorRules.map,
         hired(w2, p2).size == 1,
         hired(s.town, p).isEmpty
@@ -255,9 +283,9 @@ object HireSpec extends ZIOSpecDefault:
         w1.mapId == room,
         inRoom == 0,
         p1.parkedHires.size == 1,
-        waiting.size == 1 && waiting.head.endsAt.isEmpty && waiting.head.leftMs == wom.termMs - 1000,
+        waiting.size == 1 && waiting.head.endsAt.isEmpty && waiting.head.leftMs == termMs - 1000,
         back.size == 1,
-        back.head._2.clock.left(s.town.now) == wom.termMs - 1000,
+        back.head._2.clock.left(s.town.now) == termMs - 1000,
         p2.parkedHires.isEmpty
       )
     },

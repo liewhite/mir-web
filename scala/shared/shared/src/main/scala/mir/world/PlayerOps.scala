@@ -62,7 +62,7 @@ object PlayerOps:
     case GameCmd.SwapDress(npc, uid, gold) => result(w, p, swapDress(w, p, npc, uid, Gold(gold)))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
-    case GameCmd.Hire(npc, tier, job, gold)         => result(w, p, hire(w, p, npc, tier, job, Gold(gold)))
+    case GameCmd.Hire(npc, tier, job, minutes, gold) => result(w, p, hire(w, p, npc, tier, job, minutes, gold))
     case GameCmd.Bounty(npc, target, tier, job, count, gold) => result(w, p, bounty(w, p, npc, target, tier, job, count, gold.toLong))
     case GameCmd.ViewBounties(npc)                  => result(w, p, viewBounties(w, p, npc))
     case GameCmd.FoundGuild(npc, name)              => result(w, p, foundGuild(w, p, npc, name))
@@ -564,21 +564,24 @@ object PlayerOps:
       w.roster.transfer(p, Place(ManorRules.map, ManorRules.entry))
 
   /**
-   * 盟重雇佣兵头领：交金币雇一个 tier 档、job 职业的雇佣兵（#1712，规则见 HireRules）。seen 是玩家确认时看到的价钱，
-   * 和此刻查表的不一样（换了表）就拒绝；满额、金币不够不收钱。刷出来了才收钱。人机不雇。
+   * 盟重雇佣兵头领：交金币雇一个 tier 档、job 职业、跟 minutes 分钟的雇佣兵（#1712，规则见 HireRules；时长 #1744）。seen 是玩家确认时看到的总价，
+   * 和此刻查表算的不一样（换了表）就拒绝；时长不是表里能挑的、满额、金币不够不收钱。刷出来了才收钱。人机不雇。
    */
-  def hire(w: World, p: Player, npc: ActorId, tier: GearTier, job: Job, seen: Gold): Result =
+  def hire(w: World, p: Player, npc: ActorId, tier: GearTier, job: Job, minutes: Int, seen: Long): Result =
     for
-      who <- personal(p)
-      _   <- npcFor(w, p, npc, _ == MerchantService.Hire)
-      row <- HireRules.open(tier)
-      _   <- Either.cond(row.price == seen, (), "雇佣兵的价钱变了，请重新确认")
-      _   <- HireRules.refusal(w.bots.hirelings(who).size + who.parkedHires.size, who.gold, row).toLeft(())
-      b   <- w.bots.hire(who, tier, job).toRight("这里站不下了，换个地方再雇")
+      who  <- personal(p)
+      _    <- npcFor(w, p, npc, _ == MerchantService.Hire)
+      row  <- HireRules.open(tier)
+      _    <- Either.cond(HireRules.offersTerm(minutes), (), "没有这个时长，请重新选")
+      cost  = HireRules.price(row, minutes)
+      _    <- Either.cond(cost == seen, (), "雇佣兵的价钱变了，请重新确认")
+      _    <- HireRules.refusal(w.bots.hirelings(who).size + who.parkedHires.size, who.gold, row, minutes).toLeft(())
+      b    <- w.bots.hire(who, tier, job, Minutes.ms(minutes)).toRight("这里站不下了，换个地方再雇")
     yield
-      who.gold = who.gold - row.price
+      // 上面查过身上金币不少于总价，总价放得进 Int
+      who.gold = who.gold - Gold(cost.toInt)
       w.out.selfSound(who, Sounds.money)
-      w.out.notice(who, s"花了 ${row.price.value} 金币雇了${b.charName}，跟你 ${HireRules.termText(row)}（只算你在线的时间）", Tone.Good)
+      w.out.notice(who, s"花了 $cost 金币雇了${b.charName}，跟你 ${HireRules.termText(minutes)}（只算你在线的时间）", Tone.Good)
       w.out.checkpoint(who)
 
   /**
