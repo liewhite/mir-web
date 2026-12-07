@@ -150,7 +150,8 @@ object GameDataSpec extends ZIOSpecDefault:
         List("魔龙力士", "魔龙战将", "魔龙巨蛾").forall(tiers(_) == Set(GearTier.Redmoon, GearTier.Thunder)),
         lord.keySet == Set(GearTier.Thunder, GearTier.Ultimate),
         lord(GearTier.Thunder).toSet.size == tierSize(GearTier.Thunder),
-        lord(GearTier.Ultimate).toSet.size == tierSize(GearTier.Ultimate),
+        // 终极档里的星王套和麻痹戒指（#1705）只由卧龙庄主、祖玛教主出，魔龙教主不掉
+        lord(GearTier.Ultimate).toSet.size == tierSize(GearTier.Ultimate) - GearTiers.all.keys.count(n => n.value.startsWith("星王") || n.value == "麻痹戒指"),
         items("暗之魔龙教主").toSet == items("魔龙教主").toSet, // #1329
         items("暗之赤月恶魔").toSet == items("魔龙教主").toSet, // #1331
         mir.rules.Rates.bosses(MonsterName("暗之赤月恶魔")),
