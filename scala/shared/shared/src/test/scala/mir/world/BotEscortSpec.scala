@@ -163,7 +163,7 @@ object BotEscortSpec extends ZIOSpecDefault:
         // 治愈术是慢慢回的：看期间主人身上有没有挂上治愈回血
         val healed = (1 to 60).exists { _ =>
           run(w, 50)
-          master.mending.nonEmpty
+          (master.mendingLeft > 0)
         }
         assertTrue(
           crew.allies(tao).map(_.id).toSet == Set(tao.id, master.id),

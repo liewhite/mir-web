@@ -3,13 +3,13 @@ package mir.client.ui
 import mir.data.{Catalog, ItemDef, ItemEffects, ItemKind, ScrollEffect, SkillDef, Span}
 import mir.model.{EquipSlot, ItemBonus, ItemInstance, Job, KillerKind, LearnedSkill, PoisonKind, RepairKind}
 import mir.protocol.SelfStats
-import mir.rules.{Mining, RandomUpgrade, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, PotionRules, Pricing, Recovery, Repair, Rules, BlessOil, SpellRules, Wear}
+import mir.rules.{Mining, RandomUpgrade, Pk, PkStanding, SafeZone, Upgrade, Charges, Durability, Rates, Refill, Pricing, Recovery, Repair, Rules, BlessOil, SpellRules, Wear}
 import mir.data.dressSex
 import mir.model.DeathDrop
 
 /**
  * 把物品、属性、技能讲成可量化的说明（用户 #1165：所有效果给精确数值）。纯函数，只出文字。
- * 数值和规则一律从 shared 的规则代码取（Rules、Recovery、PotionRules、Durability、Pricing、ItemEffects），
+ * 数值和规则一律从 shared 的规则代码取（Rules、Recovery、Refill、Durability、Pricing、ItemEffects），
  * 不在这里另抄一份：规则改了说明跟着变。
  */
 object Describe:
@@ -123,15 +123,17 @@ object Describe:
       s"$points：$odds"
     }.mkString("；")
 
-  private def potionLines(hp: Int, mp: Int, instant: Boolean): List[Line] =
+  /** 普通药按喝的人的等级说每拍回多少（Refill，#1728） */
+  private def potionLines(hp: Int, mp: Int, instant: Boolean, level: Int): List[Line] =
     def what(f: Int => Int) =
       List(Option.when(hp > 0)(s"体力 ${f(hp)}"), Option.when(mp > 0)(s"魔法 ${f(mp)}")).flatten.mkString("、")
     if instant then List(Line(s"立即回复 ${what(identity)}"))
     else
-      val (n, gap) = (PotionRules.Ticks, PotionRules.TickMs)
+      val per = Refill.drugPerTick(level)
       List(
-        Line(s"每 ${sec(gap)}回复 ${what(PotionRules.perTick)}，共 $n 次"),
-        Line(s"${sec(gap * (n - 1))}内共回 ${what(v => PotionRules.perTick(v) * n)}，超过上限的部分浪费", Tint.Dim)
+        Line(s"慢慢回复 ${what(identity)}"),
+        Line(s"你 $level 级：每 ${sec(Refill.tickMs(level))}回 ${what(math.min(_, per))}（等级越高回得越快）"),
+        Line("连喝几瓶只是攒着接着回，不会回得更快；回满了没回完的作废", Tint.Dim)
       )
 
   private def amuletLines(poison: Option[PoisonKind], inst: Option[ItemInstance]): List[Line] =
@@ -199,7 +201,7 @@ object Describe:
   ): List[Line] =
     val k = d.kind
     val body: List[Line] = k match
-      case ItemKind.Potion(hp, mp, instant) => potionLines(hp, mp, instant)
+      case ItemKind.Potion(hp, mp, instant) => potionLines(hp, mp, instant, me.level)
       case ItemKind.Book(bookJob, level) =>
         val ok = bookJob.contains(job) && me.level >= level
         List(Line(s"技能书：${bookJob.fold("")(_.label)}人物 $level 级可学「${d.name.value}」", if ok then Tint.Plain else Tint.Bad))

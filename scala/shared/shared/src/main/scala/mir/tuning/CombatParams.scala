@@ -2,7 +2,7 @@ package mir.tuning
 
 /**
  * 战斗参数表 combat.tsv（#1574）：键值表（读法见 KeyValueSchema），人物的准确敏捷底数、攻速和攻击间隔、幸运、自然回复、喝药节奏、武器磨损的原版点数；#1584 起本服改过的野怪挨打回血打折、宝宝脱战回血、武器磨损机会也在这里。
- * 公式的形状在 mir.rules.Rules / Recovery / PotionRules / Durability 里（每个键用在哪写在表的「说明」列）。
+ * 公式的形状在 mir.rules.Rules / Recovery / Refill / Durability 里（每个键用在哪写在表的「说明」列）。
  * 规则代码用 `Tuning.current.combat(CombatParams.键)` 现查，换表后马上生效。
  */
 object CombatParams extends KeyValueSchema("combat.tsv"):
@@ -19,8 +19,9 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   val playerRegenMs     = int("playerRegenMs", 100, 600_000)
   val monsterRegenMs    = int("monsterRegenMs", 100, 600_000)
   val regenDiv          = int("regenDiv", 1, 10_000)
-  val potionTicks       = int("potionTicks", 1, 100)
-  val potionTickMs      = int("potionTickMs", 0, 60_000)
+  /** 普通药每拍从血池、蓝池各取 等级 ÷ potionPerTickLevelDiv + potionPerTickBase 点（#1728，节拍在 skills.tsv healTick*） */
+  val potionPerTickBase     = int("potionPerTickBase", 1, 10_000)
+  val potionPerTickLevelDiv = int("potionPerTickLevelDiv", 1, 10_000)
   // ---------- 本服改过的回血（#1584 从 rates.tsv 搬来） ----------
   /** 野怪挨打后这么多毫秒内自然回血打折 */
   val struckRegenMs     = int("struckRegenMs", 0, 600_000)

@@ -235,7 +235,7 @@ object TrialSpec extends ZIOSpecDefault:
       assertTrue(
         refusal(r1).contains("这里只能喝魔法药"), has(pot.uid),
         refusal(r2).contains("这里只能喝魔法药"), has(sun.uid),
-        refusal(r3).isEmpty, !has(mana.uid), me.potions.exists(c => c.mpPerTick > 0 && c.hpPerTick == 0)
+        refusal(r3).isEmpty, !has(mana.uid), me.refill.exists(r => r.pools.mp > 0 && r.pools.hp == 0)
       )
     },
     test("喝药规矩（#1562）：普通图随便喝，试炼房只许只回蓝的，别的不能用药的图一律不许") {

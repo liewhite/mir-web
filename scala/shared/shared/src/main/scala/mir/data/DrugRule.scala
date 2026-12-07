@@ -5,7 +5,7 @@ package mir.data
  *  - Any：随便喝；
  *  - ManaOnly：只许只回蓝的药（魔法药一类），回血的（含血蓝都回的万年雪霜）不许——试炼房（用户 12-02 #1562 放开蓝药，人机也带蓝药喝；#1580 起写在 trial-room.tsv 的 drugs）；
  *  - Banned：一律不许（原版 NODRUG）；
- *  - NoInstant：一次回满的（太阳水、万年雪霜、疗伤药这类）不许，分几跳慢慢回的照喝——卧龙山庄（用户 12-02 #1570，写在 manor.tsv 的 manorDrugs）。
+ *  - NoInstant：一次回满的（太阳水、万年雪霜、疗伤药这类）不许，慢慢回的照喝——卧龙山庄（用户 12-02 #1570，写在 manor.tsv 的 manorDrugs）。
  * 哪张图用哪条见 mir.rules.Drugs.at。
  */
 enum DrugRule(val label: String):
@@ -14,7 +14,7 @@ enum DrugRule(val label: String):
   case Banned   extends DrugRule("不能用药")
   case NoInstant extends DrugRule("不能喝一次回满的药")
 
-  /** 没回完的药（分几跳慢慢回的）每跳回 hp 血、mp 蓝许不许 */
+  /** 回 hp 血、mp 蓝的慢回药许不许（换图时待回池里没回完的也照它，见 Refill.admitted） */
   def permits(hp: Int, mp: Int): Boolean = this match
     case Any | NoInstant => true
     case ManaOnly        => hp <= 0 && mp > 0

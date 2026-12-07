@@ -4,7 +4,7 @@ import mir.core.{MonsterName, SkillId}
 import mir.data.{Catalog, SkillDef}
 import mir.model.{LearnedSkill, PetBreed, PoisonKind}
 import mir.protocol.SelfStats
-import mir.rules.{Odds, Rates, Rng, SpellRules, SwordRules}
+import mir.rules.{Odds, Rates, Refill, Rng, SpellRules, SwordRules}
 import mir.model.{Skill, SkillUse}
 import mir.tuning.{StatGrowth, SummonGrowth, Tuning, Versus}
 
@@ -141,11 +141,11 @@ object SkillInfo:
     /** 「选中的自己人周围 w×w 格」这类范围 */
     private def around(radius: Int)    = s"选中的自己人（没选就是自己）周围 ${radius * 2 + 1}×${radius * 2 + 1} 格"
     /** 治愈术、群体治疗术怎么回（SpellRules 的回血池规则） */
-    private val healingNotes = SpellRules.healingFastestLevel.fold(
-      List(note(s"不是一下回满：每 ${SpellRules.healingTickMs(1) / 1000.0} 秒回 ${SpellRules.HealingPerTick} 点"))
+    private val healingNotes = Refill.fastestLevel.fold(
+      List(note(s"不是一下回满：每 ${Refill.tickMs(1) / 1000.0} 秒回 ${Refill.healingPerTick} 点"))
     )(fast =>
-      note(s"不是一下回满：$fast 级以上每 ${SpellRules.healingTickMs(fast) / 1000.0} 秒回 ${SpellRules.HealingPerTick} 点") ::
-        Option.when(fast > 1)(note(s"等级越低回得越慢（1 级 ${SpellRules.healingTickMs(1) / 1000.0} 秒回一次）")).toList
+      note(s"不是一下回满：$fast 级以上每 ${Refill.tickMs(fast) / 1000.0} 秒回 ${Refill.healingPerTick} 点") ::
+        Option.when(fast > 1)(note(s"等级越低回得越慢（1 级 ${Refill.tickMs(1) / 1000.0} 秒回一次）")).toList
     ) ++ List(
       note(s"连放几次会累加，最多攒 ${SpellRules.HealingPoolCap} 点；血满了就作废"),
       note("满血的目标放了不涨熟练度")

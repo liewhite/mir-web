@@ -97,7 +97,7 @@ object BotAi:
 
   /**
    * 一条喝药规矩：gauge 低于这一列 line 的百分比、包裹里有 potion 这种药（物品名，bot-tactics.tsv 的 hpPotion 等）就喝一瓶。
-   * 慢慢回的药正在回同一样（血或蓝）时这条不算。
+   * 慢慢回的药：同一样（血或蓝）的待回池还够回一拍以上时这条不算（Refill.runningLow，#1728）。
    */
   private final case class Sip(potion: BotParams.Key[String], gauge: Gauge, line: BotParams.Key[Int])
 
@@ -119,10 +119,10 @@ object BotAi:
     case Gauge.Hp => p.hp * Percent.Whole < p.maxHp * line
     case Gauge.Mp => p.mp * Percent.Whole < p.stats.maxMp * line
 
-  /** 正在慢慢回这一样 */
-  private def mending(p: Player, g: Gauge): Boolean = g match
-    case Gauge.Hp => p.potions.exists(_.hpPerTick > 0)
-    case Gauge.Mp => p.potions.exists(_.mpPerTick > 0)
+  /** 这一样的药池还够回一拍以上（Refill.runningLow 的反面）：慢回的药先不续 */
+  private def mending(p: Player, g: Gauge): Boolean =
+    val pools = p.refill.fold(mir.rules.Refill.Pools.empty)(_.pools)
+    !mir.rules.Refill.runningLow(g match { case Gauge.Hp => pools.hp; case Gauge.Mp => pools.mp }, p.level)
 
   /** 照 Sips 从头看，第一条门槛到了、包裹里有这种药（慢回的不在回同一样）的就喝；隔 PotionGapMs 才喝下一瓶 */
   private def drink(w: World, p: Player, mind: BotMind)(using t: BotTactics): Unit =
@@ -201,7 +201,7 @@ object BotAi:
       case BotMove.SummonShinsu   => have(SpellRules.ShinsuPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonShinsu, None)
       // 加血：没满血、也没在治愈回血的（用户 12-02 #1562），先加最残的
       case BotMove.Healing =>
-        mates.filter(a => inRange(a) && a.mending.isEmpty && a.hp < a.maxHp).minByOption(a => a.hp.toDouble / a.maxHp)
+        mates.filter(a => inRange(a) && a.mendingLeft == 0 && a.hp < a.maxHp).minByOption(a => a.hp.toDouble / a.maxHp)
           .exists(a => cast(w, p, Skill.Healing, Some(a)))
       case BotMove.HolyArmor  => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.ArmorUp)).exists(a => cast(w, p, Skill.HolyArmor, Some(a)))
       case BotMove.SoulShield => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.MagicArmorUp)).exists(a => cast(w, p, Skill.SoulShield, Some(a)))

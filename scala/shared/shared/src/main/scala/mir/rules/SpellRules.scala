@@ -147,20 +147,11 @@ object SpellRules:
 
   /**
    * 治愈术、群体治疗术不是一下回满，而是进目标的「待回治疗量」慢慢回（ObjBase.pas RM_MAGHEALING 与回复节拍）：
-   * 放出后 HealingDelayMs 落到目标身上，累计不超过 HealingPoolCap；每拍回 HealingPerTick 点，
-   * 一拍的间隔看目标等级（healingTickMs）；目标血满或死了，没回完的作废。
+   * 放出后 HealingDelayMs 落到目标身上，累计不超过 HealingPoolCap；怎么一拍拍回（和普通药共用一个节拍）见 Refill，
+   * 目标血满或死了，没回完的作废。
    */
   def HealingDelayMs: Int = k(K.healDelayMs)
   def HealingPoolCap: Int = k(K.healPoolCap)
-  def HealingPerTick: Int = k(K.healPerTick)
-
-  /** 回复节拍：600 − min(400, 等级×10) 毫秒（40 级起最快 200 毫秒；数在 skills.tsv healTick*）。 */
-  def healingTickMs(level: Int): Int = k(K.healTickBaseMs) - math.min(k(K.healTickMaxCutMs), level * k(K.healTickPerLevelMs))
-
-  /** 回复节拍从哪一级起不再变快（maxCut ÷ perLevel 向上取整，说明用）；每级不缩短（perLevel 为 0）时为 None。 */
-  def healingFastestLevel: Option[Int] =
-    val per = k(K.healTickPerLevelMs)
-    Option.when(per > 0)(-Math.floorDiv(-k(K.healTickMaxCutMs), per))
 
   /** 待回治疗量再加一份：加完不到上限就累加，到了就是上限。 */
   def addHealing(pool: Int, amount: Int): Int = if pool + amount < HealingPoolCap then pool + amount else HealingPoolCap

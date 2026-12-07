@@ -75,6 +75,6 @@ object BotLayersSpec extends ZIOSpecDefault:
         def disengage(w: World, me: Player)(using BotTactics): Unit = ()
         def errand(w: World, me: Player)(using BotTactics): Errand = Errand.Stay
       drive(w, b, crew, 3000)
-      assertTrue(w.bots.squadOf(b).isEmpty, friend.hp > 10_000 || friend.mending.nonEmpty, b.cell == Cell(52, 50))
+      assertTrue(w.bots.squadOf(b).isEmpty, friend.hp > 10_000 || (friend.mendingLeft > 0), b.cell == Cell(52, 50))
     }
   )

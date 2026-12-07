@@ -16,14 +16,8 @@ import scala.collection.mutable
  * 这里的 var 对 world 包以外不开放写。
  */
 
-/** 喝下的一瓶普通药还没回完的部分：每跳回多少、还剩几跳、下一跳的时刻。 */
-final case class PotionCourse(hpPerTick: Int, mpPerTick: Int, ticksLeft: Int, next: Millis):
-  /** 跳完这一下之后（没有了是 None） */
-  def advanced: Option[PotionCourse] =
-    Option.when(ticksLeft > 1)(copy(ticksLeft = ticksLeft - 1, next = next + mir.rules.PotionRules.TickMs.toLong))
-
-/** 治愈术、群体治疗术还没回完的血（SpellRules.HealingPoolCap 封顶）和下一拍的时刻。 */
-final case class Mending(left: Int, next: Millis)
+/** 待回的血蓝（普通药的血池蓝池、治愈术的待回治疗量，规则见 mir.rules.Refill）和下一拍的时刻；池子都空了就没有这一项。 */
+final case class Refilling(pools: mir.rules.Refill.Pools, next: Millis)
 
 /** 加防御上限的法术效果（神圣战甲术、幽灵盾）加到一个范围上。 */
 private def raised(span: Span, amount: Option[Int]): Span =
@@ -58,8 +52,10 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] def hitRecentlyBy(by: ActorId, now: Millis): Boolean = recentHitter(now).contains(by)
   /** Grudge.Ms 内最后打我的是谁 */
   private[world] def recentHitter(now: Millis): Option[ActorId] = hitBy.filter(_.freshAt(now)).map(_.by)
-  /** 治愈术还没回完的血（Vitals.mend / tickMending） */
-  private[world] var mending: Option[Mending] = None
+  /** 待回的血蓝：喝下的普通药、治愈术还没回完的（Vitals.drink / mend / tickRefill，#1728） */
+  private[world] var refill: Option[Refilling] = None
+  /** 治愈术还没回完的血（头上显示、道士挑谁加血看它） */
+  private[world] def mendingLeft: Int = refill.fold(0)(_.pools.healing)
   /** 上次自然回复的时刻（Vitals.regen） */
   private[world] var lastRegen: Millis = now
 
@@ -167,8 +163,6 @@ sealed abstract class Player(
   private[world] var engaged: Option[Engaged] = None
   /** 此刻正在打的目标（还算数的 engaged；死没死由调用方看） */
   private[world] def foe(now: Millis): Option[ActorId] = engaged.filter(_.freshAt(now)).map(_.target)
-  /** 还在回血回蓝的普通药（可以叠着喝） */
-  private[world] var potions: List[PotionCourse] = Nil
   /** 上次打架的时刻：自己（或宝宝）打中别的玩家、自己挨打（随身仓库据此限制，PocketStorage，#1487）；不存档，换图跟着走（Carried） */
   private[world] var brawlAt: Option[Millis] = None
   /** 进试炼房的凭证（#1515）：试炼使者收了门票后挂上，随 Carried 带进试炼房；在试炼房里一直带着（停服快照要），离开就没了 */

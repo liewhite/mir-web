@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules}
+import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -242,8 +242,8 @@ object PlayerOps:
             val h = w.vitals.heal(p, hp, mp)
             if h > 0 then w.out.nearby(p.cell, ServerMsg.Heal(p.id, h))
           else
-            // 普通药：分几跳慢慢回（PotionRules）
-            p.potions = p.potions :+ PotionCourse(PotionRules.perTick(hp), PotionRules.perTick(mp), PotionRules.Ticks, w.now)
+            // 普通药：攒进待回血池蓝池，按节拍慢慢回（Refill，#1728）
+            w.vitals.drink(p, hp, mp)
           ok
         case ItemKind.Bundle(_, n) =>
           w.catalog.bundleContent(d) match

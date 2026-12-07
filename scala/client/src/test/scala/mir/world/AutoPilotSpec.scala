@@ -210,16 +210,16 @@ object AutoPilotSpec extends ZIOSpecDefault:
         noRegen(p)
         p.hp = 50_000
         r.run(3000)
-        val before = p.mending.isDefined || p.hp > 50_000
+        val before = (p.mendingLeft > 0) || p.hp > 50_000
         r.settings(_.copy(autoHeal = true))
         r.run(1500)
-        val healing = p.mending.isDefined || p.hp > 50_000
+        val healing = (p.mendingLeft > 0) || p.hp > 50_000
         p.hp = 90_000
         r.run(1000) // 已放出去、还没落到身上的那一发
-        p.mending = None
+        p.refill = None
         val mp = p.mp
         r.run(3000)
-        assertTrue(!before, healing, p.mp == mp, p.mending.isEmpty)
+        assertTrue(!before, healing, p.mp == mp, (p.mendingLeft == 0))
       },
       test("自动治愈术开了「治疗宝宝」就治身边缺血的宝宝（#1370）") {
         val r = Rig()
@@ -229,7 +229,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         pet.hp = 1
         r.settings(_.copy(autoHeal = true, autoHealPets = true))
         r.run(1500)
-        assertTrue(pet.mending.isDefined || pet.hp > 1)
+        assertTrue((pet.mendingLeft > 0) || pet.hp > 1)
       },
       test("「治疗宝宝」没开（默认）：宝宝缺血不治，队友缺血照治（#1370）") {
         val r = Rig(company = n => if n == "甲" || n == "乙" then Vector("甲", "乙") else Vector.empty)
@@ -240,7 +240,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         pet.hp = 1
         r.settings(_.copy(autoHeal = true))
         r.run(3000)
-        val petSkipped = pet.mending.isEmpty && p.mending.isEmpty
+        val petSkipped = (pet.mendingLeft == 0) && (p.mendingLeft == 0)
         val mate = r.other("乙", Cell(31, 31))
         // 组队名单由社交层发给客户端（世界里的 company 只管服务端判定）
         r.client.receive(LinkEvent.Received(ServerMsg.Group(GroupView(allowGroup = true, members = List("甲", "乙")))))
@@ -248,7 +248,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         mate.stats = mate.stats.copy(maxHp = 100_000)
         mate.hp = 1000
         r.run(1500)
-        assertTrue(!CharSettings().autoHealPets, petSkipped, mate.mending.isDefined || mate.hp > 1000, pet.mending.isEmpty)
+        assertTrue(!CharSettings().autoHealPets, petSkipped, (mate.mendingLeft > 0) || mate.hp > 1000, (pet.mendingLeft == 0))
       },
       test("自动神圣战甲术、自动幽灵盾：勾了就补上，不勾不放") {
         val r = Rig()
@@ -326,10 +326,10 @@ object AutoPilotSpec extends ZIOSpecDefault:
         def heals = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == SkillId(2); case _ => false }
         r.run(4000)
         val walked = 55 - p.cell.x >= 4000 / Pace.WalkMs - 1
-        val noHeal = heals == 0 && p.mending.isEmpty && p.hp == 50_000
+        val noHeal = heals == 0 && (p.mendingLeft == 0) && p.hp == 50_000
         r.ctl.stickReleased()
         val took   = r.until(3000)(heals > 0)
-        val healed = r.until(3000)(p.mending.isDefined || p.hp > 50_000) < 3000
+        val healed = r.until(3000)((p.mendingLeft > 0) || p.hp > 50_000) < 3000
         assertTrue(walked, noHeal, took <= Pace.WalkMs, took < AutoRules.ManualQuietMs, healed)
       },
       test("一下一下点着砍（关了按住攻击）时，两刀之间没操作的那一下自动治愈马上插进来（#1610 用户接受的代价）") {

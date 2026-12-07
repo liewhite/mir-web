@@ -58,12 +58,13 @@ final class Visibility(w: World):
     case m: Monster => w.vitals.claimant(m).map(_.id)
     case _          => None
 
-  private def mendingOf(a: Actor): Int = a.mending.fold(0)(_.left)
+  private def mendingOf(a: Actor): Int = a.mendingLeft
 
   /** 自己的全部界面状态。 */
   private[world] def selfView(p: Player): SelfView =
     SelfView(
-      stats = SelfStats(p.level, p.exp, Leveling.expToNext(p.level), Hp(p.hp), Mp(p.mp), p.gold, p.stats, p.pkPoints),
+      stats = SelfStats(p.level, p.exp, Leveling.expToNext(p.level), Hp(p.hp), Mp(p.mp), p.gold, p.stats, p.pkPoints,
+        p.refill.fold(0)(_.pools.hp), p.refill.fold(0)(_.pools.mp)),
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList, skills = p.skills.toList,
       cooldowns = p.cooldown.toMap,
       status = selfStatus(p),

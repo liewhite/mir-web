@@ -1080,7 +1080,7 @@ object SpellSpec extends ZIOSpecDefault:
         total < SpellRules.HealingPoolCap,
         atCast == 10, beforeLand == 10,
         firstTick == 15, twoMore == 25,
-        p.hp == 10 + total, p.mending.isEmpty
+        p.hp == 10 + total, (p.mendingLeft == 0)
       )
     },
     test("待回治疗量最多攒 300；血满了没回完的作废；死了也作废") {
@@ -1090,15 +1090,15 @@ object SpellSpec extends ZIOSpecDefault:
       p.hp = 10
       s.w.vitals.mend(p, 250)
       s.w.vitals.mend(p, 100)
-      val capped = p.mending.map(_.left)
+      val capped = p.mendingLeft
       p.hp = p.maxHp - 7
       s.run(1000)
-      val fullHp = (p.hp, p.mending)
+      val fullHp = (p.hp, p.refill)
       s.w.vitals.mend(p, 100)
       s.w.vitals.damage(p, p.maxHp * 2, None)
       assertTrue(
         SpellRules.addHealing(100, 100) == 200, SpellRules.addHealing(250, 100) == 300,
-        capped.contains(300), fullHp == (p.maxHp, None), p.dead, p.mending.isEmpty
+        capped == 300, fullHp == (p.maxHp, None), p.dead, (p.mendingLeft == 0)
       )
     },
     test("治愈术给满血的：照常扣蓝、施法，但不回血、不涨熟练度；没满血的才涨") {
@@ -1107,7 +1107,7 @@ object SpellSpec extends ZIOSpecDefault:
       noRegen(p)
       p.skills += LearnedSkill(SkillId(2), 0, 0, None)
       s.cast(p, 2, None, p.cell)
-      val (mpAfter, skillAfter, pending) = (p.mp, p.skill(SkillId(2)), p.mending)
+      val (mpAfter, skillAfter, pending) = (p.mp, p.skill(SkillId(2)), p.refill)
       s.run(1000)
       p.hp = 10
       s.cast(p, 2, None, p.cell)

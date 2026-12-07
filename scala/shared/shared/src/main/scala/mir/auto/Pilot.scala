@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Room, SpellRules}
+import mir.rules.{Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Refill, Room, SpellRules}
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
@@ -202,7 +202,7 @@ object Pilot:
   /**
    * 血蓝低于设定的百分比自动喝药（#1482 分档）：血低于救急线先喝一口回的救急药（太阳水类），
    * 还低于红药线再喝普通红药；红药档只喝普通药。蓝不分档：普通蓝药优先，没有才用救急药。
-   * 普通药每 PotionGapMs 最多一次，救急药另计（RescueGapMs）。这张图不许喝的药不喝（试炼房只许蓝药，#1515、#1562）。
+   * 普通药每 PotionGapMs 最多一次、且待回池快回完了才续（#1728），救急药另计（RescueGapMs）。这张图不许喝的药不喝（试炼房只许蓝药，#1515、#1562）。
    */
   private def potions(s: Sight, t: Turn): Turn =
     val drugs = s.view.map.flatMap(s.catalog.map).fold(DrugRule.Any)(Drugs.at)
@@ -222,8 +222,11 @@ object Pilot:
       val hpNow = hpSeen(s, t1.m, st.hp.value)
       if !since(t1.m.lastPotion, AutoRules.PotionGapMs) then t1
       else
-        val hp = Option.when(low(hpNow, st.stats.maxHp, set.autoHpPercent))(AutoRules.pickPotion(have, PotionTier.Regular, _.hp)).flatten
-        val mp = Option.when(low(st.mp.value, st.stats.maxMp, set.autoMpPercent))(
+        // 普通药只是攒进待回池、不会回得更快：池里还够回一拍以上就先不续（Refill.runningLow，#1728），免得血满时多攒的作废
+        val hp = Option.when(Refill.runningLow(st.drugHp, st.level) && low(hpNow, st.stats.maxHp, set.autoHpPercent))(
+          AutoRules.pickPotion(have, PotionTier.Regular, _.hp)
+        ).flatten
+        val mp = Option.when(Refill.runningLow(st.drugMp, st.level) && low(st.mp.value, st.stats.maxMp, set.autoMpPercent))(
           AutoRules.pickPotion(have, PotionTier.Regular, _.mp).orElse(AutoRules.pickPotion(have, PotionTier.Rescue, _.mp))
         ).flatten
         val drinks = List(hp, mp).flatten.distinct

@@ -405,7 +405,10 @@ final case class SelfStats(
     gold: Gold,
     stats: Stats,
     /** PK 值（#1225，Pk 规则） */
-    pkPoints: Int = 0
+    pkPoints: Int = 0,
+    /** 喝下的普通药还在待回血池、待回蓝池里没回的量（mir.rules.Refill，#1728）：挂机自动喝药看它，快回完了才续下一瓶 */
+    drugHp: Int = 0,
+    drugMp: Int = 0
 )
 
 object SelfStats:

@@ -869,7 +869,7 @@ object WorldSpec extends ZIOSpecDefault:
           s.consistent(b)
         )
       },
-      test("喝了普通药马上换图：没回完的药、魔法盾跟到新图接着生效（#1170）") {
+      test("喝了普通药马上换图：待回池里没回完的药、魔法盾跟到新图接着生效（#1170、#1728）") {
         val s   = sim()
         val p   = join(s.w, "甲", Cell(30, 30), tough = false)
         val pot = p.belt.flatten.head
@@ -883,12 +883,39 @@ object WorldSpec extends ZIOSpecDefault:
         val d   = s.departures.find(_.player == p.id).get
         val s2  = sim(testMap.copy(id = MapId("U")))
         val p2  = s2.w.player(s2.w.join(d.data.copy(place = Place(s2.w.mapId, Cell(30, 30))), d.carried)).get
-        s2.run(1700) // 药 5 跳在 0~1600 毫秒，自然回复要到 2000 毫秒
+        p2.lastRegen = Millis(Long.MaxValue / 2) // 只看药，不让它自然回血
+        val pool = p2.refill.map(_.pools.hp)
+        val ticks = (hp + mir.rules.Refill.drugPerTick(p2.level) - 1) / mir.rules.Refill.drugPerTick(p2.level)
+        s2.run(ticks * mir.rules.Refill.tickMs(p2.level) + 100)
         assertTrue(
           s.w.player(p.id).isEmpty,
-          p2.hp == math.min(p2.stats.maxHp, 1 + mir.rules.PotionRules.Ticks * mir.rules.PotionRules.perTick(hp)),
-          p2.potions.isEmpty,
+          pool.contains(hp),
+          p2.hp == math.min(p2.stats.maxHp, 1 + hp),
+          p2.refill.isEmpty,
           s2.w.visibility.selfView(p2).status.shieldUntil.contains(Millis(60_000))
+        )
+      },
+      test("普通药照原版（#1728）：狂按几瓶只攒进待回池，一拍只回 等级÷10+5 点；过一拍才回第一下；血满了池子作废") {
+        val s   = sim()
+        val p   = join(s.w, "甲", Cell(30, 30), tough = false)
+        p.settings = p.settings.copy(autoHpPercent = 0, rescueHpPercent = 0)
+        p.lastRegen = Millis(Long.MaxValue / 2)
+        val at  = p.belt.indexWhere(_.isDefined)
+        val pot = p.belt(at).get.copy(count = 5)
+        p.belt(at) = Some(pot)
+        val hp  = catalog.item(pot.name).map(_.kind).collect { case mir.data.ItemKind.Potion(h, _, false) => h }.get
+        val bottles = 3
+        p.hp = 1
+        (1 to bottles).foreach(_ => s.cmd(p, GameCmd.UseItem(pot.uid)))
+        val (per, gap) = (mir.rules.Refill.drugPerTick(p.level), mir.rules.Refill.tickMs(p.level))
+        val (hpNow, pool) = (p.hp, p.refill.map(_.pools.hp))
+        s.run(gap + 20)
+        val oneTick = p.hp
+        p.hp = p.maxHp - 1
+        s.run(gap * 2)
+        assertTrue(
+          p.belt(at).exists(_.count == 5 - bottles), hpNow == 1, pool.contains(hp * bottles), oneTick == 1 + per,
+          p.hp == p.maxHp, p.refill.isEmpty
         )
       },
       test("挑药（#1482）：只在本档里挑回得最多的，本档没有就不挑") {

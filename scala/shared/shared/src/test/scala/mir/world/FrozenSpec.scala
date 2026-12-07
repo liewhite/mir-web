@@ -139,10 +139,14 @@ object FrozenSpec extends ZIOSpecDefault:
         pets = List(PetData(MonsterName("神兽"), 321, PetBody(500, Span(10, 20), Span(3, 4), Span(5, 6)), 2, Some(Summoning(3, 40)))),
         statuses = List(Timed(Status.Shielded(3), Millis(77)), Timed(Status.Poisoned(PoisonKind.Green, 5, Millis(10), None), Millis(88)),
           Timed(Status.Brawler, Millis(99))),
-        potions = List(PotionCourse(5, 3, 4, Millis(55))),
+        refill = Some(Refilling(mir.rules.Refill.Pools(50, 30, 120), Millis(55))),
         pkDecayAt = Some(Millis(66))
       )
       assertTrue(c.toJson.fromJson[Carried] == Right(c))
+    },
+    test("#1728 之前的快照：没回完的药是 potions 一串，读得进来、作废") {
+      val old = """{"statuses":[],"potions":[{"hpPerTick":5,"mpPerTick":3,"ticksLeft":4,"next":55}],"pkDecayAt":66}"""
+      assertTrue(old.fromJson[Carried].map(c => (c.refill, c.pkDecayAt)) == Right((None, Some(Millis(66)))))
     },
     test("#1373 之前的快照：魔法盾没有已挡量，读成 0") {
       assertTrue("""{"Shielded":{"level":3}}""".fromJson[Status] == Right(Status.Shielded(3, 0)))

@@ -25,12 +25,6 @@ object Wear:
     else if dressSex(d).exists(_ != sex) then Some("性别不符")
     else None
 
-/** 喝药：普通药分 Ticks 跳、每隔 TickMs 毫秒回一跳，每跳回 总量/Ticks（向上取整）；太阳水类（instant）一次回完。两个数在 combat.tsv（#1574）。 */
-object PotionRules:
-  def Ticks: Int  = mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.potionTicks)
-  def TickMs: Int = mir.tuning.Tuning.current.combat(mir.tuning.CombatParams.potionTickMs)
-  def perTick(total: Int): Int = math.ceil(total / Ticks.toDouble).toInt
-
 /**
  * 持久：存的是千分之一点（界面显示 存值/PerPoint 向上取整）。
  * 武器每次砍到目标有 1/WeaponWearOdds（数值表 combat.tsv 的 weaponWearOdds，#1535）的机会掉 WeaponWearPerHit；其他装备不掉持久。持久为 0 的装备不加任何属性。

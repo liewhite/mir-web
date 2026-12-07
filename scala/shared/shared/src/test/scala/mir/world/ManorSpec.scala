@@ -310,7 +310,7 @@ object ManorSpec extends ZIOSpecDefault:
       w.handle(p.id, GameCmd.UseItem(red.uid))
       w.flush(): Unit
       assertTrue(
-        Drugs.at(manorDef) == DrugRule.NoInstant, refused.exists(_.contains("一次回满")), p.potions.nonEmpty, p.bag(0).isDefined,
+        Drugs.at(manorDef) == DrugRule.NoInstant, refused.exists(_.contains("一次回满")), p.refill.exists(_.pools.hp > 0), p.bag(0).isDefined,
         RandomMove.scrollRefusal(manorDef, true).contains(RandomMove.ManorRefusal), RandomMove.spaceMoveRefusal(manorDef).isDefined,
         SpellRules.tamedBan(manorDef).contains(TamedBan.Manor), SpellRules.tamedBan(catalog.map(town).get).isEmpty
       )
@@ -322,7 +322,7 @@ object ManorSpec extends ZIOSpecDefault:
         val b = bots(w).find(_.job == Job.Warrior).get
         b.hp = b.maxHp * 8 / 10 // 照 bot-tactics.tsv 的门槛（一半）不会喝
         run(w, 2_500) // 两次喝药至少隔 1.5 秒（从 0 算起）；之后最多再等一次走路（约 0.6 秒）加一轮反应（0.3～0.4 秒）才想到喝
-        assertTrue(b.potions.nonEmpty)
+        assertTrue(b.refill.exists(_.pools.hp > 0))
       }
     },
     test("火龙珠：双击得 1 亿经验，用掉一颗") {

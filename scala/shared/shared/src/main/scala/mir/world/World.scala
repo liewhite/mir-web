@@ -26,14 +26,15 @@ final case class Departure(player: ActorId, data: CharacterData, carried: Carrie
   def to: Place = data.place
 
 /**
- * 换图时跟着人走、但不进存档的东西：身上的限时状态（含灰名）、还没回完的药、下一次降 PK 值的时刻、宝宝模式
+ * 换图时跟着人走、但不进存档的东西：身上的限时状态（含灰名）、还没回完的药和治疗量、下一次降 PK 值的时刻、宝宝模式
  * （时刻都是服务端统一的时钟；没有就从进图时重新计）。
  * pets 只用来接住 #1383 之前的旧版停服快照里的宝宝；现在宝宝进角色存档（CharacterData.pets），新版这里总是空。
  */
 final case class Carried(
     pets: List[PetData] = Nil,
     statuses: List[Timed] = Nil,
-    potions: List[PotionCourse] = Nil,
+    /** 待回的血蓝（#1728 起普通药和治愈术共用的池子；之前的版本存的是 potions，旧快照里的那个字段忽略，没回完的药作废） */
+    refill: Option[Refilling] = None,
     pkDecayAt: Option[Millis] = None,
     /** 宝宝模式（#1386）：原版开关在人身上、换图不变；不进存档，重新上线回到进攻 */
     petMode: PetMode = PetMode.Attack,
@@ -246,7 +247,6 @@ final class World(
       val due = timers.filter(_.at <= clock).sortBy(t => (t.at.value, t.seq))
       timers.filterInPlace(_.at > clock)
       due.foreach(_.run())
-      characters.foreach(vitals.drinkPotions)
       players.toVector.foreach(justice.decay)
       spawner.run()
       bots.run()
@@ -258,7 +258,7 @@ final class World(
             case b: Bot                => bots.think(b)
             case _                     => ()
           vitals.tickPoison(a)
-          vitals.tickMending(a)
+          vitals.tickRefill(a)
           vitals.regen(a)
       }
       conditions.tickFields()

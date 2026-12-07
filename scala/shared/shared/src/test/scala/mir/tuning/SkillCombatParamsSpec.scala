@@ -26,7 +26,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
       kv.find((k, _) => cells.head == k).fold(line)((k, v) => (Array(k, v) ++ cells.drop(2)).mkString("\t"))
     }.mkString("\n"))
 
-  /** 搬表前 SpellRules、SwordRules、Skill、Rules、Recovery、PotionRules、Durability、Combat 里写死的数（键 → 值） */
+  /** 搬表前 SpellRules、SwordRules、Skill、Rules、Recovery、Refill、Durability、Combat 里写死的数（键 → 值） */
   private val oldSkills = Map(
     "castRange" -> 8, "spellIntervalMs" -> 800, "spellIntervalMinMs" -> 600, "power13FixedDiv" -> 3, "blastRadius" -> 1, "thunderStormRadius" -> 2,
     "hellFireLength" -> 5, "lightningLength" -> 8, "groupRadius" -> 1, "defenceRadius" -> 3,
@@ -61,7 +61,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
   private val oldCombat = Map(
     "baseHit" -> 5, "warriorAgility" -> 15, "wizardAgility" -> 15, "taoistAgility" -> 18, "hitIntervalBaseMs" -> 900,
     "hitIntervalStepMs" -> 60, "hitIntervalMinMs" -> 300, "hitSpeedMaxLevel" -> 15, "hitSpeedDiv" -> 2, "luckOddsBase" -> 10,
-    "playerRegenMs" -> 2000, "monsterRegenMs" -> 6000, "regenDiv" -> 75, "potionTicks" -> 5, "potionTickMs" -> 400,
+    "playerRegenMs" -> 2000, "monsterRegenMs" -> 6000, "regenDiv" -> 75, "potionPerTickBase" -> 5, "potionPerTickLevelDiv" -> 10,
     "wearRollSize" -> 5, "wearRollBase" -> 2,
     // #1584 从 rates.tsv 搬来（数没变）
     "struckRegenMs" -> 5000, "struckRegenPct" -> 20, "petCalmMs" -> 5000, "petCalmRegenMs" -> 2000, "petCalmRegenPct" -> 10,
@@ -122,7 +122,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
         (0 to 3_000).forall(d => (0 to 120).forall(p => SpellRules.redPoisonDamage(d, p) == oldRed(d, p))),
         (-30 to 30).forall(l => Rules.luckOdds(l) == oldLuck(l)),
         (0 to 12).forall(s => Durability.weaponWearChance(s) == oldWear(s)),
-        (0 to 120).forall(l => SpellRules.healingTickMs(l) == 600 - math.min(400, l * 10)),
+        (0 to 120).forall(l => mir.rules.Refill.tickMs(l) == 600 - math.min(400, l * 10)),
         (0 to 100).forall(l => SpellRules.defenceUpAmount(l) == l / 7 + 1),
         (0 to 6_000 by 7).forall(hp => levels.forall(l => SpellRules.tameChance(l, SpellRules.TameTarget(hp, SpellRules.TameKind.Ordinary)) == oldTame(l, hp))),
         skillDefs.forall(d => levels.forall(l => SkillCost.mana(d, l) == oldMana(d, l))),
@@ -133,7 +133,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
             SpellRules.shinsuWalkMs(l) == 500 - l * 50 && SpellRules.shinsuHitMs(l) == 1500 - l * 100 && SpellRules.rushSteps(l) == math.max(2, l + 1)),
         SkillCost.cooldownMs(Skill.FireSword, skillDefs.head, 0) == Some(10_000),
         SkillCost.cooldownMs(Skill.Rush, skillDefs.head, 0) == Some(3000),
-        PotionRules.Ticks == 5 && PotionRules.TickMs == 400,
+        (0 to 120).forall(l => Refill.drugPerTick(l) == l / 10 + 5), // 原版 等级 div 10 + 5（#1728）
         Recovery.IntervalMs == 2000
       )
     },
@@ -197,7 +197,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     test("换表后规则立刻读新值，换回来复原") {
       val edited = Tables.decode(
         setKeys(SkillParams.File, "castRange" -> "9", "fireCooldownMs" -> "7000", "tameSeizeBase" -> "20", "trainRoll" -> "1") ++
-          Map(CombatParams.File -> setKeys(CombatParams.File, "baseHit" -> "8", "taoistAgility" -> "20", "potionTicks" -> "4", "wearRollBase" -> "1", "wearRollSize" -> "3")(CombatParams.File))
+          Map(CombatParams.File -> setKeys(CombatParams.File, "baseHit" -> "8", "taoistAgility" -> "20", "potionPerTickBase" -> "4", "wearRollBase" -> "1", "wearRollSize" -> "3")(CombatParams.File))
       ).toOption.get
       def snapshot = (
         SpellRules.CastRange,
@@ -206,15 +206,15 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
         Rates.trainGain(using Rng.highest),
         Rules.computeStats(Job.Taoist, 30, Nil, PassiveSkills()).hit,
         Rules.computeStats(Job.Taoist, 30, Nil, PassiveSkills()).agility,
-        PotionRules.Ticks,
+        Refill.drugPerTick(30),
         Durability.weaponWearChance(0)
       )
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before == (8, Some(10_000), SpellRules.TameOutcome.Seized(10), 3, 5, 18, 5, 1.0 / 3),
+        before == (8, Some(10_000), SpellRules.TameOutcome.Seized(10), 3, 5, 18, 8, 1.0 / 3),
         // 原版磨损换成 随机 3 + 1：平均 2 点，强度 0 时每刀都磨 1～3 点，机会仍是 1/weaponWearOdds
-        during == (9, Some(7000), SpellRules.TameOutcome.Seized(20), 1, 8, 20, 4, 1.0 / 3),
+        during == (9, Some(7000), SpellRules.TameOutcome.Seized(20), 1, 8, 20, 7, 1.0 / 3),
         snapshot == before
       )
     },

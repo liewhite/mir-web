@@ -466,7 +466,7 @@ object BotSpec extends ZIOSpecDefault:
         b.hp = b.maxHp * 6 / 10
         val mended = (0L until 4000L by 50L).exists { _ =>
           run(w, 50)
-          b.mending.nonEmpty
+          (b.mendingLeft > 0)
         }
         run(w, 4000)
         assertTrue(mended, b.statuses.has(StatusKind.ArmorUp), b.statuses.has(StatusKind.MagicArmorUp))

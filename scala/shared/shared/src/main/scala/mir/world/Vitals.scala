@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Rng, Rules, SpellRules, Summoning, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Summoning, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
@@ -183,7 +183,7 @@ final class Vitals(w: World):
   private def kill(target: Actor, killer: Option[ActorId]): Unit =
     target.dead = true
     w.grid.vacate(target) // 尸体不挡路（#1624）
-    target.mending = None
+    target.refill = None
     StatusKind.poisons.foreach(target.statuses.remove)
     w.grid.setAction(target, ActKind.Die, 1200)
     target match
@@ -207,14 +207,12 @@ final class Vitals(w: World):
       case p: Bot =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
-        p.potions = Nil
         w.bots.slain(p, killer.flatMap(w.actor).flatMap(w.retinue.ownerOf).map(_.charName))
         w.retinue.release(p): Unit
         w.retinue.mourn(p)
       case p: Person =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
-        p.potions = Nil
         w.out.tell(p, ServerMsg.Died)
         w.out.notice(p, "你死了。点「回城复活」回到城里。", Tone.Bad)
         w.justice.died(p, killer)
@@ -365,34 +363,34 @@ final class Vitals(w: World):
     recalc(p)
     if p.hp <= 0 then p.hp = math.max(1, p.stats.maxHp / Tuning.current.world(WorldParams.townReviveHpDiv))
 
-  /** 喝下的普通药：分几跳慢慢回（PotionRules），到点的跳都补上。 */
-  private[world] def drinkPotions(p: Player): Unit =
-    @scala.annotation.tailrec def run(c: PotionCourse): Option[PotionCourse] =
-      if c.next > w.now then Some(c)
-      else
-        heal(p, c.hpPerTick, c.mpPerTick): Unit
-        c.advanced match
-          case Some(rest) => run(rest)
-          case None       => None
-    if !p.dead then p.potions = p.potions.flatMap(run)
+  /** 喝下一瓶普通药：药量攒进血池、蓝池（Refill），按节拍慢慢回。 */
+  private[world] def drink(p: Player, hp: Int, mp: Int): Unit =
+    pour(p)(x => x.copy(hp = x.hp + hp, mp = x.mp + mp))
 
-  /** 治愈术落到身上：加进待回治疗量（封顶见 SpellRules.addHealing）；本来没有的从现在起过一拍开始回。 */
+  /** 治愈术落到身上：加进待回治疗量（封顶见 SpellRules.addHealing）。 */
   private[world] def mend(a: Actor, amount: Int): Unit =
-    if !a.dead then
-      a.mending = Some(a.mending match
-        case Some(m) => m.copy(left = SpellRules.addHealing(m.left, amount))
-        case None    => Mending(SpellRules.addHealing(0, amount), w.now + SpellRules.healingTickMs(levelOf(a)).toLong))
+    pour(a)(x => x.copy(healing = SpellRules.addHealing(x.healing, amount)))
 
-  /** 治愈术慢慢回：到点的拍都补上，每拍 SpellRules.HealingPerTick 点；回完、血满或死了就作废。 */
-  private[world] def tickMending(a: Actor): Unit =
-    @scala.annotation.tailrec def run(m: Mending): Option[Mending] =
-      if m.next > w.now then Some(m)
+  /** 往待回的池子里加：本来有的接着原来的节拍；本来空的从现在起过一拍才回第一下（原版池空时节拍一直跟着当前时刻走）。 */
+  private def pour(a: Actor)(f: Refill.Pools => Refill.Pools): Unit =
+    if !a.dead then
+      a.refill = a.refill match
+        case Some(r) => Some(r.copy(pools = f(r.pools)))
+        case None    => Option(f(Refill.Pools.empty)).filterNot(_.isEmpty).map(Refilling(_, w.now + Refill.tickMs(levelOf(a)).toLong))
+
+  /** 待回的血蓝：到点的拍都补上（Refill.step）；回完一拍血满清血池和治疗量、蓝满清蓝池，都空了或死了就没了。 */
+  private[world] def tickRefill(a: Actor): Unit =
+    @scala.annotation.tailrec def run(r: Refilling): Option[Refilling] =
+      if r.next > w.now then Some(r)
       else
-        val step = math.min(SpellRules.HealingPerTick, m.left)
-        heal(a, step): Unit
-        if m.left <= step || a.hp >= a.maxHp then None
-        else run(Mending(m.left - step, m.next + SpellRules.healingTickMs(levelOf(a)).toLong))
-    a.mending = if a.dead then None else a.mending.flatMap(run)
+        val s = Refill.step(r.pools, levelOf(a))
+        heal(a, s.hp, s.mp): Unit
+        val mpFull = a match
+          case p: Player => p.mp >= p.stats.maxMp
+          case _         => true
+        val rest = Refill.settle(s.rest, a.hp >= a.maxHp, mpFull)
+        if rest.isEmpty then None else run(Refilling(rest, r.next + Refill.tickMs(levelOf(a)).toLong))
+    a.refill = if a.dead then None else a.refill.flatMap(run)
 
   private def levelOf(a: Actor): Int = a match
     case p: Player  => p.level
