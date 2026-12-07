@@ -98,6 +98,8 @@ object BountySpec extends ZIOSpecDefault:
 
   private def hunters(w: World): Vector[Bot] = w.characters.collect { case b: Bot if !b.dead && w.bots.squadOf(b).exists(_.chase.isDefined) => b }
   private def wom = BountyRules.open(GearTier.Woma).toOption.get
+  /** 每档只追 1 分钟（#1733：按表里的 30 分钟逐 50 毫秒跑太慢） */
+  private lazy val oneMinute: mir.tuning.Tables = ShortTerms(BountyTable.File, 1, catalog)
 
   def spec = suite("赏金猎人（#1723）")(
     test("游戏数据和表：盟重安全区里有赏金使者；六档 × 战法道都有人机档，写了等级、只一个职业、风格是追杀；猎人打死不给经验不掉东西") {
@@ -289,7 +291,7 @@ object BountySpec extends ZIOSpecDefault:
         there.map(_.hp).sorted == hp
       )
     },
-    test("下线：猎人收起、停表；隔一阵上线追回来，剩的时间接着算") {
+    test("下线：猎人收起、停表；隔一阵上线追回来，剩的时间接着算")(Tuning.withTables(oneMinute) {
       val s = Sim()
       val a = s.join("甲")
       val b = s.join("乙", at = Some(s.outside))
@@ -299,7 +301,7 @@ object BountySpec extends ZIOSpecDefault:
       s.settle()
       val gone = hunters(s.town).isEmpty
       val left = s.board.board(s.town.now).open.head
-      s.run(600_000)
+      s.run(2 * wom.termMs) // 离线比整份悬赏的时长还久，计时的话早就到时间了
       val still = s.board.board(s.town.now).open.head.leftMs
       s.town.join(data)
       s.run(BountyRules.catchUpMs + 500)
@@ -310,7 +312,7 @@ object BountySpec extends ZIOSpecDefault:
         still == left.leftMs,
         hunters(s.town).size == 1
       )
-    },
+    }),
     test("目标不在线也能下单：不在线时不计时；上线时告诉他、猎人追上来") {
       val s = Sim()
       val a = s.join("甲")
@@ -324,7 +326,7 @@ object BountySpec extends ZIOSpecDefault:
       s.run(BountyRules.catchUpMs + 500)
       assertTrue(ok.isEmpty, !paused.running, paused.leftMs == wom.termMs, told, hunters(s.town).size == 1)
     },
-    test("到时间：只算目标在线的时间，到了结束、猎人走掉，告诉双方") {
+    test("到时间：只算目标在线的时间，到了结束、猎人走掉，告诉双方")(Tuning.withTables(oneMinute) {
       val s = Sim()
       val a = s.join("甲")
       val b = s.join("乙", at = Some(s.outside))
@@ -342,7 +344,7 @@ object BountySpec extends ZIOSpecDefault:
         s.notices("甲").exists(_.contains("到时间")),
         s.notices("乙").exists(_.contains("到时间"))
       )
-    },
+    }),
     test("试炼房：猎人不跟进去、不计时，出来后追上来") {
       val s = Sim()
       val a = s.join("甲")

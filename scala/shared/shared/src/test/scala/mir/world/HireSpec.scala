@@ -79,6 +79,9 @@ object HireSpec extends ZIOSpecDefault:
     val f = Builtin.files
     Tables.load(f.updated(HireParams.file, f(HireParams.file).replace("hireMax\t3\t", s"hireMax\t$n\t")), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
+  /** 每档只雇 1 分钟（#1733：按表里的 60 分钟逐 50 毫秒跑，Node 上一个用例一分多钟） */
+  private lazy val oneMinute: Tables = ShortTerms(HireTable.File, 1, catalog)
+
   def spec = suite("雇佣兵（#1712）")(
     test("游戏数据和表：盟重安全区里有雇佣兵头领；六档（沃玛～星王）× 战法道都有人机档，写了等级、只一个职业、风格是护主；上限 3") {
       val s = Sim()
@@ -163,7 +166,7 @@ object HireSpec extends ZIOSpecDefault:
         hired(s.town, p).size == 4
       )
     },
-    test("到期：雇佣期满告诉主人、人和宝宝一起走掉，存档里不再有契约") {
+    test("到期：雇佣期满告诉主人、人和宝宝一起走掉，存档里不再有契约")(Tuning.withTables(oneMinute) {
       val s      = Sim()
       val (p, n) = s.join("甲")
       s.hire(p, n)
@@ -179,27 +182,27 @@ object HireSpec extends ZIOSpecDefault:
         s.town.retinue.retinueOf(p).isEmpty,
         s.town.roster.snapshot(p).hires.isEmpty
       )
-    },
-    test("下线：人机消失、存档记着剩多久；隔一阵上线回到身边，接着算剩下的（离线不计时）") {
+    }),
+    test("下线：人机消失、存档记着剩多久；隔一阵上线回到身边，接着算剩下的（离线不计时）")(Tuning.withTables(oneMinute) {
       val s      = Sim()
       val (p, n) = s.join("甲")
       s.hire(p, n)
-      s.run(600_000)
+      s.run(20_000)
       val data = s.town.leave(p.id).get
       s.settle()
       val gone = s.town.characters.collect { case b: Bot => b }.isEmpty
-      s.run(3_600_000)
+      s.run(2 * wom.termMs) // 离线比整个雇佣期还长，计时的话早就到期了
       val q = s.town.player(s.town.join(data)).get
       s.settle()
       val back = s.town.bots.hirelings(q)
       assertTrue(
         gone,
-        data.hires.size == 1 && data.hires.head.leftMs == wom.termMs - 600_000,
+        data.hires.size == 1 && data.hires.head.leftMs == wom.termMs - 20_000,
         back.size == 1,
-        back.head._2.endsAt == s.town.now + (wom.termMs - 600_000),
+        back.head._2.endsAt == s.town.now + (wom.termMs - 20_000),
         back.head._1.master.contains(q.id)
       )
-    },
+    }),
     test("换图：跟到新图（血、契约照旧、只一个），去卧龙山庄也跟着进") {
       val s      = Sim()
       val (p, n) = s.join("甲")
