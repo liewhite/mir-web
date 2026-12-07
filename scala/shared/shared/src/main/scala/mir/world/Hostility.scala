@@ -38,9 +38,12 @@ final class Hostility(w: World):
     alive(a, b) && !kin(a, b) && !petHolds(a, b) && !spares(a, b) &&
       (Look.hostile(a.look, b.look, w.catalog.isGuard) || provoked(a, b) || guardVsPet(a, b) || petDefends(a, b))
 
-  /** a 的阵营不碰安全区（人机一边，Side.shunsSafeZone，#1737），而 b 站在安全区里：自动找目标、范围攻击、还手都不算 */
+  /**
+   * 安全区停战（Look.truce）：一方是人机一边（Side.shunsSafeZone，#1737），任一方站在安全区里就互相打不着
+   * （#1740 起对称：城里的玩家、宝宝、雇佣兵也打不着城外的人机）。自动找目标、范围攻击、还手、亲手打都不算。
+   */
   private def spares(a: Actor, b: Actor): Boolean =
-    shunsSafeZone(a) && w.justice.inSafeZone(b)
+    Look.truce(w.mapId, a.look, a.cell, b.look, b.cell, w.catalog.isGuard)
 
   /** a 的阵营不碰安全区：不打安全区里的、自己走路也不进去（Placement.walkableFor） */
   private[world] def shunsSafeZone(a: Actor): Boolean = side(a).exists(Side.shunsSafeZone)
@@ -77,9 +80,12 @@ final class Hostility(w: World):
       ob <- w.retinue.ownerOf(b)
     yield oa.id == ob.id).getOrElse(false)
 
-  /** a 能不能亲手打选中的 b：harms，或者是玩家打守卫（Look.attackable）。所有攻击最终都过这一关（Vitals.strike）。 */
+  /**
+   * a 能不能亲手打选中的 b：harms，或者是玩家打守卫（Look.attackable）；安全区停战（spares）的一律不行。
+   * 所有攻击最终都过这一关（Vitals.strike）。
+   */
   def canAttack(a: Actor, b: Actor): Boolean =
-    harms(a, b) || (alive(a, b) && Look.attackable(a.look, b.look, w.catalog.isGuard))
+    !spares(a, b) && (harms(a, b) || (alive(a, b) && Look.attackable(a.look, b.look, w.catalog.isGuard)))
 
   /** 护主（Justice.defends）：a 是随从（宝宝、有主人的人机） */
   private def petDefends(a: Actor, b: Actor): Boolean =

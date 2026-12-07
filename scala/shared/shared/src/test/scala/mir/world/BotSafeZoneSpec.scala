@@ -10,7 +10,8 @@ import zio.test.*
 
 /**
  * 人机一边不碰安全区（#1737）：没主人的人机和它们的宝宝（骷髅、神兽是怪身子）不打安全区里的人、宝宝也不走进安全区；
- * 真人的宝宝照旧能进城。规矩在 Hostility（按攻击方阵营，Side.shunsSafeZone），走路在 Placement.walkableFor。
+ * 真人的宝宝照旧能进城。#1740 起对称：城里的人、宝宝也打不着城外的人机一边。规矩在 Look.truce（Hostility、客户端共用），
+ * 走路在 Placement.walkableFor。
  */
 object BotSafeZoneSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -59,6 +60,26 @@ object BotSafeZoneSpec extends ZIOSpecDefault:
       assertTrue(
         inside == (false, false, false), outside == (true, true),
         w.walkableFor(skel)(in) == false, w.walkableFor(ownPet)(in), w.walkableFor(skel)(out.step(Dir.Down))
+      )
+    },
+    test("反过来也一样（用户 12-07 #1740）：站在安全区里的人和他的宝宝打不着城外的人机和它的骷髅，出了城照打；野怪不受影响") {
+      val w         = world()
+      val (in, out) = cells(w)
+      val hunter    = bot(w, out.step(Dir.Right, 3))
+      val skel      = pet(w, hunter, out.step(Dir.Right, 2))
+      val me        = person(w, "城里人", in)
+      val myPet     = pet(w, me, in.step(Dir.Up))
+      val wild      = w.spawner.spawnMonster(catalog.monster(MonsterName("鸡")).get, None, out.step(Dir.Left, 2), 0).get
+      def hits(a: Actor, b: Actor) = (w.isEnemy(a, b), w.harms(a, b), w.canAttack(a, b))
+      val inside =
+        List(hits(me, hunter), hits(me, skel), hits(myPet, hunter), hits(myPet, skel), hits(hunter, myPet))
+      val wildInside = w.canAttack(me, wild) && SafeZone.covers(w.mapId, myPet.cell)
+      w.grid.teleportActor(me, out.step(Dir.Down))
+      w.grid.teleportActor(myPet, out.step(Dir.Down).step(Dir.Left))
+      val outside = List(hits(me, hunter), hits(me, skel), hits(myPet, hunter), hits(myPet, skel))
+      assertTrue(
+        inside.forall(_ == (false, false, false)), wildInside,
+        outside.forall(_ == (true, true, true))
       )
     },
     test("真打起来：目标站在安全区里，人机的骷髅只在外面转，不进城打他") {

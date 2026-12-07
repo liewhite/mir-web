@@ -325,9 +325,12 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
 
   def actor(id: ActorId): Option[ActorView] = if view.me.contains(id) then self else view.actors.get(id)
 
-  /** 能打的：活着、和自己敌对、露在外面（野怪、发狂的怪；不是守卫、宝宝），和服务端同一条规则（Look.hostile）。 */
+  /**
+   * 能打的：活着、和自己敌对、露在外面（野怪、发狂的怪；不是守卫、宝宝），和服务端同一条规则（Look.hostile）；
+   * 自己或对方在安全区里时人机不算（安全区停战 Look.truce，#1740）。
+   */
   def isEnemy(a: ActorView): Boolean =
-    !a.dead && self.exists(me => me.id != a.id && Look.hostile(me.look, a.look, catalog.isGuard))
+    !a.dead && self.exists(me => me.id != a.id && Look.hostile(me.look, a.look, catalog.isGuard) && !truce(me, a))
 
   /**
    * 锁定了能亲手打的：敌人，加上守卫（#1205，同原版；服务端同一条规则 Look.attackable），
@@ -336,9 +339,13 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    */
   def canAttack(a: ActorView): Boolean =
     !a.dead && self.exists { me =>
-      me.id != a.id && (Look.attackable(me.look, a.look, catalog.isGuard) ||
+      me.id != a.id && !truce(me, a) && (Look.attackable(me.look, a.look, catalog.isGuard) ||
         view.map.exists(Look.duel(_, me.look, me.cell, a.look, a.cell)) && modeAllows(me, a))
     }
+
+  /** 安全区停战（#1740，服务端 Hostility 同一条 Look.truce）：我和人机一边之间，任一方在安全区里就打不着 */
+  private def truce(me: ActorView, a: ActorView): Boolean =
+    view.map.exists(Look.truce(_, me.look, me.cell, a.look, a.cell, catalog.isGuard))
 
   /**
    * 自己的攻击模式让不让打 a（玩家或宝宝，#1438）：和服务端 Justice.permits 共用 Look.modeAllows，这里只给队伍名单和视野里的人。

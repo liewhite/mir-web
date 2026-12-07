@@ -135,6 +135,16 @@ object Look:
     kinds && !SafeZone.covers(map, aCell) && !SafeZone.covers(map, bCell)
 
   /**
+   * 安全区停战（#1737 人机一边不打城里的人，用户 12-07 #1740 定成对称、同玩家之间 duel 的规矩）：a、b 有一方是不碰安全区的阵营
+   * （人机一边，Side.shunsSafeZone），任一方站在安全区里，就互相打不着——自动找目标、范围攻击、还手、亲手打都不算。
+   * 服务端 Hostility（isEnemy、canAttack）和客户端 GameClient（isEnemy、canAttack）共用。
+   */
+  def truce(map: MapId, a: Look, aCell: Cell, b: Look, bCell: Cell, isGuard: MonsterName => Boolean): Boolean =
+    (shunsSafeZone(a, isGuard) || shunsSafeZone(b, isGuard)) && (SafeZone.covers(map, aCell) || SafeZone.covers(map, bCell))
+
+  private def shunsSafeZone(a: Look, isGuard: MonsterName => Boolean): Boolean = a.side(isGuard).exists(Side.shunsSafeZone)
+
+  /**
    * 长这样的 a 能不能亲手打长这样的 b：敌对的，或者是玩家打守卫（#1205，同原版：守卫能选中来打，挨了打会还手）。
    * 只管玩家亲手选的单个目标（锁定后攻击键、单体技能、普攻）；范围攻击、自动找怪、宝宝仍只认 hostile，不会顺手打到守卫。
    */
