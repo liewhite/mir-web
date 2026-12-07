@@ -20,6 +20,7 @@ final case class BotGait(walkMs: Int, runMs: Int)
  * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；两格空着 = 不给
  *   （雇佣兵的档要空着：有主人的死了谁也不给，#1743）；
  * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带 bot-supplies.tsv 的哪一包（空 = 不带，#1743）；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；
+ *   camp 阵营（camps.tsv 的名字，#1743；有主人的不看它，跟主人站一边）；
  * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；
  * - unpushable 野蛮冲撞、抗拒火环推不动（#1652，判断在 world.Shove）。
  */
@@ -33,6 +34,7 @@ final case class BotRank(
     outfit: String,
     supplies: Option[String],
     style: String,
+    camp: String,
     scalePct: Int,
     gait: Option[BotGait],
     watched: Boolean,
@@ -81,6 +83,7 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val OutfitCol = "套装"
   private val SupplyCol = "补给"
   private val StyleCol  = "风格"
+  private val CampCol   = "阵营"
   private val ScaleCol  = "放大倍数"
   private val WalkCol   = "走一步毫秒"
   private val RunCol    = "跑一次毫秒"
@@ -88,7 +91,7 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val FixedCol  = "推不动"
   private val Yes       = "是"
   val Columns: Vector[String] = Vector(
-    KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, SupplyCol, StyleCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
+    KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, SupplyCol, StyleCol, CampCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
   )
 
   /** 一分钟的毫秒数（表里写分钟） */
@@ -102,7 +105,7 @@ object BotRankTable extends TableOf[BotRankTable]:
     def opt[A](row: Sheet.Row, col: String)(read: => A): Option[A] = Option.when(row(col).nonEmpty)(read)
     val rows = s.rows.map { row =>
       val at = s"$File 第 ${row.line} 行"
-      List(KeyCol, NameCol, OutfitCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$at：「$c」不能空着"))
+      List(KeyCol, NameCol, OutfitCol, CampCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$at：「$c」不能空着"))
       List(WatchCol, FixedCol).filterNot(c => Set("", Yes)(row(c))).foreach(c => r.fail(s"$at：$c 要么空着、要么写「$Yes」，现在是「${row(c)}」"))
       val words = row(JobsCol).split("\\s+").toList.filter(_.nonEmpty)
       val seats = words.map { w =>
@@ -133,6 +136,7 @@ object BotRankTable extends TableOf[BotRankTable]:
         outfit = row(OutfitCol),
         supplies = opt(row, SupplyCol)(row(SupplyCol)),
         style = Option(row(StyleCol)).filter(_.nonEmpty).getOrElse(BotParams.Standard),
+        camp = row(CampCol),
         scalePct = r.take(Sheet.hundredths(row, File, ScaleCol, 0.5, 3), 1),
         gait = gait,
         watched = row(WatchCol) == Yes,
@@ -144,7 +148,7 @@ object BotRankTable extends TableOf[BotRankTable]:
     if rows.isEmpty then r.fail(s"$File：至少要写一行")
     r.result(BotRankTable(rows))
 
-  /** 每档「一组」里的职业在它那套装备（bot-outfits.tsv）里都写了；「风格」是 bot-tactics.tsv 里有的一列（#1707）；「补给」是 bot-supplies.tsv 里有的一包（#1743） */
+  /** 每档「一组」里的职业在它那套装备（bot-outfits.tsv）里都写了；「风格」是 bot-tactics.tsv 里有的一列（#1707）；「补给」是 bot-supplies.tsv 里有的一包、「阵营」是 camps.tsv 里有的（#1743） */
   override def verify(t: Tables, catalog: Catalog): List[String] =
     val outfits = t.botOutfits
     val styles  = t.botTactics.names
@@ -152,7 +156,8 @@ object BotRankTable extends TableOf[BotRankTable]:
     t(this).rows.toList.flatMap { rk =>
       rk.jobs.filterNot(outfits.jobs(rk.outfit)).map(j => s"$File：${rk.key}的套装「${rk.outfit}」在 ${BotOutfitTable.File} 里没有${j.label}的") ++
         Option.when(!styles.contains(rk.style))(s"$File：${rk.key}的风格「${rk.style}」${BotParams.File} 里没有这一列（有 ${styles.mkString("、")}）") ++
-        rk.supplies.filterNot(packs.contains).map(p => s"$File：${rk.key}的补给「$p」${BotSupplyTable.File} 里没有这一包")
+        rk.supplies.filterNot(packs.contains).map(p => s"$File：${rk.key}的补给「$p」${BotSupplyTable.File} 里没有这一包") ++
+        Option.when(!t.camps.has(rk.camp))(s"$File：${rk.key}的阵营「${rk.camp}」${CampTable.File} 里没有")
     }
 
   /**

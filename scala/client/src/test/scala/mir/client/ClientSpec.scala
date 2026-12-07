@@ -1248,7 +1248,7 @@ object ClientSpec extends ZIOSpecDefault:
     test("锁定人物的信息卡标题写职业和等级（#1623）：「名字  职业  N 级」，人机也不加前缀（#1720）") {
       import mir.client.ui.Board
       val person = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, level = 35)
-      val bot    = person.copy(name = "李四", pilot = Pilot.Bot, job = Job.Taoist, level = 40)
+      val bot    = person.copy(name = "李四", camp = Camp.Bots("人机"), job = Job.Taoist, level = 40)
       assertTrue(
         Board.humanTitle(person) == "张三  战士  35 级",
         Board.humanTitle(bot) == "李四  道士  40 级"
@@ -1258,14 +1258,14 @@ object ClientSpec extends ZIOSpecDefault:
       import mir.client.render.Renderer
       import mir.rules.PkStanding
       val person: Look.Human = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, PkStanding.Red)
-      val bot    = person.copy(name = "李四", pk = PkStanding.Clean, pilot = Pilot.Bot)
-      val pet    = PetView(ActorId(1), "李四", Span(1, 2), Span(1, 2), Span(1, 2), Pilot.Bot)
+      val bot    = person.copy(name = "李四", pk = PkStanding.Clean, camp = Camp.Bots("人机"))
+      val pet    = PetView(ActorId(1), "李四", Span(1, 2), Span(1, 2), Span(1, 2), Camp.Bots("人机"))
       val pkColors = PkStanding.values.map(Renderer.pkColor).toSet
       assertTrue(
         Renderer.humanName(person) == ("张三" -> Renderer.pkColor(PkStanding.Red)),
         Renderer.humanName(bot) == ("李四" -> Renderer.BotNameColor),
         Renderer.petName(pet, "骷髅") == ("骷髅(李四)" -> Renderer.BotNameColor),
-        Renderer.petName(pet.copy(camp = Pilot.Person), "骷髅") == ("骷髅(李四)" -> Renderer.PetNameColor),
+        Renderer.petName(pet.copy(camp = Camp.People), "骷髅") == ("骷髅(李四)" -> Renderer.PetNameColor),
         !pkColors.contains(Renderer.BotNameColor) && Renderer.BotNameColor != Renderer.PetNameColor
       )
     },
@@ -1290,9 +1290,9 @@ object ClientSpec extends ZIOSpecDefault:
       import mir.client.render.Renderer
       import mir.rules.PkStanding
       val person: Look.Human = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, PkStanding.Clean)
-      val bot  = person.copy(name = "李四", pilot = Pilot.Bot)
-      val merc = bot.copy(liege = Some(mir.model.Liege(ActorId(1), "张三", Pilot.Person)))
-      val botMerc = bot.copy(liege = Some(mir.model.Liege(ActorId(2), "王五", Pilot.Bot)))
+      val bot  = person.copy(name = "李四", camp = Camp.Bots("人机"))
+      val merc = bot.copy(liege = Some(mir.model.Liege(ActorId(1), "张三", Camp.People)))
+      val botMerc = bot.copy(liege = Some(mir.model.Liege(ActorId(2), "王五", Camp.Bots("人机"))))
       assertTrue(
         Renderer.humanName(merc) == ("李四(张三)" -> Renderer.PetNameColor),
         Renderer.humanName(botMerc) == ("李四(王五)" -> Renderer.BotNameColor),

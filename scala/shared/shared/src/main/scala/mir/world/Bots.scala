@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
-import mir.rules.{BotSquads, BotTactics, BountyRules, HireRules, RandomUpgrade, Rng, SpellRules, TrialRules}
+import mir.rules.{BotSquads, BotTactics, BountyRules, HireRules, RandomUpgrade, Rng, Side, SpellRules, TrialRules}
 import mir.tuning.{BotRank, BotRefill, BotRuleParams, BotSeat, Percent, Tuning}
 import mir.model.Skill
 
@@ -62,12 +62,12 @@ final class Bots(w: World):
     q
 
   /** 新开一组，给每个职业一个人机位、马上在 at 附近刷出 */
-  private def form(rank: String, origin: Origin, slots: List[BotSeat], at: Cell, level: Option[Int] = None, town: Boolean = false): Squad =
+  private def form(rank: String, origin: Origin, slots: List[BotSeat], at: Cell, level: Option[Int] = None): Squad =
     val q = newSquad(rank, origin)
     slots.foreach { slot =>
       val s = Seat(q, slot, level)
       seats += s
-      spawn(s, at, town)
+      spawn(s, at)
     }
     q
 
@@ -112,7 +112,7 @@ final class Bots(w: World):
    */
   private[world] def garrison(tag: String, rank: String, anchor: Option[Cell], order: BotOrder, refill: Option[BotRefill]): Unit =
     val origin = Origin.Station(Standing(tag, anchor), order)
-    landing(anchor) match
+    landing(rank, anchor) match
       case Some(home) =>
         val q = form(rank, origin, slotsOf(rank), home)
         q.home = home
@@ -128,10 +128,11 @@ final class Bots(w: World):
    * 站点上的组这次刷在哪：写了中心就是中心；整图随机（#1722）在本图随机找一格能站、人机能去（安全区外、不是传送点）、
    * 离每个真人至少 landingAway 格（bot-rules.tsv）的，试 randomSpotTries 次找不到为空。
    */
-  private def landing(anchor: Option[Cell]): Option[Cell] =
+  private def landing(rank: String, anchor: Option[Cell]): Option[Cell] =
     anchor.orElse {
-      val away = Tuning.current.botRules(BotRuleParams.landingAway)
-      w.grid.randomSpotWhere(c => BotAi.allowed(w, c) && w.players.forall(_.cell.chebyshev(c) >= away)).toOption
+      val away  = Tuning.current.botRules(BotRuleParams.landingAway)
+      val avoid = BotSquads.rank(rank).forall(shuns(_, owned = false))
+      w.grid.randomSpotWhere(c => BotAi.allowed(w, c, avoid) && w.players.forall(_.cell.chebyshev(c) >= away)).toOption
     }
 
   /** 站点上的组开始缺人（已在缺的不动）：记下时刻，按站点的补齐浮动掷补齐时刻的浮动（#1722；0 不掷） */
@@ -167,12 +168,18 @@ final class Bots(w: World):
     case f: Formation => f.reorder(order)
     case _            => ()
 
-  /** 这组的人机位和档表现在写的一样：职业一个个对得上（先后也算），在的人机名字是现在的名字模板 */
+  /** 这组的人机位和档表现在写的一样：职业一个个对得上（先后也算），在的人机名字是现在的名字模板、阵营是现在的阵营（#1743） */
   private def matchesRank(q: Squad): Boolean =
     val mine = seats.filter(_.squad eq q).toList
     BotSquads.rank(q.rank).exists { rk =>
-      mine.map(_.slot) == rk.seats && mine.forall(s => s.bot.forall(_.charName == rk.nameOf(s.job)))
+      mine.map(_.slot) == rk.seats && mine.forall(s => s.bot.forall(b => b.charName == rk.nameOf(s.job) && b.camp == Camp.Bots(rk.camp)))
     }
+
+  /**
+   * 还没上图的人机（刷出、追上来时挑落点）避不避开安全区：有主人的跟主人站一边、不避（同宝宝，#1712）；
+   * 没主人的看档表那一档的阵营（camps.tsv「安全区」，Side.shunsSafeZone，#1743）。上了图的走路按 Hostility.shunsSafeZone 现查。
+   */
+  private def shuns(rk: BotRank, owned: Boolean): Boolean = !owned && Side.shunsSafeZone(Side.Bots(rk.camp))
 
   /** 这一组的档表那一档要不要盯（「boss报告」，#1620）：要盯就报一条给服务端记日志 */
   private def report(q: Squad)(e: => Chronicle): Unit =
@@ -214,7 +221,7 @@ final class Bots(w: World):
       if vacant.size == mine.size || mine.flatMap(_.bot).forall(b => targetOf(b).isEmpty)
     do
       q.vacantSince = None
-      landing(st.anchor) match
+      landing(q.rank, st.anchor) match
         case None => vacate(q)
         case Some(home) =>
           q.home = home
@@ -321,7 +328,7 @@ final class Bots(w: World):
 
   /** 在主人身边刷一个跟着他的人机（自己一组，来路是雇来的或跟来的），认他做主人 */
   private def attend(rank: String, job: Job, owner: Player, origin: Origin, level: Option[Int] = None): Option[Bot] =
-    val q = form(rank, origin, List(fixed(job)), owner.cell, level, town = true)
+    val q = form(rank, origin, List(fixed(job)), owner.cell, level)
     mates(q).headOption.map { b =>
       w.retinue.bind(b, owner)
       b
@@ -409,6 +416,7 @@ final class Bots(w: World):
       BotSquads.rank(rank).foreach { rk =>
         b.gait = rk.gait.map(g => Gait(g.walkMs, g.runMs))
         b.scale = rk.scalePct
+        b.side = Camp.Bots(rk.camp)
       }
       b
     }
@@ -434,7 +442,8 @@ final class Bots(w: World):
         val at = due.getOrElseUpdate(b.id, w.now + BountyRules.catchUpMs)
         if w.now >= at then
           due.remove(b.id)
-          arrival(p.cell) match
+          val avoid = BountyRules.open(b.tier).toOption.flatMap(r => BotSquads.rank(r.rank)).forall(shuns(_, owned = false))
+          arrival(p.cell, avoid) match
             case None       => due(b.id) = w.now + BountyRules.catchUpMs
             case Some(spot) => w.bounties.launch(b.id).foreach(dispatch(p, _, spot))
 
@@ -442,10 +451,10 @@ final class Bots(w: World):
    * 猎人追上来放在哪：离目标 bountyArriveMin～bountyArriveMax 格、人机能去的一格；那一圈没有（目标深在城里）就一圈圈往外找（每圈远一倍），
    * 出了图还没有为空。
    */
-  private def arrival(from: Cell): Option[Cell] =
+  private def arrival(from: Cell, avoid: Boolean): Option[Cell] =
     val edge = math.max(w.terrain.width, w.terrain.height)
     @scala.annotation.tailrec def ring(near: Int, far: Int): Option[Cell] =
-      BotAi.ringSpot(w, from, near, far) match
+      BotAi.ringSpot(w, from, near, far, avoid) match
         case found @ Some(_)       => found
         case None if far >= edge   => None
         case None                  => ring(far, far + far)
@@ -514,7 +523,7 @@ final class Bots(w: World):
    * 在 near 附近刷出这个位的人机：照档表那一档起名字、定等级、穿套装（每件照打怪爆装备掷极品，#1689）、带药符，学会技能，满血满蓝，画面放大和走跑快慢（#1570）。
    * 表里查不到这档了（换表删了）或定不出等级就不刷。
    */
-  private def spawn(s: Seat, near: Cell, town: Boolean = false): Unit =
+  private def spawn(s: Seat, near: Cell): Unit =
     for
       rk    <- BotSquads.rank(s.squad.rank)
       level <- s.level.orElse(rk.level)
@@ -524,7 +533,7 @@ final class Bots(w: World):
       s.job = s.slot.options match
         case List(j) => j
         case opts    => opts(rng.random(opts.size))
-      val cell = w.freeCellNear(near, Tuning.current.botRules(BotRuleParams.spawnSpread)).filter(BotAi.allowed(w, _, town)).getOrElse(near)
+      val cell = w.freeCellNear(near, Tuning.current.botRules(BotRuleParams.spawnSpread)).filter(BotAi.allowed(w, _, shuns(rk, s.squad.origin.owned))).getOrElse(near)
       val sex  = Sex.fromOrdinal(rng.random(Sex.values.length))
       val hair = 1 + rng.random(2) // 发型 1、2 两种（人物发型素材）
       val p    = Bot(w.newActorId(), rk.nameOf(s.job), s.job, sex, hair, cell, Dir.fromCode(rng.random(Dir.values.length)), w.now)
@@ -532,6 +541,7 @@ final class Bots(w: World):
       p.gait = rk.gait.map(g => Gait(g.walkMs, g.runMs))
       p.scale = rk.scalePct
       p.rank = Some(rk.key)
+      p.side = Camp.Bots(rk.camp)
       // 身上每件照怪物爆装备的规则掷一次极品和加持久（用户 12-06 #1689 定：人机因此变强，死了掉下来带着这份极品）
       BotSquads.outfit(rk, s.job, sex).foreach { (place, name) =>
         for d <- w.catalog.item(name); it <- w.newItem(name) do p.worn(place) = RandomUpgrade.monsterDrop(it, d)(using rng)
@@ -582,6 +592,11 @@ enum Origin:
   case Hired(contract: Hire)
   case Tagalong
   case Hunter(chase: Chase)
+
+  /** 有主人（雇来的、跟来的）：跟主人站一边，阵营、安全区都照主人（同宝宝） */
+  def owned: Boolean = this match
+    case Hired(_) | Tagalong => true
+    case _                   => false
 
 /** 站点上的组（#1570）：tag 认这一组（Outposts 换表时按它增删），anchor 站点中心（补齐刷在这里；空 = 整图随机落点，每次重挑，#1722） */
 final case class Standing(tag: String, anchor: Option[Cell])

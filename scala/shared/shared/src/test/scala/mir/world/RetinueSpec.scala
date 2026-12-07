@@ -64,7 +64,7 @@ object RetinueSpec extends ZIOSpecDefault:
       val bot    = retain(w, master, "试炼祖玛", Job.Warrior, Cell(52, 50))
       val mob    = put(w, "半兽人", Cell(53, 53))
       assertTrue(
-        bot.allegiance == Pilot.Person, bot.look.side(catalog.isGuard).contains(Side.Players),
+        bot.allegiance == Camp.People, bot.look.side(catalog.isGuard).contains(Side.Players),
         bot.look.master.contains(master.id), w.retinue.ownerOf(bot).contains(master),
         !w.canAttack(master, bot), !w.canAttack(mate, bot), w.canAttack(other, bot),
         !w.isEnemy(bot, master), !w.isEnemy(bot, mate), !w.isEnemy(bot, other),
@@ -119,7 +119,7 @@ object RetinueSpec extends ZIOSpecDefault:
       val bot    = retain(w, master, "试炼祖玛", Job.Taoist, Cell(52, 50))
       val pets   = w.retinue.petsOf(bot)
       val mob    = put(w, "半兽人", Cell(51, 50))
-      val camps  = pets.forall(_.bond.exists(_.camp == Pilot.Person)) && pets.forall(p => w.retinue.ownerOf(p).contains(master))
+      val camps  = pets.forall(_.bond.exists(_.camp == Camp.People)) && pets.forall(p => w.retinue.ownerOf(p).contains(master))
       master.hp = 1
       hit(w, mob, master, 10): Unit
       assertTrue(pets.nonEmpty, camps, master.isDead, bot.isDead, pets.forall(_.isDead), master.followers.isEmpty, bot.followers.isEmpty)
@@ -147,7 +147,7 @@ object RetinueSpec extends ZIOSpecDefault:
       assertTrue(
         leashed, moved, gone, d.carried.retainers.size == 1,
         b2.charName == name, b2.hp == hp, b2.worn.toMap == worn, b2.master.contains(m2.id), m2.followers.contains(b2.id),
-        b2.cell.chebyshev(m2.cell) <= 3, b2.allegiance == Pilot.Person, w2.retinue.petsOf(b2).size == pets, pets > 0,
+        b2.cell.chebyshev(m2.cell) <= 3, b2.allegiance == Camp.People, w2.retinue.petsOf(b2).size == pets, pets > 0,
         w2.retinue.petsOf(b2).forall(p => w2.retinue.ownerOf(p).contains(m2)), w2.bots.squadOf(b2).isDefined
       )
     }

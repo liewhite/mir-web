@@ -116,7 +116,7 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
 
   /** 瞬移回站点附近（连宝宝；找不到空地就留在原地，下次放下目标再试） */
   private def recall(w: World, p: Player, post: Cell): Unit =
-    w.freeCellNear(post, botRule(BotRuleParams.spawnSpread)).filter(BotAi.allowed(w, _)).foreach { c =>
+    w.freeCellNear(post, botRule(BotRuleParams.spawnSpread)).filter(BotAi.allowed(w, _, w.hostility.shunsSafeZone(p))).foreach { c =>
       w.out.sound(p.cell, Sounds.spaceOut)
       w.grid.teleportActor(p, c)
       w.retinue.gather(p, c)
@@ -142,13 +142,13 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
     roamGoal.filter((to, since) => me.cell.chebyshev(to) > botRule(BotRuleParams.waypointReach) && w.now - since < botRule(BotRuleParams.roamGiveUpMs)) match
       case Some((to, _)) => Errand.Goto(to)
       case None =>
-        roamGoal = Formation.roamPick(w, me.cell).map(_ -> w.now)
+        roamGoal = Formation.roamPick(w, me).map(_ -> w.now)
         Errand.Stay
 
 object Formation:
-  /** 游荡下一段去哪：离 from roamMinDist～roamMaxDist 格（切比雪夫距离）、能站、人机能去（安全区外、不是传送点）的随机一格，试 randomSpotTries 次 */
-  private[world] def roamPick(w: World, from: Cell): Option[Cell] =
-    BotAi.ringSpot(w, from, botRule(BotRuleParams.roamMinDist), botRule(BotRuleParams.roamMaxDist))
+  /** 游荡下一段去哪：离 me roamMinDist～roamMaxDist 格（切比雪夫距离）、能站、me 能去（阵营不碰安全区的在安全区外、不是传送点）的随机一格，试 randomSpotTries 次 */
+  private[world] def roamPick(w: World, me: Player): Option[Cell] =
+    BotAi.ringSpot(w, me.cell, botRule(BotRuleParams.roamMinDist), botRule(BotRuleParams.roamMaxDist), w.hostility.shunsSafeZone(me))
 
 /**
  * 一组几个人（站点上的组等）：同伴是组里活着、在本图的人；组里第一个人领头（lead），其他人跟着他：

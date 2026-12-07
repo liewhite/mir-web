@@ -74,7 +74,7 @@ object GameServerSpec extends ZIOSpecDefault:
       val room  = rule.rooms(catalog.data).head
       val arena = f.maps.opened(room)
       f.advance(3_000)
-      val foes = a.got.collect { case ServerMsg.Appear(v) => v.look }.collect { case l: Look.Human if l.pilot == Pilot.Bot => l }
+      val foes = a.got.collect { case ServerMsg.Appear(v) => v.look }.collect { case l: Look.Human if l.camp != Camp.People => l }
       assertTrue(
         a.got.collect { case ServerMsg.EnterMap(_, m, _, _, _) => m }.lastOption.contains(room),
         arena.exists(w => w.terrain.walkable(rule.Entry) && w.terrain.walkable(rule.FoeAt)),

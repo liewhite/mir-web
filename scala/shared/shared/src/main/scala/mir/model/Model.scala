@@ -150,22 +150,28 @@ object PetMode:
   given JsonCodec[PetMode] = EnumCodec.byName(values, _.toString)
 
 /**
- * 角色由谁操作（#1440）：真人玩家，或服务端 AI 操作的人机（穿整套装备的三职业人机组，规则见 mir.rules.BotSquads）。
- * 也是「站哪一边」的两种（#1709）：没主人的人物按自己（真人一边、人机一边），有主人的（宝宝、雇来的人机）按主人那一边（Liege.camp）。
- * 没主人的人机阵营上算野怪：和玩家、玩家的宝宝互为敌人，不和野怪打；不算 PK、不存档。
+ * 站哪一边（#1709；#1743 起人机按阵营分、阵营配表）：真人一边（People：真人玩家，和他们的宝宝、雇佣兵），
+ * 或一个人机阵营（Bots：camps.tsv 里的名字，和谁敌对、进不进安全区在那张表，敌我在 mir.rules.Side）。
+ * 没主人的人物按自己（真人是 People，人机是档表「阵营」），有主人的（宝宝、雇来的人机）按主人那一边（Liege.camp）。
+ * 人机不算 PK、不存档。
  */
-enum Pilot:
-  case Person, Bot
+enum Camp:
+  case People
+  case Bots(name: String)
 
-object Pilot:
-  given JsonCodec[Pilot] = EnumCodec.byName(values, _.toString)
+object Camp:
+  /** 协议里写成「人机阵营名或 null」：真人一边是 null */
+  given JsonCodec[Camp] = JsonCodec[Option[String]].transform(_.fold(People)(Bots(_)), {
+    case People  => None
+    case Bots(n) => Some(n)
+  })
 
 /**
  * 主人（#1709，原宝宝的 PetOwner 通用化）：宝宝（怪物身子）和有主人的人机（人形身子）都可以有。
  * id 主人的对象编号，name 角色名（认主时记下，头顶「怪名(主人名)」用，#1409），camp 主人那一边（认主时主人站的那边：
  * 真人的随从站真人一边，人机的随从站人机一边；主人自己也有主人时照他的主人）。
  */
-final case class Liege(id: ActorId, name: String, camp: Pilot)
+final case class Liege(id: ActorId, name: String, camp: Camp)
 
 object Liege:
   given JsonCodec[Liege] = DeriveJsonCodec.gen

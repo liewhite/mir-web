@@ -19,8 +19,8 @@ enum Look:
       weapon: Option[ItemName],
       dress: Option[ItemName],
       pk: PkStanding = PkStanding.Clean,
-      /** 谁在操控：真人或人机（#1440）；没主人时阵营从它推（见 allegiance） */
-      pilot: Pilot = Pilot.Person,
+      /** 自己站哪一边：真人是 People，人机是它那档的阵营（#1440、#1743）；有主人时看主人那边（见 allegiance） */
+      camp: Camp = Camp.People,
       /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570）；只改画法，不改占格 */
       scale: Int = Look.FullScale,
       /** 行会名和头衔（#1603，原版名字下一行「行会名[头衔]」），没入会为空 */
@@ -39,8 +39,8 @@ enum Look:
    * 站哪一边（真人一边、人机一边；#1709 起和「谁在操控」分开）：有主人的（宝宝、有主人的人机）看主人那一边，
    * 没主人的人物看自己由谁操控；野怪、守卫、NPC 没有。
    */
-  def allegiance: Option[Pilot] = this match
-    case h: Human   => Some(h.liege.fold(h.pilot)(_.camp))
+  def allegiance: Option[Camp] = this match
+    case h: Human   => Some(h.liege.fold(h.camp)(_.camp))
     case m: Monster => m.pet.map(_.camp)
     case _: Npc     => None
 
@@ -49,16 +49,19 @@ enum Look:
    * 客户端判「是不是人」都用它（#1737：原来各处直接比 pilot）。
    */
   def isPerson: Boolean = this match
-    case h: Human => h.pilot == Pilot.Person && h.liege.isEmpty
+    case h: Human => h.camp == Camp.People && h.liege.isEmpty
     case _        => false
 
   /** 站人机一边（没主人的人机、它们的宝宝）：客户端画成人机色、锁定卡当敌人（#1737） */
-  def botSide: Boolean = allegiance.contains(Pilot.Bot)
+  def botSide: Boolean = allegiance.exists {
+    case Camp.Bots(_) => true
+    case Camp.People  => false
+  }
 
-  /** 阵营（NPC 没有）：站了边的按那一边（真人一边、人机一边，#1542、#1709），其余按怪；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
+  /** 阵营（NPC 没有）：站了边的按那一边（真人一边、人机的某个阵营，#1542、#1709、#1743），其余按怪；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
   def side(isGuard: MonsterName => Boolean): Option[Side] = allegiance match
-    case Some(Pilot.Person) => Some(Side.Players)
-    case Some(Pilot.Bot)    => Some(Side.Bots)
+    case Some(Camp.People)  => Some(Side.Players)
+    case Some(Camp.Bots(c)) => Some(Side.Bots(c))
     case None =>
       this match
         case m: Monster if isGuard(m.kind)      => Some(Side.Guards)
@@ -93,7 +96,7 @@ enum Look:
  * camp 是主人站的那一边（Liege.camp；#1737 前叫 pilot，实为阵营）。
  */
 final case class PetView(
-    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, camp: Pilot = Pilot.Person
+    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, camp: Camp = Camp.People
 ):
   /** 显示的名字：怪名后面括号带主人名，不加空格（原版 TBaseObject.GetShowName：Result + '(' + m_Master.m_sCharName + ')'） */
   def label(kind: String): String = s"$kind($masterName)"
@@ -130,7 +133,7 @@ object Look:
   def duel(map: MapId, a: Look, aCell: Cell, b: Look, bCell: Cell): Boolean =
     // 只在真人一边（玩家和他们的随从）之间，而且出手的是没主人的真人：人机（#1440）是怪，不走 PK；随从打人另看护主（Justice.defends）
     val kinds = a match
-      case h: Human => h.liege.isEmpty && a.allegiance.contains(Pilot.Person) && b.allegiance.contains(Pilot.Person)
+      case h: Human => h.liege.isEmpty && a.allegiance.contains(Camp.People) && b.allegiance.contains(Camp.People)
       case _        => false
     kinds && !SafeZone.covers(map, aCell) && !SafeZone.covers(map, bCell)
 

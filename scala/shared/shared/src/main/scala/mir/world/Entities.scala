@@ -117,7 +117,8 @@ sealed trait Follower extends Actor:
 sealed abstract class Player(
     id: ActorId, val charName: String, val job: Job, val sex: Sex, val hair: Int, cell: Cell, dir: Dir, now: Millis
 ) extends Actor(id, cell, dir, now):
-  def pilot: Pilot
+  /** 自己站哪一边（没主人时的阵营）：真人是真人一边，人机是它那档的阵营（#1743） */
+  def camp: Camp
   private[world] var level: Int  = 1
   private[world] var exp: Exp    = Exp.zero
   private[world] var gold: Gold  = Gold.zero
@@ -194,10 +195,10 @@ sealed abstract class Player(
   def innate: mir.data.Innate = mir.data.Innate.none
   /** 行会名和头衔（#1603）：真人由 World.refreshGuilds 照行会（GuildHall）每步对一遍，人机没有 */
   private[world] var guild: Option[GuildTag] = None
-  /** 站哪一边（#1709）：有主人的看主人那一边，没主人的看自己由谁操控 */
-  def allegiance: Pilot = bond.fold(pilot)(_.camp)
+  /** 站哪一边（#1709）：有主人的看主人那一边，没主人的看自己（camp） */
+  def allegiance: Camp = bond.fold(camp)(_.camp)
   def look: Look   =
-    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, scalePct, guild, level, bond)
+    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, camp, scalePct, guild, level, bond)
 
   def skill(id: SkillId): Option[LearnedSkill] = skills.find(_.id == id)
   def knows(s: Skill): Boolean                 = skill(s.id).isDefined
@@ -207,16 +208,18 @@ sealed abstract class Player(
 /** 真人玩家；account 是登录的账号（服务端进图时给，本机模式为空；卧龙山庄没开放时按它放行，#1570）。 */
 final class Person(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis, val account: Option[String] = None)
     extends Player(id, charName, job, sex, hair, cell, dir, now):
-  def pilot: Pilot = Pilot.Person
+  def camp: Camp = Camp.People
 
 /**
- * 人机（#1440）：长得和玩家一样，没主人时算怪（阵营 Side.Bots）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。
+ * 人机（#1440）：长得和玩家一样，没主人时站它那档的人机阵营（camps.tsv，#1743；现在只有「人机」：和玩家敌对、不和野怪打）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。
  * 可以有主人（#1709，Follower）：站主人那一边，规矩同宝宝。
  * gait、scale：人机按档位可另有走跑快慢和画面放大（#1570，bot-ranks.tsv）；没写的照玩家。
  */
 final class Bot(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis)
     extends Player(id, charName, job, sex, hair, cell, dir, now) with Claimable with Follower:
-  def pilot: Pilot = Pilot.Bot
+  /** 阵营（刷出时照档表定，#1743）；没定档的（测试里放的）照阵营表第一行 */
+  private[world] var side: Camp = Camp.Bots(mir.tuning.Tuning.current.camps.fallback)
+  def camp: Camp = side
   private[world] var gait: Option[Gait] = None
   private[world] var scale: Int         = Look.FullScale
   override def scalePct: Int            = scale

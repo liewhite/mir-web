@@ -4,7 +4,7 @@ import mir.client.assets.{Assets, LoadCache, Loaded, MapData, Sprite, SpriteStor
 import mir.client.assets.MapData.{GroundBlock, UnitX, UnitY}
 import mir.core.*
 import mir.data.{Catalog, GateLook, ItemKind}
-import mir.model.{ActKind, Affliction, Aura, BodyTint, Cover, FieldKind, Mood, Pilot}
+import mir.model.{ActKind, Affliction, Aura, BodyTint, Camp, Cover, FieldKind, Mood}
 import mir.protocol.*
 import mir.rules.{GearTiers, PkStanding, RandomUpgrade}
 import org.scalajs.dom
@@ -391,7 +391,7 @@ final class Renderer(
           // 血条：野怪和人机（含人机的宝宝，#1445）红，玩家、宝宝、NPC 绿
           ctx.fillStyle = a.look match
             case Look.Monster(_, _, None, _) => "#e74c3c"
-            case l if l.allegiance.contains(Pilot.Bot) => "#e74c3c"
+            case l if l.botSide => "#e74c3c"
             case _                           => "#2ecc71"
           ctx.fillRect(x - 16, top - 62, math.round(32 * ratio).toDouble, 4)
     }
@@ -494,9 +494,9 @@ object Renderer:
   def petName(p: PetView, kind: String): (String, String) = p.label(kind) -> campColor(p.camp)
 
   /** 随从（宝宝、雇佣兵）的名字色：看主人站哪一边 */
-  private def campColor(camp: Pilot): String = camp match
-    case Pilot.Person => PetNameColor
-    case Pilot.Bot    => BotNameColor
+  private def campColor(camp: Camp): String = camp match
+    case Camp.People  => PetNameColor
+    case Camp.Bots(_) => BotNameColor
 
   /** 名字下面行会那一行的行高 */
   val GuildLineH = 14

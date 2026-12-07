@@ -39,23 +39,26 @@ import mir.world.skills.Amulets
  *    没目标时照旧连着补辅助；
  *  - 看门狗（watchdog）：有目标、botStallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
  * 喝药照这一列的门槛一条条看（见 Sips）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
- * 人机不踩传送点；不进安全区，有主人的除外（主人在城里它跟进城，同宝宝，#1712）（allowed）。
+ * 人机不踩传送点；阵营不碰安全区的不进安全区，有主人的跟主人站一边（主人在城里它跟进城，同宝宝，#1712）（allowed）。
  */
 object BotAi:
 
-  /** 人机能站的格子：不是传送点；town 为 false 时还要不在安全区（跟着主人的 town 为 true） */
-  def allowed(w: World, c: Cell, town: Boolean = false): Boolean =
-    (town || !SafeZone.covers(w.mapId, c)) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
+  /**
+   * 人机能站的格子：不是传送点；shuns（阵营不碰安全区，Side.shunsSafeZone，#1743 合成一个开关）时还要不在安全区。
+   * 走路时按它站的那一边现查（Hostility.shunsSafeZone：有主人的跟主人，同宝宝）；还没上图的（刷出、追上来的落点）按档表的阵营和来路算（Bots.shuns）。
+   */
+  def allowed(w: World, c: Cell, shuns: Boolean): Boolean =
+    !(shuns && SafeZone.covers(w.mapId, c)) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
 
   /**
    * 离 from near～far 格（切比雪夫距离）、能站、人机能去（安全区外、不是传送点）的随机一格，试 randomSpotTries 次
    * （游荡的下一段 #1722、赏金猎人追上来的落点 #1723）
    */
-  private[world] def ringSpot(w: World, from: Cell, near: Int, far: Int): Option[Cell] =
+  private[world] def ringSpot(w: World, from: Cell, near: Int, far: Int, shuns: Boolean): Option[Cell] =
     val rng  = w.rngOf
     val span = far + far + 1
     Iterator.fill(Tuning.current.world(WorldParams.randomSpotTries))(Cell(from.x + rng.random(span) - far, from.y + rng.random(span) - far))
-      .find(c => from.chebyshev(c) >= near && w.terrain.inside(c) && w.grid.canSettle(c) && allowed(w, c))
+      .find(c => from.chebyshev(c) >= near && w.terrain.inside(c) && w.grid.canSettle(c) && allowed(w, c, shuns))
 
   /** 这个人机现在用的风格（档表「风格」那一列，现取） */
   private def tactics(p: Bot): BotTactics = p.rank.fold(BotTactics.standard)(BotSquads.tactics)
@@ -376,7 +379,7 @@ object BotAi:
     val dy = b.y - a.y
     dx == 0 || dy == 0 || math.abs(dx) == math.abs(dy)
 
-  private def walkable(w: World, p: Player)(c: Cell): Boolean = w.walkableFor(p)(c) && allowed(w, c, town = p.master.isDefined)
+  private def walkable(w: World, p: Player)(c: Cell): Boolean = w.walkableFor(p)(c) && allowed(w, c, w.hostility.shunsSafeZone(p))
 
   /** 走到 to 身边；迈出去了返回 true */
   private def approach(w: World, p: Player, to: Cell): Boolean =
