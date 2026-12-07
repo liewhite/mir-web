@@ -4,7 +4,7 @@ import mir.core.{Gold, ItemUid}
 import mir.data.Catalog
 import mir.model.{GearTier, Job, Sex}
 import mir.rules.TrialRules
-import mir.tuning.{TrialRoomParams, Tuning}
+import mir.tuning.{TrialRoomParams, TrialTier, Tuning}
 import mir.view.ViewState
 
 /**
@@ -14,13 +14,17 @@ import mir.view.ViewState
 object TrialInfo:
   /** 说明各行，和（门票够时）要给服务端核对的装备 */
   def apply(catalog: Catalog, view: ViewState, gold: Gold, sex: Sex, tier: GearTier): (List[Line], Option[Set[ItemUid]]) =
-    val t      = TrialRules.tierOf(tier)
+    TrialRules.tierOf(tier) match
+      case None    => (List(Line(TrialRules.closed(tier), Tint.Bad)), None) // 换表后那一档不开了（#1705）
+      case Some(t) => open(catalog, view, gold, tier, t)
+
+  private def open(catalog: Catalog, view: ViewState, gold: Gold, tier: GearTier, t: TrialTier): (List[Line], Option[Set[ItemUid]]) =
     val ticket = TrialRules.ticket(tier, view.bag.flatten, gold, catalog.item)
-    val rewards = Job.values.toList.map(j => j -> TrialRules.reward(tier, j))
+    val rewards = Job.values.toList.map(j => j -> TrialRules.reward(t, j))
     val lines =
       List(
-        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（和你同级、${outfitText(tier)}技能 ${skillText(t)} 级）", Tint.Title),
-        Line(s"门票：${TrialRules.ticketText(tier)}", Tint.Plain)
+        Line(s"${tier.label}档试炼：单挑一个${tier.label}档人机（和你同级、${outfitText(t)}技能 ${skillText(t)} 级）", Tint.Title),
+        Line(s"门票：${TrialRules.ticketText(tier, t)}", Tint.Plain)
       ) ++
         (ticket match
           case Right(tk) => List(Line(s"会收走：${tk.pieces.map(_.name.value).mkString("、")}", Tint.Plain))
@@ -63,8 +67,8 @@ object TrialInfo:
   def wan(n: Long): String = if n % 10_000 == 0 then s"${n / 10_000} 万" else n.toString
 
   /** 对手穿什么：「穿祖玛整套装备、」（对手那一档的套装，bot-ranks.tsv；各职业的套装不一样或查不到就不写） */
-  private def outfitText(tier: GearTier): String =
-    Job.values.toList.map(j => TrialRules.foeRank(tier, j).map(_.outfit)).distinct match
+  private def outfitText(t: TrialTier): String =
+    Job.values.toList.map(j => TrialRules.foeRank(t, j).map(_.outfit)).distinct match
       case List(Some(o)) => s"穿${o}整套装备、"
       case _             => ""
 
@@ -81,15 +85,15 @@ object TrialInfo:
 
   /** 打赢必得什么（各档对手的人机爆率表里必掉的，#1658）：多数档一样的写在前面，不一样的档括号里补上，如「祝福油（终极档是超级祝福油）」 */
   def prizeText: String =
-    val byPrize = GearTier.values.toList.groupBy(t => Job.values.toList.flatMap(TrialRules.reward(t, _).sure).distinct.map(_.value).mkString("、"))
+    val byPrize = TrialRules.offered.groupMap((_, t) => Job.values.toList.flatMap(TrialRules.reward(t, _).sure).distinct.map(_.value).mkString("、"))(_._1)
     val (main, _) = byPrize.maxBy((p, ts) => (ts.size, -ts.map(_.ordinal).min))
     val others = byPrize.removed(main).toList.sortBy(_._2.map(_.ordinal).min).map((p, ts) => s"${ts.map(_.label).mkString("、")}档是${if p.isEmpty then "什么都没有" else p}")
     "经验和" + main + (if others.isEmpty then "" else others.mkString("（", "，", "）"))
 
   /** 有哪一档的对手可能掉比这档高的装备（人机爆率表，#1658）就补一句（句号结尾），都没有为空 */
   def upgradeHint: String =
-    val higher = GearTier.values.exists(t =>
-      Job.values.exists(j => TrialRules.reward(t, j).chancy.exists(l => mir.rules.GearTiers.of(l.item).exists(_.ordinal > t.ordinal)))
+    val higher = TrialRules.offered.exists((g, t) =>
+      Job.values.exists(j => TrialRules.reward(t, j).chancy.exists(l => mir.rules.GearTiers.of(l.item).exists(_.ordinal > g.ordinal)))
     )
     if higher then "还有机会掉一件高一档的装备。" else ""
 

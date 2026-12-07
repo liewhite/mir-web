@@ -24,7 +24,12 @@ object RulesSpec extends ZIOSpecDefault:
           !GearTiers.passes(ItemName("屠龙"), PickupFloor.Off), GearTiers.passes(ItemName("开天"), PickupFloor.Ultimate),
           GearTiers.worthAnnouncing(d("炼狱"), all, Job.Taoist).contains(GearTier.Woma), GearTiers.worthAnnouncing(d("铁剑"), all, Job.Warrior).isEmpty,
           GearTiers.worthAnnouncing(d("裁决之杖"), PickupTiers(), Job.Warrior).isEmpty,
-          GearTiers.worthAnnouncing(d("屠龙"), PickupTiers(warrior = PickupFloor.Off), Job.Taoist).isEmpty
+          GearTiers.worthAnnouncing(d("屠龙"), PickupTiers(warrior = PickupFloor.Off), Job.Taoist).isEmpty,
+          // 星王档（#1705）：星王套和麻痹戒指单独一档、排在终极之上；默认（赤月）、终极、星王挡都捡，地上提示报「星王」
+          GearTiers.of(ItemName("星王圣剑")).contains(GearTier.Star), GearTiers.of(ItemName("麻痹戒指")).contains(GearTier.Star),
+          GearTiers.passes(ItemName("麻痹戒指"), PickupFloor.Ultimate), GearTiers.passes(ItemName("星王战靴"), PickupFloor.Star),
+          !GearTiers.passes(ItemName("开天"), PickupFloor.Star),
+          GearTiers.worthAnnouncing(d("星王战甲(男)"), PickupTiers(), Job.Warrior).contains(GearTier.Star)
         )
       },
       test("装备归哪个职业（#1355）：先看穿戴要求，只要求等级的看加的属性，魔法道术都加或都不加的谁都算") {

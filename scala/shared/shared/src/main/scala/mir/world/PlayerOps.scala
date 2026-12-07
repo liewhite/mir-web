@@ -531,9 +531,10 @@ object PlayerOps:
   def enterTrial(w: World, p: Player, npc: ActorId, tier: GearTier, foe: Job, seen: Set[ItemUid]): Result =
     for
       _      <- npcFor(w, p, npc, _ == MerchantService.Trial)
+      rules  <- TrialRules.open(tier)
       ticket <- TrialRules.ticket(tier, p.bag.flatten, p.gold, w.catalog.item)
       _      <- Either.cond(ticket.uids == seen, (), "包裹里的东西变了，请重新确认要收走的装备")
-      until   = w.now + TrialRules.tierOf(tier).limitMs
+      until   = w.now + rules.limitMs
       room   <- w.desk.book(p.charName, until + TrialRules.HoldGraceMs, w.now).toRight("试炼房都有人在用，请稍后再来")
     yield
       ticket.uids.foreach(uid => Inventory.take(p, uid, None, () => w.newUid()))

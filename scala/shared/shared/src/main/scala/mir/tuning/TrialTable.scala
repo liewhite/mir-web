@@ -15,10 +15,15 @@ final case class TrialTier(fee: Gold, pieces: Int, limitMs: Long, foes: Map[Job,
   /** 挑了 job 职业的对手时用哪一档人机（解码时已保证三个职业都有） */
   def foe(job: Job): String = foes(job)
 
-/** 试炼房表 trial.tsv：纵轴装备档位（五档都要写），横轴各项数。 */
+/**
+ * 试炼房表 trial.tsv：纵轴装备档位，横轴各项数。写了哪档就开哪档（#1705 星王单独成档后不再是每档都有试炼房，
+ * 星王档没写就不开），至少写一档。
+ */
 final case class TrialTable(rows: Map[GearTier, TrialTier]):
-  /** 解码时已保证五档都有 */
-  def apply(t: GearTier): TrialTier = rows(t)
+  /** 这一档的数，没开试炼房的档为 None */
+  def get(t: GearTier): Option[TrialTier] = rows.get(t)
+  /** 开了试炼房的档，从低到高 */
+  def offered: List[GearTier] = GearTier.values.toList.filter(rows.contains)
 
 object TrialTable extends TableOf[TrialTable]:
   val File = "trial.tsv"
@@ -52,7 +57,7 @@ object TrialTable extends TableOf[TrialTable]:
             foes = Job.values.map(j => j -> row(foeCol(j))).toMap
           ))
     }.toMap
-    GearTier.values.filterNot(rows.contains).foreach(t => r.fail(s"$File：缺档位 ${t.label}"))
+    if rows.isEmpty then r.fail(s"$File：至少写一档")
     r.result(TrialTable(rows))
 
   /**

@@ -6,7 +6,7 @@ import mir.model.{GearTier, ItemInstance, Job}
 import mir.tuning.{BotRank, DropLine, TrialRoomParams, TrialTier, Tuning}
 
 /**
- * 试炼房（#1515，用户 12-01 定，原版没有）：在盟重找「试炼使者」，挑一档（沃玛～终极）和对手职业，交门票进一间只有自己的试炼房，
+ * 试炼房（#1515，用户 12-01 定，原版没有）：在盟重找「试炼使者」，挑一档（trial.tsv 写了的档，现在是沃玛～终极）和对手职业，交门票进一间只有自己的试炼房，
  * 和一个同档的人机一对一；打赢照对手那一档人机给经验、掉东西（#1658 起和卧龙山庄的人机一样走 bot-ranks.tsv、bot-drops.tsv：
  * 必掉祝福油（终极档超级祝福油），另有机会掉高一档、对手职业的装备）。
  *
@@ -19,8 +19,17 @@ import mir.tuning.{BotRank, DropLine, TrialRoomParams, TrialTier, Tuning}
  * 档位表里的数（门票金币和装备件数、限时、各职业的对手是哪一档人机）在 trial.tsv；房里的落点、赢了多久送回在 trial-room.tsv（#1577）。
  */
 object TrialRules:
-  /** 一档的数（试炼房表 trial.tsv 的一行） */
-  def tierOf(t: GearTier): TrialTier = Tuning.current.trials(t)
+  /** 一档的数（试炼房表 trial.tsv 的一行）；表里没写的档不开试炼房，为 None（如星王，#1705） */
+  def tierOf(t: GearTier): Option[TrialTier] = Tuning.current.trials.get(t)
+
+  /** 开了试炼房的档和各档的数，从低到高（trial.tsv 写了的） */
+  def offered: List[(GearTier, TrialTier)] = Tuning.current.trials.offered.flatMap(t => tierOf(t).map(t -> _))
+
+  /** 没开试炼房的档给玩家的话 */
+  def closed(t: GearTier): String = s"${t.label}档没有试炼房"
+
+  /** 这一档的数，没开时给玩家看的理由 */
+  def open(t: GearTier): Either[String, TrialTier] = tierOf(t).toRight(closed(t))
 
   /** 这件能不能当门票（只看种类，不看档位）：装备都算（档位表里本来就只有装备；护身符、药粉不是装备，不算） */
   def counts(d: ItemDef): Boolean = d.kind match
@@ -36,22 +45,22 @@ object TrialRules:
    * 缺的列出来（「还缺：祖玛档装备 2 件、金币 200000」）。item：物品名 → 物品表（查不到的不算）。
    */
   def ticket(tier: GearTier, bag: Iterable[ItemInstance], gold: Gold, item: ItemName => Option[ItemDef]): Either[String, Ticket] =
-    val t    = tierOf(tier)
-    val (fee, need) = (t.fee, t.pieces)
-    val have = bag.toVector.filter(it => GearTiers.of(it.name).contains(tier) && item(it.name).exists(counts)).sortBy(it => (it.bonus.isDefined, it.dura))
-    val got  = have.take(need)
-    val missing = Option.when(got.size < need)(s"${tier.label}档装备 ${need - got.size} 件") ++
-      Option.when(gold < fee)(s"金币 ${fee.value - gold.value}")
-    if missing.nonEmpty then Left(s"门票不够，还缺：${missing.mkString("、")}")
-    else Right(Ticket(tier, got, fee))
+    open(tier).flatMap { t =>
+      val (fee, need) = (t.fee, t.pieces)
+      val have = bag.toVector.filter(it => GearTiers.of(it.name).contains(tier) && item(it.name).exists(counts)).sortBy(it => (it.bonus.isDefined, it.dura))
+      val got  = have.take(need)
+      val missing = Option.when(got.size < need)(s"${tier.label}档装备 ${need - got.size} 件") ++
+        Option.when(gold < fee)(s"金币 ${fee.value - gold.value}")
+      if missing.nonEmpty then Left(s"门票不够，还缺：${missing.mkString("、")}")
+      else Right(Ticket(tier, got, fee))
+    }
 
   /** 门票说明：「祖玛档的任意装备 5 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 750000 金币」 */
-  def ticketText(tier: GearTier): String =
-    val t = tierOf(tier)
+  def ticketText(tier: GearTier, t: TrialTier): String =
     s"${tier.label}档的任意装备 ${t.pieces} 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 ${t.fee.value} 金币"
 
   /** 挑了 job 职业的对手时用的那一档人机（bot-ranks.tsv；表里查不到为空） */
-  def foeRank(tier: GearTier, job: Job): Option[BotRank] = BotSquads.rank(tierOf(tier).foe(job))
+  def foeRank(t: TrialTier, job: Job): Option[BotRank] = BotSquads.rank(t.foe(job))
 
   /**
    * 打赢的奖励（#1658，用户 12-04 定和卧龙山庄统一走人机表，给试炼使者的说明用）：对手那一档的经验（bot-ranks.tsv），
@@ -61,11 +70,10 @@ object TrialRules:
     /** 看运气那些平均一次掉几件（每行 掉率 × 次数 相加） */
     def chancyMean: Double = chancy.map(l => l.odds.num.toDouble / l.odds.den * l.rolls).sum
 
-  def reward(tier: GearTier, job: Job): Reward =
-    val key   = tierOf(tier).foe(job)
-    val lines = Tuning.current.botDrops.on(key).filterNot(_.isGold)
+  def reward(t: TrialTier, job: Job): Reward =
+    val lines = Tuning.current.botDrops.on(t.foe(job)).filterNot(_.isGold)
     val (sure, chancy) = lines.partition(l => l.odds.num >= l.odds.den)
-    Reward(foeRank(tier, job).fold(Exp(0L))(_.exp), sure.map(_.item).distinct, chancy)
+    Reward(foeRank(t, job).fold(Exp(0L))(_.exp), sure.map(_.item).distinct, chancy)
 
   /**
    * 打赢后的全服公告（用户 12-01 定）：「甲 在试炼房（祖玛档）成功通过试炼，获得了 祝福油、圣战戒指！」。

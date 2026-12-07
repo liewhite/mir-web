@@ -8,7 +8,7 @@ import mir.rules.{Drugs, BlessOil, Rng, TrialRules}
 import mir.data.DrugRule
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{Sheet, Tables, TrialTable, Tuning}
+import mir.tuning.{Sheet, Tables, TrialTable}
 import zio.test.*
 
 /** 试炼房（#1515）：试炼使者收门票、进房放对手、房里不能用药、打赢发奖励送回、超时送回、没凭证进房送回、超级祝福油。 */
@@ -133,7 +133,9 @@ object TrialSpec extends ZIOSpecDefault:
         woma == Left("门票不够，还缺：沃玛档装备 5 件"),
         List("雷霆腰带", "雷霆战靴", "黑铁头盔").forall(n => TrialRules.counts(catalog.item(ItemName(n)).get)),
         !TrialRules.counts(catalog.item(ItemName("护身符")).get),
-        GearTier.values.toList.map(t => TrialRules.tierOf(t).fee.value) == List(500_000, 750_000, 1_500_000, 2_000_000, 3_000_000)
+        TrialRules.offered.map(_._2.fee.value) == List(500_000, 750_000, 1_500_000, 2_000_000, 3_000_000),
+        TrialRules.offered.map(_._1) == GearTier.values.toList.filterNot(_ == GearTier.Star), // 星王档不开试炼房（#1705）
+        TrialRules.ticket(GearTier.Star, Nil, Gold(1_000_000_000), catalog.item) == Left("星王档没有试炼房")
       )
     },
     test("交门票进房：收走 5 件装备和 75 万金币，送进空着的试炼房，放一个同档、所选职业、和挑战者同级的对手（只带蓝药，#1562）") {
@@ -361,7 +363,7 @@ object TrialSpec extends ZIOSpecDefault:
     test("超时：没分出胜负就送回盟重，记超时；回城卷中途离开记认输") {
       val s = Sim()
       val (_, room) = entered(s)
-      s.run(TrialRules.tierOf(GearTier.Zuma).limitMs + 500)
+      s.run(TrialRules.tierOf(GearTier.Zuma).get.limitMs + 500)
       val timedOut = s.log.exists { case Chronicle.TrialEnded("甲", _, _, TrialResult.TimedOut, _) => true; case _ => false }
       val (me2, room2) = entered(s, "乙")
       me2.bag(10) = Some(s.item("回城卷"))
@@ -439,19 +441,20 @@ object TrialSpec extends ZIOSpecDefault:
       assertTrue(data.trial.isEmpty, s.rooms.busy(room.now) == 0)
     },
     test("奖励（#1658 走人机表）：各档各职业的对手必掉祝福油（终极档超级祝福油），另掉的都是高一档、这个职业或谁都能穿的装备，合计 20%；终极档没有") {
-      val all = for t <- GearTier.values.toList; j <- Job.values.toList yield (t, j, TrialRules.reward(t, j))
-      val zumaWiz = TrialRules.reward(GearTier.Zuma, Job.Wizard).chancy.map(_.item)
+      def reward(g: GearTier, j: Job) = TrialRules.reward(TrialRules.tierOf(g).get, j)
+      val all = for (t, row) <- TrialRules.offered; j <- Job.values.toList yield (t, j, TrialRules.reward(row, j))
+      val zumaWiz = reward(GearTier.Zuma, Job.Wizard).chancy.map(_.item)
       assertTrue(
         all.forall((t, _, r) => r.sure == List(ItemName(if t == GearTier.Ultimate then "超级祝福油" else "祝福油"))),
         all.forall((t, j, r) =>
           r.chancy.forall(l => mir.rules.GearTiers.of(l.item) == t.next && catalog.item(l.item).exists(d => mir.rules.GearTiers.jobOf(d).forall(_ == j)))
         ),
-        all.forall((t, _, r) => if t.next.isEmpty then r.chancy.isEmpty else math.abs(r.chancyMean - 0.2) < 1e-9),
+        all.forall((t, _, r) => if t == GearTier.Ultimate then r.chancy.isEmpty else math.abs(r.chancyMean - 0.2) < 1e-9), // 终极档不掉星王档（#1705）
         zumaWiz.contains(ItemName("法神项链")),
         zumaWiz.contains(ItemName("霓裳羽衣")),
         !zumaWiz.contains(ItemName("圣战项链")),
-        TrialRules.reward(GearTier.Zuma, Job.Warrior).exp == Exp(1_000_000L), // 用户 12-04 #1658：照卧龙护卫
-        TrialRules.reward(GearTier.Ultimate, Job.Taoist).exp == Exp(20_000_000L) // 照卧龙长老
+        reward(GearTier.Zuma, Job.Warrior).exp == Exp(1_000_000L), // 用户 12-04 #1658：照卧龙护卫
+        reward(GearTier.Ultimate, Job.Taoist).exp == Exp(20_000_000L) // 照卧龙长老
       )
     },
     test("超级祝福油：每瓶必加 1 点（有诅咒先去诅咒），到上限用不了") {
@@ -465,18 +468,23 @@ object TrialSpec extends ZIOSpecDefault:
         BlessOil.surely(full).isEmpty
       )
     },
-    test("试炼房表：五档都要写，门票装备件数至少 1（现在各档 5 件）；各职业的对手那一档「一组」只写这个职业") {
+    test("试炼房表：写了哪档开哪档（星王档没写，#1705）、至少一档，门票装备件数至少 1（现在各档 5 件）；各职业的对手那一档「一组」只写这个职业") {
       val text = Tables.builtin.files(TrialTable.File)
       val none = text.replace("沃玛\t500000\t5\t", "沃玛\t500000\t0\t")
       val swap = text.replace("试炼祖玛战士\t试炼祖玛法师", "试炼祖玛法师\t试炼祖玛法师")
+      val dataRows = text.linesIterator.filter(l => !l.startsWith("#")).drop(1).toList
+      val empty = text.linesIterator.filterNot(dataRows.contains).mkString("\n")
+      val noWoma = text.linesIterator.filterNot(_.startsWith("沃玛\t")).mkString("\n")
       val dec  = (t: String) => Sheet.parse(TrialTable.File, t).flatMap(TrialTable.decode)
       assertTrue(
         dec(text).isRight,
         dec(none).left.exists(_.exists(_.contains("门票装备件数"))),
         dec(swap).toOption.exists(t => TrialTable.check(t, Tables.builtin.botRanks).exists(_.contains("只写一个战士"))),
-        none != text, swap != text,
-        GearTier.values.forall(Tuning.current.trials(_).pieces == 5),
-        GearTier.values.forall(g => Job.values.forall(j => TrialRules.foeRank(g, j).exists(_.supplies.mpPotions == 300))) // 用户 12-02 #1566：蓝够打满限时
+        dec(empty).left.exists(_.exists(_.contains("至少写一档"))),
+        dec(noWoma).toOption.map(_.offered) == Some(List(GearTier.Zuma, GearTier.Redmoon, GearTier.Thunder, GearTier.Ultimate)),
+        none != text, swap != text, dataRows.size == 5,
+        TrialRules.offered.forall(_._2.pieces == 5),
+        TrialRules.offered.forall((_, t) => Job.values.forall(j => TrialRules.foeRank(t, j).exists(_.supplies.mpPotions == 300))) // 用户 12-02 #1566：蓝够打满限时
       )
     }
   )

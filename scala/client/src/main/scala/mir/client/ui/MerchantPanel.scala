@@ -72,11 +72,12 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case MerchantService.Guild =>
       s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
     case MerchantService.Trial =>
-      val tiers = GearTier.values.map(t => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
+      // 只列 trial.tsv 开了的档（星王档没开，#1705）
+      val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
       // 件数按 trial.tsv（#1522）：各档一样就写几件，不一样写「几件」，选了档的确认框里有准数
-      val pieces = GearTier.values.map(TrialRules.tierOf(_).pieces).distinct match
-        case Array(n) => s" $n 件"
-        case _        => "几件"
+      val pieces = TrialRules.offered.map(_._2.pieces).distinct match
+        case List(n) => s" $n 件"
+        case _       => "几件"
       s"${d.name}：\\交${pieces}同档的装备（哪个部位都行）再加金币，就能进试炼房，\\和同档的人机单挑。打赢必得${TrialInfo.prizeText}，\\${TrialInfo.upgradeHint}${TrialInfo.drugsText(long = false)}。\\挑一档看门票和奖励：\\$tiers\\ \\<离开/@exit>"
 
   /**
@@ -367,7 +368,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       ui.askCount(it, s"卖出 ${RandomUpgrade.shownName(it)}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
 
 object MerchantPanel:
-  /** 试炼使者对话里选档的链接：@trial0（沃玛）…@trial4（终极），数字是 GearTier 的序号 */
+  /** 试炼使者对话里选档的链接：@trial0（沃玛）…@trial4（终极），数字是 GearTier 的序号（只列 trial.tsv 开了的档） */
   private val TrialLink = "@trial"
   /** 裁缝铺换性别的链接（#1703） */
   private val SwapLink = "@dressswap"

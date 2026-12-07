@@ -292,7 +292,8 @@ object PickupKind:
   given JsonCodec[PickupKind] = EnumCodec.byName(values, _.toString)
 
 /**
- * 装备档位（#1301）：玩家口中的「沃玛装 / 祖玛装 / 赤月装」，#1312 加 1.80 的雷霆系列和终极系列，按出处从低到高（声明顺序就是高低）。
+ * 装备档位（#1301）：玩家口中的「沃玛装 / 祖玛装 / 赤月装」，#1312 加 1.80 的雷霆系列和终极系列，#1705 加星王（卧龙庄主的星王套和麻痹戒指，
+ * 用户 12-07 定单独一档；星王套比终极强（#1592），排在最高），按出处从低到高（声明顺序就是高低）。
  * 哪件归哪档见 mir.rules.GearTiers。名字进存档（CharSettings.pickupTier），改名要兼顾旧存档。
  */
 enum GearTier(val label: String):
@@ -301,17 +302,18 @@ enum GearTier(val label: String):
   case Redmoon extends GearTier("赤月")
   case Thunder extends GearTier("雷霆")
   case Ultimate extends GearTier("终极")
+  case Star     extends GearTier("星王")
 
   def atLeast(floor: GearTier): Boolean = ordinal >= floor.ordinal
 
-  /** 高一档（终极没有） */
+  /** 高一档（最高的星王没有） */
   def next: Option[GearTier] = GearTier.values.lift(ordinal + 1)
 
 object GearTier:
   given JsonCodec[GearTier] = EnumCodec.byName(values, _.toString)
 
 /**
- * 自动捡装备滑条的一挡（#1301）：最左「全部」，往右沃玛、祖玛、赤月、雷霆、终极（该档及以上），最右「不捡」（#1485：
+ * 自动捡装备滑条的一挡（#1301）：最左「全部」，往右沃玛、祖玛、赤月、雷霆、终极、星王（该档及以上，星王 #1705），最右「不捡」（#1485：
  * 改成按职业分行后，想照旧不捡别的职业装备的选它）。名字进存档（CharSettings.pickupTiers），改名要兼顾旧存档。
  */
 enum PickupFloor(val label: String, gate: Option[GearTier] => Boolean):
@@ -321,6 +323,7 @@ enum PickupFloor(val label: String, gate: Option[GearTier] => Boolean):
   case Redmoon  extends PickupFloor(GearTier.Redmoon.label, _.exists(_.atLeast(GearTier.Redmoon)))
   case Thunder  extends PickupFloor(GearTier.Thunder.label, _.exists(_.atLeast(GearTier.Thunder)))
   case Ultimate extends PickupFloor(GearTier.Ultimate.label, _.exists(_.atLeast(GearTier.Ultimate)))
+  case Star     extends PickupFloor(GearTier.Star.label, _.exists(_.atLeast(GearTier.Star)))
   case Off      extends PickupFloor("不捡", _ => false)
 
   /** 档位为 tier（不入档为 None）的装备过不过这一挡 */

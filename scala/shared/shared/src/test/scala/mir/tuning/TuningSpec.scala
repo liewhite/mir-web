@@ -131,14 +131,14 @@ object TuningSpec extends ZIOSpecDefault:
       }
       // 合并前试炼房的对手：TrialRules.foeSupplies = bots.tsv 那档去掉红药急救药、蓝药换成 trial.tsv 的 300 瓶；名字 BotSquads.Slot.name「档位职业·组号」（房里只有 0 号组）
       // 12-04 #1658 起一档按职业拆成三行（一组只一个职业），其余照旧
-      val trialSame = GearTier.values.forall { g =>
+      val trialSame = Tables.builtin.trials.offered.forall { g =>
         Job.values.forall { j =>
-          t(Tables.builtin.trials(g).foe(j)).exists(r =>
+          Tables.builtin.trials.get(g).flatMap(tt => t(tt.foe(j))).exists(r =>
             r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 0, 600, 500, 500) && r.style == "标准" && r.gait.isEmpty &&
               r.scalePct == 100 && r.outfit == g.label && r.jobs == List(j) && r.nameOf(j) == s"${g.label}${j.label}·1")
         }
       }
-      assertTrue(manorSame, trialSame, t.rows.size == 20) // 12-03 #1627 星王长老并进庄主；12-04 #1658 试炼对手 5 档 × 3 职业
+      assertTrue(manorSame, trialSame, Tables.builtin.trials.offered.size == 5, t.rows.size == 20) // 12-03 #1627 星王长老并进庄主；12-04 #1658 试炼对手 5 档 × 3 职业
     },
     test("宝宝成长：和迁移前的 SpellRules.StandardGrowth（骷髅）、Rates.shinsuGrowth（神兽、白虎）一样") {
       val t        = Tables.builtin.pets
@@ -247,7 +247,7 @@ object TuningSpec extends ZIOSpecDefault:
         Mining.chipOdds == 2, Purchase.maxPerBuy == 999
       )
     },
-    test("装备档位：迁移前的 GearTiers.all（102 件，#1477）加 12-02 的三龙盔（终极，#1565）、12-07 的星王套 27 件和麻痹戒指（终极，#1705）") {
+    test("装备档位：迁移前的 GearTiers.all（102 件，#1477）加 12-02 的三龙盔（终极，#1565）、12-07 的星王套 27 件和麻痹戒指（单独的星王档，#1705）") {
       def names(t: GearTier, s: String) = s.split(" ").map(n => ItemName(n) -> t)
       val old = (
         names(GearTier.Woma, "炼狱 魔杖 银蛇 幽灵项链 龙之戒指 幽灵手套 生命项链 红宝石戒指 思贝儿手镯 天珠项链 铂金戒指 心灵手镯 虹魔项链 虹魔手镯 虹魔戒指 魔血项链 魔血手镯 魔血戒指 记忆头盔 记忆项链 记忆手镯 记忆戒指") ++
@@ -257,7 +257,7 @@ object TuningSpec extends ZIOSpecDefault:
           names(GearTier.Ultimate, "开天 镇天 玄天 凤天魔甲 凰天魔衣 战神项链 战神手镯 战神戒指 圣魔项链 圣魔手镯 圣魔戒指 真魂项链 真魂手镯 真魂戒指")
       ).toMap
       val helms = names(GearTier.Ultimate, "天龙盔 魔龙盔 圣龙盔").toMap // 12-02 #1565
-      val manor = (catalog.items.map(_.name).filter(_.value.startsWith("星王")) :+ ItemName("麻痹戒指")).map(_ -> GearTier.Ultimate).toMap // 12-07 #1705
+      val manor = (catalog.items.map(_.name).filter(_.value.startsWith("星王")) :+ ItemName("麻痹戒指")).map(_ -> GearTier.Star).toMap // 12-07 #1705
       assertTrue(old.size == 102, manor.size == 28, Tables.builtin.gearTiers.tiers == old ++ helms ++ manor, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
     },
     test("物品表（#1541）：泰坦戒指表价 15000（#1518）、卖店 7500，修理按它折算；换表立刻读新数；类别、要求、属性格子写错，名字或编号重复，捆的东西不在表里，商人货单、爆率、档位里的物品不在表里都不要") {

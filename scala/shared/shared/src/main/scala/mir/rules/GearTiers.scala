@@ -5,7 +5,7 @@ import mir.data.{ItemDef, Requirement, Span}
 import mir.model.{GearTier, Job, PickupFloor, PickupTiers}
 
 /**
- * 哪件装备算沃玛 / 祖玛 / 赤月 / 雷霆 / 终极装（#1301，自动捡装备的档位滑条、「出现好装备」提示、图鉴、攻城人机用）。
+ * 哪件装备算沃玛 / 祖玛 / 赤月 / 雷霆 / 终极 / 星王装（#1301，星王 #1705；自动捡装备的档位滑条、「出现好装备」提示、图鉴、攻城人机用）。
  * 名单在数值表 tables/gear-tiers.tsv（#1452 迁入；怎么分档、例外和谁哪天定的写在表的说明和备注里），这里按名字查现在生效的那份。
  */
 object GearTiers:

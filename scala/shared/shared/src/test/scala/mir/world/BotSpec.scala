@@ -373,7 +373,7 @@ object BotSpec extends ZIOSpecDefault:
         val t = mir.tuning.Tuning.current.botRanks
         assertTrue(
           List("护卫", "将军", "护法", "长老", "庄主").forall(k => t(k).exists(_.unpushable)),
-          GearTier.values.forall(g => Job.values.forall(j => t(s"试炼${g.label}${j.label}").exists(!_.unpushable)))
+          mir.rules.TrialRules.offered.forall((g, _) => Job.values.forall(j => t(s"试炼${g.label}${j.label}").exists(!_.unpushable)))
         )
       },
       test("空着的档照等级规则：70 级战士冲撞推得动 20 级人机；法师抗拒火环推得开") {

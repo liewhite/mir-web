@@ -104,16 +104,18 @@ final class Trials(w: World):
     val pass = p.trial
     if !isRoom then p.trial = None
     else
-      pass.filter(t => w.now < t.until && w.desk.hold(w.mapId, p.charName, t.until + TrialRules.HoldGraceMs, w.now)) match
-        case Some(t) => begin(p, t)
+      // 那一档换表后不开了（trial.tsv 删了那行）也当结束
+      pass.flatMap(t => TrialRules.tierOf(t.tier).map(t -> _))
+        .filter((t, _) => w.now < t.until && w.desk.hold(w.mapId, p.charName, t.until + TrialRules.HoldGraceMs, w.now)) match
+        case Some((t, rules)) => begin(p, t, rules)
         case None =>
           p.trial = None
           w.out.notice(p, s"这一场试炼已经结束，送你回$exitTitle。", Tone.System)
           sendOut(p)
 
-  private def begin(p: Player, t: TrialPass): Unit =
+  private def begin(p: Player, t: TrialPass, rules: mir.tuning.TrialTier): Unit =
     w.bots.dismissTrial()
-    w.bots.challenge(TrialRules.tierOf(t.tier).foe(t.foe), t.foe, p.level, TrialRules.FoeAt)
+    w.bots.challenge(rules.foe(t.foe), t.foe, p.level, TrialRules.FoeAt)
     bout = Some(Bout(p, t))
     val left = ((t.until - w.now) + 59_999) / 60_000 max 1 // 向上取整：刚进房时说「10 分钟」
     w.out.notice(p, s"试炼开始：对手是${t.tier.label}档${t.foe.label}人机，打倒它就赢。限时约 $left 分钟，${Drugs.at(w.mapDef).inRoom}；用回城卷可以随时认输离开。", Tone.System)
