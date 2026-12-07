@@ -6,7 +6,7 @@ import scala.collection.mutable.ListBuffer
  * 按键读的表的通用读法（#1573）：一行一个参数，「键」列认是哪个参数，另加说明、备注列。两种：
  *  - 键值表 KeyValueSchema：只有一列「值」（如 rates.tsv）；
  *  - 宽表 StyledKeySchema（#1707）：一种变体一列（如人机打法表 bot-tactics.tsv 一种风格一列），第一列是基准，其余列的空格子照基准。
- * 一张表是一个 object 继承它，在对象体里用 int / ints / intSeq / long / flag / decimal / decimals / cell / cells / word / names / choice / choices
+ * 一张表是一个 object 继承它，在对象体里用 int / ints / intSeq / long / flag / decimal / decimals / cell / cells / word / names / choice / choices / tokens
  * （#1577 起值不只是数：小数、坐标、名字、名单、代码枚举之一；#1580 加一个名字、一串整数、一串枚举）逐个声明键的名字、类型和允许范围，
  * 几个键合起来才有意义的约束用 constraint / ascending 声明（#1584）。
  * 读的时候列名不对、键重复、不认识的键、缺键、值不合法一次列全；都对再查约束，约束也一次列全。
@@ -110,6 +110,15 @@ abstract class KeySchema(val file: String) extends TableDef:
       listOf(row, col, min)(raw =>
         options.find(label(_) == raw).toRight(s"$file 第 ${row.line} 行「${col}」：「$raw」要是 ${options.map(label).mkString("、")} 之一")
       ).flatMap(noDup(row, col, _))
+    )
+
+  /**
+   * 一串有先后的词（空格分开，至少 min 个，不许重复）：每个词由 each 解成 A，解不出时 each 给原因（不带文件名、行号，这里补上）。
+   * 词本身有结构（如人机出招「雷电@怪」= 招式 + 条件，#1711）时用；只是枚举之一用 choices。
+   */
+  protected final def tokens[A](name: String, min: Int)(each: String => Either[String, A]): Key[Vector[A]] =
+    declare(name)((row, col) =>
+      listOf(row, col, min)(raw => each(raw).left.map(why => s"$file 第 ${row.line} 行「${col}」：$why")).flatMap(noDup(row, col, _))
     )
 
   private def noDup[A](row: Sheet.Row, col: String, xs: Vector[A]): Either[String, Vector[A]] =

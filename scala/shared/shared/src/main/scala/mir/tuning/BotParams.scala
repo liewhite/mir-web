@@ -49,6 +49,8 @@ enum BotMove(val label: String, val job: Job, val support: Boolean):
   case MagicShield extends BotMove("魔法盾", Job.Wizard, true)
   /** 目标在施法距离内就冰咆哮 */
   case IceStorm extends BotMove("冰咆哮", Job.Wizard, false)
+  /** 目标在施法距离内就雷电术（#1711，雇佣兵法师打怪用） */
+  case Thunder extends BotMove("雷电", Job.Wizard, false)
   /** 骷髅（48 级起白虎）不满就补召 */
   case SummonSkeleton extends BotMove("补召骷髅", Job.Taoist, true)
   /** 神兽不满就补召 */
@@ -63,6 +65,43 @@ enum BotMove(val label: String, val job: Job, val support: Boolean):
   case Poisoning extends BotMove("下毒", Job.Taoist, false)
   /** 目标在施法距离内就灵魂火符 */
   case SoulFireBall extends BotMove("火符", Job.Taoist, false)
+
+/**
+ * 出招的条件（#1711）：当前目标是哪一类才放。人 = 玩家角色（真人和人机），怪 = 怪物（含宝宝）。
+ * 以后要「怪≥N」这类就加一项（可带参数），按哪类判在 mir.world.BotAi。
+ */
+enum BotMark(val label: String):
+  case Person extends BotMark("人")
+  case Beast  extends BotMark("怪")
+
+/**
+ * 出招先后里的一项（#1711）：一招，可带条件 on（空 = 不限）。表里写「招式」或「招式@条件」，如「雷电@怪 冰咆哮@人」。
+ * 只有对敌人的招（不是辅助）能带条件。
+ */
+final case class BotPlay(move: BotMove, on: Option[BotMark]):
+  def label: String = move.label + on.fold("")(c => s"${BotPlay.At}${c.label}")
+  override def toString: String = label
+
+object BotPlay:
+  /** 招式和条件之间的分隔 */
+  val At = "@"
+
+  /** 不带条件的一招 */
+  def any(m: BotMove): BotPlay = BotPlay(m, None)
+
+  /** 读一项：招式要是这个职业的（menu），条件要认得，辅助招不带条件 */
+  def parse(menu: Seq[BotMove])(raw: String): Either[String, BotPlay] =
+    def move(m: String) = menu.find(_.label == m).toRight(s"「$m」要是 ${menu.map(_.label).mkString("、")} 之一")
+    def mark(c: String) = BotMark.values.find(_.label == c).toRight(s"「$raw」的条件「$c」要是 ${BotMark.values.map(_.label).mkString("、")} 之一")
+    raw.split(At, -1).toList match
+      case m :: Nil => move(m).map(any)
+      case m :: c :: Nil =>
+        for
+          mv <- move(m)
+          on <- mark(c)
+          _  <- Either.cond(!mv.support, (), s"「$raw」：${mv.label}是辅助招，不对敌人，不能带条件")
+        yield BotPlay(mv, Some(on))
+      case _ => Left(s"「$raw」只能有一个 ${At}（写成「招式」或「招式${At}条件」）")
 
 /**
  * 人机打法参数表 bot-tactics.tsv（#1575，#1572 第 3 批）：键值表（读法见 KeyValueSchema），人机的反应快慢、换目标、
@@ -116,13 +155,15 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val followNear  = int("followNear", 1, 10)
 
   // ---------- 出招先后（#1707）：从头试，第一招放出去就停；都放不了就「够得着砍、够不着走过去」 ----------
+  // #1711 起一招可带条件：「雷电@怪」只在目标是怪时放
   private def movesOf(job: Job): Seq[BotMove] = BotMove.values.toSeq.filter(_.job == job)
-  val warriorMoves = choices("warriorMoves", movesOf(Job.Warrior), _.label, 0)
-  val wizardMoves  = choices("wizardMoves", movesOf(Job.Wizard), _.label, 0)
-  val taoistMoves  = choices("taoistMoves", movesOf(Job.Taoist), _.label, 0)
+  private def plays(name: String, job: Job): Key[Vector[BotPlay]] = tokens(name, 0)(BotPlay.parse(movesOf(job)))
+  val warriorMoves = plays("warriorMoves", Job.Warrior)
+  val wizardMoves  = plays("wizardMoves", Job.Wizard)
+  val taoistMoves  = plays("taoistMoves", Job.Taoist)
 
   /** 这个职业的出招先后 */
-  def moves(job: Job): Key[Vector[BotMove]] = job match
+  def moves(job: Job): Key[Vector[BotPlay]] = job match
     case Job.Warrior => warriorMoves
     case Job.Wizard  => wizardMoves
     case Job.Taoist  => taoistMoves

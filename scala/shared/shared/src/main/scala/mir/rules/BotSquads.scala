@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.core.ItemName
 import mir.model.{EquipSlot, Job, Sex}
-import mir.tuning.{BotAim, BotMove, BotParams, BotPrey, BotRank, EscortPrey, Tuning}
+import mir.tuning.{BotAim, BotParams, BotPlay, BotPrey, BotRank, EscortPrey, Tuning}
 import mir.model.DeathDrop
 import mir.model.Skill
 
@@ -32,7 +32,7 @@ object BotSquads:
     case Job.Warrior =>
       List(Skill.OneSword, Skill.SpiritSword, Skill.PowerHit, Skill.LongHit, Skill.WideHit, Skill.FireSword, Skill.Rush)
     case Job.Wizard =>
-      List(Skill.IceStorm, Skill.MagicShield)
+      List(Skill.IceStorm, Skill.MagicShield, Skill.Thunder) // 雷电：雇佣兵法师打怪（#1711）
     case Job.Taoist =>
       List(Skill.Healing, Skill.Poisoning, Skill.SoulFireBall, Skill.SoulShield, Skill.HolyArmor, Skill.SummonSkeleton, Skill.SummonShinsu)
 
@@ -107,8 +107,8 @@ final class BotTactics private (v: BotParams.Values):
   def TargetOrder: Vector[BotPrey] = k(BotParams.targetOrder)
   /** 有目标时多久没走动没出手算发呆（#1707 看门狗） */
   def StallMs: Long = k(BotParams.botStallMs)
-  /** 这个职业的出招先后（#1707） */
-  def moves(job: Job): Vector[BotMove] = k(BotParams.moves(job))
+  /** 这个职业的出招先后（#1707；#1711 起每招可带「对人/对怪」条件） */
+  def moves(job: Job): Vector[BotPlay] = k(BotParams.moves(job))
   /** 挑目标的策略（#1710）：守点警戒、护主 */
   def Aim: BotAim = k(BotParams.targeting)
   /** 护主先挑哪类（#1710） */

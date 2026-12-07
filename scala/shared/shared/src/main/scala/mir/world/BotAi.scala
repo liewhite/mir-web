@@ -5,7 +5,7 @@ import mir.model.Job
 import mir.rules.{BotSquads, BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.{BotMove, BotParams, Percent}
+import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, Percent}
 import mir.world.skills.Amulets
 import mir.data.ItemKind
 import mir.rules.SkillCost
@@ -31,6 +31,7 @@ import mir.rules.SkillCost
  *  - 法师：魔法盾 冰咆哮——魔法盾破了就重开，冰咆哮砸目标；
  *  - 道士：补召骷髅 补召神兽 治愈 神圣战甲 幽灵盾 下毒 火符——宝宝死了先补召（开局就带满，Bots.escort），同伴（Crew.allies：站点上是同组，
  *    试炼房只有自己）没满血、也没在治愈回血的加血，没神圣战甲术、幽灵盾的补上，目标没中毒就下毒，其余时间灵魂火符砸人。
+ * 对敌人的招可带条件（#1711，BotPlay）：「雷电@怪 冰咆哮@人」= 目标是怪才放雷电、是人才放冰咆哮（雇佣兵法师）；按哪类判见 fits。
  * 所有风格都有、不进表的兜底：
  *  - 列表试完都没放成：有目标就「够得着砍、够不着走过去」（fallback）：战士砍得到就砍、砍不到走过去；法师道士超出施法距离走过去，
  *    贴身就砍，列表里的攻击魔法（冰咆哮、火符）都没蓝放了就走上去砍，有蓝只是冷却、施法间隔没到就等下一招（#1562）；不退步、不躲火墙；
@@ -133,9 +134,9 @@ object BotAi:
     val alternates = p.job == Job.Taoist
     val skipSupport = alternates && mind.owesAttack && focus.isDefined
     val mates = crew.allies(p)
-    t.moves(p.job).find(m => !(m.support && skipSupport) && perform(w, p, m, focus, mates)) match
+    t.moves(p.job).find(m => !(m.move.support && skipSupport) && perform(w, p, m, focus, mates)) match
       case Some(m) =>
-        if alternates then mind.owesAttack = m.support
+        if alternates then mind.owesAttack = m.move.support
         Step.Struck
       case None =>
         focus match
@@ -147,12 +148,18 @@ object BotAi:
             if alternates && step == Step.Struck then mind.owesAttack = false
             step
 
-  /** 放一招：条件对、放出去了返回 true（各招的条件见 BotMove 的注释） */
-  private def perform(w: World, p: Player, m: BotMove, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics): Boolean =
+  /** 目标对得上这一招的条件（#1711：人 = 玩家角色，含人机；怪 = 怪物，含宝宝；没写条件 = 不限） */
+  private def fits(play: BotPlay, tg: Actor): Boolean = play.on.forall {
+    case BotMark.Person => tg.isInstanceOf[Player]
+    case BotMark.Beast  => tg.isInstanceOf[Monster]
+  }
+
+  /** 放一招：条件对、放出去了返回 true（各招的条件见 BotMove 的注释；对敌人的招另看表里写的「@人/@怪」，#1711） */
+  private def perform(w: World, p: Player, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics): Boolean =
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
-    def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => ok(tg) && act(tg))
-    m match
+    def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(play, tg) && ok(tg) && act(tg))
+    play.move match
       case BotMove.FireSword =>
         atFoe(tg => canStrike(w, p, tg) && !p.fireReady && p.cell.chebyshev(tg.cell) == 1) { tg =>
           p.wideHitOn = wideFoes(w, p, tg) >= t.WideHitFoes
@@ -168,6 +175,7 @@ object BotAi:
         }(tg => cast(w, p, Skill.Rush, Some(tg)))
       case BotMove.MagicShield => !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None)
       case BotMove.IceStorm    => atFoe(inRange)(tg => cast(w, p, Skill.IceStorm, Some(tg)))
+      case BotMove.Thunder     => atFoe(inRange)(tg => cast(w, p, Skill.Thunder, Some(tg)))
       // 宝宝死了补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）
       case BotMove.SummonSkeleton => have(SpellRules.SkeletonPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonSkeleton, None)
       case BotMove.SummonShinsu   => have(SpellRules.ShinsuPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonShinsu, None)
@@ -183,6 +191,7 @@ object BotAi:
   /** 招式靠哪个攻击魔法远程打人（法师道士兜底时看还有没有蓝放它们） */
   private def shot(m: BotMove): Option[Skill] = m match
     case BotMove.IceStorm     => Some(Skill.IceStorm)
+    case BotMove.Thunder      => Some(Skill.Thunder)
     case BotMove.SoulFireBall => Some(Skill.SoulFireBall)
     case _                    => None
 
@@ -228,12 +237,12 @@ object BotAi:
     if ready && p.cell.chebyshev(tg.cell) <= 1 then
       swing(w, p, tg)
       Step.Struck
-    else if ready && outOfMana(w, p) then walked(approach(w, p, tg.cell))
+    else if ready && outOfMana(w, p, tg) then walked(approach(w, p, tg.cell))
     else Step.Waited("在施法距离内等着放招")
 
-  /** 这一列出招里的攻击魔法（冰咆哮、火符）一个都放不了：没学、没蓝，或列表里没有 */
-  private def outOfMana(w: World, p: Player)(using t: BotTactics): Boolean =
-    t.moves(p.job).flatMap(shot).forall { s =>
+  /** 这一列出招里对这个目标能用的攻击魔法（冰咆哮、雷电、火符；条件对不上的不算，#1711）一个都放不了：没学、没蓝，或列表里没有 */
+  private def outOfMana(w: World, p: Player, tg: Actor)(using t: BotTactics): Boolean =
+    t.moves(p.job).filter(fits(_, tg)).map(_.move).flatMap(shot).forall { s =>
       p.skills.find(_.id == s.id).flatMap(l => w.catalog.skill(s.id).map(SkillCost.mana(_, l.level))).forall(p.mp < _)
     }
 

@@ -423,7 +423,7 @@ object BotSpec extends ZIOSpecDefault:
           run(w, 50)
           (seen + b.cell, low min p.hp)
         }
-        assertTrue(cells == Set(Cell(51, 50)), p.cell == Cell(50, 50), low < 100_000, BotSquads.skills(Job.Wizard) == List(Skill.IceStorm, Skill.MagicShield))
+        assertTrue(cells == Set(Cell(51, 50)), p.cell == Cell(50, 50), low < 100_000, BotSquads.skills(Job.Wizard) == List(Skill.IceStorm, Skill.MagicShield, Skill.Thunder)) // 雷电：雇佣兵法师打怪用（#1711）
       },
       test("法师、道士人机够不着（超出施法距离）就走过去打（用户 12-02 #1562）") {
         val got = List(Job.Wizard, Job.Taoist).map { job =>
