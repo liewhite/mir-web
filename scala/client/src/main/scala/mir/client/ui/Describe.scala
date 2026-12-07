@@ -231,6 +231,8 @@ object Describe:
         Line(s"麻痹：近身砍中对方时 1/${mir.rules.Paralysis.odds} 机会让对方麻痹 ${mir.rules.Paralysis.ms / 1000} 秒（不能动）", Tint.Good)
       case mir.data.EquipPower.ManaGuard =>
         Line(s"护身：掉血前先扣蓝，每 1 点血改扣 ${mir.rules.ManaGuard.mpPct.toDouble / mir.tuning.Percent.Whole} 点蓝，蓝不够的部分才扣血", Tint.Good)
+      case mir.data.EquipPower.Revive =>
+        Line(s"复活：血掉到 0 时满血站起，${mir.rules.Revival.cooldownMs / 1000} 秒内只生效一次，每次扣 ${mir.rules.Revival.duraMilli.toDouble / 1000} 点持久，持久用完不再生效（可修）", Tint.Good)
     }
 
   /** 鹤嘴锄（#1286） */

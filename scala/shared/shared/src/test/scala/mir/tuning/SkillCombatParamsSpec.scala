@@ -72,7 +72,10 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1688 新加（用户 12-06 定同魔法躲避）
     "poisonAvoidKeepPct" -> 90,
     // #1731 新加（原版护身戒指 1.5 倍）
-    "manaGuardMpPct" -> 150
+    "manaGuardMpPct" -> 150,
+    // #1735 新加（原版复活戒指 60 秒一次、每次 1 点持久）
+    "revivalRingCooldownMs" -> 60000,
+    "revivalRingDuraMilli" -> 1000
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */

@@ -619,6 +619,8 @@ object TuningSpec extends ZIOSpecDefault:
         worn("庄主", Job.Wizard, Sex.Female)(EquipSlot.Dress) == "星王魔衣(女)", worn("庄主", Job.Taoist, Sex.Male)(EquipSlot.Weapon) == "星王道剑",
         // #1731：法师庄主右手护身戒指，雇佣星王法师照旧两只星王魔戒
         worn("庄主", Job.Wizard, Sex.Male)(EquipSlot.RingL) == "星王魔戒", worn("庄主", Job.Wizard, Sex.Male)(EquipSlot.RingR) == "护身戒指",
+        // #1735：道士庄主右手复活戒指
+        worn("庄主", Job.Taoist, Sex.Male)(EquipSlot.RingL) == "星王道戒", worn("庄主", Job.Taoist, Sex.Male)(EquipSlot.RingR) == "复活戒指",
         worn("雇佣星王法师", Job.Wizard, Sex.Male)(EquipSlot.RingR) == "星王魔戒",
         BotSquads.supplies(BotSquads.rank("试炼沃玛道士").get, Job.Taoist).map((n, k) => (n.value, k)) ==
           List("强效魔法药" -> 300, "护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500)

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Summoning, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, Revival, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Summoning, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
@@ -47,7 +47,7 @@ final class Vitals(w: World):
         damage(target, dmg, by.map(_.id), interrupt = blow.staggers)
         StrikeResult.Wounded(dmg)
 
-  /** 扣血：红毒加伤、魔法盾减伤、护身戒指先扣蓝、被打动作、死亡、经验。攻击走 strike；这里直接用的是不判敌我防御的（毒发、秒杀）。 */
+  /** 扣血：红毒加伤、魔法盾减伤、护身戒指先扣蓝、被打动作、复活戒指、死亡、经验。攻击走 strike；这里直接用的是不判敌我防御的（毒发、秒杀）。 */
   private[world] def damage(target: Actor, amount: Int, source: Option[ActorId], interrupt: Boolean = true, struck: Boolean = true): Unit =
     target match
       case _: Npc => ()
@@ -73,6 +73,9 @@ final class Vitals(w: World):
             if p.hp > 0 then w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womStruck else Sounds.manStruck)
           case _ => ()
         w.out.nearby(target.cell, ServerMsg.Damage(target.id, dmg, source))
+        target match
+          case p: Player if p.hp <= 0 => revive(p)
+          case _                      => ()
         if target.hp <= 0 then
           target.hp = 0
           kill(target, source)
@@ -161,6 +164,21 @@ final class Vitals(w: World):
       val s = ManaGuard.split(incoming, p.mp)
       spendMp(p, s.mp)
       s.hp
+
+  /**
+   * 复活戒指（Revival，#1735）：血掉到 0 时戴着、冷却过了就满血站起（蓝不变），身上每件复活装备各扣持久；
+   * 扣光的那件不再加属性，属性先重算再回满血。原版在 Run 里判（ObjBase.pas 2309 行）。
+   */
+  private def revive(p: Player): Unit =
+    val rings = Revival.worn(p.worn, w.catalog.item)
+    if rings.nonEmpty && Revival.ready(p.revivedAt, w.now) then
+      p.revivedAt = Some(w.now)
+      rings.foreach((slot, it) => p.worn(slot) = Revival.charged(it))
+      p.hp = 0
+      if rings.exists((slot, _) => p.worn.get(slot).forall(_.dura <= 0)) then recalc(p)
+      p.hp = p.stats.maxHp
+      w.out.nearby(p.cell, ServerMsg.Heal(p.id, p.hp))
+      w.out.notice(p, s"${rings.head._2.name.value}生效，体力恢复", Tone.Good)
 
   private[world] def miss(t: Actor): Unit = w.out.nearby(t.cell, ServerMsg.Miss(t.id))
 

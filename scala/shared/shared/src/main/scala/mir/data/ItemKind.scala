@@ -45,6 +45,8 @@ enum EquipPower(val label: String):
   case Paralyze extends EquipPower("麻痹")
   /** 护身（原版护身戒指 AniCount 118）：掉血先折成蓝扣，倍数在 combat.tsv（mir.rules.ManaGuard，#1731） */
   case ManaGuard extends EquipPower("护身")
+  /** 复活（原版复活戒指 Shape 114）：血掉到 0 时满血站起，冷却和扣持久在 combat.tsv（mir.rules.Revival，#1735） */
+  case Revive extends EquipPower("复活")
 
 object ItemKind:
   /** 能放哪些装备位（不能穿戴的为空）。 */

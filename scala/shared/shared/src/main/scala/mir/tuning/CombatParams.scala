@@ -60,6 +60,12 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   /** 戴护身戒指掉血时每 1 点血改扣这么多百分之一点蓝（原版 1.5 倍） */
   val manaGuardMpPct    = int("manaGuardMpPct", 1, 10_000)
 
+  // ---------- 复活戒指（#1735） ----------
+  /** 两次复活至少隔多久（原版 dwRevivalTime 60 秒） */
+  val revivalRingCooldownMs = int("revivalRingCooldownMs", 0, 86_400_000)
+  /** 每复活一次扣多少持久，千分之一点（原版 1000 = 1 点） */
+  val revivalRingDuraMilli  = int("revivalRingDuraMilli", 0, 1_000_000)
+
   // 原版每刀磨损点数 Random(大小) + 底数 的平均要是整数（本服按「1/weaponWearOdds × 原版这刀的点数 ÷ 平均」判磨不磨，见 Durability）
   constraint { v =>
     val sum = (0 until v(wearRollSize)).map(_ + v(wearRollBase)).sum

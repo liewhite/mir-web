@@ -52,6 +52,7 @@ final class Roster(w: World):
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode
     p.brawlAt = carried.brawlAt
+    p.revivedAt = carried.revivedAt
     w.vitals.restore(p, data.hp, data.mp)
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
@@ -199,7 +200,7 @@ final class Roster(w: World):
       case Timed(q: Status.Poisoned, until) => Timed(q.copy(by = None), until)
       case t                                 => t
     }
-    Carried(Nil, statuses, p.refill, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial, retainers(p, Place(w.mapId, p.cell)))
+    Carried(Nil, statuses, p.refill, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial, retainers(p, Place(w.mapId, p.cell)), p.revivedAt)
 
   /** 换图跟着走的人机随从（#1709）：活着的，各自的存档（含它的宝宝）落到 to，交给新图的 Bots.rejoin 放回 */
   private def retainers(p: Player, to: Place): List[Retainer] =

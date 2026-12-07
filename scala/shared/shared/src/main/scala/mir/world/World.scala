@@ -43,7 +43,9 @@ final case class Carried(
     /** 进试炼房的凭证（#1515）：从试炼使者那里带进试炼房；停服快照里的带着它，重启后重连回到房里接着打 */
     trial: Option[TrialPass] = None,
     /** 跟着换图的人机随从（#1709）：新图上照原样放回主人身边（Bots.rejoin）；下线不带 */
-    retainers: List[Retainer] = Nil
+    retainers: List[Retainer] = Nil,
+    /** 上次复活戒指生效的时刻（#1735）：换图躲不掉冷却 */
+    revivedAt: Option[Millis] = None
 )
 
 /**
