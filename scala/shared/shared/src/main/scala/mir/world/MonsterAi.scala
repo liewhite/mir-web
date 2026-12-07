@@ -548,7 +548,7 @@ object MonsterAi:
   def stepToward(w: World, m: Monster, t: Cell, pace: Int): Unit =
     if w.grid.move(m, m.cell.dirTo(t), run = false) then m.busyUntil = w.now + pace
     else
-      Path.find(w.canEnter, m.cell, t, ai(Ai.pathMaxSteps), adjacent = true).flatMap(_.headOption) match
+      Path.find(w.walkableFor(m), m.cell, t, ai(Ai.pathMaxSteps), adjacent = true).flatMap(_.headOption) match
         case Some(d) if w.grid.move(m, d, run = false) => m.busyUntil = w.now + pace
         case _                                    => m.busyUntil = w.now + ai(Ai.stepFailPauseMs)
 

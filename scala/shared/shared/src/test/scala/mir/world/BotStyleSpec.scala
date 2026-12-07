@@ -99,7 +99,8 @@ object BotStyleSpec extends ZIOSpecDefault:
    * 放了哪些魔法看主人听到的、雇佣兵所在格的施法声音（Combat.cast 放成就响 Sounds.magic），蓄烈火听 Sounds.fireHitReady。
    */
   private def hireBout(job: Job, prey: BotMark): Hired =
-    val rank = s"试炼赤月${job.label}"
+    // 表里现成的雇佣兵档（试炼房对手的档不许配护主，#1737 起有校验）
+    val rank = s"雇佣赤月${job.label}"
     val tt   = tables(setRank(good, rank, "风格", s"雇佣兵${job.label}"))
     Tuning.withTables(tt) {
       val w      = world(9)

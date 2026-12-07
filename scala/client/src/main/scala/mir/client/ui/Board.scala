@@ -3,7 +3,7 @@ package mir.client.ui
 import mir.client.input.{ControlMode, Joystick, Pt}
 import mir.client.render.Renderer
 import mir.core.*
-import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode, Pilot}
+import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
 import mir.data.Span
 import mir.rules.{Rates, SpellRules}
@@ -282,7 +282,7 @@ final class Board(ui: ClassicUi):
       ui.button(Button(close, () => ui.ctl.unlock()))
       a.look match
         // 人机（#1440）不组队、不私聊、不交易
-        case h: Look.Human if h.name != m.name && h.pilot == Pilot.Person => drawPlayerKeys(m, a.id, h.name, Rect(x, r.y + r.h + 2, TargetW, 24))
+        case h: Look.Human if h.name != m.name && h.isPerson => drawPlayerKeys(m, a.id, h.name, Rect(x, r.y + r.h + 2, TargetW, 24))
         case _                                 => ()
 
   /** 锁定别的玩家时信息卡下面的一排键，平分 row 的宽。 */
@@ -340,7 +340,10 @@ final class Board(ui: ClassicUi):
    * 自己召唤的再提醒属性跟着自己的道术和技能等级变（#1406）。
    */
   private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
-    case h: Look.Human if h.pilot == Pilot.Bot =>
+    // 有主人的人机（雇佣兵）照宝宝（#1737：原来也写「主动打人」，实际打它会变灰、什么都不掉）
+    case h @ Look.Human(liege = Some(l)) =>
+      Some(TargetCard(Board.humanTitle(h, Some(l.name)), friend = !h.botSide, List(s"${l.name} 的雇佣兵：打它和打宝宝一样（会变灰），死了什么都不掉")))
+    case h: Look.Human if h.botSide =>
       Some(TargetCard(Board.humanTitle(h), friend = false, List("人机：主动打人，杀它不算 PK，只掉身上穿的装备")))
     case h: Look.Human => Some(TargetCard(Board.humanTitle(h), friend = true, h.guild.map(t => s"行会：${t.label}").toList ++ Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
@@ -353,7 +356,7 @@ final class Board(ui: ClassicUi):
             val resummon = pet.master == me && SpellRules.isSummoned(m.kind)
             TargetCard(
               s"${Renderer.petName(pet, kind)._1}  ${d.level} 级",
-              friend = pet.pilot == Pilot.Person, // 人机的宝宝是敌人（#1445）
+              friend = !look.botSide, // 人机的宝宝是敌人（#1445）
               stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
             )
           case None =>
@@ -452,5 +455,5 @@ object Board:
   final case class TargetCard(title: String, friend: Boolean, lines: List[String])
 
   /** 锁定人物（真人、人机）时信息卡的标题：「名字  职业  N 级」，跟怪的「名字  N 级」一样写在血条上方（#1623）；人机名字不加前缀（#1720） */
-  def humanTitle(h: Look.Human): String =
-    s"${h.name}  ${h.job.label}  ${h.level} 级"
+  def humanTitle(h: Look.Human, master: Option[String] = None): String =
+    s"${h.name}${master.fold("")(n => s"($n)")}  ${h.job.label}  ${h.level} 级"

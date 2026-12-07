@@ -260,6 +260,6 @@ object BotSpotTable extends TableOf[BotSpotTable]:
       ranks(k) match
         case None                       => List(s"$File：名号「$k」${BotRankTable.File} 里没有")
         case Some(rk) if rk.level.isEmpty => List(s"$File：${k}放在站点上要在 ${BotRankTable.File} 写等级")
-        case _                          => Nil
+        case Some(rk)                   => BotTermsSheet.aimError(s"$File：名号「$k」", "站点上的人机", rk, BotAim.Sentry, t.botTactics).toList
     }
     (maps ++ titles ++ known).toList.distinct

@@ -33,7 +33,22 @@ trait SkillHandler:
   def castFx: Option[CastFx] = None
   /** 放出去后隐身还在（隐身术自己） */
   def keepsInvisible: Boolean = false
+  /** 蓝之外要带的消耗品（护身符）：放不放得出看 Combat.affordable（#1737）；用护身符的处理器继承 CharmSkill */
+  def reagent: Reagent = Reagent.Free
   def cast(c: SpellCtx)(using Rng): Effect
+
+/** 要护身符的技能：施放时用 SpellCtx.charm 取那一份 */
+trait CharmSkill extends SkillHandler:
+  override def reagent: Reagent = Reagent.Charm
+
+/** 蓝之外要带的消耗品（药粉要看目标身上的毒，不在这里，见 Amulets.powderFor） */
+enum Reagent:
+  case Free, Charm
+
+  /** 身上带着 */
+  def stocked(w: World, p: Player): Boolean = this match
+    case Free    => true
+    case Charm   => Amulets.charm(w, p).isDefined
 
 /** 被动技能：学会就生效（效果在属性重算和普攻里），放不了。 */
 object PassiveSkill extends SkillHandler:
@@ -149,7 +164,7 @@ final class SpellCtx(
 
   /** 要有护身符 */
   def charm: Either[Effect, AmuletAt] =
-    Amulets.find(w, p) { case None => () }.map(_._1).toRight(Effect.Fail("身上没有护身符（包裹里或左手镯位都行）", RefuseKind.Shortage))
+    Amulets.charm(w, p).toRight(Effect.Fail("身上没有护身符（包裹里或左手镯位都行）", RefuseKind.Shortage))
 
   /** 要有灰色或黄色药粉：给 t 下什么毒、用哪份（挑法见 Amulets.powderFor） */
   def poisonPowder(t: Actor): Either[Effect, (AmuletAt, PoisonKind)] =
@@ -216,6 +231,9 @@ object Amulets:
         .map(_.kind)
         .collect { case ItemKind.Amulet(k) if fits.isDefinedAt(k) => AmuletAt(place) -> fits(k) }
     }.nextOption()
+
+  /** 身上第一份护身符 */
+  def charm(w: World, p: Player): Option[AmuletAt] = find(w, p) { case None => () }.map(_._1)
 
   /**
    * 给 t 下什么毒、用哪份药粉：t 身上还没有的那种优先（#1308 缺哪个补哪个），

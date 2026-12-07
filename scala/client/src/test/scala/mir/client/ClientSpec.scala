@@ -1265,8 +1265,40 @@ object ClientSpec extends ZIOSpecDefault:
         Renderer.humanName(person) == ("张三" -> Renderer.pkColor(PkStanding.Red)),
         Renderer.humanName(bot) == ("李四" -> Renderer.BotNameColor),
         Renderer.petName(pet, "骷髅") == ("骷髅(李四)" -> Renderer.BotNameColor),
-        Renderer.petName(pet.copy(pilot = Pilot.Person), "骷髅") == ("骷髅(李四)" -> Renderer.PetNameColor),
+        Renderer.petName(pet.copy(camp = Pilot.Person), "骷髅") == ("骷髅(李四)" -> Renderer.PetNameColor),
         !pkColors.contains(Renderer.BotNameColor) && Renderer.BotNameColor != Renderer.PetNameColor
+      )
+    },
+    test("挨打 0 点（护身全挡成扣蓝，#1737）不飘字，挨了几点照飘") {
+      val c = GameClient(catalog, ClientEnv(() => 0.0, _ => Future.never, (_, _, _) => ()))
+      c.receive(LinkEvent.Received(ServerMsg.Damage(ActorId(7), 0, None)))
+      val zero = c.fx.floaters.size
+      c.receive(LinkEvent.Received(ServerMsg.Damage(ActorId(7), 5, None)))
+      assertTrue(zero == 0, c.fx.floaters.map(_.text) == Vector("-5"))
+    },
+    test("麻痹戒指这类「特殊」名单里的东西只看「特殊」勾提示，不按星王档（#1737）；别的装备照档位") {
+      val ring  = catalog.item(ItemName("麻痹戒指")).get
+      val sword = catalog.item(ItemName("星王圣剑")).get
+      val all   = CharSettings(pickupTiers = PickupTiers.uniform(PickupFloor.All))
+      assertTrue(
+        GameClient.alertOf(ring, all.copy(pickupSpecial = false), Some(Job.Warrior)) == (None, false),
+        GameClient.alertOf(ring, all, Some(Job.Warrior)) == (None, true),
+        GameClient.alertOf(sword, all.copy(pickupSpecial = false), Some(Job.Warrior))._1.isDefined
+      )
+    },
+    test("雇佣兵（有主人的人机，#1737）：头顶照宝宝「名字(主人名)」、按主人那一边上色，不是真人；没主人的人机、真人照旧") {
+      import mir.client.render.Renderer
+      import mir.rules.PkStanding
+      val person: Look.Human = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, PkStanding.Clean)
+      val bot  = person.copy(name = "李四", pilot = Pilot.Bot)
+      val merc = bot.copy(liege = Some(mir.model.Liege(ActorId(1), "张三", Pilot.Person)))
+      val botMerc = bot.copy(liege = Some(mir.model.Liege(ActorId(2), "王五", Pilot.Bot)))
+      assertTrue(
+        Renderer.humanName(merc) == ("李四(张三)" -> Renderer.PetNameColor),
+        Renderer.humanName(botMerc) == ("李四(王五)" -> Renderer.BotNameColor),
+        person.isPerson, !bot.isPerson, !merc.isPerson,
+        bot.botSide, !merc.botSide, botMerc.botSide, !person.botSide,
+        Renderer.guildLine(merc).isEmpty
       )
     }
   )

@@ -167,7 +167,8 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       case ServerMsg.Appear(a)              => sighted(a)
       case ServerMsg.Sound(id, at)          => env.sound(id, at, view.self.map(_.cell))
       case ServerMsg.Damage(t, n, by)       =>
-        fx = fx.float(Floater(t, s"-$n", if view.me.contains(t) then FloatTone.HurtMe else FloatTone.HurtOther, local))
+        // 护身把伤害全挡成扣蓝时是 0：不飘「-0」（#1737），挨打还手照旧
+        if n > 0 then fx = fx.float(Floater(t, s"-$n", if view.me.contains(t) then FloatTone.HurtMe else FloatTone.HurtOther, local))
         if view.me.contains(t) then by.foreach(b => pilot = pilot.struck(b))
       case ServerMsg.Assailed(by)           => pilot = pilot.struck(by)
       case ServerMsg.Miss(t)                => fx = fx.float(Floater(t, "MISS", FloatTone.Miss, local))
@@ -260,13 +261,8 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    */
   private def spotted(g: GroundView): Unit = g.thing match
     case GroundThing.Item(n, bonus) if arrived && !announced(g.id) =>
-      val tier = for
-        me <- wearer
-        d  <- catalog.item(n)
-        t  <- GearTiers.worthAnnouncing(d, view.settings.pickupTiers, me.job)
-      yield t
+      val (tier, listed) = catalog.item(n).fold((None, false))(GameClient.alertOf(_, view.settings, wearer.map(_.job)))
       val special = AutoRules.smallSpecial(view.settings.smallSpecialAt, bonus)
-      val listed  = view.settings.pickupSpecial && catalog.item(n).exists(AutoRules.pickupClass(_) == PickupClass.Special)
       GameClient.dropHint(n, bonus, tier, special, listed, g.cell).foreach { hint =>
         announced += g.id
         ui.notice(hint, Tone.Item)
@@ -368,7 +364,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       map <- view.map if !mir.rules.SafeZone.covers(map, me.cell)
     yield actors.iterator.flatMap { a =>
       a.look match
-        case h: Look.Human if a.id != me.id && h.pilot == mir.model.Pilot.Person && h.pk != mir.rules.PkStanding.Red && !mir.rules.SafeZone.covers(map, a.cell) =>
+        case h: Look.Human if a.id != me.id && h.isPerson && h.pk != mir.rules.PkStanding.Red && !mir.rules.SafeZone.covers(map, a.cell) =>
           h.guild.flatMap { t =>
             if t.guild == g.name then Some(mir.model.GuildTie.Same)
             else if g.allies.contains(t.guild) then Some(mir.model.GuildTie.Ally)
@@ -495,6 +491,15 @@ object GameClient:
    * 小极品（#1628；special 是总点数，#1656 起名字里带「(极品+N)」）如「[极品] 炙火剑(极品+3) 在 (123,45)」、「[极品] 裁决之杖(极品+2)（祖玛）在 …」；
    * 入档的极品也带名字后缀；listed（#1715：自动捡「特殊」名单里的、且勾着「特殊」）如「[掉落] 沃玛号角 在 (123,45)」；都不是为空。
    */
+  /**
+   * 地上一件东西该不该提示（按装备档位的那一档、按「特殊」勾）：归「特殊」类的（AutoRules.pickupClass，如麻痹戒指）只看「特殊」勾，
+   * 不再按档位（#1737：原来两边各判各的，取消「特殊」照样按星王档提示）；其余按档位（GearTiers.worthAnnouncing，不知道自己职业不提示）。
+   */
+  def alertOf(d: mir.data.ItemDef, s: mir.model.CharSettings, me: Option[mir.model.Job]): (Option[GearTier], Boolean) =
+    AutoRules.pickupClass(d) match
+      case PickupClass.Special => (None, s.pickupSpecial)
+      case _                   => (me.flatMap(GearTiers.worthAnnouncing(d, s.pickupTiers, _)), false)
+
   def dropHint(name: ItemName, bonus: Option[ItemBonus], tier: Option[GearTier], special: Option[Int], listed: Boolean, at: Cell): Option[String] =
     val head  = if special.isDefined then "[极品]" else "[掉落]"
     val shown = RandomUpgrade.shownName(name, bonus) + tier.fold(" ")(t => s"（${t.label}）")

@@ -61,6 +61,17 @@ object BotLayersSpec extends ZIOSpecDefault:
       drive(w, b, Solo(BotOrder.Hold(Cell(55, 50), Watch(10, help = 0))), 5000)
       assertTrue(w.bots.squadOf(b).isEmpty, foe.hp < 30_000, b.cell.chebyshev(Cell(55, 50)) <= 10)
     },
+    test("道士护身符用完（#1737）：攻击魔法放不出，在施法距离内也走上去砍，不站桩等") {
+      val w   = world()
+      val foe = person(w, "路人", Cell(50, 50))
+      val b   = loneTaoist(w, Cell(55, 50), List(Skill.SoulFireBall))
+      // 包裹里、左手镯位的护符全拿掉
+      b.bag.indices.foreach(i => if b.bag(i).exists(it => catalog.item(it.name).exists(_.kind.isInstanceOf[ItemKind.Amulet])) then b.bag(i) = None)
+      b.worn.remove(EquipSlot.BraceletL): Unit
+      val skillUsable = Combat.affordable(w, b, Skill.SoulFireBall)
+      drive(w, b, Solo(BotOrder.Hold(Cell(55, 50), Watch(10, help = 0))), 3000)
+      assertTrue(!skillUsable, b.cell.chebyshev(foe.cell) <= 1)
+    },
     test("同伴只听组层的：换一个把路人算作同伴的组层，道士就给他加血；警戒中心放远了就不打他") {
       val w      = world()
       val friend = person(w, "朋友", Cell(50, 50))

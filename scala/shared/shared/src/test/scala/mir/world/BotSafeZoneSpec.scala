@@ -1,0 +1,91 @@
+package mir.world
+
+import mir.core.*
+import mir.data.*
+import mir.model.*
+import mir.rules.{Pk, Rng, SafeZone, TrialRules}
+import mir.terrain.Terrain
+import mir.testkit.TestFiles
+import zio.test.*
+
+/**
+ * 人机一边不碰安全区（#1737）：没主人的人机和它们的宝宝（骷髅、神兽是怪身子）不打安全区里的人、宝宝也不走进安全区；
+ * 真人的宝宝照旧能进城。规矩在 Hostility（按攻击方阵营，Side.shunsSafeZone），走路在 Placement.walkableFor。
+ */
+object BotSafeZoneSpec extends ZIOSpecDefault:
+  private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
+
+  /** 盟重（有安全区），地形全空 */
+  private def world(): World =
+    val md = catalog.map(TrialRules.ExitMap).get
+    val w  = World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(3), UidSource.counter(1_000_000), Millis(0))
+    w.monsters.filter(_.master.isEmpty).foreach(w.remove)
+    w
+
+  private def person(w: World, name: String, at: Cell): Player =
+    val d = CharacterData.newbie(catalog, name, Job.Warrior, Sex.Male, UidSource.counter(name.hashCode.abs.toLong * 1000))
+    val p = w.player(w.join(d.copy(place = Place(w.mapId, at), level = 40))).get
+    p.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+    p
+
+  private def bot(w: World, at: Cell): Bot =
+    val d = CharacterData.newbie(catalog, "猎人", Job.Taoist, Sex.Male, UidSource.counter(616161)).copy(place = Place(w.mapId, at), level = 40)
+    val b = w.roster.place(d, Carried()) { (id, cell) =>
+      val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, w.now)
+      b.rank = Some("试炼祖玛道士")
+      b
+    }
+    b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+    b
+
+  /** 认 owner 做主人的骷髅 */
+  private def pet(w: World, owner: Player, at: Cell): Monster =
+    val m = w.spawner.spawnMonster(catalog.monster(MonsterName("变异骷髅")).get, None, at, 0).get
+    w.retinue.bind(m, owner)
+    m
+
+  def spec = suite("人机一边不碰安全区（#1737）")(
+    test("人机和它的骷髅不把安全区里的人当敌人，出了安全区照打；真人的宝宝不受影响") {
+      val w       = world()
+      val (in, out) = cells(w)
+      val hunter  = bot(w, out.step(Dir.Right, 3))
+      val skel    = pet(w, hunter, out.step(Dir.Right, 2))
+      val target  = person(w, "目标", in)
+      val other   = person(w, "路人", out.step(Dir.Left, 4))
+      val ownPet  = pet(w, other, out.step(Dir.Left, 3))
+      val inside  = (w.isEnemy(hunter, target), w.isEnemy(skel, target), w.harms(skel, target))
+      w.grid.teleportActor(target, out)
+      val outside = (w.isEnemy(hunter, target), w.isEnemy(skel, target))
+      assertTrue(
+        inside == (false, false, false), outside == (true, true),
+        w.walkableFor(skel)(in) == false, w.walkableFor(ownPet)(in), w.walkableFor(skel)(out.step(Dir.Down))
+      )
+    },
+    test("真打起来：目标站在安全区里，人机的骷髅只在外面转，不进城打他") {
+      val w      = world()
+      val (in, out) = cells(w)
+      val hunter = bot(w, out.step(Dir.Right, 3))
+      val skel   = pet(w, hunter, out)
+      val target = person(w, "目标", in)
+      target.lastRegen = Millis(Long.MaxValue / 2) // 只看挨没挨打，不让它自然回血
+      val hp0    = target.hp
+      skel.target = Some(target.id)
+      val stepsIn = (1 to 200).count { _ =>
+        w.tick(w.now + 50)
+        w.flush(): Unit
+        SafeZone.covers(w.mapId, skel.cell)
+      }
+      assertTrue(stepsIn == 0, target.hp == hp0)
+    }
+  )
+
+  /** 安全区边上一对相邻的格：in 在安全区里、out 在外面（out 往下一格也在外面） */
+  private def cells(w: World): (Cell, Cell) =
+    val covered = (c: Cell) => SafeZone.covers(w.mapId, c)
+    (for
+      y <- (2 until w.terrain.height - 4).iterator
+      x <- (6 until w.terrain.width - 6).iterator
+      c  = Cell(x, y)
+      if covered(c) && !covered(c.step(Dir.Down)) && !covered(c.step(Dir.Down, 2)) &&
+        (1 to 4).forall(k => !covered(c.step(Dir.Down).step(Dir.Right, k)) && !covered(c.step(Dir.Down).step(Dir.Left, k)))
+    yield (c, c.step(Dir.Down))).next()

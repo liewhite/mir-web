@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Pace, Rng}
+import mir.rules.{Pace, Rng, SafeZone}
 import mir.tuning.{Footing, Tuning, WorldParams}
 import scala.collection.mutable
 
@@ -47,11 +47,12 @@ final class Placement(w: World):
 
   /**
    * a 自己走路时能不能走进这格。玩家穿怪（#1240）：站着的只有怪（含宝宝、守卫）就能走进去、停在上面；
-   * 别的玩家、NPC 照旧挡路。怪和 NPC 只进空格。
+   * 别的玩家、NPC 照旧挡路。怪和 NPC 只进空格；人机一边的怪（人机的宝宝）不进安全区（Hostility.shunsSafeZone，#1737）。
    */
   def walkableFor(a: Actor)(c: Cell): Boolean = a match
-    case _: Player => w.terrain.walkable(c) && occupants(c).forall(isMonster)
-    case _         => canEnter(c)
+    case _: Player  => w.terrain.walkable(c) && occupants(c).forall(isMonster)
+    case m: Monster => canEnter(c) && !(w.hostility.shunsSafeZone(m) && SafeZone.covers(w.mapId, c))
+    case _          => canEnter(c)
 
   private def isMonster(a: Actor): Boolean = a match
     case _: Monster => true

@@ -17,8 +17,8 @@ import zio.test.*
 object BotEscortSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
   private val field = MapDef(MapId("T"), "T", "测试", Set.empty, 100, 100)
-  private val Rank  = "试炼祖玛战士"
-  private val Tao   = "试炼祖玛道士"
+  private val Rank  = "雇佣祖玛战士"
+  private val Tao   = "雇佣祖玛道士"
 
   /** 打法表加一列「护主」（targeting = 护主，其余照标准），两档试炼祖玛用它 */
   private lazy val escortTables: Tables =
@@ -66,6 +66,25 @@ object BotEscortSpec extends ZIOSpecDefault:
     val crew = w.bots.squadOf(b).get.crew
     Targeting.of(summon[BotTactics].Aim).pick(w, b, w.bots.minds(b.id), crew).map(_.id)
 
+  /** 表里现成的雇佣兵档（风格「护主」） */
+  private val Hired = "雇佣沃玛战士"
+
+  /** 照 rank 那档的风格，b 这一下想挑谁 */
+  private def pickAs(w: World, b: Bot, rank: String): Option[ActorId] =
+    given t: BotTactics = BotSquads.tactics(rank)
+    Targeting.of(t.Aim).pick(w, b, w.bots.minds(b.id), w.bots.squadOf(b).get.crew).map(_.id)
+
+  /** 不经 Bots、没主人的人机（强盗、猎人这类人身子的人机） */
+  private def loneBot(w: World, at: Cell): Bot =
+    val d = CharacterData.newbie(catalog, "路过人机", Job.Warrior, Sex.Male, UidSource.counter(515151)).copy(place = Place(w.mapId, at), level = 40)
+    val b = w.roster.place(d, Carried()) { (id, cell) =>
+      val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, w.now)
+      b.rank = Some(Rank)
+      b
+    }
+    b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+    b
+
   private def run(w: World, ms: Long): Unit = (0L until ms by 50L).foreach { _ =>
     w.tick(w.now + 50)
     w.flush(): Unit
@@ -96,6 +115,86 @@ object BotEscortSpec extends ZIOSpecDefault:
         val fourth = pick(w, b)
         assertTrue(first.contains(near.id), second.contains(aimed.id), third.contains(biter.id), fourth.contains(bully.id))
       }
+    },
+    test("同一类里换人要过换目标冷却（#1737）：两只怪轮流打主人不来回换，过了冷却才换；更靠前一类出现照样马上换") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50))
+      val b      = hire(w, master, Hired)
+      val t      = BotSquads.tactics(Hired)
+      val one    = put(w, "半兽人", Cell(52, 50))
+      val two    = put(w, "半兽人", Cell(48, 50))
+      val mob    = put(w, "半兽人", Cell(50, 53))
+      def aim()  = pickAs(w, b, Hired)
+      b.hitBy = Some(Grudge(one.id, w.now))
+      val first = aim()
+      b.hitBy = Some(Grudge(two.id, w.now))
+      val held = aim()
+      w.bots.minds(b.id).focusSince = Millis(-t.SwitchCooldownMs) // 世界还在 0 时刻：锁定已过冷却
+      val after = aim()
+      master.hitBy = Some(Grudge(mob.id, w.now))
+      val urgent = aim()
+      assertTrue(first.contains(one.id), held.contains(one.id), after.contains(two.id), urgent.contains(mob.id))
+    },
+    test("主人附近的怪只收怪身子（用户 12-07 #1737）：路过的人机不主动打；它打了主人才打") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50))
+      val b      = hire(w, master, Hired)
+      val bandit = loneBot(w, Cell(53, 50))
+      val idle   = pickAs(w, b, Hired)
+      master.hitBy = Some(Grudge(bandit.id, w.now))
+      val hit    = pickAs(w, b, Hired)
+      assertTrue(idle.isEmpty, hit.contains(bandit.id))
+    },
+    test("追杀同一类里也要过冷却（#1737）：两个人轮流打猎人不来回换，目标一出现马上换") {
+      val w      = world()
+      val hunter = loneBot(w, Cell(50, 50))
+      val a      = join(w, "甲", Cell(52, 50))
+      val c      = join(w, "丙", Cell(48, 50))
+      val target = join(w, "目标", Cell(60, 60))
+      var marked = Option.empty[Player]
+      val crew = new Crew:
+        def watch: Watch                                           = Watch(0, help = 0)
+        def post: Post                                             = Post.Roving
+        def allies(me: Player): Vector[Player]                     = Vector(me)
+        def cover(me: Player): Vector[Player]                      = Vector.empty
+        def comrades(w: World, me: Player): Vector[Player]         = Vector(me)
+        def disengage(w: World, me: Player)(using BotTactics): Unit = ()
+        def errand(w: World, me: Player)(using BotTactics): Errand = Errand.Stay
+        override def mark: Option[Player]                          = marked
+      given BotTactics = BotTactics.standard
+      val mind = BotMind(w.now)
+      def aim() = Hunt.pick(w, hunter, mind, crew).map(_.id)
+      hunter.hitBy = Some(Grudge(a.id, w.now))
+      val first = aim()
+      hunter.hitBy = Some(Grudge(c.id, w.now))
+      val held = aim()
+      marked = Some(target)
+      val urgent = aim()
+      assertTrue(first.contains(a.id), held.contains(a.id), urgent.contains(target.id))
+    },
+    test("守点的人机把雇佣兵当宝宝看（用户 12-07 #1737）：雇佣兵打它，就去打雇佣兵的主人（主人站多远都追）") {
+      val w      = world()
+      val guard  = loneBot(w, Cell(50, 50))
+      val master = join(w, "主人", Cell(80, 80))
+      val merc   = hire(w, master, Hired)
+      w.grid.teleportActor(merc, Cell(52, 50))
+      guard.hitBy = Some(Grudge(merc.id, w.now))
+      given BotTactics = BotTactics.standard
+      val got = Sentry.pick(w, guard, BotMind(w.now), Solo(BotOrder.Hold(Cell(50, 50), Watch(5, help = 0)))).map(_.id)
+      assertTrue(got.contains(master.id))
+    },
+    test("站点表、试炼表引用的档挑目标要是守点警戒（#1737）") {
+      def swapped(file: String, from: String, to: String): Either[List[String], Tables] =
+        val files = Builtin.files
+        val text  = files(file).split("\n", -1)
+        val i     = text.indexWhere(l => !l.startsWith("#") && l.split("\t", -1).contains(from))
+        Tables.load(files.updated(file, text.updated(i, text(i).split("\t", -1).map(c => if c == from then to else c).mkString("\t")).mkString("\n")), catalog)
+      val spot  = swapped("bot-spots.tsv", "护卫", Hired)
+      val trial = swapped("trial.tsv", "试炼沃玛战士", Hired)
+      assertTrue(
+        spot.left.exists(_.exists(e => e.contains("bot-spots.tsv") && e.contains("守点警戒"))),
+        trial.left.exists(_.exists(e => e.contains("trial.tsv") && e.contains("守点警戒")))
+      )
     },
     test("打人看主人的攻击模式：路人打主人，主人和平模式不碰他，全体模式就打他") {
       Tuning.withTables(escortTables) {

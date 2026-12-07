@@ -175,6 +175,16 @@ object Combat:
 
   // ---------------- 技能 ----------------
 
+  /**
+   * 放得出 skill：学会了、蓝够、要的护身符带着（SkillHandler.reagent）；不看冷却、施法间隔和目标。
+   * 人机兜底判「攻击魔法都放不了了、走上去砍」用（#1737：原来只看蓝，道士没符时站桩）。
+   */
+  def affordable(w: World, p: Player, skill: Skill): Boolean =
+    (for
+      s <- p.skill(skill.id)
+      d <- w.catalog.skill(skill.id)
+    yield p.mp >= SkillCost.mana(d, s.level) && SkillHandlers.of(skill).reagent.stocked(w, p)).getOrElse(false)
+
   /** 放技能：查表找到技能的处理器施放；成功则按技能的用法扣蓝、冷却、进施法动作、加熟练度。早到 slack 毫秒以内也算。 */
   def cast(w: World, p: Player, skillId: SkillId, tgt: SpellTarget, slack: Int = 0): Outcome =
     given rng: Rng = w.rngOf

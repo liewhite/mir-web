@@ -20,7 +20,7 @@ final case class BotTerms(price: Gold, termMs: Long, ranks: Map[Job, String]):
 object BotTermsSheet:
   private val TierCol  = "档位"
   private val PriceCol = "价钱"
-  private val TermCol  = "分钟"
+  private[mir] val TermCol = "分钟"
   private val Columns  = Vector(TierCol, PriceCol, TermCol) ++ Job.values.map(_.label)
 
   def decode(file: String, s: Sheet): Either[List[String], Map[GearTier, BotTerms]] =
@@ -60,6 +60,13 @@ object BotTermsSheet:
         case Some(rk) =>
           Option.when(rk.level.isEmpty)(s"${where}在 ${BotRankTable.File} 里要写等级").toList ++
             Option.when(rk.jobs != List(job))(s"${where}在 ${BotRankTable.File} 的「一组」要只写一个${job.label}") ++
-            styles(rk.style).map(_(BotParams.targeting)).filter(_ != aim)
-              .map(a => s"${where}的风格「${rk.style}」挑目标是「${a.label}」，${who}要「${aim.label}」")
+            aimError(where, who, rk, aim, styles)
     yield err
+
+  /**
+   * 这档风格那一列的挑目标要是 aim：雇佣兵要护主、赏金猎人要追杀、站点和试炼房要守点警戒（#1737：组层和策略不是任意配都成立，
+   * 护主没主人挑不到目标、追杀没目标只打打自己的、守点警戒跟着主人时警戒圈是 0）。where 写在前面说是哪一格，who 是给人看的叫法。
+   */
+  def aimError(where: String, who: String, rk: BotRank, aim: BotAim, styles: BotParams.Styles): Option[String] =
+    styles(rk.style).map(_(BotParams.targeting)).filter(_ != aim)
+      .map(a => s"${where}的风格「${rk.style}」挑目标是「${a.label}」，${who}要「${aim.label}」")

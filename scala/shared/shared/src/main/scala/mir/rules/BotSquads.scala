@@ -12,7 +12,7 @@ import mir.model.Skill
  * 攻沙巴克（#1441）12-03 #1626 删了。
  * 人机是服务端里没人操作的玩家角色：走、打、放技能、喝药和真人走同一套规则（Combat、技能处理器、PlayerOps.useItem），不作弊；
  * 阵营算野怪（Look.side），杀它不涨 PK 值，被它杀不算 PK（死了掉什么看死亡掉落表 death-drop.tsv「人机」那行，#1573）；不存档、不算在线人数。打法在 mir.world.BotAi。
- * 各档的数在人机档表 bot-ranks.tsv（名字、一组几个职业、等级、经验、掉率、套装、带的药符、喝药方式、补齐、放大和快慢），
+ * 各档的数在人机档表 bot-ranks.tsv（名字、一组几个职业、等级、经验、掉率、套装、带的药符、风格（bot-tactics.tsv 的哪一列，#1707 起代替原「喝药方式」列）、补齐、放大和快慢），
  * 套装在 bot-outfits.tsv，另掉的在 bot-drops.tsv，打法的旋钮（反应延迟、喝药门槛、技能等级、叫帮手范围等，BotTactics）在 bot-tactics.tsv（#1575）。
  * 道士照玩家的上限召满骷髅（48 级起是白虎）和神兽各 SpellRules.SummonsEach 只，死了有符有蓝就补召（用户 11-29 17:35 #1441）。
  */
@@ -109,7 +109,7 @@ final class BotTactics private (v: BotParams.Values):
   def StallMs: Long = k(BotParams.botStallMs)
   /** 这个职业的出招先后（#1707；#1711 起每招可带「对人/对怪」条件） */
   def moves(job: Job): Vector[BotPlay] = k(BotParams.moves(job))
-  /** 挑目标的策略（#1710）：守点警戒、护主 */
+  /** 挑目标的策略（#1710）：守点警戒、护主、追杀（#1723） */
   def Aim: BotAim = k(BotParams.targeting)
   /** 护主先挑哪类（#1710） */
   def EscortOrder: Vector[EscortPrey] = k(BotParams.escortOrder)

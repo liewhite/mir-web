@@ -41,8 +41,19 @@ enum Look:
    */
   def allegiance: Option[Pilot] = this match
     case h: Human   => Some(h.liege.fold(h.pilot)(_.camp))
-    case m: Monster => m.pet.map(_.pilot)
+    case m: Monster => m.pet.map(_.camp)
     case _: Npc     => None
+
+  /**
+   * 真人本人：由真人操控、没主人的人物。组队、私聊、交易、行会名和行会关系色只对他们（人机、雇佣兵、怪、NPC 都不是）。
+   * 客户端判「是不是人」都用它（#1737：原来各处直接比 pilot）。
+   */
+  def isPerson: Boolean = this match
+    case h: Human => h.pilot == Pilot.Person && h.liege.isEmpty
+    case _        => false
+
+  /** 站人机一边（没主人的人机、它们的宝宝）：客户端画成人机色、锁定卡当敌人（#1737） */
+  def botSide: Boolean = allegiance.contains(Pilot.Bot)
 
   /** 阵营（NPC 没有）：站了边的按那一边（真人一边、人机一边，#1542、#1709），其余按怪；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
   def side(isGuard: MonsterName => Boolean): Option[Side] = allegiance match
@@ -79,9 +90,10 @@ enum Look:
  * 宝宝（召唤的或诱惑来的）：主人和此刻实际的攻击、防御、魔防（#1232）。召唤的按主人现在的技能等级和道术放大过（#1406），
  * 和怪物表的原值不同，所以要服务端发；变了（如加了防御类法术）随外观变化一起更新。
  * masterName 是主人的角色名：头顶和锁定卡显示「怪名(主人名)」（#1409）。
+ * camp 是主人站的那一边（Liege.camp；#1737 前叫 pilot，实为阵营）。
  */
 final case class PetView(
-    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, pilot: Pilot = Pilot.Person
+    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, camp: Pilot = Pilot.Person
 ):
   /** 显示的名字：怪名后面括号带主人名，不加空格（原版 TBaseObject.GetShowName：Result + '(' + m_Master.m_sCharName + ')'） */
   def label(kind: String): String = s"$kind($masterName)"

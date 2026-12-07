@@ -47,7 +47,9 @@ final class Roster(w: World):
     p.statuses.until(StatusKind.Paralyzed).foreach(p.busyUntil = _)
     // 不许喝的药（试炼房只许蓝药，#1515、#1562）：池里没回完的也不接着回
     val drugs = mir.rules.Drugs.at(w.mapDef)
-    p.refill = carried.refill.map(r => r.copy(pools = mir.rules.Refill.admitted(r.pools, drugs))).filterNot(_.pools.isEmpty)
+    // 下一拍从进图起算（#1737：停服重启后带回来的节拍是停服前的时刻，会一口补回停服期间欠的拍）
+    val nextTick = w.now + mir.rules.Refill.tickMs(p.level).toLong
+    p.refill = carried.refill.map(r => Refilling(mir.rules.Refill.admitted(r.pools, drugs), nextTick)).filterNot(_.pools.isEmpty)
     p.trial = carried.trial.orElse(data.trial) // 换图带着走的、掉线时留在存档里的（#1516）
     carried.pkDecayAt.foreach(p.pkDecayAt = _)
     p.petMode = carried.petMode

@@ -355,9 +355,9 @@ object SpecialFloor:
 
 /** 自动捡装备的「职业 × 档位」矩阵（#1485）：装备归哪个职业就看哪一行（不分职业的装备看自己职业那行，见 mir.rules.GearTiers.floorFor）。 */
 final case class PickupTiers(
-    warrior: PickupFloor = PickupFloor.Redmoon,
-    wizard: PickupFloor = PickupFloor.Redmoon,
-    taoist: PickupFloor = PickupFloor.Redmoon
+    warrior: PickupFloor = PickupTiers.Default,
+    wizard: PickupFloor = PickupTiers.Default,
+    taoist: PickupFloor = PickupTiers.Default
 ):
   def apply(job: Job): PickupFloor = job match
     case Job.Warrior => warrior
@@ -370,7 +370,13 @@ final case class PickupTiers(
     case Job.Taoist  => copy(taoist = f)
 
 object PickupTiers:
-  given JsonCodec[PickupTiers] = DeriveJsonCodec.gen
+  /** 每一行的默认挡（赤月，#1301） */
+  val Default: PickupFloor = PickupFloor.Redmoon
+
+  given JsonCodec[PickupTiers] =
+    // 读到不认识的挡（回滚到旧版时新版加的，如星王）取默认，不让整份存档解不开（#1737）
+    given JsonDecoder[PickupFloor] = EnumCodec.byNameOr(PickupFloor.values, _.toString, Default)
+    DeriveJsonCodec.gen
 
   /** 三个职业都是同一挡 */
   def uniform(f: PickupFloor): PickupTiers = PickupTiers(f, f, f)

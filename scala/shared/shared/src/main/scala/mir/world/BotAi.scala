@@ -8,7 +8,6 @@ import mir.terrain.{MeleeReach, Path, Reach, Stride}
 import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, MoveKind, Percent, Tuning, WorldParams}
 import mir.world.skills.Amulets
 import mir.data.ItemKind
-import mir.rules.SkillCost
 
 /**
  * 中心思想（用户 12-01 16:42 #1519）：打伤害，不因为自己的血量改变打法（残血不逃、不缩）。自己的血只用来决定喝不喝药。
@@ -21,9 +20,11 @@ import mir.rules.SkillCost
  *
  * 选目标（#1710 起是可换的策略 Targeting，见 BotTargeting.scala；用哪种看这一列的 targeting）：
  *  - 守点警戒（Sentry，站点上的组、试炼房的对手）：警戒圈里的真人都打，同伴挨打一起记仇，锁定后过了冷却才换；
- *  - 护主（Bodyguard，雇佣兵）：打主人的 → 打自己的 → 主人的目标 → 主人附近的怪（先后在表里），能打怪，离主人太远放下目标回去。
+ *  - 护主（Bodyguard，雇佣兵）：打主人的 → 打自己的 → 主人的目标 → 主人附近的怪（先后在表里），能打怪，离主人太远放下目标回去；
+ *  - 追杀（Hunt，赏金猎人，#1723）：目标 → 打自己的 → 目标的随从（先后在表里），整张图追；
+ *  - 护主、追杀同一类里换人要过换目标冷却，更靠前的一类出现马上换（Tiered，#1737）。
  *  - 没目标时干什么问组层（Crew.errand，idle 照着走）：守着的回站点闲逛，巡逻的沿路线来回走（#1626），组里其他人跟着第一个人，
- *    跟着主人的走到主人身边（Escort，#1710）。
+ *    跟着主人的走到主人身边（Escort，#1710），追人的走向目标、他在安全区里就在外面等（Pursue，#1723）。
  *
  * 出招（#1707 起是表里的一串招式 BotMove，标准风格就是用户 12-02 #1562 定的三职业各几条）：每次想事情从头试，第一招放出去就停。
  * 标准风格：
@@ -34,7 +35,7 @@ import mir.rules.SkillCost
  * 对敌人的招可带条件（#1711，BotPlay）：「雷电@怪 冰咆哮@人」= 目标是怪才放雷电、是人才放冰咆哮（雇佣兵法师）；按哪类判见 fits。
  * 所有风格都有、不进表的兜底：
  *  - 列表试完都没放成：有目标就「够得着砍、够不着走过去」（fallback）：战士砍得到就砍、砍不到走过去；法师道士超出施法距离走过去，
- *    贴身就砍，列表里的攻击魔法（冰咆哮、火符）都没蓝放了就走上去砍，有蓝只是冷却、施法间隔没到就等下一招（#1562）；不退步、不躲火墙；
+ *    贴身就砍，列表里的攻击魔法（冰咆哮、火符）都放不出了（没蓝、没符，#1737）就走上去砍，放得出只是冷却、施法间隔没到就等下一招（#1562）；不退步、不躲火墙；
  *  - 道士有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（用户 12-03 #1604：被人一直打时一次治愈回不满血，原来会一直加血不还手），
  *    没目标时照旧连着补辅助；
  *  - 看门狗（watchdog）：有目标、StallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
@@ -251,7 +252,8 @@ object BotAi:
 
   /**
    * 躲的时候不许跑出去的圈（中心、半径）：守点的是站点，巡逻的是开打时站的地方，半径是警戒范围（用户 12-07 15:14 测到法师越跑越远）；
-   * 已经在圈外的只许往里躲。跟着主人的不躲（没有靠山），给空。
+   * 已经在圈外的不许躲得更远（离中心不超过现在的距离，可以贴着同一距离横着躲，见 refuge 的 inside）。
+   * 跟着主人、追人的（警戒中心不定）给空、不限圈；它们组层不给人选，配了「躲近战」的道士会拿自己的宝宝当靠山躲（shelter）。
    */
   private def anchor(mind: BotMind, crew: Crew): Option[(Cell, Int)] = crew.post match
     case Post.Fixed(at) => Some(at -> crew.watch.guard)
@@ -326,22 +328,23 @@ object BotAi:
   private def swing(w: World, p: Player, t: Actor): Unit = Combat.attack(w, p, p.cell.dirTo(t.cell)): Unit
 
   /**
-   * 法师道士在施法距离内、这一下没放出招：贴身就砍；列表里的攻击魔法都没蓝放了（或列表里没有）就走上去砍（用户 12-02 #1562）。
-   * 有蓝只是冷却、施法间隔没到（#1525 起放完魔法 0.6 秒就能走、0.8 秒才能再放）就站着等下一招。
+   * 法师道士在施法距离内、这一下没放出招：贴身就砍；列表里的攻击魔法都放不出了（没蓝、没符，或列表里没有）就走上去砍（用户 12-02 #1562；没符 #1737）。
+   * 放得出只是冷却、施法间隔没到（#1525 起放完魔法 0.6 秒就能走、0.8 秒才能再放）就站着等下一招。
    */
   private def closeIn(w: World, p: Player, tg: Actor)(using t: BotTactics): Step =
     val ready = w.now >= p.busyUntil && w.now >= p.spellUntil
     if ready && p.cell.chebyshev(tg.cell) <= 1 then
       swing(w, p, tg)
       Step.Struck
-    else if ready && outOfMana(w, p, tg) then walked(approach(w, p, tg.cell))
+    else if ready && spent(w, p, tg) then walked(approach(w, p, tg.cell))
     else Step.Waited("在施法距离内等着放招")
 
-  /** 这一列出招里对这个目标能用的攻击魔法（冰咆哮、雷电、火符；条件对不上的不算，#1711）一个都放不了：没学、没蓝，或列表里没有 */
-  private def outOfMana(w: World, p: Player, tg: Actor)(using t: BotTactics): Boolean =
-    t.moves(p.job).filter(fits(_, tg)).map(_.move).flatMap(shot).forall { s =>
-      p.skills.find(_.id == s.id).flatMap(l => w.catalog.skill(s.id).map(SkillCost.mana(_, l.level))).forall(p.mp < _)
-    }
+  /**
+   * 这一列出招里对这个目标能用的攻击魔法（冰咆哮、雷电、火符；条件对不上的不算，#1711）一个都放不出：
+   * 没学、没蓝、没护身符（技能层 Combat.affordable，#1737），或列表里没有
+   */
+  private def spent(w: World, p: Player, tg: Actor)(using t: BotTactics): Boolean =
+    !t.moves(p.job).filter(fits(_, tg)).map(_.move).flatMap(shot).exists(Combat.affordable(w, p, _))
 
   /**
    * 看门狗（#1707，用户担心人机发呆罚站）：有目标、StallMs 内没走动没出手，就报一条「人机发呆」（服务端日志）并强行走向目标；

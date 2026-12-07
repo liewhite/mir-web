@@ -53,6 +53,16 @@ object RulesSpec extends ZIOSpecDefault:
           !GearTiers.picks(glove, t, Job.Warrior), GearTiers.picks(glove, t, Job.Wizard), !GearTiers.picks(glove, t, Job.Taoist),
           GearTiers.floorFor(glove, t, Job.Wizard) == PickupFloor.Woma, GearTiers.floorFor(armor, t, Job.Taoist) == PickupFloor.Zuma
         )
+      },
+      test("存档里不认识的挡（回滚到旧版时新版加的）取默认，整份设置照样读得出（#1737）") {
+        import zio.json.*
+        val t = PickupTiers(warrior = PickupFloor.Star, wizard = PickupFloor.Zuma)
+        assertTrue(
+          """{"warrior":"Mythic","wizard":"Zuma","taoist":"Off"}""".fromJson[PickupTiers] ==
+            Right(PickupTiers(warrior = PickupTiers.Default, wizard = PickupFloor.Zuma, taoist = PickupFloor.Off)),
+          t.toJson.fromJson[PickupTiers] == Right(t),
+          CharSettings().copy(pickupTiers = t).toJson.replace("\"Star\"", "\"Mythic\"").fromJson[CharSettings].map(_.pickupTiers.warrior) == Right(PickupTiers.Default)
+        )
       }
     ),
     suite("1.80 新装备（#1312）")(

@@ -481,23 +481,30 @@ object Renderer:
   val BotNameColor = "#ff5cd6"
   val PetNameColor = "#9cff8a"
 
-  /** 玩家头顶的名字和颜色：真人按 PK 身份上色，人机用人机色 */
-  def humanName(h: Look.Human): (String, String) = h.pilot match
-    case Pilot.Person => h.name -> pkColor(h.pk)
-    case Pilot.Bot    => h.name -> BotNameColor
+  /**
+   * 玩家头顶的名字和颜色：真人按 PK 身份上色，人机用人机色；有主人的（雇佣兵）照宝宝：「名字(主人名)」、按主人那一边上色
+   * （#1737：原来和追杀自己的猎人同色分不清）
+   */
+  def humanName(h: Look.Human): (String, String) = h.liege match
+    case Some(l)           => s"${h.name}(${l.name})" -> campColor(l.camp)
+    case None if h.botSide => h.name -> BotNameColor
+    case None              => h.name -> pkColor(h.pk)
 
   /** 宝宝头顶的名字和颜色：「怪名(主人名)」，人机的宝宝跟主人用人机色 */
-  def petName(p: PetView, kind: String): (String, String) = p.pilot match
-    case Pilot.Person => p.label(kind) -> PetNameColor
-    case Pilot.Bot    => p.label(kind) -> BotNameColor
+  def petName(p: PetView, kind: String): (String, String) = p.label(kind) -> campColor(p.camp)
+
+  /** 随从（宝宝、雇佣兵）的名字色：看主人站哪一边 */
+  private def campColor(camp: Pilot): String = camp match
+    case Pilot.Person => PetNameColor
+    case Pilot.Bot    => BotNameColor
 
   /** 名字下面行会那一行的行高 */
   val GuildLineH = 14
 
   /** 真人玩家头顶的第二行：行会名[头衔]（#1603，原版 GetShowName）；没入会、人机、怪、NPC 没有 */
   def guildLine(l: Look): Option[String] = l match
-    case h: Look.Human if h.pilot == Pilot.Person => h.guild.map(_.label)
-    case _                                        => None
+    case h: Look.Human if h.isPerson => h.guild.map(_.label)
+    case _                           => None
 
   /**
    * 行会关系的名字颜色（#1603，原版 GetCharColor：btAllyAndGuildNameColor $B4、btWarGuildNameColor $45，

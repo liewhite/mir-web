@@ -47,5 +47,12 @@ object Side:
   /** a 阵营挨了 b 阵营的打会还手（见了就打的当然也还手） */
   def retaliates(a: Side, b: Side): Boolean = stance(a, b) != Peaceful
 
+  /**
+   * 不碰安全区的阵营：人机一边（没主人的人机和它们的宝宝，#1737）不打安全区里的谁、也不走进安全区
+   * （人机本人走位另见 BotAi.allowed）。原来只在人机挑目标时判，人机的骷髅、神兽是怪身子照样进城打人，
+   * 守卫又不打人机一边（#1721），没了兜底。雇佣兵站玩家一边，跟主人进城照宝宝算。
+   */
+  def shunsSafeZone(s: Side): Boolean = s == Bots
+
   /** 只把玩家一边（和发狂的怪）当敌人的阵营：找目标时只看玩家一边就够（Hostility.prey） */
   def huntsPlayersOnly(s: Side): Boolean = s == Wild || s == Bots

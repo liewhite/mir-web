@@ -38,7 +38,7 @@ final class Bots(w: World):
   /** 人机在想什么（BotAi 用） */
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
-  /** 组层怎么搭：拿到「这组此刻活着、在本图的人」，给出 Band（一组几个人）、Solo（单人）或 Escort（跟着主人） */
+  /** 组层怎么搭：拿到「这组此刻活着、在本图的人」，给出 Band（一组几个人）、Solo（单人）、Escort（跟着主人）或 Pursue（追一个人，#1723） */
   private type Muster = (() => Vector[Player]) => Crew
 
   /** 一组几个人，跟着组里第一个人走 */
@@ -290,8 +290,12 @@ final class Bots(w: World):
     given Rng = w.rngOf
     w.vitals.spill(Tuning.current.botDrops.on(rk.key), p.cell, owner, identity)
 
-  /** 尸体清掉：人和它的随从离开本图 */
+  /**
+   * 人机离开本图（尸体清掉、到期、收起、换表撤掉都走这里）：人和它的随从离开本图，有主人的从主人的随从名单里拿掉
+   * （#1737：原来只在死时拿掉，到期、收起的雇佣兵编号一直留在主人名单里；死时 Vitals.kill 已拿过一次，再拿无害）
+   */
   private def clear(p: Bot): Unit =
+    w.retinue.release(p): Unit
     w.retinue.depart(p)
     if w.present(p) then w.remove(p)
     byBot.remove(p.id): Unit
@@ -446,7 +450,11 @@ final class Bots(w: World):
             fresh
           case Pack.Fresh | Pack.Afield =>
             form(rank, Spoils.Ranked, crew, List.fill(b.alive)(fixed(b.job)), spot)(_.chase = contract)
-        w.out.notice(p, s"${mates(q).size} 个赏金猎人追上来了（${b.employer}的悬赏，还剩 ${BountyRules.leftText(b.leftMs)}）", Tone.Bad)
+        // 一个都没刷出来（档表里那档刷不出人等）：作废这份，不发通知（#1737：原来留着一份没人的悬赏，猎人永远不来、也永远不结束）
+        if mates(q).isEmpty then
+          drop(_.squad eq q)
+          w.bounties.void(b.id, w.now)
+        else w.out.notice(p, s"${mates(q).size} 个赏金猎人追上来了（${b.employer}的悬赏，还剩 ${BountyRules.leftText(b.leftMs)}）", Tone.Bad)
 
   /**
    * 目标离开本图（换图、下线）：追他的猎人各自此刻的样子（血蓝、剩的药符、它的宝宝）收起来交回悬赏登记、从图上消失，
@@ -578,6 +586,8 @@ final class BotMind(born: Millis):
   private[world] var focus: Option[ActorId] = None
   /** 上次换目标的时刻 */
   private[world] var focusSince: Millis = Millis.zero
+  /** 分类挑目标的策略（护主、追杀，Targeting.byTiers，#1737）里正打着的属于第几类（先后表里的下标）；守点警戒不用 */
+  private[world] var focusTier: Option[Int] = None
   /** 开打时的警戒中心（巡逻的定在开打的地方，BotAi.watch）；没目标时为空 */
   private[world] var ground: Option[Cell] = None
   /** 道士上一招放的是辅助（补召、加血、加防、加魔防），有目标时下一招要先攻击（BotAi.taoist，用户 12-03 #1604） */
@@ -592,4 +602,5 @@ final class BotMind(born: Millis):
   /** 放下目标 */
   private[world] def forget(): Unit =
     focus = None
+    focusTier = None
     ground = None

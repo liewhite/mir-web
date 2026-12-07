@@ -35,8 +35,15 @@ final class Hostility(w: World):
    * 不找目标、旧目标丢掉、挨打也不还手。
    */
   def isEnemy(a: Actor, b: Actor): Boolean =
-    alive(a, b) && !kin(a, b) && !petHolds(a, b) &&
+    alive(a, b) && !kin(a, b) && !petHolds(a, b) && !spares(a, b) &&
       (Look.hostile(a.look, b.look, w.catalog.isGuard) || provoked(a, b) || guardVsPet(a, b) || petDefends(a, b))
+
+  /** a 的阵营不碰安全区（人机一边，Side.shunsSafeZone，#1737），而 b 站在安全区里：自动找目标、范围攻击、还手都不算 */
+  private def spares(a: Actor, b: Actor): Boolean =
+    shunsSafeZone(a) && w.justice.inSafeZone(b)
+
+  /** a 的阵营不碰安全区：不打安全区里的、自己走路也不进去（Placement.walkableFor） */
+  private[world] def shunsSafeZone(a: Actor): Boolean = side(a).exists(Side.shunsSafeZone)
 
   /** a 是随从（宝宝、有主人的人机，#1709），而且主人让它休息、或 b 被定住了 */
   private def petHolds(a: Actor, b: Actor): Boolean =

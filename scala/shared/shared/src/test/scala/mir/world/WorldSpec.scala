@@ -895,6 +895,22 @@ object WorldSpec extends ZIOSpecDefault:
           s2.w.visibility.selfView(p2).status.shieldUntil.contains(Millis(60_000))
         )
       },
+      test("停服重启后带回来的药池（#1737）：下一拍从进图起算，不一口补回停服期间欠的拍") {
+        val s  = sim()
+        s.w.tick(Millis(600_000))
+        val d  = CharacterData.newbie(catalog, "乙", Job.Warrior, Sex.Male, UidSource.counter(777000))
+        // 停服前的节拍时刻：比现在早 10 分钟
+        val c  = Carried(refill = Some(Refilling(mir.rules.Refill.Pools(500, 0, 0), Millis(1_000))))
+        val p  = s.w.player(s.w.join(d.copy(place = Place(s.w.mapId, Cell(30, 30)), hp = Hp(1)), c)).get
+        p.lastRegen = Millis(Long.MaxValue / 2)
+        p.settings = p.settings.copy(autoHpPercent = 0, rescueHpPercent = 0)
+        val hp0 = p.hp
+        s.run(50)
+        val (per, gap) = (mir.rules.Refill.drugPerTick(p.level), mir.rules.Refill.tickMs(p.level))
+        val early = p.hp
+        s.run(gap)
+        assertTrue(early == hp0, p.hp == hp0 + per)
+      },
       test("普通药照原版（#1728）：狂按几瓶只攒进待回池，一拍只回 等级÷10+5 点；过一拍才回第一下；血满了池子作废") {
         val s   = sim()
         val p   = join(s.w, "甲", Cell(30, 30), tough = false)

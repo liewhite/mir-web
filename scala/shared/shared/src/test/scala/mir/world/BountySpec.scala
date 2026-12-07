@@ -20,13 +20,13 @@ object BountySpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
 
   /** 盟重、比奇、一间试炼房（地图都用全空的格子），换图照服务端那样交给目的地的世界；悬赏登记全服一份，存盘记在 saved */
-  private final class Sim:
+  private final class Sim(initial: BountyState = BountyState()):
     private val uids  = UidSource.counter(1_000_000)
     private val rooms = TrialRooms(TrialRules.rooms(catalog.data))
     /** 有哪些角色（名字 → 等级）：下单查目标用（服务端查数据库） */
     val known = scala.collection.mutable.Map.empty[String, Int]
     var saved = BountyState()
-    val board = BountyBoard(n => known.find(_._1.equalsIgnoreCase(n)).map(_._1 -> known(n)), s => saved = s)
+    val board = BountyBoard(n => known.find(_._1.equalsIgnoreCase(n)).map(_._1 -> known(n)), s => saved = s, initial)
     private def open(id: MapId): World =
       val md = catalog.map(id).get
       World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(7), uids, Millis(0), desk = rooms, bounties = board)
@@ -118,6 +118,18 @@ object BountySpec extends ZIOSpecDefault:
       val w0  = t.rows(GearTier.Woma)
       val bad = BountyTable(t.rows.updated(GearTier.Woma, w0.copy(ranks = w0.ranks.updated(Job.Warrior, "雇佣沃玛战士"))))
       assertTrue(BountyTable.check(bad, Tuning.current.botRanks, Tuning.current.botTactics).exists(_.contains("追杀")))
+    },
+    test("刷出 0 个猎人（#1737）：这份作废、不发「追上来了」，不卡在登记里") {
+      val zero = Bounty(1L, "乙", "甲", GearTier.Woma, Job.Warrior, 1, 0, 600_000L, Pack.Fresh, Millis(0))
+      val s = Sim(BountyState(open = List(zero), nextId = 2L))
+      s.make("甲")
+      s.join("乙", at = Some(s.outside))
+      s.run(BountyRules.catchUpMs + 2_000L)
+      assertTrue(
+        hunters(s.town).isEmpty,
+        !s.board.active(1L),
+        !s.notices("乙").exists(_.contains("追上来了"))
+      )
     },
     test("下单：没这个人、悬赏自己、不够级、个数不对、价钱变了、金币不够、离使者太远都拒绝不扣钱；成了扣钱、告诉目标、公告板上有") {
       val s = Sim()
