@@ -43,7 +43,7 @@ object LeftoverParamsSpec extends ZIOSpecDefault:
         SwordRules.WideHitTurns == Vector(1, 2, 6, 7, 3, 5, 4),
         TradeRules.OpenRange == 1, Durability.WeaponWearPerHit == 1,
         ec(EconomyParams.forgeShopModes) == Set(5, 6, 43),
-        (AutoRules.LootRadius, AutoRules.FightBackRange, AutoRules.ManualQuietMs) == (6, 3, 1000),
+        (AutoRules.LootRadius, AutoRules.FightBackRange, AutoRules.ManualQuietMs) == (6, 8, 1000),
         Capacity.characters == 2
       )
     },
