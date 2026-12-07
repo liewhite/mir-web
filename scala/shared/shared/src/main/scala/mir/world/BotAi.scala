@@ -214,7 +214,7 @@ object BotAi:
     lazy val threats = menaces(w, p)
     lazy val cover   = shelter(w, p, crew)
     w.now - mind.lastDodge >= t.DodgeGapMs && threats.exists(a => reaches(a.cell, p.cell)) && cover.nonEmpty &&
-      refuge(w, p, threats, cover, focus).exists { s =>
+      refuge(w, p, threats, cover, focus, anchor(mind, crew)).exists { s =>
         val moved = w.grid.move(p, s.dir, s.run)
         if moved then mind.lastDodge = w.now
         moved
@@ -239,14 +239,24 @@ object BotAi:
     val people = crew.cover(p).filter(q => jobs(q.job))
     if people.nonEmpty then people else w.retinue.petsOf(p).filter(m => !m.dead && w.present(m))
 
+  /**
+   * 躲的时候不许跑出去的圈（中心、半径）：守点的是站点，巡逻的是开打时站的地方，半径是警戒范围（用户 12-07 15:14 测到法师越跑越远）；
+   * 已经在圈外的只许往里躲。跟着主人的不躲（没有靠山），给空。
+   */
+  private def anchor(mind: BotMind, crew: Crew): Option[(Cell, Int)] = crew.post match
+    case Post.Fixed(at) => Some(at -> crew.watch.guard)
+    case Post.Roving    => mind.ground.map(_ -> crew.watch.guard)
+
   /** 一步：朝 dir 走一格或跑两格，到 to */
   private final case class Hop(dir: Dir, run: Boolean, to: Cell)
 
   /**
-   * 躲到哪：走一格或跑一步（两格）能到的格子里，必须离开所有威胁的攻击范围、离最近的靠山不超过 coverLeash 格；
-   * 再挑：靠山挡在我和每个威胁中间的 → 离目标还在施法距离内的 → 离最近的威胁远的 → 走的（一样好就少走）。
+   * 躲到哪：走一格或跑一步（两格）能到的格子里，必须离开所有威胁的攻击范围、离最近的靠山不超过 coverLeash 格、不出 anchor 的圈；
+   * 再挑：靠山挡在我和每个威胁中间的 → 离目标还在施法距离内的 → 离靠山近的 → 走的（一样好就少走）。
+   * 离靠山近优先于离敌人远：绕着战士转到他身后，不往外跑（用户 12-07 15:14：原来挑离敌人最远的，法师越跑越远）。
    */
-  private def refuge(w: World, p: Player, threats: Vector[Player], cover: Vector[Actor], focus: Option[Actor])(using t: BotTactics): Option[Hop] =
+  private def refuge(w: World, p: Player, threats: Vector[Player], cover: Vector[Actor], focus: Option[Actor], anchor: Option[(Cell, Int)])(using t: BotTactics): Option[Hop] =
+    def inside(c: Cell) = anchor.forall((at, r) => at.chebyshev(c) <= math.max(r, at.chebyshev(p.cell)))
     val hops = for
       d    <- Dir.values.toVector
       run  <- Vector(false, true)
@@ -254,12 +264,12 @@ object BotAi:
       path  = if run then Vector(first, first.step(d)) else Vector(first)
       if path.forall(walkable(w, p))
       to    = path.last
-      if threats.forall(a => !reaches(a.cell, to)) && cover.exists(_.cell.chebyshev(to) <= t.CoverLeash)
+      if threats.forall(a => !reaches(a.cell, to)) && cover.exists(_.cell.chebyshev(to) <= t.CoverLeash) && inside(to)
     yield Hop(d, run, to)
     def screened(c: Cell) = threats.forall(a => cover.exists(s => between(c, s.cell, a.cell)))
     def inRange(c: Cell)  = focus.forall(_.cell.chebyshev(c) <= SpellRules.CastRange)
-    def gap(c: Cell)      = threats.map(_.cell.chebyshev(c)).minOption.getOrElse(0)
-    hops.minByOption(h => (!screened(h.to), !inRange(h.to), -gap(h.to), h.run))
+    def near(c: Cell)     = cover.map(_.cell.chebyshev(c)).min
+    hops.minByOption(h => (!screened(h.to), !inRange(h.to), near(h.to), h.run))
 
   /** s 挡在 me 和 foe 中间：s 离 foe 比 me 近，而且绕过 s 走不比直走远多少（至多多一格） */
   private def between(me: Cell, s: Cell, foe: Cell): Boolean =

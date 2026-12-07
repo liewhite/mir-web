@@ -61,24 +61,24 @@ object BotKiteSpec extends ZIOSpecDefault:
         Dir.values.toVector.sortBy(x => q.cell.step(x).chebyshev(prey.cell)).find(x => w.grid.move(q, x, run) || w.grid.move(q, x, false)): Unit
 
   /** 一场的结果：被贴身的时间占几成（千分比）、躲了几次（被贴身时自己挪开）、放过哪些技能、发呆几次 */
-  private final case class Chase(closePermille: Int, casts: Set[Skill], stalls: Int)
+  private final case class Chase(closePermille: Int, casts: Set[Skill], stalls: Int, farthest: Int)
 
   /**
    * 玩家战士追打 prey（ms 毫秒）：每 50 毫秒看一次 prey 是不是贴身（离玩家 1 格内）；
    * 放了哪些技能听玩家收到的、prey 所在格的施法声音（Combat.cast 放成就响 Sounds.magic）。
    */
-  private def chase(w: World, q: Player, prey: Bot, ms: Long): Chase =
+  private def chase(w: World, q: Player, prey: Bot, ms: Long, home: Cell = Cell(0, 0)): Chase =
     val sound = Skill.values.map(s => Sounds.magic(s.id, Sounds.SpellPhase.Start) -> s).toMap
     val ticks = (ms / 50).toInt
-    val (close, casts, stalls) = (0 until ticks).foldLeft((0, Set.empty[Skill], 0)) { case ((c, cs, st), _) =>
+    val (close, casts, stalls, far) = (0 until ticks).foldLeft((0, Set.empty[Skill], 0, 0)) { case ((c, cs, st, fr), _) =>
       press(w, q, prey)
       w.tick(w.now + 50)
       val out   = w.flush()
       val heard = out.messages.getOrElse(q.id, Vector.empty).collect { case mir.protocol.ServerMsg.Sound(id, Some(at)) if at == prey.cell => id }
       val stall = out.chronicle.count { case _: Chronicle.BotStalled => true; case _ => false }
-      (c + (if prey.cell.chebyshev(q.cell) <= 1 then 1 else 0), cs ++ heard.flatMap(sound.get), st + stall)
+      (c + (if prey.cell.chebyshev(q.cell) <= 1 then 1 else 0), cs ++ heard.flatMap(sound.get), st + stall, fr max prey.cell.chebyshev(home))
     }
-    Chase(close * 1000 / ticks, casts, stalls)
+    Chase(close * 1000 / ticks, casts, stalls, far)
 
   /** 卧龙护卫一组（战法道）守在 (56,50)，玩家战士从 (50,50) 追打组里 job 那个人 */
   private def bandChase(t: Tables, job: Job, seed: Long): Chase =
@@ -89,7 +89,7 @@ object BotKiteSpec extends ZIOSpecDefault:
       val prey = bots(w).find(_.job == job).get
       prey.stats = prey.stats.copy(maxHp = 10_000_000)
       prey.hp = 10_000_000
-      chase(w, q, prey, 20_000)
+      chase(w, q, prey, 20_000, Cell(56, 50))
     }
 
   /** 试炼房单个对手（rank 档、job 职业）刷在 (58,50)，玩家战士从 (50,50) 追打 */
@@ -127,20 +127,21 @@ object BotKiteSpec extends ZIOSpecDefault:
         )
       }
     },
-    test("成队的法师、道士被玩家战士追打：绕着己方战士躲，被贴身的时间明显少于标准打法、多数时间不贴身，期间照常放技能、不发呆") {
+    test("成队的法师、道士被玩家战士追打：绕着己方战士躲、不出警戒圈，被贴身的时间少于标准打法，期间照常放技能、不发呆") {
       val kite = Tables.builtin
       val results = for
         job  <- List(Job.Wizard, Job.Taoist)
         seed <- List(3L, 7L)
       yield (job, seed, bandChase(kite, job, seed), bandChase(manorStandard, job, seed))
-      val report = results.map((j, s, k, std) => s"$j#$s 遛人 ${k.closePermille}‰ 标准 ${std.closePermille}‰ 放了 ${k.casts.map(_.toString).mkString(",")} 发呆 ${k.stalls}")
-      // 每场都比标准打法少三成以上，几场平均下来多数时间不贴身
+      val report = results.map((j, s, k, std) => s"$j#$s 遛人 ${k.closePermille}‰（离站点最远 ${k.farthest} 格） 标准 ${std.closePermille}‰ 放了 ${k.casts.map(_.toString).mkString(",")} 发呆 ${k.stalls}")
+      // 每场都比标准打法少（不出警戒圈后，追兵绕得过来，少得没原来多：12-07 15:14 前 35%～56%，之后 35%～78%），几场平均低于六成
       val bad = results.filter { (j, _, k, std) =>
         val attack = if j == Job.Wizard then Skill.IceStorm else Skill.SoulFireBall
-        k.closePermille * 10 > std.closePermille * 7 || !k.casts(attack) || k.stalls > 0
+        // 不被遛出警戒圈（12 格；用户 12-07 15:14 测到法师越跑越远）
+        k.closePermille * 100 > std.closePermille * 85 || !k.casts(attack) || k.stalls > 0 || k.farthest > 12
       }
       val mean = results.map(_._3.closePermille).sum / results.size
-      assertTrue(bad.isEmpty, mean < 500) ?? report.mkString("\n")
+      assertTrue(bad.isEmpty, mean < 600) ?? report.mkString("\n")
     },
     test("单个道士（试炼房）绕着宝宝躲：被贴身的时间明显少于标准打法，照常下毒、放火符；单个法师（就算风格里有躲近战）不躲，和标准一举一动一样") {
       val withDodge = tables(setRank(good, "试炼赤月法师", "风格", "卧龙山庄"))
