@@ -216,6 +216,14 @@ object PlayerOps:
         addToBag(w, p, it): Unit
         w.out.notice(p, s"捡到 ${label(it)}", Tone.Item)
 
+  /**
+   * 这张图许喝哪些药：真人照各图的规矩（试炼房只许蓝药、卧龙山庄不许一次回满的…）；人机不受它管，带了什么就喝什么，
+   * 带不带只看人机档表（用户 12-07 #1707：喝不喝只看带没带，不要「带不带」「让不让喝」两个开关）。
+   */
+  private def drugRule(w: World, p: Player): mir.data.DrugRule = p match
+    case _: Bot => mir.data.DrugRule.Any
+    case _      => Drugs.at(w.mapDef)
+
   /** 双击物品：喝药、读书、用卷轴、穿装备、拆药包。 */
   def useItem(w: World, p: Player, uid: ItemUid): Result =
     for
@@ -223,7 +231,7 @@ object PlayerOps:
       (place, it) <- carriedOrWhy(p, uid)
       d          <- defOf(w, it)
       r          <- d.kind match
-        case k: ItemKind.Potion if !Drugs.at(w.mapDef).permits(k) => Left(Drugs.at(w.mapDef).refusal)
+        case k: ItemKind.Potion if !drugRule(w, p).permits(k) => Left(drugRule(w, p).refusal)
         case ItemKind.Potion(hp, mp, instant) =>
           consumeOne(w, p, uid)
           ItemSounds.use(d).foreach(w.out.selfSound(p, _))

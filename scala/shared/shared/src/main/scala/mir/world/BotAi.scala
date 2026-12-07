@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{Drugs, BotTactics, Rng, SafeZone, SpellRules}
+import mir.rules.{BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
 import mir.tuning.{BotMove, BotParams, BotThirst, Percent}
@@ -38,7 +38,7 @@ import mir.rules.SkillCost
  *  - 道士有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（用户 12-03 #1604：被人一直打时一次治愈回不满血，原来会一直加血不还手），
  *    没目标时照旧连着补辅助；
  *  - 看门狗（watchdog）：有目标、StallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
- * 喝药照档表的「喝药」（bot-ranks.tsv）和这一列的门槛（见 drink）；这张图不许喝的不带（试炼房只带蓝药，#1562）；药喝完了也不逃，打到死（#1519）。
+ * 喝药照档表的「喝药」（bot-ranks.tsv）和这一列的门槛（见 drink）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
  * 没目标时跟着组里第一个人，第一个人守着的回站点、巡逻的沿路线走（idle）。
  * 人机不进安全区、不踩传送点（allowed）。
  */
@@ -154,12 +154,11 @@ object BotAi:
   private def hpPct(p: Player): Int = p.hp * Percent.Whole / math.max(1, p.maxHp)
   private def mpPct(p: Player): Int = p.mp * Percent.Whole / math.max(1, p.stats.maxMp)
 
-  /** 包裹里第一瓶合要求、这张图许喝的药 */
+  /** 包裹里第一瓶合要求的药（人机不管这张图的许喝药规矩，带了就喝，#1707） */
   private def potion(w: World, p: Player)(want: (ItemName, ItemKind.Potion) => Boolean): Option[ItemUid] =
-    val drugs = Drugs.at(w.mapDef)
     p.bag.iterator.flatten.find { it =>
       w.catalog.item(it.name).map(_.kind).exists {
-        case k: ItemKind.Potion => drugs.permits(k) && want(it.name, k)
+        case k: ItemKind.Potion => want(it.name, k)
         case _                  => false
       }
     }.map(_.uid)

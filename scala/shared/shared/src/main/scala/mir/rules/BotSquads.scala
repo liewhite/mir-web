@@ -38,7 +38,7 @@ object BotSquads:
 
   /**
    * 包裹里带的（不会掉，数量在 bot-ranks.tsv，哪种物品在 bot-tactics.tsv 这档风格那一列，#1580、#1707）：药（含太阳水），道士再带护身符和红绿药粉（数量就是次数），写 0 的不带。
-   * 这张图不许喝的药由 Bots 刷出时按 DrugRule 去掉（试炼房只带蓝药，#1515、#1562；卧龙山庄不带一次回的，#1570）。
+   * 带了就喝，不看这张图的许喝药规矩（用户 12-07 #1707：只一个开关；试炼房对手只配蓝药、卧龙山庄不配急救药太阳水，都写在档表里）。
    */
   def supplies(rk: BotRank, job: Job): List[(ItemName, Int)] =
     val tac     = BotTactics.of(rk)

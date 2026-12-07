@@ -2,8 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.model.*
-import mir.data.ItemKind
-import mir.rules.{Drugs, BotSquads, BotTactics, RandomUpgrade, Rng, SpellRules, TrialRules}
+import mir.rules.{BotSquads, BotTactics, RandomUpgrade, Rng, SpellRules, TrialRules}
 import mir.tuning.{BotRank, BotThirst, Tuning}
 import mir.model.Skill
 
@@ -255,12 +254,8 @@ final class Bots(w: World):
       BotSquads.outfit(rk, s.job, sex).foreach { (place, name) =>
         for d <- w.catalog.item(name); it <- w.newItem(name) do p.worn(place) = RandomUpgrade.monsterDrop(it, d)(using rng)
       }
-      // 这张图不许喝的药不带（试炼房只带蓝药，#1515、#1562；卧龙山庄不带一次回满的，#1570）
-      val drugs = Drugs.at(w.mapDef)
-      def allowed(name: ItemName): Boolean = w.catalog.item(name).forall(_.kind match
-        case k: ItemKind.Potion => drugs.permits(k)
-        case _                  => true)
-      BotSquads.supplies(rk, s.job).filter((name, _) => allowed(name)).zipWithIndex.foreach { case ((name, count), i) =>
+      // 带的药符照档表，不看这张图的许喝药规矩（带了就喝，用户 12-07 #1707）
+      BotSquads.supplies(rk, s.job).zipWithIndex.foreach { case ((name, count), i) =>
         if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
       }
       p.skills ++= BotSquads.skills(s.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, tac.SkillLevel, 0, None))

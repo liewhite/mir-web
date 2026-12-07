@@ -49,8 +49,8 @@ object BotStyleSpec extends ZIOSpecDefault:
     val b = addStyle(a, "只辅助", "warriorMoves" -> "冲撞", "wizardMoves" -> "魔法盾", "taoistMoves" -> "治愈 神圣战甲 幽灵盾")
     addStyle(b, "一招", "warriorMoves" -> "烈火", "wizardMoves" -> "冰咆哮", "taoistMoves" -> "下毒")
 
-  private def world(seed: Long): World =
-    val w = World(catalog, field, Terrain.open(100, 100), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
+  private def world(seed: Long, map: MapDef = field): World =
+    val w = World(catalog, map, Terrain.open(100, 100), Rng.seeded(seed), UidSource.counter(1_000_000), Millis(0))
     w.monsters.filter(_.master.isEmpty).foreach(w.remove)
     w
 
@@ -149,6 +149,23 @@ object BotStyleSpec extends ZIOSpecDefault:
           logs.size == 1, logs.head.rank == "试炼赤月法师", logs.head.why.contains("等着放招"),
           b.cell.chebyshev(p.cell) < from
         )
+      }
+    },
+    test("人机喝不喝只看带没带（用户 12-07）：不许用药的图上，配了太阳水的人机照样带、照样喝；真人在那儿喝被拒") {
+      val noDrug = MapDef(MapId("ND"), "ND", "禁药", Set(MapFlag.NoDrug), 100, 100)
+      def sun(b: Player) = b.bag.iterator.flatten.filter(_.name == ItemName("太阳水")).map(_.count).sum
+      Tuning.withTables(tables(setRank(good, "试炼赤月战士", "太阳水", "10"))) {
+        val w = world(5, noDrug)
+        val p = dummy(w, Cell(5, 5))
+        w.bots.muster("试炼赤月战士", Cell(56, 50), Watch(12, 15), Some(45))
+        val b = bots(w).head
+        val carried = sun(b)
+        b.hp = b.maxHp / 10
+        run(w, 2_000)
+        val it = w.newItem(ItemName("太阳水")).get
+        p.bag(0) = Some(it)
+        val refused = PlayerOps.useItem(w, p, it.uid)
+        assertTrue(carried == 10, sun(b) == 9, refused.isLeft)
       }
     },
     test("太阳水：档表配了就带、血低于门槛就喝；没配不带") {
