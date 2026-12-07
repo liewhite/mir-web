@@ -141,12 +141,37 @@ object BotRankTable extends TableOf[BotRankTable]:
     }
 
 /**
- * 人机站点（bot-spots.tsv 一行，#1626 由 manor-spots.tsv 改成各图通用）：哪张图、哪档、中心、范围（警戒和地盘）、放几组；
- * route 是巡逻路线：空着就守着中心，写了就从中心出发沿这些点来回走、沿途打人。
+ * 站点上的组刷在哪、没目标时怎么走（bot-spots.tsv 的 X、Y 和「路线」两格合起来）：
+ *  - Hold：刷在 at 附近、守着它；
+ *  - Patrol：刷在 at 附近，从 at 出发沿 route 各点来回走（#1626）；
+ *  - Roam：游荡（#1722 强盗）：from 写了刷在它附近，空着（X、Y 都空）= 整张图随机落点（安全区外、离真人远，每次刷都重挑）；
+ *    之后满图随便挑远处一格走过去，到了再挑。
+ * 只有游荡能不写中心：守点、巡逻都围着中心。
  */
-final case class BotSpot(map: MapId, title: String, rank: String, at: Cell, range: Int, groups: Int, route: List[Cell]):
-  /** 来回走的一圈：中心 → 路线各点 → 原路折回（不重复两头）；守点的只有中心 */
-  def loop: Vector[Cell] =
+enum SpotBeat:
+  case Hold(at: Cell)
+  case Patrol(at: Cell, route: List[Cell])
+  case Roam(from: Option[Cell])
+
+  /** 刷在哪附近（空 = 整图随机落点） */
+  def anchor: Option[Cell] = this match
+    case Hold(at)      => Some(at)
+    case Patrol(at, _) => Some(at)
+    case Roam(from)    => from
+
+  /** 表里写了的格子（中心和路线各点），人机要能走 */
+  def cells: List[Cell] = this match
+    case Patrol(at, route) => at :: route
+    case _                 => anchor.toList
+
+/**
+ * 人机站点（bot-spots.tsv 一行，#1626 由 manor-spots.tsv 改成各图通用）：哪张图、哪档、刷在哪怎么走（beat）、范围（警戒和地盘）、放几组。
+ */
+final case class BotSpot(map: MapId, title: String, rank: String, beat: SpotBeat, range: Int, groups: Int)
+
+object BotSpot:
+  /** 巡逻来回走的一圈：中心 → 路线各点 → 原路折回（不重复两头） */
+  def loop(at: Cell, route: List[Cell]): Vector[Cell] =
     val there = (at :: route).toVector
     there ++ there.reverse.drop(1).dropRight(1)
 
@@ -164,6 +189,8 @@ object BotSpotTable extends TableOf[BotSpotTable]:
   private val RangeCol = "范围"
   private val CountCol = "组数"
   private val RouteCol = "路线"
+  /** 「路线」写这个 = 游荡（#1722） */
+  val RoamWord = "游荡"
   val Columns: Vector[String] = Vector(MapCol, TitleCol, RankCol, XCol, YCol, RangeCol, CountCol, RouteCol)
 
   def decode(s: Sheet): Either[List[String], BotSpotTable] =
@@ -171,23 +198,35 @@ object BotSpotTable extends TableOf[BotSpotTable]:
     if s.dataColumns != Columns then r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
     def int(row: Sheet.Row, col: String, lo: Long, hi: Long): Int = r.take(Sheet.int(row, File, col, lo, hi), lo).toInt
     val rows = s.rows.map { row =>
-      List(MapCol, RankCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$File 第 ${row.line} 行：「$c」不能空着"))
-      val route = row(RouteCol).split("\\s+").toList.filter(_.nonEmpty).flatMap(raw => r.take(KeyValueSchema.cellText(File, row, RouteCol, raw).map(Some(_)), None))
-      row.line -> BotSpot(
-        MapId(row(MapCol)), row(TitleCol), row(RankCol), Cell(int(row, XCol, 0, 10_000), int(row, YCol, 0, 10_000)),
-        int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50), route
-      )
-    }
-    // 地图 + 名号 + 坐标认一个站点（换表时按它对上在场的组）：两行一样会被当成同一个站点，组数要写在一行里（#1591）
-    rows.groupBy((_, sp) => (sp.map, sp.rank, sp.at)).collect {
+      val at = s"$File 第 ${row.line} 行"
+      List(MapCol, RankCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$at：「$c」不能空着"))
+      val center = (row(XCol).isEmpty, row(YCol).isEmpty) match
+        case (true, true) => None
+        case _            => Some(Cell(int(row, XCol, 0, 10_000), int(row, YCol, 0, 10_000)))
+      val beat: Option[SpotBeat] = (row(RouteCol).trim, center) match
+        case (RoamWord, from) => Some(SpotBeat.Roam(from))
+        case (_, None) =>
+          r.fail(s"$at：X、Y 空着（整图随机落点）只能配「路线」写「$RoamWord」")
+          None
+        case ("", Some(c)) => Some(SpotBeat.Hold(c))
+        case (raw, Some(c)) =>
+          val route = raw.split("\\s+").toList.flatMap(cell => r.take(KeyValueSchema.cellText(File, row, RouteCol, cell).map(Some(_)), None))
+          Some(SpotBeat.Patrol(c, route))
+      beat.map(b => row.line -> BotSpot(MapId(row(MapCol)), row(TitleCol), row(RankCol), b, int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50)))
+    }.flatten
+    // 地图 + 名号 + 中心认一个站点（换表时按它对上在场的组；整图随机的中心算「空」）：两行一样会被当成同一个站点，组数要写在一行里（#1591）
+    rows.groupBy((_, sp) => (sp.map, sp.rank, sp.beat.anchor)).collect {
       case ((m, k, at), xs) if xs.size > 1 =>
-        r.fail(s"$File：${m.value} $k ${at.x},${at.y} 写了 ${xs.size} 行（第 ${xs.map(_._1).sorted.mkString("、")} 行），同一个站点放几组写在「$CountCol」列")
+        r.fail(s"$File：${m.value} $k ${BotSpotTable.placeText(at)} 写了 ${xs.size} 行（第 ${xs.map(_._1).sorted.mkString("、")} 行），同一个站点放几组写在「$CountCol」列")
     }
     r.result(BotSpotTable(rows.map(_._2)))
 
   /** 一份表里人机要能走的格子（说明，图，格）：各站点的中心和路线（人机刷在中心一带、沿路线走）；地形由服务端换表时查 */
   def landings(t: Tables): List[(String, MapId, Cell)] =
-    t(this).rows.toList.flatMap(sp => (sp.at :: sp.route).map(c => (s"$File：${sp.title}${sp.rank}的站点", sp.map, c)))
+    t(this).rows.toList.flatMap(sp => sp.beat.cells.map(c => (s"$File：${sp.title}${sp.rank}的站点", sp.map, c)))
+
+  /** 站点中心的写法（报错、日志用）：「X,Y」或「整图随机」 */
+  def placeText(at: Option[Cell]): String = at.fold("整图随机")(c => s"${c.x},${c.y}")
 
   /** 图在游戏数据里、图名对得上、坐标在图内；名号在 bot-ranks.tsv 里，而且写了等级（站点上的人机按表里的等级刷） */
   override def verify(t: Tables, catalog: Catalog): List[String] =
@@ -197,7 +236,7 @@ object BotSpotTable extends TableOf[BotSpotTable]:
       catalog.map(sp.map) match
         case None => List(s"$File：游戏数据里没有地图「${sp.map.value}」")
         case Some(m) =>
-          (sp.at :: sp.route).filter(c => c.x >= m.width || c.y >= m.height)
+          sp.beat.cells.filter(c => c.x >= m.width || c.y >= m.height)
             .map(c => s"$File：${sp.rank} ${c.x},${c.y} 超出 ${m.id.value}（${m.width}×${m.height}）")
     }
     val titles = MapTitles.check(File, spots.map(sp => sp.map -> sp.title).toSet, catalog)

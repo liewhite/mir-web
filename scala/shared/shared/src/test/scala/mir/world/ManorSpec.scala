@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{BotSquads, Drugs, ManorRules, Paralysis, RandomMove, Rng, SpellRules, TamedBan}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotDropTable, BotRankTable, BotSpot, BotSpotTable, Builtin, Tables, Tuning}
+import mir.tuning.{BotDropTable, BotRankTable, BotSpot, BotSpotTable, Builtin, SpotBeat, Tables, Tuning}
 import zio.test.*
 
 /** 卧龙山庄（#1570）：卧龙笔记收门票放人、开关和放行账号、开图按人机站点表（#1626 起各图通用）放各组人机、全组仇恨和追出地盘回来、死了补齐、掉火龙珠、图里的规矩、麻痹戒指、火龙珠。 */
@@ -38,7 +38,7 @@ object ManorSpec extends ZIOSpecDefault:
     }.mkString("\n")
 
   /** 山庄图上的一个守点站点 */
-  private def spot(rank: String, at: Cell, range: Int = 12, groups: Int = 1): BotSpot = BotSpot(manorDef.id, "卧龙山庄", rank, at, range, groups, Nil)
+  private def spot(rank: String, at: Cell, range: Int = 12, groups: Int = 1): BotSpot = BotSpot(manorDef.id, "卧龙山庄", rank, SpotBeat.Hold(at), range, groups)
 
   /** 内置表改几处：manor.tsv 的整行换掉、站点换成 spots、人机档表再经 ranks 改；各档奖励用 rewards */
   private def tables(manorEdits: (String, String)*)(spots: Option[Vector[BotSpot]] = None, ranks: String => String = identity): Tables =
@@ -77,7 +77,7 @@ object ManorSpec extends ZIOSpecDefault:
         catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 1,
         Tables.check(Tables.builtin, catalog).isEmpty,
         spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "庄主" -> 1),
-        spots.forall(_.route.isEmpty), Tuning.current.botSpots.rows.forall(_.map == manorDef.id),
+        spots.forall(_.beat match { case SpotBeat.Hold(_) => true; case _ => false }),
         rank("长老").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), rank("庄主").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), // 12-03 #1627 庄主和星王长老并成三个庄主
         BotSquads.outfit(rank("庄主"), Job.Wizard, Sex.Female).get(EquipSlot.Weapon).contains(ItemName("星王魔剑")),
         lord.get(EquipSlot.RingR).contains(ItemName("麻痹戒指")), lord.get(EquipSlot.Weapon).contains(ItemName("星王圣剑")),

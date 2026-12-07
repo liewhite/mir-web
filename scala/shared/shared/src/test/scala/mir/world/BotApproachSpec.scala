@@ -147,16 +147,17 @@ object BotApproachSpec extends ZIOSpecDefault:
     test("巡逻（#1626）：沿路线一路跑到最远的点，不折返；到了再原路往回走") {
       val w     = world()
       val start = Cell(30, 40)
-      val spot  = mir.tuning.BotSpot(MapId("T"), "", "护卫", start, 10, 1, List(Cell(50, 40), Cell(60, 55), Cell(80, 55)))
-      w.bots.garrison("巡逻", "护卫", start, Outposts.orderOf(spot))
+      val route = List(Cell(50, 40), Cell(60, 55), Cell(80, 55))
+      val spot  = mir.tuning.BotSpot(MapId("T"), "", "护卫", mir.tuning.SpotBeat.Patrol(start, route), 10, 1)
+      w.bots.garrison("巡逻", "护卫", Some(start), Outposts.orderOf(spot))
       dummy(w, Cell(95, 5)) // 图上没真人不推进
       val lead = bots(w).head
-      val far  = spot.route.last
+      val far  = route.last
       val (trip, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(far) <= mir.rules.BotTactics.standard.WaypointReach)
       val reached = lead.cell.chebyshev(far) <= mir.rules.BotTactics.standard.WaypointReach
       val (back, _) = follow(w, lead, 30_000)(lead.cell.chebyshev(start) <= mir.rules.BotTactics.standard.WaypointReach)
       assertTrue(
-        spot.loop == Vector(start, Cell(50, 40), Cell(60, 55), Cell(80, 55), Cell(60, 55), Cell(50, 40)),
+        mir.tuning.BotSpot.loop(start, route) == Vector(start, Cell(50, 40), Cell(60, 55), Cell(80, 55), Cell(60, 55), Cell(50, 40)),
         reached, trip.bounces == 0, trip.revisits == 0, trip.runs > 3 * trip.cells.zip(trip.cells.drop(1)).count((a, b) => a.chebyshev(b) == 1),
         lead.cell.chebyshev(start) <= mir.rules.BotTactics.standard.WaypointReach, back.bounces == 0
       )
@@ -164,8 +165,8 @@ object BotApproachSpec extends ZIOSpecDefault:
     test("巡逻的组路上看到人就打，追远了放下、回到路上接着走（#1626）") {
       val w     = world()
       val start = Cell(30, 40)
-      val spot  = mir.tuning.BotSpot(MapId("T"), "", "护卫", start, 6, 1, List(Cell(80, 40)))
-      w.bots.garrison("巡逻", "护卫", start, Outposts.orderOf(spot))
+      val spot  = mir.tuning.BotSpot(MapId("T"), "", "护卫", mir.tuning.SpotBeat.Patrol(start, List(Cell(80, 40))), 6, 1)
+      w.bots.garrison("巡逻", "护卫", Some(start), Outposts.orderOf(spot))
       val p = dummy(w, Cell(55, 43))
       val lead = bots(w).head
       val hp0 = p.hp

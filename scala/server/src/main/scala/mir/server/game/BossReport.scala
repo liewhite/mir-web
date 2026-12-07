@@ -42,7 +42,7 @@ object BossReport:
       garrisons(map) match
         case Some(list) => list.map(g => (g.title, mapName(catalog, map), s"${cell(g.post)}：${garrisonState(g, now)}"))
         case None =>
-          watched.filter(_._1.map == map).flatMap((sp, rk) => Vector.fill(sp.groups)((rk.title, mapName(catalog, map), s"${cell(sp.at)}：没人进过这张图，有人进图就刷")))
+          watched.filter(_._1.map == map).flatMap((sp, rk) => Vector.fill(sp.groups)((rk.title, mapName(catalog, map), s"${sp.beat.anchor.fold(mir.tuning.BotSpotTable.placeText(None))(cell)}：没人进过这张图，有人进图就刷")))
     }
     val lines = (rows ++ crewRows).sortBy(r => (r._1, r._2)).map((m, map, rest) => s"$m $map $rest")
     (s"boss 现状（${time(now)}，北京时间）：" +: lines).mkString("\n")

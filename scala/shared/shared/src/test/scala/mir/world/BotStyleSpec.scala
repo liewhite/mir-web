@@ -144,7 +144,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         val rev = mir.rules.BotSquads.tactics("试炼赤月战士")
         assertTrue(
           // addStyle 每次加在标准右边
-          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵战士", "雇佣兵法师", "雇佣兵道士", "试炼道士"),
+          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵战士", "雇佣兵法师", "雇佣兵道士", "试炼道士", "强盗"),
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
           rev.moves(Job.Warrior) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev.ThinkMs == 500,
           rev.SwitchNear == std.SwitchNear,
@@ -178,7 +178,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         job   <- Job.values.toList
       yield (style, job, bout(t, style, job, 15_000))
       val idle = results.filter((_, _, r) => r._1 <= 0 || r._2.nonEmpty).map((s, j, r) => s"$s$j 打中 ${r._1} 次 发呆 ${r._2.size}")
-      assertTrue(results.size == 18, idle == Nil)
+      assertTrue(results.size == 21, idle == Nil) // 标准、卧龙山庄、试炼道士、强盗（#1722）、测试加的一招/只辅助/倒序 7 列 × 3 职业
     },
     test("出招带条件（#1711）：「招式@人/@怪」读得出；辅助招带条件、不认得的条件、两个 @ 整份不要；同一招对人对怪各写一次可以") {
       val both    = tables(addStyle(good, "双", "wizardMoves" -> "冰咆哮@人 冰咆哮@怪 雷电"))

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
 import mir.rules.{BotSquads, BotTactics, HireRules, RandomUpgrade, Rng, SpellRules, TrialRules}
-import mir.tuning.{BotRank, Tuning}
+import mir.tuning.{BotRank, Percent, Tuning}
 import mir.model.Skill
 
 import scala.collection.mutable
@@ -93,13 +93,42 @@ final class Bots(w: World):
   // ---------------- 站点上的组（#1570 卧龙山庄起，#1626 各图通用） ----------------
 
   /**
-   * 放一组站点上的人机：tag 认这一组（换表时按它增删）；rank 档（一组几个职业照档表）；刷在 home 附近，按 order 守点或巡逻
-   * （BotAi.watch：警戒圈里的人都打，身边的人机挨打一起记仇，追出去就放下目标）；
-   * 死了的位留着，档表的「补齐分钟」后整组补齐（空着不补）。
+   * 放一组站点上的人机：tag 认这一组（换表时按它增删）；rank 档（一组几个职业照档表）；刷在 anchor 附近（空 = 整图随机落点，#1722），
+   * 按 order 守点、巡逻或游荡（挑目标看风格那一列的策略）；死了的位留着，档表的「补齐分钟」后整组补齐（空着不补）。
+   * 整图随机一时找不到落点：组和人机位先开着、当作刚缺人，到补齐时刻再找。
    */
-  private[world] def garrison(tag: String, rank: String, home: Cell, order: BotOrder): Unit =
-    val q = form(rank, Spoils.Ranked, band(order), jobsOf(rank), home)(_.standing = Some(Standing(tag, home)))
-    report(q)(Chronicle.GarrisonMustered(home, mates(q).map(_.charName)))
+  private[world] def garrison(tag: String, rank: String, anchor: Option[Cell], order: BotOrder): Unit =
+    val standing = Standing(tag, anchor)
+    landing(rank, anchor) match
+      case Some(home) =>
+        val q = form(rank, Spoils.Ranked, band(order), jobsOf(rank), home)(_.standing = Some(standing))
+        q.home = home
+        report(q)(Chronicle.GarrisonMustered(home, mates(q).map(_.charName)))
+      case None =>
+        val q = newSquad(rank, Spoils.Ranked, band(order))
+        q.standing = Some(standing)
+        jobsOf(rank).foreach(job => seats += Seat(q, job, None))
+        vacate(q)
+
+  /**
+   * 站点上的组这次刷在哪：写了中心就是中心；整图随机（#1722）在本图随机找一格能站、人机能去（安全区外、不是传送点）、
+   * 离每个真人至少这档风格 landingAway 格的，试 randomSpotTries 次找不到为空。
+   */
+  private def landing(rank: String, anchor: Option[Cell]): Option[Cell] =
+    anchor.orElse {
+      val away = BotSquads.tactics(rank).LandingAway
+      w.grid.randomSpotWhere(c => BotAi.allowed(w, c) && w.players.forall(_.cell.chebyshev(c) >= away)).toOption
+    }
+
+  /** 站点上的组开始缺人（已在缺的不动）：记下时刻，按这档风格的 refillJitterPct 掷补齐时刻的浮动（#1722；0 不掷） */
+  private def vacate(q: Squad): Unit =
+    if q.standing.isDefined && q.vacantSince.isEmpty then
+      q.vacantSince = Some(w.now)
+      q.refillShiftMs = (for
+        rk <- BotSquads.rank(q.rank)
+        ms <- rk.refillMs
+        pct = BotTactics.of(rk).RefillJitterPct if pct > 0
+      yield ms * (w.rngOf.random(pct + pct + 1) - pct) / Percent.Whole).getOrElse(0L)
 
   /** 站点上的组（tag → 组），Outposts 换表时对着表增删 */
   private[world] def garrisons: Map[String, Squad] = squads.flatMap(q => q.standing.map(_.tag -> q)).toMap
@@ -115,7 +144,7 @@ final class Bots(w: World):
     garrisons.get(tag).foreach { q =>
       q.standing.filter(_ => !matchesRank(q)).fold(reorder(q, order)) { st =>
         disband(tag)
-        garrison(tag, q.rank, st.home, order)
+        garrison(tag, q.rank, st.anchor, order)
       }
     }
 
@@ -135,13 +164,13 @@ final class Bots(w: World):
   private def report(q: Squad)(e: => Chronicle): Unit =
     if q.standing.isDefined && BotSquads.rank(q.rank).exists(_.watched) then w.out.chronicle(e)
 
-  /** 这一组最早几点补齐：死第一个人起过补齐时长（不缺人、表里没这档了或这档不补为空） */
+  /** 这一组最早几点补齐：死第一个人起过补齐时长（加掷好的浮动；不缺人、表里没这档了或这档不补为空） */
   private def refillAt(q: Squad): Option[Millis] =
     for
       _     <- q.standing
       since <- q.vacantSince
       ms    <- BotSquads.rank(q.rank).flatMap(_.refillMs)
-    yield since + ms
+    yield since + ms + q.refillShiftMs
 
   /** 「boss报告」档各组此刻的样子（管理命令「各 boss 现在怎样」查，#1620） */
   private[world] def garrisonSpots: Vector[GarrisonSpot] =
@@ -154,12 +183,12 @@ final class Bots(w: World):
           val alive = s.bot.filter(b => !b.dead && w.present(b))
           GarrisonMember(s.bot.map(_.charName).getOrElse(rk.nameOf(s.job)), alive.map(b => BossAlive(b.cell, b.hp, b.stats.maxHp)))
         }
-        GarrisonSpot(rk.title, st.home, members, refillAt(q))
+        GarrisonSpot(rk.title, q.home, members, refillAt(q))
     }
 
   /**
    * 补齐（#1570，用户 12-02：一组死后 15 分钟补齐整组）：从死第一个人起过了补齐时长、而且这组没在打人（或已死光）时，
-   * 把死了的位按现在的表刷回站点中心。表里查不到这档了（换表删了）或这档不补就不补。
+   * 把死了的位按现在的表刷回站点中心（整图随机的重挑一个落点，挑不到就再等一个补齐时长，#1722）。表里查不到这档了（换表删了）或这档不补就不补。
    */
   private def refill(): Unit = squads.toVector.foreach { q =>
     for
@@ -171,12 +200,16 @@ final class Bots(w: World):
       if vacant.size == mine.size || mine.flatMap(_.bot).forall(b => targetOf(b).isEmpty)
     do
       q.vacantSince = None
-      vacant.foreach { s =>
-        s.bot.foreach(clear)
-        s.bot = None
-        spawn(s, st.home)
-      }
-      report(q)(Chronicle.GarrisonMustered(st.home, vacant.toVector.flatMap(_.bot).map(_.charName)))
+      landing(q.rank, st.anchor) match
+        case None => vacate(q)
+        case Some(home) =>
+          q.home = home
+          vacant.foreach { s =>
+            s.bot.foreach(clear)
+            s.bot = None
+            spawn(s, home)
+          }
+          report(q)(Chronicle.GarrisonMustered(home, vacant.toVector.flatMap(_.bot).map(_.charName)))
   }
 
   // ---------------- 每步 ----------------
@@ -238,7 +271,7 @@ final class Bots(w: World):
       p.claim = None
       if q.hire.isDefined then p.master.flatMap(w.player).foreach(o => w.out.notice(o, s"你的雇佣兵${p.charName}死了", Tone.Bad))
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
-      if q.standing.isDefined && q.vacantSince.isEmpty then q.vacantSince = Some(w.now)
+      vacate(q)
       report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), killer, lost, refillAt(q)))
     }
 
@@ -395,8 +428,8 @@ final class Bots(w: World):
 enum Spoils:
   case Ranked, Trial
 
-/** 站点上的组（#1570）：tag 认这一组（Outposts 换表时按它增删），home 站点中心（补齐刷在这里） */
-final case class Standing(tag: String, home: Cell)
+/** 站点上的组（#1570）：tag 认这一组（Outposts 换表时按它增删），anchor 站点中心（补齐刷在这里；空 = 整图随机落点，每次重挑，#1722） */
+final case class Standing(tag: String, anchor: Option[Cell])
 
 /**
  * 一组人机的账（Bots 管：刷出、补齐、换表重刷、死了给什么）：rank 人机档表的哪一档（组里都是这一档），spoils 死了给什么；
@@ -407,6 +440,10 @@ final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[wo
   private[world] var standing: Option[Standing] = None
   /** 站点上的组从什么时候起缺人（死第一个人的时刻；补齐后清掉） */
   private[world] var vacantSince: Option[Millis] = None
+  /** 这次补齐时刻的浮动（毫秒，可负；开始缺人时掷，#1722） */
+  private[world] var refillShiftMs: Long = 0L
+  /** 站点上的组上次刷在哪（写了中心的就是中心；boss 现状里报的站点位置） */
+  private[world] var home: Cell = Cell(0, 0)
   /** 雇来的（#1712）：契约，到点自己走 */
   private[world] var hire: Option[Hire] = None
 

@@ -49,6 +49,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "targeting", "escortOrder", "escortLeash", "followNear",
     // #1716 遛人的键（躲近战、魔法盾一破就补），在 BotKiteSpec 测
     "dodgeFrom", "dodgeNear", "dodgeLine", "dodgeHitMs", "dodgeGapMs", "coverJobs", "coverLeash", "shieldReflex",
+    // #1722 强盗的键（游荡、整图随机落点、补齐浮动），在 BanditSpec 测
+    "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway", "refillJitterPct",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =

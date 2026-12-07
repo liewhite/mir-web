@@ -64,9 +64,12 @@ final class Placement(w: World):
    * 本图随机一格能站的（MapRandomMove 的取格）。只管取格，地图的 NORANDOMMOVE 标记由各用处自己判
    * （哪些图不许见 mir.rules.RandomMove）。
    */
-  def randomSpot(using rng: Rng): Either[String, Cell] =
+  def randomSpot(using rng: Rng): Either[String, Cell] = randomSpotWhere(_ => true)
+
+  /** 同 randomSpot，另要满足 ok（如人机整图随机落点：安全区外、离真人远，#1722） */
+  def randomSpotWhere(ok: Cell => Boolean)(using rng: Rng): Either[String, Cell] =
     Iterator.fill(Tuning.current.world(WorldParams.randomSpotTries))(Cell(rng.random(w.terrain.width), rng.random(w.terrain.height)))
-      .find(canSettle).toRight("没找到落脚的地方")
+      .find(c => canSettle(c) && ok(c)).toRight("没找到落脚的地方")
 
   /** p 周围由近到远第一个能放的格（canSettle）。 */
   def freeCellNear(p: Cell, radius: Int = Tuning.current.world(WorldParams.freeCellRadius)): Option[Cell] =

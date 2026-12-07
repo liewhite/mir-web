@@ -1,7 +1,7 @@
 package mir.world
 
 import mir.rules.BotSquads
-import mir.tuning.{BotSpot, Tuning}
+import mir.tuning.{BotSpot, BotSpotTable, SpotBeat, Tuning}
 
 /**
  * 本图的人机站点（#1570 卧龙山庄起，#1626 起人机站点表 bot-spots.tsv 各图通用）：照表里本图的每个站点放几组（一组的人是 bot-ranks.tsv 里这档「一组」写的几个职业），
@@ -21,16 +21,19 @@ final class Outposts(w: World):
     val want = (for
       spot <- Tuning.current.botSpots.on(w.mapId)
       k    <- 0 until spot.groups
-    yield s"${spot.rank}@${spot.at.x},${spot.at.y}#$k" -> spot).toMap
+    yield s"${spot.rank}@${BotSpotTable.placeText(spot.beat.anchor)}#$k" -> spot).toMap
     val have = w.bots.garrisons
     have.keys.filterNot(want.contains).foreach(w.bots.disband)
     want.foreach { (tag, spot) =>
       if have.contains(tag) then w.bots.regarrison(tag, Outposts.orderOf(spot))
-      else w.bots.garrison(tag, spot.rank, spot.at, Outposts.orderOf(spot))
+      else w.bots.garrison(tag, spot.rank, spot.beat.anchor, Outposts.orderOf(spot))
     }
 
 object Outposts:
-  /** 站点上的组怎么走：路线空着守着中心，写了就沿「中心 → 路线 → 折回」来回走；警戒范围是站点的「范围」 */
+  /** 站点上的组怎么走：守着中心、沿「中心 → 路线 → 折回」来回走，或游荡（#1722）；警戒范围是站点的「范围」 */
   def orderOf(spot: BotSpot): BotOrder =
     val watch = Watch(spot.range, BotSquads.tactics(spot.rank).HelpRange)
-    if spot.route.isEmpty then BotOrder.Hold(spot.at, watch) else BotOrder.Patrol(spot.loop, watch)
+    spot.beat match
+      case SpotBeat.Hold(at)          => BotOrder.Hold(at, watch)
+      case SpotBeat.Patrol(at, route) => BotOrder.Patrol(BotSpot.loop(at, route), watch)
+      case SpotBeat.Roam(_)           => BotOrder.Roam(watch)

@@ -205,6 +205,17 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   /** 魔法盾没了（打破、到时）马上想一次，不等下一轮（1 开 0 关） */
   val shieldReflex = flag("shieldReflex")
 
+  // ---------- 游荡、整图随机落点、补齐浮动（#1722 强盗） ----------
+  /** 游荡每一段挑离自己这么多格（含）到 roamMaxDist 格的一格走过去 */
+  val roamMinDist = int("roamMinDist", 1, 200)
+  val roamMaxDist = int("roamMaxDist", 1, 200)
+  /** 一段走了这么久（毫秒）还没到（路不通、被堵）就换一格 */
+  val roamGiveUpMs = long("roamGiveUpMs", 1000, 600_000)
+  /** 站点 X、Y 空着（整图随机落点）时，落点离本图每个真人至少这么多格 */
+  val landingAway = int("landingAway", 0, 200)
+  /** 补齐时刻在档表「补齐分钟」上下浮动这么多 %（死第一个人时掷）；0 = 不浮动 */
+  val refillJitterPct = int("refillJitterPct", 0, 100)
+
   // ---------- 包裹里带的是哪种物品（#1580） ----------
   val hpPotion     = word("hpPotion")
   val mpPotion     = word("mpPotion")
@@ -234,6 +245,7 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
     }
 
   ascending(rushMinDist, rushMaxDist)
+  ascending(roamMinDist, roamMaxDist)
 
   /** 各风格带的物品都对（报错前面写是哪一列） */
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] =

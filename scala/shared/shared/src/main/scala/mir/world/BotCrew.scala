@@ -2,6 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.rules.{BotTactics, SpellRules}
+import mir.tuning.{Tuning, WorldParams}
 
 /**
  * 人机分两层（#1714，用户 12-07：「人机通用逻辑上加一个组的逻辑，这样分层，而不是混在一起」）：
@@ -67,11 +68,14 @@ final case class Watch(guard: Int, help: Int):
  * 一组人机没目标时干什么（优先级低于打人，#1593；打谁由个人层 BotAi.watch 定）：
  *  - Hold：守着 post（站点中心、试炼房的刷出点），没目标回去闲逛，追出去放下目标后瞬移回来；
  *  - Patrol：沿 loop 一圈圈走（站点表的「路线」，中心 → 路线各点 → 原路折回，#1626），警戒中心跟着自己走，开打后定在开打的地方，
- *    追远了放下、回到路上接着走。
+ *    追远了放下、回到路上接着走；
+ *  - Roam：游荡（#1722 强盗）：在本图随便挑离自己 roamMinDist～roamMaxDist 格的一格走过去，到了（或走了 roamGiveUpMs 还没到）再挑；
+ *    警戒中心同巡逻跟着自己走。
  */
 enum BotOrder:
   case Hold(post: Cell, watch: Watch)
   case Patrol(loop: Vector[Cell], watch: Watch)
+  case Roam(watch: Watch)
 
   def watch: Watch
 
@@ -82,6 +86,8 @@ enum BotOrder:
 sealed abstract class Formation(private var current: BotOrder) extends Crew:
   /** 巡逻走到 loop 的第几个点 */
   private var leg: Int = 0
+  /** 游荡这一段要去的格子和挑它的时刻 */
+  private var roamGoal: Option[(Cell, Millis)] = None
 
   def order: BotOrder = current
 
@@ -90,13 +96,17 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
   def post: Post = current match
     case BotOrder.Hold(at, _)   => Post.Fixed(at)
     case BotOrder.Patrol(_, _)  => Post.Roving
+    case BotOrder.Roam(_)       => Post.Roving
 
   /** 换表后改打法：巡逻的路线变了（或守点、巡逻互换）就从头走 */
   private[world] def reorder(order: BotOrder): Unit =
     if current != order then
       (current, order) match
         case (BotOrder.Patrol(was, _), BotOrder.Patrol(now, _)) if was == now => ()
-        case _                                                                 => leg = 0
+        case (BotOrder.Roam(_), BotOrder.Roam(_))                             => ()
+        case _ =>
+          leg = 0
+          roamGoal = None
       current = order
 
   /** 身边 help 格内、和我同一边的人机（含自己）：一个挨打大家一起记仇（#1591） */
@@ -119,7 +129,7 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
     }
 
   /** 领头的人没目标时：守着的回去闲逛；巡逻的走向下一个点，到了 WaypointReach 格内就换下一个（这一下不走），一圈走完从头再来 */
-  protected def lead(me: Player)(using t: BotTactics): Errand = current match
+  protected def lead(w: World, me: Player)(using t: BotTactics): Errand = current match
     case BotOrder.Patrol(loop, _) =>
       val next = loop(leg % loop.size)
       if me.cell.chebyshev(next) <= t.WaypointReach then
@@ -127,6 +137,27 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
         Errand.Stay
       else Errand.Goto(next)
     case BotOrder.Hold(home, _) => Errand.Loiter(home)
+    case BotOrder.Roam(_)       => roam(w, me)
+
+  /**
+   * 游荡：这一段的格子走到 WaypointReach 格内、或走了 RoamGiveUpMs 还没到（路不通、被堵），就重挑一格（这一下不走）；
+   * 挑不到（四周都不能站）原地等下次再挑。
+   */
+  private def roam(w: World, me: Player)(using t: BotTactics): Errand =
+    roamGoal.filter((to, since) => me.cell.chebyshev(to) > t.WaypointReach && w.now - since < t.RoamGiveUpMs) match
+      case Some((to, _)) => Errand.Goto(to)
+      case None =>
+        roamGoal = Formation.roamPick(w, me.cell).map(_ -> w.now)
+        Errand.Stay
+
+object Formation:
+  /** 游荡下一段去哪：离 from RoamMinDist～RoamMaxDist 格（切比雪夫距离）、能站、人机能去（安全区外、不是传送点）的随机一格，试 randomSpotTries 次 */
+  private[world] def roamPick(w: World, from: Cell)(using t: BotTactics): Option[Cell] =
+    val rng = w.rngOf
+    val far  = t.RoamMaxDist
+    val span = far + far + 1
+    Iterator.fill(Tuning.current.world(WorldParams.randomSpotTries))(Cell(from.x + rng.random(span) - far, from.y + rng.random(span) - far))
+      .find(c => from.chebyshev(c) >= t.RoamMinDist && w.terrain.inside(c) && w.grid.canSettle(c) && BotAi.allowed(w, c))
 
 /**
  * 一组几个人（站点上的组等）：同伴是组里活着、在本图的人；组里第一个人领头（lead），其他人跟着他：
@@ -143,9 +174,9 @@ final class Band(initial: BotOrder, members: () => Vector[Player]) extends Forma
       case Some(leader) if me.cell.chebyshev(leader.cell) > t.Regroup => Errand.Goto(leader.cell)
       case Some(leader) =>
         order match
-          case BotOrder.Patrol(_, _) if me.cell.chebyshev(leader.cell) > t.MarchKeepUp => Errand.Goto(leader.cell)
-          case _                                                                         => Errand.Stay
-      case None => lead(me)
+          case BotOrder.Patrol(_, _) | BotOrder.Roam(_) if me.cell.chebyshev(leader.cell) > t.MarchKeepUp => Errand.Goto(leader.cell)
+          case _                                                                                            => Errand.Stay
+      case None => lead(w, me)
 
 /** 单人（试炼房对手）：同伴只有自己，自己领头 */
 final class Solo(initial: BotOrder) extends Formation(initial):
@@ -153,7 +184,7 @@ final class Solo(initial: BotOrder) extends Formation(initial):
 
   def cover(me: Player): Vector[Player] = Vector.empty
 
-  def errand(w: World, me: Player)(using BotTactics): Errand = lead(me)
+  def errand(w: World, me: Player)(using BotTactics): Errand = lead(w, me)
 
 /**
  * 跟着主人的人机（雇佣兵、跟着主人换图来的人机随从，#1710）：没目标时离主人超过 FollowNear 格就走过去，否则原地；

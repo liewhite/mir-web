@@ -128,6 +128,14 @@ final class BotTactics private (v: BotParams.Values):
   def CoverLeash: Int        = k(BotParams.coverLeash)
   /** 魔法盾一没就马上想一次（#1716） */
   def ShieldReflex: Boolean = k(BotParams.shieldReflex)
+  /** 游荡（#1722）：每段挑多远的格子、走多久没到就换 */
+  def RoamMinDist: Int   = k(BotParams.roamMinDist)
+  def RoamMaxDist: Int   = k(BotParams.roamMaxDist)
+  def RoamGiveUpMs: Long = k(BotParams.roamGiveUpMs)
+  /** 整图随机落点离真人至少几格（#1722） */
+  def LandingAway: Int = k(BotParams.landingAway)
+  /** 补齐时刻上下浮动几 %（#1722） */
+  def RefillJitterPct: Int = k(BotParams.refillJitterPct)
 
 object BotTactics:
   /** 「标准」那一列 */

@@ -393,7 +393,7 @@ object GameServerSpec extends ZIOSpecDefault:
       f.store.db.close()
       assertTrue(
         blocked.isEmpty,
-        cells.size == 2 * rooms.size + 1 + 1 + builtin.botSpots.rows.map(1 + _.route.size).sum, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
+        cells.size == 2 * rooms.size + 1 + 1 + builtin.botSpots.rows.map(_.beat.cells.size).sum, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
         blockedCells.isEmpty,
         maps != Builtin.files(MapTable.File),
         got.exists { case AdminReply.Failed(t) =>
