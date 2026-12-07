@@ -23,7 +23,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
 
   /** 搬表前 BotSquads、BotTactics、BotAi、Bots 里写死的数（键 → 值）；aggroRange、helpRange #1593 删了（警戒、叫帮手的范围改在各玩法的表） */
   private val oldBot = Map(
-    "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "switchCooldownMs" -> 10_000,
+    "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "switchCooldownMs" -> 3000,
     "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
     "regroup" -> 6, "homeLeash" -> 8, "botWanderPct" -> 5, "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3,
     "marchKeepUp" -> 2, "waypointReach" -> 2, "stuckWaitMs" -> 200, "botPathNodes" -> 2000, "spawnSpread" -> 6,
@@ -70,7 +70,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       val t = BotTactics.standard
       import t.*
       assertTrue(
-        (ThinkMs, ThinkJitterMs, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 10_000L, 2, 30),
+        (ThinkMs, ThinkJitterMs, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 3000L, 2, 30),
         (PotionHpPct, UrgentHpPct, ManaPct, PotionGapMs, Regroup, WanderPct) == (50, 20, 30, 1500L, 6, 5),
         (WideHitFoes, RushMinDist, RushMaxDist, MarchKeepUp, WaypointReach, StuckWaitMs, PathNodes, SpawnSpread) ==
           (2, 2, 3, 2, 2, 200, 2000, 6),
@@ -97,7 +97,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before == (2, 3, 10_000L, 3, 8, 400, 60_000),
+        before == (2, 3, 3000L, 3, 8, 400, 60_000),
         during == (3, 2, 5000L, 4, 10, 100, 30_000),
         snapshot == before
       )
