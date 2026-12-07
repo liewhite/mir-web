@@ -116,6 +116,8 @@ object TestSeed:
       store <- expand(c.storage).flatMap(all)
       _     <- Either.cond(bag.size <= Capacity.bag, (), s"$where：包裹最多 ${Capacity.bag} 格")
       _     <- Either.cond(belt.size <= Capacity.belt, (), s"$where：快捷栏最多 ${Capacity.belt} 格")
+      // 快捷栏和游戏里一样只放药品、卷轴（捆装的药要先拆，12-07 造号时把一捆超级金创药放进了快捷栏）
+      _     <- c.belt.find(i => defOf(i).exists(d => !ItemKind.beltable(d.kind))).map(i => s"$where：快捷栏只能放药品和卷轴，「${i.name}」不行").toLeft(())
       skills <- c.skills.foldLeft[Either[String, List[LearnedSkill]]](Right(Nil)) { (acc, s) =>
                   acc.flatMap(l => catalog.skillsByName.get(s.name).filter(_.job == job)
                     .toRight(s"$where：${job.label}没有技能「${s.name}」").map(d => l :+ LearnedSkill(d.id, s.level, 0, s.key)))

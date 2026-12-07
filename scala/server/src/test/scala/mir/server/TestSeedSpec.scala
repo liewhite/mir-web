@@ -52,11 +52,12 @@ object TestSeedSpec extends ZIOSpecDefault:
       val n = s.accounts.find("11111").map(a => s.chars.list(a.id).size)
       assertTrue(again.isRight, n == Some(1))
     },
-    test("没有 MIR_STAGING=1、物品名或技能写错都不建") {
+    test("没有 MIR_STAGING=1、物品名或技能写错、快捷栏放了药捆都不建") {
       val s = store()
       val noFlag  = TestSeed.run(s, catalog, spec1, Map.empty)
       val badItem = TestSeed.run(s, catalog, spec1.replace("裁决之杖", "没这东西"), on)
       val badSkill = TestSeed.run(s, catalog, spec1.replace("烈火剑法", "雷电术"), on)
-      assertTrue(noFlag.isLeft, badItem.isLeft, badSkill.isLeft, s.accounts.find("11111").isEmpty)
+      val bundle  = TestSeed.run(s, catalog, spec1.replace("\"belt\":[{\"name\":\"强效金创药\"", "\"belt\":[{\"name\":\"超级金创药\""), on)
+      assertTrue(noFlag.isLeft, badItem.isLeft, badSkill.isLeft, bundle.left.exists(_.contains("快捷栏只能放药品和卷轴")), s.accounts.find("11111").isEmpty)
     }
   )
