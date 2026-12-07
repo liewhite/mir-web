@@ -102,12 +102,12 @@ object BountySpec extends ZIOSpecDefault:
   private lazy val oneMinute: mir.tuning.Tables = ShortTerms(BountyTable.File, 1, catalog)
 
   def spec = suite("赏金猎人（#1723）")(
-    test("游戏数据和表：盟重安全区里有赏金使者；六档 × 战法道都有人机档，写了等级、只一个职业、风格是追杀；猎人打死不给经验不掉东西") {
+    test("游戏数据和表：盟重安全区外紧贴下边一格有赏金使者（#1739）；六档 × 战法道都有人机档，写了等级、只一个职业、风格是追杀；猎人打死不给经验不掉东西") {
       val s = Sim()
       val t = Tuning.current.bounty
       assertTrue(
         catalog.data.merchants.count(m => m.service == MerchantService.Bounty && m.map == TrialRules.ExitMap) == 1,
-        SafeZone.covers(s.town.mapId, s.npc.cell),
+        !SafeZone.covers(s.town.mapId, s.npc.cell), SafeZone.covers(s.town.mapId, s.npc.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
         BountyTable.check(t, Tuning.current.botRanks, Tuning.current.botTactics).isEmpty,
         t.rows.values.forall(r => Job.values.forall(j => Tuning.current.botRanks(r.rank(j)).exists(rk => rk.exp == mir.core.Exp.zero && rk.wornDropPerTenThousand == 0)))
@@ -215,7 +215,8 @@ object BountySpec extends ZIOSpecDefault:
     test("目标在城里：猎人不进安全区，在外面等；目标照样计时") {
       val s = Sim()
       val a = s.join("甲")
-      val b = s.join("乙")
+      // 使者在安全区外紧贴下边一格（#1739），目标站进城里使者正上方 6 格处
+      val b = s.join("乙", at = Some(Cell(s.npc.cell.x, s.npc.cell.y - 6)))
       val hp0 = b.hp
       s.order(a, "乙")
       s.run(BountyRules.catchUpMs + 30_000)

@@ -381,7 +381,7 @@ object GameServerSpec extends ZIOSpecDefault:
       val manorMap = ManorParams.mapId(builtin(ManorParams))
       val wallM = wallOn(manorMap.value)
       val dir   = Files.createTempDirectory("mir-tables")
-      val maps  = Builtin.files(MapTable.File).split("\n", -1).map(l => if l.startsWith("3\t") then l.replace("\t330,330\t", s"\t${wall3.x},${wall3.y}\t").replace("\t355,345\t", s"\t${wall3.x},${wall3.y}\t") else l).mkString("\n")
+      val maps  = Builtin.files(MapTable.File).split("\n", -1).map(l => if l.startsWith("3\t") then l.replace("\t330,330\t", s"\t${wall3.x},${wall3.y}\t").replace("\t338,340\t", s"\t${wall3.x},${wall3.y}\t") else l).mkString("\n")
       Builtin.files
         .updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t2\t\t${wall.x}\t${wall.y}\t\n")
         .updated(MapTable.File, maps)

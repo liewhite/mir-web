@@ -83,12 +83,12 @@ object HireSpec extends ZIOSpecDefault:
   private lazy val oneMinute: Tables = ShortTerms(HireTable.File, 1, catalog)
 
   def spec = suite("雇佣兵（#1712）")(
-    test("游戏数据和表：盟重安全区里有雇佣兵头领；六档（沃玛～星王）× 战法道都有人机档，写了等级、只一个职业、风格是护主；上限 3") {
+    test("游戏数据和表：盟重安全区外紧贴下边一格有雇佣兵头领（#1739）；六档（沃玛～星王）× 战法道都有人机档，写了等级、只一个职业、风格是护主；上限 3") {
       val s = Sim()
       val t = Tuning.current.hire
       assertTrue(
         catalog.data.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
-        SafeZone.covers(s.town.mapId, s.boss.cell),
+        !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
         t.rows.values.forall(r => Job.values.forall(j => Tuning.current.botRanks(r.rank(j)).exists(rk => rk.level.isDefined && rk.jobs == List(j)))),
         HireRules.max == 3,
@@ -283,8 +283,8 @@ object HireSpec extends ZIOSpecDefault:
     test("主人在城里：雇佣兵跟着走进安全区（不卡在边上）") {
       val s      = Sim()
       val (p, n) = s.join("甲")
-      val home   = p.cell
-      // 出城到安全区外雇不了（头领在城里），先雇好再走出去、再走回来
+      // 头领在安全区外紧贴下边一格（#1739）：在他身边雇好，走远一点，再走进城里头领正上方 6 格处
+      val home   = Cell(n.cell.x, n.cell.y - 6)
       s.hire(p, n)
       val out = Cell(home.x + 20, home.y + 20)
       s.town.grid.teleportActor(p, out)
@@ -293,7 +293,7 @@ object HireSpec extends ZIOSpecDefault:
       s.town.grid.teleportActor(p, home)
       s.run(15_000)
       val b = hired(s.town, p).head
-      assertTrue(!SafeZone.covers(s.town.mapId, out), SafeZone.covers(s.town.mapId, b.cell), b.cell.chebyshev(home) <= 3)
+      assertTrue(!SafeZone.covers(s.town.mapId, out), SafeZone.covers(s.town.mapId, home), SafeZone.covers(s.town.mapId, b.cell), b.cell.chebyshev(home) <= 3)
     },
     test("主人死了雇佣兵跟着死、契约没了，告诉主人") {
       val s      = Sim()
