@@ -100,7 +100,9 @@ object SettingRow:
       GameToggle("站着被打时自动还手", _.autoFightBack, (s, v) => s.copy(autoFightBack = v)),
       GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
       GameChecks("捡：", PickupKind.values.toList.map(k =>
-        SettingCheck(k.label, _.pickupKinds(k), (s, v) => s.copy(pickupKinds = if v then s.pickupKinds + k else s.pickupKinds - k)))),
+        SettingCheck(k.label, _.pickupKinds(k), (s, v) => s.copy(pickupKinds = if v then s.pickupKinds + k else s.pickupKinds - k))) :+
+        // #1715：名单在 auto.tsv specialPickups
+        SettingCheck("特殊", _.pickupSpecial, (s, v) => s.copy(pickupSpecial = v))),
       GameTier("战士装备：", Job.Warrior),
       GameTier("法师装备：", Job.Wizard),
       GameTier("道士装备：", Job.Taoist),

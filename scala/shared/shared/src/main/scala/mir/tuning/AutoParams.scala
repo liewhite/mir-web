@@ -27,4 +27,13 @@ object AutoParams extends KeyValueSchema("auto.tsv"):
   val autoPathNodes        = int("autoPathNodes", 10, 100_000)
   val lootRadius       = int("lootRadius", 0, 30)
   val fightBackRange   = int("fightBackRange", 1, 30)
+  // #1715：自动捡的「特殊」一类（物品名单）
+  val specialPickups   = names("specialPickups", 0)
+
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.auto, t.items)
+
+  /** 「特殊」名单里的物品在物品表里有 */
+  def check(v: Values, items: ItemTable): List[String] =
+    v(specialPickups).filter(n => items.item(mir.core.ItemName(n)).isEmpty).toList
+      .map(n => s"$file：specialPickups 里的「$n」物品表 ${ItemTable.File} 里没有")
 

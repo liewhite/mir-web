@@ -720,6 +720,22 @@ object AutoPilotSpec extends ZIOSpecDefault:
         assertTrue(off, at4("龙纹剑"), !at4("青铜剑"), !at4("青铜头盔"),
           names("青铜剑"), names("青铜头盔"), !names("铁剑"), !names("短剑"), !names("古铜戒指"), r.w.groundItems.size == 3)
       },
+      test("「特殊」一类（#1715）：勾了就捡，不看原来的类别和档位；没勾就不捡，哪怕勾了原来的类别") {
+        val r = Rig()
+        val p = r.join()
+        val specials = List("麻痹戒指", "超级祝福油", "火龙珠", "沃玛号角", "祖玛头像")
+        // 先勾上原来的全部类别、关掉「特殊」：一件不捡；再只勾金币、装备档位全不捡、勾上「特殊」：全捡
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupSpecial = false,
+          pickupTiers = PickupTiers.uniform(PickupFloor.Off), smallSpecialAt = SpecialFloor.Off))
+        specials.zipWithIndex.foreach((n, i) => r.drop(n, Cell(27 + i % 4 * 2, 28 + i / 4 * 2)))
+        r.run(8000)
+        val none = r.w.groundItems.size == specials.size
+        r.settings(_.copy(pickupKinds = Set(PickupKind.Gold), pickupSpecial = true))
+        r.run(15000)
+        // 超级祝福油是卷轴，捡起来先放快捷栏
+        val names = (p.bag.flatten ++ p.belt.flatten).map(_.name.value).toSet
+        assertTrue(none, specials.forall(names), r.w.groundItems.isEmpty)
+      },
       test("走到格子上只捡勾了的种类，同一格叠着的装备留在地上（#1235）；别人保护期内的不去捡（#1158）") {
         val r = Rig()
         val p = r.join(at = Cell(25, 30))

@@ -1,8 +1,8 @@
 package mir.rules
 
-import mir.data.ItemKind
+import mir.data.{ItemDef, ItemKind}
 import mir.tuning.{AutoParams, Tuning}
-import mir.model.{ItemBonus, Skill, SpecialFloor}
+import mir.model.{ItemBonus, PickupKind, Skill, SpecialFloor}
 
 /**
  * 自动功能（设置里的开关，#1483 起由客户端 mir.auto.Pilot 执行）的门槛和间隔。设置窗的说明文字也从这里取，改了说明跟着变。
@@ -100,6 +100,14 @@ object AutoRules:
     bonus.map(RandomUpgrade.points).filter(floor.admits)
 
   /**
+   * 自动捡时这种物品归哪一类（#1715）：auto.tsv「specialPickups」名单里的归「特殊」（设置里单独一个勾选，不看原来的类别和
+   * 装备档位滑条），其余按 ItemKind.pickupKind。每次现查表。
+   */
+  def pickupClass(d: ItemDef): PickupClass =
+    if Tuning.current.auto(AutoParams.specialPickups).contains(d.name.value) then PickupClass.Special
+    else PickupClass.Ordinary(ItemKind.pickupKind(d))
+
+  /**
    * 挑一瓶药（#1482）：只在这一档的药里（普通药慢慢回 / 救急药一口回）挑能回 amount 的、回得最多的。
    * 不跨档：红药档不喝太阳水、疗伤药这类救急药（#1379：原来按回复量打五折混着挑，带着疗伤药会先喝掉它）。
    */
@@ -119,3 +127,8 @@ enum PotionTier:
   def holds(k: ItemKind.Potion): Boolean = this match
     case Regular => !k.instant
     case Rescue  => k.instant
+
+/** 自动捡物的类别（#1715）：特殊名单里的东西，或按物品种类分的那几类（PickupKind） */
+enum PickupClass:
+  case Special
+  case Ordinary(kind: PickupKind)

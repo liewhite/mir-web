@@ -46,7 +46,9 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
   private val Since1580 = Set("targetOrder", "hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder",
     "botStallMs", "sunHpPct", "sunMpPct", "sunPotion", "warriorMoves", "wizardMoves", "taoistMoves",
     // #1710 加的挑目标策略和护主的键，在 BotEscortSpec 测
-    "targeting", "escortOrder", "escortLeash", "followNear")
+    "targeting", "escortOrder", "escortLeash", "followNear",
+    // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
+    "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
       .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap
@@ -55,7 +57,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     test("内置表的键和值和搬表前代码里写死的一样") {
       assertTrue(
         BotParams.keyNames.toSet -- Since1580 == oldBot.keySet,
-        AutoParams.keyNames.toSet == oldAuto.keySet,
+        AutoParams.keyNames.toSet -- Since1580 == oldAuto.keySet,
         tsvValues(BotParams.File) == oldBot,
         tsvValues(AutoParams.File) == oldAuto
       )
@@ -107,6 +109,24 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
         auto.exists(_.contains("auto.tsv：缺键 huntRadius")),
         range.exists(_.contains("bot-tactics.tsv")),
         rush.exists(_.contains("rushMinDist"))
+      )
+    },
+    test("特殊名单（#1715）：内置是用户定的五样，名单里的归「特殊」、别的按原来的类别；换表立刻按新名单；名单里写了物品表没有的就报错") {
+      import mir.core.ItemName
+      import mir.model.PickupKind
+      import mir.rules.PickupClass
+      def cls(n: String) = AutoRules.pickupClass(Tuning.current.items.item(ItemName(n)).get)
+      val five    = List("麻痹戒指", "超级祝福油", "火龙珠", "沃玛号角", "祖玛头像")
+      val edited  = Tables.decode(setKeys(AutoParams.File, "specialPickups" -> "铁剑")).toOption.get
+      val during  = Tuning.withTables(edited)((cls("铁剑"), cls("麻痹戒指")))
+      val bad     = Tables.decode(setKeys(AutoParams.File, "specialPickups" -> "铁剑 不存在的东西")).toOption.get
+      assertTrue(
+        Tables.builtin.auto(AutoParams.specialPickups).toList == five,
+        five.forall(cls(_) == PickupClass.Special),
+        cls("铁剑") == PickupClass.Ordinary(PickupKind.Equip), cls("祝福油") == PickupClass.Ordinary(PickupKind.Scroll),
+        during == (PickupClass.Special, PickupClass.Ordinary(PickupKind.Equip)),
+        AutoParams.check(Tables.builtin.auto, Tables.builtin.items) == Nil,
+        AutoParams.check(bad.auto, bad.items) == List("auto.tsv：specialPickups 里的「不存在的东西」物品表 items.tsv 里没有")
       )
     }
   )

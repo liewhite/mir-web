@@ -149,6 +149,11 @@ final case class CharSettings(
     /** 自动捡哪几类（#1178；存档里没有这个字段时全捡） */
     pickupKinds: Set[PickupKind] = PickupKind.values.toSet,
     /**
+     * 自动捡「特殊」一类（#1715，用户 12-07 定默认勾上）：auto.tsv specialPickups 名单里的东西（麻痹戒指、超级祝福油……）勾了就捡，
+     * 不看上面的类别和装备档位（见 mir.rules.AutoRules.pickupClass）。单独一个字段而不放进 pickupKinds：旧存档没有这个字段，取默认的勾上。
+     */
+    pickupSpecial: Boolean = true,
+    /**
      * 自动捡小极品的门槛（#1628 加开关，12-04 #1662 用户改成 1–10 点的拖动条，另有「不捡」）：地上装备的极品总点数达到这一挡
      * 就在聊天栏提示；开着自动捡总开关时不管档位、不管勾没勾「装备」都捡（见 mir.rules.AutoRules.smallSpecial）。
      * 默认 2 点（#1628 用户定的门槛）；#1662 前的存档读法见 CharSettings 的解码（开 → 2 点，关 → 不捡）。

@@ -235,6 +235,12 @@ object ProtocolSpec extends ZIOSpecDefault:
       val old = """{"autoPickup":true,"pickupValuableOnly":true,"autoHpPercent":55}""".fromJson[CharSettings]
       assertTrue(old == Right(CharSettings(autoHpPercent = 55)), old.exists(_.pickupKinds == PickupKind.values.toSet))
     },
+    test("自动捡「特殊」（#1715）：旧存档没有这个字段读成勾上（哪怕只勾了金币），取消过的原样读回") {
+      val tiers = """"pickupTiers":{"warrior":"Zuma","wizard":"Redmoon","taoist":"Off"}"""
+      def read(extra: String) = s"""{"autoPickup":true,"pickupKinds":["Gold"],$tiers$extra}""".fromJson[CharSettings].map(_.pickupSpecial)
+      val off = CharSettings(pickupSpecial = false)
+      assertTrue(read("") == Right(true), off.toJson.fromJson[CharSettings] == Right(off))
+    },
     test("小极品门槛（#1662）：#1628 前（没有开关）和开着的读成 2 点、关着的读成不捡；拖过的点数、不捡原样读回") {
       val tiers = """"pickupTiers":{"warrior":"Zuma","wizard":"Redmoon","taoist":"Off"}"""
       def read(extra: String) = s"""{"autoPickup":true,$tiers$extra}""".fromJson[CharSettings].map(_.smallSpecialAt)

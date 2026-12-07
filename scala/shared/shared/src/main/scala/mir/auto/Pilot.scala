@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{Drugs, AutoRules, GearTiers, PotionTier, Room, SpellRules}
+import mir.rules.{Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Room, SpellRules}
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
@@ -398,6 +398,7 @@ object Pilot:
    * 自动捡物要不要这件：捡得起（保护期内只有归属者和队友）、设置里勾了这一类，且包裹放得下。装备还要过它所属职业那一行的
    * 档位门槛（#1301、#1485，GearTiers.picks）；过了「自动捡小极品」拖动条那一挡的小极品（AutoRules.smallSpecial，#1662）不管档位、不管勾没勾
    * 「装备」都捡（#1628，用户 12-03 定；同时去掉了 11-25 定的「比身上强的不管档位都捡」）。
+   * 「特殊」名单里的东西（#1715）只看「特殊」勾没勾，不看原来的类别和档位（小极品照上一条仍捡）。
    */
   private def worth(s: Sight, g: GroundView): Boolean =
     val set = s.view.settings
@@ -408,10 +409,11 @@ object Pilot:
           job <- myJob(s)
           d   <- s.catalog.item(name)
         yield
-          val kind    = ItemKind.pickupKind(d)
           def special = AutoRules.smallSpecial(set.smallSpecialAt, bonus).isDefined
-          (set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTiers, job)) || special) &&
-            Room.has(s.view.bag, s.view.belt, d)
+          val wanted = AutoRules.pickupClass(d) match
+            case PickupClass.Special        => set.pickupSpecial
+            case PickupClass.Ordinary(kind) => set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTiers, job))
+          (wanted || special) && Room.has(s.view.bag, s.view.belt, d)
         ).getOrElse(false))
 
   // ---------------- 自动技能 ----------------
