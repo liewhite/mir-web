@@ -28,6 +28,9 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   val forgeJewelSlots   = choices("forgeJewelSlots", mir.model.EquipSlot.values.toSeq, _.label, 1)
   val forgeJewelCount   = int("forgeJewelCount", 0, 100)
 
+  // ---------- 裁缝铺衣服换性别（#1703，哪些衣服、多少金币在 dress-swap.tsv） ----------
+  val dressSwapShopModes = ints("dressSwapShopModes", 0, 255, 1)
+
   // ---------- 祝福油 ----------
   /** 本服改过（#1584 从 rates.tsv 搬来）：每瓶先有 1/这个数 的机会反被诅咒 */
   val blessCurseOdds = int("blessCurseOdds", 1, 1_000_000)

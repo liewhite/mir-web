@@ -204,6 +204,10 @@ enum GameCmd:
    */
   case Repair(npc: ActorId, uid: ItemUid, kind: RepairKind)
   /**
+   * 裁缝铺把包裹里一件衣服换成异性款（#1703，规则见 mir.rules.DressSwap）：gold 是玩家确认时看到的价钱，和服务端此刻查表的不一样（换了表）就拒绝。
+   */
+  case SwapDress(npc: ActorId, uid: ItemUid, gold: Int)
+  /**
    * 盟重试炼使者：交门票进试炼房，单挑一个 tier 档、foe 职业的人机（#1515，规则 TrialRules）。jewels 是玩家确认时看到的要收走的装备（字段名沿用 #1515 初版的首饰门票）：
    * 和服务端此刻算出的不一样（包裹变了）就拒绝，免得收走玩家没看到的东西。
    */

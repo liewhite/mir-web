@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear}
+import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -59,6 +59,7 @@ object PlayerOps:
     case GameCmd.Withdraw(at, uid, n)   => result(w, p, withdraw(w, p, at, uid, n))
     case GameCmd.Forge(npc, item, stat, jewels, gold, chance, back) => result(w, p, forge(w, p, npc, item, stat, (jewels, gold, chance, back)))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
+    case GameCmd.SwapDress(npc, uid, gold) => result(w, p, swapDress(w, p, npc, uid, Gold(gold)))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
     case GameCmd.FoundGuild(npc, name)              => result(w, p, foundGuild(w, p, npc, name))
@@ -644,6 +645,24 @@ object PlayerOps:
         case _                 => ()
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"${shop.defn.name}：${d.name.value}${kind.label}好了，花费 $cost 金币，持久 ${Durability.shown(fixed.dura)}/${Durability.shown(fixed.duraMax)}", Tone.Item)
+
+  /**
+   * 裁缝铺把包裹里一件衣服换成异性款（#1703，规则见 DressSwap）：收金币、只改名字（编号、极品、持久照旧），扣钱和换名一步做完。
+   * 玩家确认时看到的价钱（seen）和此刻查表的不一样就拒绝。
+   */
+  def swapDress(w: World, p: Player, npc: ActorId, uid: ItemUid, seen: Gold): Result =
+    for
+      shop        <- npcFor(w, p, npc, _ => true).filterOrElse(s => DressSwap.offeredBy(s.defn), "这个 NPC 不会给衣服换性别")
+      (place, it) <- carriedOrWhy(p, uid)
+      q           <- DressSwap.check(it, p.gold)
+      _           <- Either.cond(q.gold == seen, (), "换性别的价钱变了，请重新确认")
+    yield
+      val made = DressSwap.swapped(it, q)
+      p.gold = p.gold - q.gold
+      put(p, place, Some(made))
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"${shop.defn.name}：${RandomUpgrade.shownName(it)}换成了${RandomUpgrade.shownName(made)}，花费 ${q.gold.value} 金币", Tone.Item)
+      w.out.checkpoint(p)
 
   // ---------------- 其他 ----------------
 

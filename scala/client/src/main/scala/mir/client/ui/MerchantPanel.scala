@@ -6,11 +6,11 @@ import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{EquipSlot, GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
 import mir.tuning.UpgradeStat
-import mir.rules.{Charges, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
+import mir.rules.{Charges, DressSwap, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
 
-/** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）。 */
+/** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）、裁缝铺给衣服换性别（#1703）。 */
 enum MerchantMode:
-  case Talk, Buy, Sell, Store, GetBack
+  case Talk, Buy, Sell, Store, GetBack, Swap
   case Fix(kind: RepairKind)
 
 /**
@@ -19,6 +19,7 @@ enum MerchantMode:
  * 卖和存把物品放进出售框再点确定（手机在包裹里点物品选「卖出 / 保管」）。全部发指令给服务端。
  * 修理（#1411，原版 dmRepair）同样用这个框：放进去显示修理费，点确定修；身上穿着的也能放。
  * 手机在包裹或装备里点物品选「修理」。强化武器（#1661）直接强化手上拿的武器：先选属性，再看确认框。
+ * 裁缝铺换性别（#1703）也用这个框：放进衣服显示价钱，点确定换；手机在包裹里点衣服选「换成…」。
  */
 final class MerchantPanel(ui: ClassicUi) extends Window:
   import MerchantPanel.*
@@ -60,7 +61,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case MerchantService.Shop if Forge.offeredBy(d) =>
       s"${d.name}：\\欢迎光临，买卖武器还是强化手上的武器？\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
     case MerchantService.Shop =>
-      s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${repairText(d)}\\ \\<离开/@exit>"
+      s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${swapLinkText(d)}${repairText(d)}${swapNote(d)}\\ \\<离开/@exit>"
     case MerchantService.Manor =>
       val rules = List(
         Option.when(ManorRules.randomMoveBarred)("不能随机传送"),
@@ -92,6 +93,22 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
         case _       => s"$normal\\特殊修理：价钱 ${Repair.SpecialPriceRate} 倍，持久上限不减"
       s"\\$links\\$note"
 
+  /**
+   * 裁缝铺（#1703）：换性别入口跟在买卖后面，说明单占一行在修理说明下面（价钱范围查 dress-swap.tsv）；不是裁缝铺的为空。
+   * 服装店连修理一共 9 行，正好放得下。
+   */
+  private def swapLinkText(d: MerchantDef): String =
+    if DressSwap.offeredBy(d) then s"   <衣服换性别/$SwapLink>" else ""
+
+  private def swapNote(d: MerchantDef): String =
+    if !DressSwap.offeredBy(d) then ""
+    else
+      val price = DressSwap.prices.map(g => TrialInfo.wan(g.value.toLong)) match
+        case Vector()  => ""
+        case Vector(x) => s"，${x}金币"
+        case v         => s"，${v.head}～${v.last}金币"
+      s"\\衣服换性别：极品、持久不变$price"
+
   def draw(m: Me): Unit = session.foreach { s =>
     // NPC 不在视野里了（走远、换图）：关掉
     if !ui.client.view.actors.contains(s.npc) then close()
@@ -120,7 +137,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       ui.button(Button(Rect(o.x + 399, o.y + 1, 16, 23), () => close(), img = Some(64)))
       mode match
         case MerchantMode.Buy | MerchantMode.GetBack => drawMenu(m, s)
-        case MerchantMode.Sell | MerchantMode.Store | MerchantMode.Fix(_) => drawSell(m, s, o)
+        case MerchantMode.Sell | MerchantMode.Store | MerchantMode.Fix(_) | MerchantMode.Swap => drawSell(m, s, o)
         case MerchantMode.Talk                       => ()
   }
 
@@ -131,6 +148,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case "@getback"  => Some(MerchantMode.GetBack)
     case "@repair"   => Some(MerchantMode.Fix(RepairKind.Normal))
     case "@s_repair" => Some(MerchantMode.Fix(RepairKind.Special))
+    case SwapLink    => Some(MerchantMode.Swap)
     case _           => None
 
   /** 修理入口的链接命令（原版脚本标签 @repair / @s_repair） */
@@ -160,6 +178,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
             case MerchantMode.Sell  => ui.message("点包裹里的物品，选「卖出」")
             case MerchantMode.Store => ui.message("点包裹里的物品，选「保管」")
             case MerchantMode.Fix(k) => ui.message(s"点包裹里或身上的装备，选「${k.label}」")
+            case MerchantMode.Swap  => ui.message("点包裹里的衣服，选「换成…」（身上穿着的先脱下来）")
             case _                  => ()
 
   /** 强化手上的武器（#1661，用户 12-04 20:44 定不用另选）：没拿武器就提示 */
@@ -250,6 +269,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     val title = mode match
       case MerchantMode.Store  => "放入要保管的物品"
       case MerchantMode.Fix(k) => s"放入要${k.label}的物品"
+      case MerchantMode.Swap   => "放入要换性别的衣服"
       case _                   => "放入要出售的物品"
     g.text(title, x + 12, y + 30)
     val spot = Rect(x + 27, y + 67, 61, 52)
@@ -262,6 +282,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
           case MerchantMode.Store  => ()
           case MerchantMode.Fix(k) =>
             quote(s, k, it).fold(_ => g.text("修不了", x + 30, y + 128, "#f66"), c => g.text(s"$c 金币", x + 30, y + 128, "#ff0"))
+          case MerchantMode.Swap =>
+            DressSwap.quote(it).fold(_ => g.text("换不了", x + 30, y + 128, "#f66"), q => g.text(s"${TrialInfo.wan(q.gold.value.toLong)}金币", x + 30, y + 128, "#ff0"))
           case _ => g.text(s"${Pricing.sell(d, it.count)} 金币", x + 30, y + 128, "#ff0")
       }
     }
@@ -288,6 +310,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     sellSpot = None
     mode match
       case MerchantMode.Fix(k) => ui.me.flatMap(m => Hand.at(m.view, h.from)).filter(_.uid == h.item.uid).foreach(repair(s, k, _))
+      case MerchantMode.Swap   => ui.me.flatMap(m => Hand.at(m.view, h.from)).filter(_.uid == h.item.uid).foreach(swap(s, _))
       case _                   => sellOrStore(s, h.item)
   }
 
@@ -299,6 +322,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
           List(MenuAction(if it.count > 1 then s"卖出（${Pricing.sellUnit(d)} 金币）" else s"卖出 ${Pricing.sell(d, 1)} 金币", () => sellOrStore(s, it)))
         case MerchantMode.Store => List(MenuAction("保管", () => sellOrStore(s, it)))
         case MerchantMode.Fix(k) => repairAction(s, k, it)
+        case MerchantMode.Swap  =>
+          List(MenuAction(DressSwap.quote(it).fold(_ => "换性别", q => s"换成${q.to.value} ${TrialInfo.wan(q.gold.value.toLong)}金币"), () => swap(s, it)))
         case _                  => Nil
     }
 
@@ -326,6 +351,13 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       case Left(why) => ui.message(why, Tone.Bad)
       case Right(_)  => ui.send(GameCmd.Repair(s.npc, it.uid, k))
 
+  /** 换性别（#1703）：不能换、金币不够就提示原因（和服务端同一套 DressSwap 规则），否则把看到的价钱一起发给服务端 */
+  private def swap(s: Session, it: ItemInstance): Unit = ui.me.foreach { m =>
+    DressSwap.check(it, m.stats.gold) match
+      case Left(why) => ui.message(why, Tone.Bad)
+      case Right(q)  => ui.send(GameCmd.SwapDress(s.npc, it.uid, q.gold.value))
+  }
+
   /** 卖出 / 保管：一叠先问数量（默认全部）。 */
   private def sellOrStore(s: Session, it: ItemInstance): Unit =
     if mode == MerchantMode.Store then
@@ -337,4 +369,6 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 object MerchantPanel:
   /** 试炼使者对话里选档的链接：@trial0（沃玛）…@trial4（终极），数字是 GearTier 的序号 */
   private val TrialLink = "@trial"
+  /** 裁缝铺换性别的链接（#1703） */
+  private val SwapLink = "@dressswap"
   private val LinkRe = """<([^/>]+)/(@\w+)>""".r

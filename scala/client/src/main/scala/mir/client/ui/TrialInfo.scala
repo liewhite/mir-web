@@ -60,7 +60,7 @@ object TrialInfo:
       case _             => List(each.collect { case (j, Some(x)) => s"${j.label} $x" }.mkString("、"))
 
   /** 「100 万」；不是整万的照写 */
-  private def wan(n: Long): String = if n % 10_000 == 0 then s"${n / 10_000} 万" else n.toString
+  def wan(n: Long): String = if n % 10_000 == 0 then s"${n / 10_000} 万" else n.toString
 
   /** 对手穿什么：「穿祖玛整套装备、」（对手那一档的套装，bot-ranks.tsv；各职业的套装不一样或查不到就不写） */
   private def outfitText(tier: GearTier): String =
