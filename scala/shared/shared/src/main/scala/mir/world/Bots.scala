@@ -279,7 +279,7 @@ final class Bots(w: World):
         case Spoils.Ranked => owner.fold(Vector.empty[ItemInstance])(spoil)
       p.claim = None
       if q.hire.isDefined then p.master.flatMap(w.player).foreach(o => w.out.notice(o, s"你的雇佣兵${p.charName}死了", Tone.Bad))
-      q.chase.foreach(c => w.bounties.fell(c.id, w.now))
+      q.chase.foreach(c => w.bounties.fell(c.id, p.charName, p.cell, killer, w.now))
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       vacate(q)
       report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), killer, lost, refillAt(q)))

@@ -34,6 +34,8 @@ object BountySpec extends ZIOSpecDefault:
     val worlds = scala.collection.mutable.Map(town.mapId -> town)
     def world(id: MapId): World = worlds.getOrElseUpdate(id, { val w = open(id); w.tick(town.now); w })
     val got    = scala.collection.mutable.Map.empty[String, Vector[ServerMsg]].withDefaultValue(Vector.empty)
+    /** 登记写的服务端日志 */
+    val log    = scala.collection.mutable.ArrayBuffer.empty[String]
 
     def run(ms: Long): Unit = (0L until ms by 50L).foreach { _ =>
       worlds.values.toVector.foreach(w => w.tick(w.now + 50))
@@ -55,7 +57,9 @@ object BountySpec extends ZIOSpecDefault:
             to.join(d.data, d.carried)
           }
         }
-      board.drain()._1.foreach(l => got(l.to) = got(l.to) :+ l.msg)
+      val (letters, lines) = board.drain()
+      letters.foreach(l => got(l.to) = got(l.to) :+ l.msg)
+      log ++= lines
 
     def where(name: String): World = worlds.values.find(_.players.exists(_.charName == name)).get
     def me(name: String): Player   = where(name).players.find(_.charName == name).get
@@ -242,7 +246,10 @@ object BountySpec extends ZIOSpecDefault:
         done.done.head.outcome == BountyOutcome.Routed,
         b.pkPoints == 0,
         b.exp == exp0,
-        s.notices("甲").exists(_.contains("悬赏失败"))
+        s.notices("甲").exists(_.contains("悬赏失败")),
+        // 每死一个猎人记一行：谁杀的、还剩几个（12-07 测试服查「猎人都死了」用）
+        s.log.count(l => l.contains("的猎人") && l.contains("杀它的是乙")) == 2,
+        s.log.exists(_.contains("还剩 0 个"))
       )
     },
     test("守卫不打人机（用户 12-07 #1721）：目标躲到卫士旁边，猎人照样追杀，卫士不管；猎人碰了卫士卫士也不还手，玩家打卫士照样还手") {

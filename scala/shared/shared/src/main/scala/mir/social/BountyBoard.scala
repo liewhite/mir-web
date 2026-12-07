@@ -1,6 +1,6 @@
 package mir.social
 
-import mir.core.Millis
+import mir.core.{Cell, Millis}
 import mir.model.{GearTier, Job}
 import mir.protocol.{BountyBoardView, BountyDone, BountyOpen, BountyOutcome, ServerMsg, Tone}
 import mir.rules.BountyRules
@@ -98,9 +98,10 @@ final class BountyBoard(lookup: BountyLookup, ledger: BountyLedger = BountyLedge
       persist()
     }
 
-  def fell(id: Long, now: Millis): Unit =
+  def fell(id: Long, hunter: String, at: Cell, killer: Option[String], now: Millis): Unit =
     open.get(id).foreach { b =>
       val left = b.copy(alive = b.alive - 1)
+      log += s"悬赏：第 ${b.id} 份（${b.employer}悬赏${b.target}）的猎人${hunter}死在 (${at.x},${at.y})，${killer.fold("没人打死（跟着死、自爆等）")(k => s"杀它的是$k")}，还剩 ${math.max(0, left.alive)} 个"
       if left.alive <= 0 then finish(left, BountyOutcome.Routed, now)
       else
         open(id) = left

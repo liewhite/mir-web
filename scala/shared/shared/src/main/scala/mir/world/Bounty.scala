@@ -69,8 +69,8 @@ trait BountyDesk:
   /** 目标离开本图时，这一份的猎人收起来（各自的样子），等他到了别处再放出 */
   def stow(id: Long, hunters: List[CharacterData]): Unit
 
-  /** 这一份的一个猎人被打死了：全死了就结束 */
-  def fell(id: Long, now: Millis): Unit
+  /** 这一份的一个猎人 hunter 死在 at，最后一下是 killer 打的（宝宝算主人；没人为空）：全死了就结束 */
+  def fell(id: Long, hunter: String, at: Cell, killer: Option[String], now: Millis): Unit
 
   /** 目标被猎人 by 杀了：他身上的悬赏全部结束 */
   def caught(target: String, by: String, now: Millis): Unit
@@ -91,7 +91,7 @@ object BountyDesk:
     def depart(target: String, now: Millis): Unit           = ()
     def launch(id: Long): Option[Bounty]                    = None
     def stow(id: Long, hunters: List[CharacterData]): Unit = ()
-    def fell(id: Long, now: Millis): Unit                   = ()
+    def fell(id: Long, hunter: String, at: Cell, killer: Option[String], now: Millis): Unit = ()
     def caught(target: String, by: String, now: Millis): Unit = ()
     def void(id: Long, now: Millis): Unit                   = ()
     def board(now: Millis): BountyBoardView                 = BountyBoardView(Nil, Nil)

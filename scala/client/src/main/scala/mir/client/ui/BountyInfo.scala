@@ -17,7 +17,7 @@ object BountyInfo:
   /** 使者对话：规矩、各档链接（link：档 → 链接命令）、公告板链接 */
   def talk(name: String, link: GearTier => String, boardLink: String): String =
     val tiers = BountyRules.offered.map((t, row) => s"<${t.label} ${TrialInfo.wan(row.price.value.toLong)}/${link(t)}>").grouped(TiersPerLine).map(_.mkString("  ")).mkString("\\")
-    s"$name：\\出钱雇赏金猎人追杀一个人：只算他在线的时间，\\杀死他一次就收工；猎人进不了城，在城外等。\\谁悬赏了谁、结果如何，公告板上谁都看得到。\\挑一档（一个猎人的价钱）：\\$tiers\\<看公告板/$boardLink>   <离开/@exit>"
+    s"$name：\\出钱雇赏金猎人追杀一个人：只算他在线的时间，\\杀死他一次就收工；猎人进不了城，在城外等。\\谁悬赏了谁、结果如何，「最近悬赏动态」里谁都看得到。\\挑一档（一个猎人的价钱）：\\$tiers\\<最近悬赏动态/$boardLink>   <离开/@exit>"
 
   /** 一档的说明（选职业那一步）：几级、穿什么、追多久、价钱、规矩 */
   def tierLines(tier: GearTier, target: String): List[Line] =
@@ -52,7 +52,7 @@ object BountyInfo:
   /** 公告板：还在追的（目标、雇主、几个猎人还活几个、还剩多久），最近的结果 */
   def boardLines(b: BountyBoardView, now: Millis): List[Line] =
     val open =
-      if b.open.isEmpty then List(Line("现在没有悬赏", Tint.Dim))
+      if b.open.isEmpty then List(Line("现在没有在追的悬赏", Tint.Dim))
       else
         b.open.map { o =>
           val clock = if o.running then s"还剩 ${BountyRules.leftText(o.leftMs)}" else s"他不在线，停在 ${BountyRules.leftText(o.leftMs)}"
@@ -65,7 +65,7 @@ object BountyInfo:
         case _                       => Tint.Dim
       Line(s"${ago(d.at, now)}：${d.employer} 悬赏 ${d.target}（${d.tier.label}${d.job.label} ${d.count} 个）—— ${d.target}${d.outcome.label}", tint)
     }
-    List(Line("悬赏公告板", Tint.Title)) ++ open ++ (if done.isEmpty then Nil else Line("最近的结果", Tint.Title) :: done)
+    List(Line("最近悬赏动态", Tint.Title)) ++ open ++ (if done.isEmpty then Nil else Line("已结束的", Tint.Title) :: done)
 
   /** 「刚才」「5 分钟前」「3 小时前」「2 天前」 */
   private def ago(at: Millis, now: Millis): String =
