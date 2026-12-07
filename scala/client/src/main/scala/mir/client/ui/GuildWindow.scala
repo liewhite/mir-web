@@ -158,7 +158,7 @@ final class GuildWindow(ui: ClassicUi) extends ToggleWindow:
     ui.ask("删除成员：输入名字（掌门人删自己 = 解散行会，只剩自己一人时才行）", who.getOrElse(""))(n => ui.social(SocialCmd.GuildExpel(n)))
 
   private def leave(gv: GuildView): Unit =
-    ui.ask(s"退出行会 ${gv.name}：回车确认", gv.name)(_ => ui.social(SocialCmd.GuildLeave))
+    ui.ask(s"退出行会 ${gv.name}：点「确定」退出", gv.name)(_ => ui.social(SocialCmd.GuildLeave))
 
   /** 锁定的别的玩家的名字 */
   private def lockedName(m: Me): Option[String] =

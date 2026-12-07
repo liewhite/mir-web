@@ -6,10 +6,9 @@ import org.scalajs.dom
 /**
  * 聊天输入框：画布上打不了字（手机要弹系统键盘），用一个网页输入框盖在底栏聊天区上。
  * 回车发出（「!」开头是全图喊话，「!!」开头队伍聊天，「/名字 」开头私聊）并收起；Esc 或点别处收起。
- * 也用来问别的一行字（组队输名字）：open 时给提示、预填和回车后做什么。
+ * 只管说话；要打字的别的地方（建行会、加好友……）用屏幕中间的输入对话框 InputDialog（#1741）。
  */
 final class ChatInput(say: String => Unit):
-  private var done: String => Unit = say
 
   private val input: dom.HTMLInputElement =
     val el = dom.document.createElement("input").asInstanceOf[dom.HTMLInputElement]
@@ -30,7 +29,7 @@ final class ChatInput(say: String => Unit):
         case "Enter" =>
           e.preventDefault()
           val text = input.value.trim
-          if text.nonEmpty then done(text)
+          if text.nonEmpty then say(text)
           close()
         case "Escape" => close()
         case _        => ()
@@ -41,10 +40,8 @@ final class ChatInput(say: String => Unit):
 
   def isOpen: Boolean = !input.classList.contains("hidden")
 
-  /** 在 (x, y) 处（CSS 像素）打开，宽 w、高 h；hint 是空着时的提示，prefill 预填，回车（不空）后交给 onEnter。 */
-  def open(x: Double, y: Double, w: Double, h: Double, hint: String = ChatInput.ChatHint, prefill: String = "", onEnter: String => Unit = say): Unit =
-    done = onEnter
-    input.placeholder = hint
+  /** 在 (x, y) 处（CSS 像素）打开，宽 w、高 h；prefill 预填，回车（不空）后发出。 */
+  def open(x: Double, y: Double, w: Double, h: Double, prefill: String = ""): Unit =
     val st = input.style
     st.left = s"${x}px"
     st.top = s"${y}px"

@@ -5,7 +5,7 @@ import mir.protocol.{FriendView, Look, SocialCmd, Tone}
 /**
  * 好友窗口（#1221）。1.76 原版没有好友功能（素材里也没有好友窗口的图），画成和传送窗口同色调的面板，按触屏倍数放大。
  * 底栏「友」键或 F 键打开。名单在线的排前面（绿字「在线」），点一行选中；下面三个键：
- * 添加（输入框里先填好锁定的玩家）、删除（填好选中的人，回车才删）、私聊（聊天框填好「/名字 」）。
+ * 添加（输入框里先填好锁定的玩家）、删除（填好选中的人，点「确定」才删）、私聊（聊天框填好「/名字 」）。
  * 名单太长分页（右上角 ‹ ›）。一切以服务端发来的名单（view.friends）为准。
  */
 final class FriendWindow(ui: ClassicUi) extends ToggleWindow:
@@ -72,7 +72,7 @@ final class FriendWindow(ui: ClassicUi) extends ToggleWindow:
     )
 
   private def remove(): Unit = picked match
-    case Some(name) => ui.ask("删除好友：回车确认", name)(n => ui.social(SocialCmd.RemoveFriend(n)))
+    case Some(name) => ui.ask("删除好友：点「确定」删除", name)(n => ui.social(SocialCmd.RemoveFriend(n)))
     case None       => ui.message("先点选要删除的好友。", Tone.Bad)
 
   private def whisper(all: List[FriendView]): Unit = picked.flatMap(p => all.find(_.name == p)) match

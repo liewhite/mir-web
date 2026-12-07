@@ -314,6 +314,8 @@ object DebugHandle:
       guild = () => ui.run(mir.client.ui.UiAction.Guild),
       trade = () => ui.run(mir.client.ui.UiAction.Trade),
       settings = () => ui.run(mir.client.ui.UiAction.Settings),
+      /** 弹输入对话框（#1741），确定后把输入的字写进聊天栏 */
+      ask = (hint: String, prefill: String) => ui.ask(hint, prefill)(t => ui.message(s"输入了：$t")),
       /** 挂机这会儿在做什么（#1483） */
       chore = () => client.pilot.chore.toString,
       deal = () => client.view.deal.fold("")(_.toString),

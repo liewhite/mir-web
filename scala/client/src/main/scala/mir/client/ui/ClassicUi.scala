@@ -129,12 +129,13 @@ final class ClassicUi(
   val deal     = DealWindow(this)
   val guild    = GuildWindow(this)
   val guildEdit = GuildEditWindow(this)
+  val inputDlg = InputDialog(this)
 
   /**
    * 全部窗口，从下到上：绘制顺序、点击叠放（后画的盖住先画的）、悬停说明、全部关闭都按它。
    * 新加窗口只要写一个 Window 实现、在这里排好位置。
    */
-  val windows: List[Window] = List(worldMap, merchant, storage, bag, inspect, state, settings, teleport, bestiary, group, friends, guild, deal, guildEdit, keyDlg, quantity, itemMenu)
+  val windows: List[Window] = List(worldMap, merchant, storage, bag, inspect, state, settings, teleport, bestiary, group, friends, guild, deal, guildEdit, keyDlg, quantity, itemMenu, inputDlg)
 
   def options: ViewOptions = client.options
 
@@ -317,18 +318,19 @@ final class ClassicUi(
   def openChat(prefill: String = ""): Unit =
     // 说话时回到最新，看得到自己说的和对方回的
     chatLog.toBottom()
-    ask(ChatInput.ChatHint, prefill)(text => client.send(Speech.command(text)))
+    val s = env.uiScale()
+    val r = board.chatRect
+    chatBox.open(r.x * s, (r.y + r.h - 18) * s, r.w * s, 18 * s, prefill)
 
   /** 打开聊天框并填好「/名字 」，接着打内容就是私聊他。 */
   def whisperTo(name: String): Unit =
     itemMenu.close()
     openChat(Speech.whisperTo(name))
 
-  /** 在聊天框位置弹输入框问一行字（说话、组队输名字）；回车且不空才调 done。 */
+  /** 在屏幕中间弹输入对话框问一行字（建行会、悬赏、交易金币、加好友……，#1741）；确定且不空才调 done。 */
   def ask(hint: String, prefill: String)(done: String => Unit): Unit =
-    val s = env.uiScale()
-    val r = board.chatRect
-    chatBox.open(r.x * s, (r.y + r.h - 18) * s, r.w * s, 18 * s, hint, prefill, done)
+    chatBox.close()
+    inputDlg.open(InputAsk(hint, prefill, done))
 
   // ======================= 登记 =======================
 
@@ -410,6 +412,8 @@ final class ClassicUi(
     H = h
     ctlScale = scale
     hits.reset()
+    // 离开游戏画面（退到选人、被踢）时收起窗口：盖在画面上的网页输入框不随画布消失
+    if screen != Screen.Game && windows.exists(_.isOpen) then closeAll()
     screen match
       case Screen.Lobby     => ()
       case Screen.Select(s) => s.draw()
@@ -567,6 +571,7 @@ final class ClassicUi(
 
   /** 键盘：接了返回 true。在聊天框里打字时不管。 */
   def key(k: String, held: Boolean): Boolean = screen match
+    case Screen.Game if inputDlg.isOpen => inputDlg.key(k); true
     case Screen.Game if !chatBox.isOpen => gameKey(k, held)
     case Screen.Select(s)               => s.key(k)
     case _                              => false
