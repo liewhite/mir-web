@@ -1,0 +1,308 @@
+package mir.world
+
+import mir.core.*
+import mir.data.*
+import mir.model.*
+import mir.protocol.*
+import mir.rules.{HireRules, ManorRules, Rng, SafeZone, TrialRules}
+import mir.terrain.Terrain
+import mir.testkit.TestFiles
+import mir.tuning.{BotRankTable, Builtin, HireParams, HireTable, Tables, Tuning}
+import zio.test.*
+
+/**
+ * 雇佣兵（#1712）：头领那里雇、钱不够和满额拒绝、换表改上限、到期走、下线上线接着算、换图跟着、进卧龙山庄、不进试炼房（在外面等不计时）、
+ * 停服快照不重复、跟进城里、主人死了契约没了；雇佣表的校验。
+ */
+object HireSpec extends ZIOSpecDefault:
+  private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
+
+  /** 盟重、比奇、卧龙山庄、一间试炼房（地图都用全空的格子），换图照服务端那样交给目的地的世界 */
+  private final class Sim:
+    private val uids  = UidSource.counter(1_000_000)
+    private val rooms = TrialRooms(TrialRules.rooms(catalog.data))
+    private def open(id: MapId): World =
+      val md = catalog.map(id).get
+      World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(7), uids, Millis(0), desk = rooms)
+    val town   = open(TrialRules.ExitMap)
+    val worlds = scala.collection.mutable.Map(town.mapId -> town)
+    def world(id: MapId): World = worlds.getOrElseUpdate(id, { val w = open(id); w.tick(town.now); w })
+    val got    = scala.collection.mutable.Map.empty[String, Vector[ServerMsg]].withDefaultValue(Vector.empty)
+
+    def run(ms: Long): Unit = (0L until ms by 50L).foreach { _ =>
+      worlds.values.toVector.foreach(w => w.tick(w.now + 50))
+      settle()
+    }
+
+    def settle(): Unit =
+      var again = true
+      while again do
+        again = false
+        worlds.values.toVector.foreach { w =>
+          val names = w.players.map(p => p.id -> p.charName).toMap
+          val out   = w.flush()
+          out.messages.foreach((id, ms) => names.get(id).foreach(n => got(n) = got(n) ++ ms))
+          out.departures.foreach { d =>
+            again = true
+            val to = world(d.to.map)
+            to.join(d.data, d.carried)
+          }
+        }
+
+    def where(name: String): World = worlds.values.find(_.players.exists(_.charName == name)).get
+    def me(name: String): Player = where(name).players.find(_.charName == name).get
+
+    def cmd(p: Player, c: GameCmd): Option[String] =
+      got(p.charName) = Vector.empty
+      where(p.charName).handle(p.id, c)
+      settle()
+      got(p.charName).collectFirst { case ServerMsg.Refused(why, _) => why }
+
+    /** 站在头领旁边、带 1 亿金币的新角色 */
+    def join(name: String, gold: Int = 100_000_000): (Player, Npc) =
+      val n = boss
+      val d = CharacterData.newbie(catalog, name, Job.Warrior, Sex.Male, UidSource.counter(name.hashCode.abs.toLong * 1000))
+      val p = town.player(town.join(d.copy(place = Place(town.mapId, n.cell.step(Dir.Down))))).get
+      p.gold = Gold(gold)
+      (p, n)
+
+    def boss: Npc = town.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Hire => n }.get
+
+    def hire(p: Player, n: Npc, tier: GearTier = GearTier.Woma, job: Job = Job.Taoist): Option[String] =
+      cmd(p, GameCmd.Hire(n.id, tier, job, HireRules.open(tier).toOption.get.price.value))
+
+  private def hired(w: World, p: Player): Vector[Bot] = w.bots.hirelings(p).map(_._1)
+  private def wom = HireRules.open(GearTier.Woma).toOption.get
+
+  /** 改 hire-rules.tsv 的上限 */
+  private def capped(n: Int): Tables =
+    val f = Builtin.files
+    Tables.load(f.updated(HireParams.file, f(HireParams.file).replace("hireMax\t3\t", s"hireMax\t$n\t")), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
+
+  def spec = suite("雇佣兵（#1712）")(
+    test("游戏数据和表：盟重安全区里有雇佣兵头领；六档（沃玛～星王）× 战法道都有人机档，写了等级、只一个职业、风格是护主；上限 3") {
+      val s = Sim()
+      val t = Tuning.current.hire
+      assertTrue(
+        catalog.data.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
+        SafeZone.covers(s.town.mapId, s.boss.cell),
+        t.offered.map(_._1) == GearTier.values.toList,
+        t.rows.values.forall(r => Job.values.forall(j => Tuning.current.botRanks(r.rank(j)).exists(rk => rk.level.isDefined && rk.jobs == List(j)))),
+        HireRules.max == 3,
+        HireTable.check(t, Tuning.current.botRanks, Tuning.current.botTactics).isEmpty
+      )
+    },
+    test("表的校验：引用的人机档没有、没写等级、一组不是这个职业、风格不是护主都报错") {
+      val t     = Tuning.current.hire
+      val ranks = Tuning.current.botRanks
+      val wom0  = t.rows(GearTier.Woma)
+      def with_(job: Job, rank: String) = HireTable(t.rows.updated(GearTier.Woma, wom0.copy(ranks = wom0.ranks.updated(job, rank))))
+      val styles = Tuning.current.botTactics
+      assertTrue(
+        HireTable.check(with_(Job.Warrior, "没有这档"), ranks, styles).exists(_.contains("没有")),
+        HireTable.check(with_(Job.Warrior, "试炼沃玛战士"), ranks, styles).exists(_.contains("要写等级")),
+        HireTable.check(with_(Job.Wizard, "雇佣沃玛战士"), ranks, styles).exists(_.contains("只写一个法师")),
+        HireTable.check(with_(Job.Warrior, "护卫"), ranks, styles).exists(e => e.contains("只写一个战士")) &&
+          HireTable.check(HireTable(t.rows), BotRankTable(ranks.rows.map(r => if r.key == "雇佣沃玛战士" then r.copy(style = "标准") else r)), styles)
+            .exists(_.contains("护主"))
+      )
+    },
+    test("雇一个：扣价钱，刷在身边（城里也能站）、认主、跟着走；界面上列出名字、血、几点到期") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      val why    = s.hire(p, n)
+      val bs     = hired(s.town, p)
+      val b      = bs.head
+      s.run(3000)
+      val st = s.town.visibility.selfView(p).status.hirelings
+      assertTrue(
+        why.isEmpty,
+        p.gold == Gold(100_000_000 - wom.price.value),
+        bs.size == 1,
+        b.master.contains(p.id),
+        b.charName == "沃玛道士【雇】",
+        b.level == 40,
+        b.cell.chebyshev(p.cell) <= 3,
+        st.size == 1 && st.head.name == b.charName && st.head.endsAt.contains(Millis(0) + wom.termMs) && st.head.hp > 0,
+        // 道士开局带满宝宝（随从的随从）
+        s.town.retinue.retinueOf(p).count(_.isInstanceOf[Monster]) == 4
+      )
+    },
+    test("钱不够、价钱对不上（换了表）、离头领太远：都拒绝，不扣钱、不刷人") {
+      val s      = Sim()
+      val (p, n) = s.join("甲", gold = wom.price.value - 1)
+      val poor   = s.hire(p, n)
+      p.gold = Gold(100_000_000)
+      val stale = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, wom.price.value + 1))
+      s.town.grid.teleportActor(p, Cell(n.cell.x + 15, n.cell.y + 15))
+      val far = s.hire(p, n)
+      assertTrue(
+        poor.exists(_.contains("不够")),
+        stale.exists(_.contains("价钱变了")),
+        far.exists(_.contains("太远")),
+        p.gold == Gold(100_000_000),
+        hired(s.town, p).isEmpty
+      )
+    },
+    test("满额：雇满 3 个第 4 个拒绝；换表把上限改成 1，已雇的 3 个不赶走、还是不能再雇；改成 5 能再雇") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      val three  = List(Job.Warrior, Job.Wizard, Job.Taoist).map(j => s.hire(p, n, job = j))
+      val fourth = s.hire(p, n)
+      val (kept, low) = Tuning.withTables(capped(1)) {
+        s.run(500)
+        (hired(s.town, p).size, s.hire(p, n))
+      }
+      val more = Tuning.withTables(capped(5))(s.hire(p, n))
+      assertTrue(
+        three.forall(_.isEmpty),
+        fourth.exists(_.contains("最多同时雇 3 个")),
+        kept == 3,
+        low.exists(_.contains("最多同时雇 1 个")),
+        more.isEmpty,
+        hired(s.town, p).size == 4
+      )
+    },
+    test("到期：雇佣期满告诉主人、人和宝宝一起走掉，存档里不再有契约") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.run(wom.termMs - 1000)
+      val still = hired(s.town, p).size
+      s.got("甲") = Vector.empty
+      s.run(2000)
+      val told = s.got("甲").exists { case ServerMsg.Notice(t, _) => t.contains("雇佣期满"); case _ => false }
+      assertTrue(
+        still == 1,
+        hired(s.town, p).isEmpty,
+        told,
+        s.town.retinue.retinueOf(p).isEmpty,
+        s.town.roster.snapshot(p).hires.isEmpty
+      )
+    },
+    test("下线：人机消失、存档记着剩多久；隔一阵上线回到身边，接着算剩下的（离线不计时）") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.run(600_000)
+      val data = s.town.leave(p.id).get
+      s.settle()
+      val gone = s.town.characters.collect { case b: Bot => b }.isEmpty
+      s.run(3_600_000)
+      val q = s.town.player(s.town.join(data)).get
+      s.settle()
+      val back = s.town.bots.hirelings(q)
+      assertTrue(
+        gone,
+        data.hires.size == 1 && data.hires.head.leftMs == wom.termMs - 600_000,
+        back.size == 1,
+        back.head._2.endsAt == s.town.now + (wom.termMs - 600_000),
+        back.head._1.master.contains(q.id)
+      )
+    },
+    test("换图：跟到新图（血、契约照旧、只一个），去卧龙山庄也跟着进") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.run(1000)
+      val b0 = hired(s.town, p).head
+      b0.hp = b0.hp - 1
+      val hp = b0.hp
+      s.town.roster.transfer(p, CharacterData.start)
+      s.settle()
+      val w1   = s.where("甲")
+      val p1   = s.me("甲")
+      val got1 = w1.bots.hirelings(p1)
+      val (left1, hp1) = (got1.head._2.endsAt - w1.now, got1.head._1.hp)
+      w1.roster.transfer(p1, Place(ManorRules.map, ManorRules.entry))
+      s.settle()
+      val w2 = s.where("甲")
+      val p2 = s.me("甲")
+      assertTrue(
+        w1.mapId == CharacterData.start.map,
+        got1.size == 1,
+        hp1 == hp,
+        left1 == wom.termMs - 1000,
+        w2.mapId == ManorRules.map,
+        hired(w2, p2).size == 1,
+        hired(s.town, p).isEmpty
+      )
+    },
+    test("试炼房：雇佣兵在外面等（不在房里、不计时，界面上写着在等），出来回到身边接着算") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.run(1000)
+      val room = catalog.data.trialRooms.head
+      // 带着凭证进房（没凭证会被直接送回盟重）
+      p.trial = Some(TrialPass(GearTier.Woma, Job.Warrior, s.town.now + 600_000))
+      s.town.desk.book(p.charName, s.town.now + 600_000, s.town.now)
+      s.town.roster.transfer(p, Place(room, TrialRules.Entry))
+      s.settle()
+      val w1 = s.where("甲")
+      val p1 = s.me("甲")
+      val inRoom = hired(w1, p1).size
+      val waiting = w1.visibility.selfView(p1).status.hirelings
+      p1.stats = p1.stats.copy(maxHp = 10_000_000)
+      p1.hp = 10_000_000
+      s.run(20_000)
+      w1.roster.transfer(p1, Place(s.town.mapId, s.boss.cell.step(Dir.Down)))
+      s.settle()
+      val p2 = s.me("甲")
+      val back = s.town.bots.hirelings(p2)
+      assertTrue(
+        w1.mapId == room,
+        inRoom == 0,
+        p1.parkedHires.size == 1,
+        waiting.size == 1 && waiting.head.endsAt.isEmpty && waiting.head.leftMs == wom.termMs - 1000,
+        back.size == 1,
+        back.head._2.endsAt - s.town.now == wom.termMs - 1000,
+        p2.parkedHires.isEmpty
+      )
+    },
+    test("停服快照：存档和带着走的都有这份契约，重连只放回一个") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.run(1000)
+      val carried = s.town.carriedOf(p.id).get
+      val data    = s.town.leave(p.id).get
+      s.settle()
+      val q = s.town.player(s.town.join(data, carried)).get
+      s.settle()
+      assertTrue(
+        carried.retainers.flatMap(_.hire).size == 1,
+        data.hires.size == 1,
+        s.town.bots.hirelings(q).size == 1,
+        s.town.characters.collect { case b: Bot => b }.size == 1
+      )
+    },
+    test("主人在城里：雇佣兵跟着走进安全区（不卡在边上）") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      val home   = p.cell
+      // 出城到安全区外雇不了（头领在城里），先雇好再走出去、再走回来
+      s.hire(p, n)
+      val out = Cell(home.x + 20, home.y + 20)
+      s.town.grid.teleportActor(p, out)
+      s.town.retinue.gather(p, out)
+      s.run(2000)
+      s.town.grid.teleportActor(p, home)
+      s.run(15_000)
+      val b = hired(s.town, p).head
+      assertTrue(!SafeZone.covers(s.town.mapId, out), SafeZone.covers(s.town.mapId, b.cell), b.cell.chebyshev(home) <= 3)
+    },
+    test("主人死了雇佣兵跟着死、契约没了，告诉主人") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.got("甲") = Vector.empty
+      s.town.vitals.killWithoutReward(p)
+      s.settle()
+      assertTrue(
+        hired(s.town, p).isEmpty,
+        s.town.roster.snapshot(p).hires.isEmpty,
+        s.got("甲").exists { case ServerMsg.Notice(t, _) => t.contains("雇佣兵"); case _ => false }
+      )
+    }
+  )

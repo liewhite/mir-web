@@ -426,11 +426,24 @@ final case class SelfStatus(
      * 活着的召唤宝宝各占哪个召唤名额（一只一项，含视野外的）：挂机自动召唤照它数。
      * 只数视野里的会把落在身后 15–20 格的宝宝当成没了，反复发注定被拒的召唤、卡住走路（#1511）。
      */
-    summoned: List[MonsterName] = Nil
+    summoned: List[MonsterName] = Nil,
+    /** 雇着的雇佣兵（#1712）：跟在身边的、在外面等的（试炼房），界面上列名字、血条、还剩多久 */
+    hirelings: List[HirelingView] = Nil
 )
 
 object SelfStatus:
   given JsonCodec[SelfStatus] = DeriveJsonCodec.gen
+
+/**
+ * 一个雇佣兵在主人界面上的样子（#1712）：名字、职业、血；endsAt 是跟在身边时几点到期（世界时钟），
+ * 在外面等（不计时）时为空、剩多久看 leftMs。
+ */
+final case class HirelingView(name: String, job: Job, hp: Int, maxHp: Int, endsAt: Option[Millis], leftMs: Long):
+  /** 此刻还剩多少毫秒 */
+  def left(now: Millis): Long = endsAt.fold(leftMs)(e => math.max(0L, e - now))
+
+object HirelingView:
+  given JsonCodec[HirelingView] = DeriveJsonCodec.gen
 
 /** 战士剑术状态：刺杀、半月开关，烈火是否蓄好。 */
 final case class SwordState(longHitOn: Boolean, wideHitOn: Boolean, fireReady: Boolean)

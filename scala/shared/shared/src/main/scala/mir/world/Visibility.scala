@@ -86,8 +86,14 @@ final class Visibility(w: World):
       acUpUntil = s.until(StatusKind.ArmorUp),
       macUpUntil = s.until(StatusKind.MagicArmorUp),
       brawlAt = p.brawlAt,
-      summoned = w.roster.summoned(p)
+      summoned = w.roster.summoned(p),
+      hirelings = hirelings(p)
     )
+
+  /** 雇佣兵（#1712）：跟着的按雇的先后，后面是在外面等的 */
+  private def hirelings(p: Player): List[HirelingView] =
+    w.bots.hirelings(p).toList.map((b, h) => HirelingView(b.charName, b.job, b.hp, b.maxHp, Some(h.endsAt), 0L)) ++
+      p.parkedHires.map(h => HirelingView(mir.rules.HireRules.nameOf(h.tier, h.job), h.job, 0, 0, None, h.leftMs))
 
   /** 把攒下的消息和身边的变化分给每个玩家。 */
   private[world] def flush(pending: Pending): Outbox =

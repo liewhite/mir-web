@@ -155,6 +155,8 @@ sealed abstract class Player(
   private[world] val followers: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
   /** 寄存的诱惑宝宝（试炼房、卧龙山庄里不带，#1515、#1570）：不出现在图上，存档和换图时照样带着，到了许带的图放回来 */
   private[world] var parkedPets: List[PetData] = Nil
+  /** 在外面等的雇佣兵（试炼房里不带，#1712）：不出现在图上、不计时，存档和换图时照样带着，到了许带的图刷回来 */
+  private[world] var parkedHires: List[Hireling] = Nil
   /** 宝宝模式（#1386）：不存档，换图跟着走（Carried） */
   private[world] var petMode: PetMode = PetMode.Attack
   /**

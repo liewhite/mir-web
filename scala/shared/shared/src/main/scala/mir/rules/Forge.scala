@@ -27,7 +27,7 @@ object Forge:
   def offeredBy(m: MerchantDef): Boolean = m.service match
     case MerchantService.WeaponUpgrade => true
     case MerchantService.Shop          => m.itemModes.nonEmpty && m.itemModes.forall(econ(K.forgeShopModes).contains)
-    case MerchantService.Storage | MerchantService.Trial | MerchantService.Manor | MerchantService.Guild => false
+    case MerchantService.Storage | MerchantService.Trial | MerchantService.Manor | MerchantService.Guild | MerchantService.Hire => false
 
   private def slotsOf(d: ItemDef): List[EquipSlot] = d.kind match
     case ItemKind.Equip(s, _) => s

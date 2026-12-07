@@ -71,6 +71,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
     case MerchantService.Guild =>
       s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
+    case MerchantService.Hire => HireInfo.talk(d.name, t => s"$HireLink${t.ordinal}")
     case MerchantService.Trial =>
       // 只列 trial.tsv 开了的档（星王档没开，#1705）
       val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
@@ -169,6 +170,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       case None if cmd == "@manor" =>
         session.foreach(s => ui.send(GameCmd.EnterManor(s.npc)))
         close()
+      case None if cmd.startsWith(HireLink) =>
+        cmd.stripPrefix(HireLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(hire(_, t)))
       case None if cmd.startsWith(TrialLink) =>
         cmd.stripPrefix(TrialLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(trial(_, t)))
       case None => close()
@@ -209,6 +212,13 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   private def trial(s: Session, tier: GearTier): Unit = ui.me.foreach { m =>
     val (lines, jewels) = TrialInfo(catalog, m.view, m.stats.gold, m.sex, tier)
     val go = jewels.toList.flatMap(js => Job.values.toList.map(j => MenuAction(s"挑战${j.label}", () => ui.send(GameCmd.EnterTrial(s.npc, tier, j, js)))))
+    ui.itemMenu.show(ItemMenu(lines, go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
+  }
+
+  /** 雇佣兵头领（#1712）：选了一档，弹确认框列价钱、时长、各职业的打法和规矩，下面三个键选职业；钱不够、满了只有「取消」。 */
+  private def hire(s: Session, tier: GearTier): Unit = ui.me.foreach { m =>
+    val (lines, price) = HireInfo(m.view.status.hirelings.size, m.stats.gold, tier)
+    val go = price.toList.flatMap(g => Job.values.toList.map(j => MenuAction(s"雇${j.label}", () => ui.send(GameCmd.Hire(s.npc, tier, j, g.value)))))
     ui.itemMenu.show(ItemMenu(lines, go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }
 
@@ -370,6 +380,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 object MerchantPanel:
   /** 试炼使者对话里选档的链接：@trial0（沃玛）…@trial4（终极），数字是 GearTier 的序号（只列 trial.tsv 开了的档） */
   private val TrialLink = "@trial"
+  /** 雇佣兵头领对话里各档的链接（#1712），后面接档位序号 */
+  private val HireLink = "@hire"
   /** 裁缝铺换性别的链接（#1703） */
   private val SwapLink = "@dressswap"
   private val LinkRe = """<([^/>]+)/(@\w+)>""".r

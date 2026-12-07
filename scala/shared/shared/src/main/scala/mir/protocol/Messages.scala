@@ -214,6 +214,11 @@ enum GameCmd:
   case EnterTrial(npc: ActorId, tier: GearTier, foe: Job, jewels: Set[ItemUid])
   /** 卧龙笔记：交门票进卧龙山庄（#1570，规则见 ManorRules） */
   case EnterManor(npc: ActorId)
+  /**
+   * 雇佣兵头领：交金币雇一个 tier 档、job 职业的雇佣兵（#1712，规则见 mir.rules.HireRules）。gold 是玩家确认时看到的价钱，
+   * 和服务端此刻查表的不一样（换了表）就拒绝。
+   */
+  case Hire(npc: ActorId, tier: GearTier, job: Job, gold: Int)
   /** 行会管理员：交建会的物品和金币建一个行会，自己当掌门人（#1603，原版 @@buildguildnow） */
   case FoundGuild(npc: ActorId, name: String)
   /** 行会管理员：掌门人交金币和另一个行会开行会战（#1603，原版 @@guildwar） */

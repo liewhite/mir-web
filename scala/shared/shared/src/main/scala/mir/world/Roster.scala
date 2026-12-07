@@ -65,8 +65,22 @@ final class Roster(w: World):
     if parked.nonEmpty then parkedNote(p, parked.size)
     pets.foreach(bring(p, _))
     w.vitals.refreshPets(p) // 下线、换图期间道术变了、换了表的按现在算（#1406、#1588）
-    carried.retainers.foreach(w.bots.rejoin(p, _))
+    recall(p, data.hires, carried.retainers)
     p
+
+  /**
+   * 人机随从放回身边：换图跟来的（retainers）照原样放回；雇佣兵（#1712）的契约 hires 里没跟来的（上线、从试炼房出来）照现在的表刷新的，
+   * 同一份契约（ticket）跟来了就不再刷。这张图雇佣兵不许进（试炼房）就都在外面等、不计时（同诱惑宝宝寄存）。
+   */
+  private def recall(p: Player, hires: List[Hireling], retainers: List[Retainer]): Unit =
+    val barred           = mir.rules.HireRules.barred(w.mapDef)
+    val (benched, back)  = retainers.partition(r => barred && r.hire.isDefined)
+    val came             = retainers.flatMap(_.hire).map(_.ticket).toSet
+    val (wait, summon)   = hires.filterNot(h => came(h.ticket)).partition(_ => barred)
+    back.foreach(w.bots.rejoin(p, _))
+    summon.foreach(w.bots.rehire(p, _))
+    p.parkedHires = benched.flatMap(_.hire) ++ wait
+    if p.parkedHires.nonEmpty then w.out.notice(p, s"雇佣兵不能进这里，${p.parkedHires.size} 个在外面等你（等的时候不计时），出去后回到身边", Tone.System)
 
   /**
    * 召出一只召唤宝宝 md（召唤技能 lv 级、按主人现在的道术上限加成）放在 at 附近：召唤法术和人机道士开局带满宝宝（#1562）共用。
@@ -115,8 +129,7 @@ final class Roster(w: World):
       }
 
   /**
-   * 玩家下线：取出存档（带着活着的宝宝，#1383），人和随从从图上消失。
-   * 人机随从不进存档（#1709 只做到换图跟着走；下线后还在不在归雇佣玩法定，#1712）。
+   * 玩家下线：取出存档（带着活着的宝宝，#1383；雇佣兵只存契约，#1712），人和随从从图上消失。
    */
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
     w.trials.left(p, TrialExit.Dropped)
@@ -135,7 +148,8 @@ final class Roster(w: World):
       hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir,
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
-      social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p), trial = p.trial
+      social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p), trial = p.trial,
+      hires = w.bots.hirelings(p).map(_._2.left(w.now)).toList ++ p.parkedHires
     )
 
   /**

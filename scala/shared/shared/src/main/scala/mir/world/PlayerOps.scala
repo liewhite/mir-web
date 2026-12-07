@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap}
+import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -62,6 +62,7 @@ object PlayerOps:
     case GameCmd.SwapDress(npc, uid, gold) => result(w, p, swapDress(w, p, npc, uid, Gold(gold)))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
+    case GameCmd.Hire(npc, tier, job, gold)         => result(w, p, hire(w, p, npc, tier, job, Gold(gold)))
     case GameCmd.FoundGuild(npc, name)              => result(w, p, foundGuild(w, p, npc, name))
     case GameCmd.DeclareWar(npc, guild)             => result(w, p, declareWar(w, p, npc, guild))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
@@ -559,6 +560,24 @@ object PlayerOps:
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交了门票 ${ManorRules.fee.value} 金币，进入卧龙山庄", Tone.System)
       w.roster.transfer(p, Place(ManorRules.map, ManorRules.entry))
+
+  /**
+   * 盟重雇佣兵头领：交金币雇一个 tier 档、job 职业的雇佣兵（#1712，规则见 HireRules）。seen 是玩家确认时看到的价钱，
+   * 和此刻查表的不一样（换了表）就拒绝；满额、金币不够不收钱。刷出来了才收钱。人机不雇。
+   */
+  def hire(w: World, p: Player, npc: ActorId, tier: GearTier, job: Job, seen: Gold): Result =
+    for
+      who <- personal(p)
+      _   <- npcFor(w, p, npc, _ == MerchantService.Hire)
+      row <- HireRules.open(tier)
+      _   <- Either.cond(row.price == seen, (), "雇佣兵的价钱变了，请重新确认")
+      _   <- HireRules.refusal(w.bots.hirelings(who).size + who.parkedHires.size, who.gold, row).toLeft(())
+      b   <- w.bots.hire(who, tier, job).toRight("这里站不下了，换个地方再雇")
+    yield
+      who.gold = who.gold - row.price
+      w.out.selfSound(who, Sounds.money)
+      w.out.notice(who, s"花了 ${row.price.value} 金币雇了${b.charName}，跟你 ${HireRules.termText(row)}（只算你在线的时间）", Tone.Good)
+      w.out.checkpoint(who)
 
   /**
    * 行会管理员建行会（#1603，原版 TGuildOfficial.ReQuestBuildGuild）：先看金币和包裹里的建会物品，再问行会那边能不能建（行会名、是不是已在行会里），

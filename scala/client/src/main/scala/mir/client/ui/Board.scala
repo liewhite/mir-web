@@ -52,6 +52,7 @@ final class Board(ui: ClassicUi):
         drawSkills(m, attack)
       case ControlMode.Classic => ()
     drawTopKeys(m)
+    drawHirelings(m)
 
   // ---------------- 底栏 ----------------
 
@@ -194,7 +195,7 @@ final class Board(ui: ClassicUi):
   private def drawTopKeys(m: Me): Unit =
     val s       = ui.ctlScale
     val mode    = m.view.petMode
-    val petKey  = Option.when(mode == PetMode.Rest || hasPet(m))(TopKey(s"宝宝${mode.label}", UiAction.PetMode, mode == PetMode.Rest))
+    val petKey  = Option.when(mode == PetMode.Rest || hasPet(m) || m.view.status.hirelings.nonEmpty)(TopKey(s"宝宝${mode.label}", UiAction.PetMode, mode == PetMode.Rest))
     val attack  = m.view.attackMode
     val atkKey  = TopKey(s"${attack.short}模式", UiAction.AttackMode, attack == AttackMode.Peace)
     val keys    = TopKeys.map((label, action) => TopKey(label, action, lit = false)) ++ (atkKey +: petKey.toList)
@@ -213,6 +214,28 @@ final class Board(ui: ClassicUi):
       ui.button(Button(r, () => ui.run(k.action)))
       x + (w + 6) * s
     }: Unit
+
+  /**
+   * 雇佣兵（#1712）：左上角一排键下面一个一行，名字、还剩多久、血条（在外面等的灰色、没血条）；按触屏操作件的倍数放大。
+   * 只是看的，不能点（攻击/休息跟宝宝一起用宝宝模式键切）。
+   */
+  private def drawHirelings(m: Me): Unit =
+    val s   = ui.ctlScale
+    val now = ui.client.serverNow
+    m.view.status.hirelings.zipWithIndex.foreach { (h, i) =>
+      val r = Rect(ui.safe.left + 6, ui.safe.top + 6 + (TopKeyH + 4 + i * (HireRowH + 3)) * s, HireRowW * s, HireRowH * s)
+      val away = h.endsAt.isEmpty
+      g.scaled(r.x, r.y, s) {
+        g.frame(Rect(0, 0, HireRowW, HireRowH), "rgba(0,0,0,.6)", if away then "#666" else "#5a8a5a")
+        g.text(h.name, 5, 3, if away then "#aaa" else "#9cff8a", bold = true)
+        val left = HireInfo.leftText(h, now)
+        g.text(left, HireRowW - 5 - g.width(left), 3, if away then "#aaa" else "#ffe08a")
+        if !away then
+          val ratio = math.max(0, math.min(1, h.hp.toDouble / math.max(1, h.maxHp)))
+          g.rect(5, HireRowH - 8, HireRowW - 10, 4, "#300")
+          g.rect(5, HireRowH - 8, math.round((HireRowW - 10) * ratio).toDouble, 4, "#2ecc71")
+      }
+    }
 
   /** 视野里有自己的宝宝 */
   private def hasPet(m: Me): Boolean =
@@ -419,6 +442,9 @@ object Board:
   )
   val TopKeyW = 52.0
   val TopKeyH = 28.0
+  /** 雇佣兵一行（#1712）的宽高（未放大） */
+  val HireRowW = 168.0
+  val HireRowH = 24.0
   /** 画出来的一个左上角键：lit 是亮着（宝宝休息时绿色） */
   final case class TopKey(label: String, action: UiAction, lit: Boolean)
 

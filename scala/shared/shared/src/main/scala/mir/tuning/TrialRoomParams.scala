@@ -19,6 +19,8 @@ object TrialRoomParams extends KeyValueSchema("trial-room.tsv"):
   val holdExtraMs = long("holdExtraMs", 0, 600_000)
   /** 诱惑来的宝宝许不许进房（#1580，原写在代码里：不许） */
   val tamedPets   = flag("tamedPets")
+  /** 雇佣兵许不许进房（#1712，用户 12-07 定：不许，同诱惑宝宝） */
+  val hirelings   = flag("hirelings")
   /** 房里许不许随机传送（#1580，原写在代码里：不许，#1560） */
   val randomMove  = flag("randomMove")
   /** 房里许喝哪些药（#1580，原写在代码里：只能喝魔法药，#1562） */

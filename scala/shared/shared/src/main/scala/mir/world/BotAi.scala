@@ -39,13 +39,13 @@ import mir.rules.SkillCost
  *    没目标时照旧连着补辅助；
  *  - 看门狗（watchdog）：有目标、StallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
  * 喝药照这一列的门槛一条条看（见 Sips）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
- * 人机不进安全区、不踩传送点（allowed）。
+ * 人机不踩传送点；不进安全区，有主人的除外（主人在城里它跟进城，同宝宝，#1712）（allowed）。
  */
 object BotAi:
 
-  /** 人机能站的格子：不在安全区、不是传送点 */
-  def allowed(w: World, c: Cell): Boolean =
-    !SafeZone.covers(w.mapId, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
+  /** 人机能站的格子：不是传送点；town 为 false 时还要不在安全区（跟着主人的 town 为 true） */
+  def allowed(w: World, c: Cell, town: Boolean = false): Boolean =
+    (town || !SafeZone.covers(w.mapId, c)) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
 
   /** 想一次（到点了、手不忙时）：crew 是它所在的组层（同伴、警戒、没目标时去哪） */
   def think(w: World, p: Bot, mind: BotMind, crew: Crew): Unit =
@@ -285,7 +285,7 @@ object BotAi:
     val dy = b.y - a.y
     dx == 0 || dy == 0 || math.abs(dx) == math.abs(dy)
 
-  private def walkable(w: World, p: Player)(c: Cell): Boolean = w.walkableFor(p)(c) && allowed(w, c)
+  private def walkable(w: World, p: Player)(c: Cell): Boolean = w.walkableFor(p)(c) && allowed(w, c, town = p.master.isDefined)
 
   /** 走到 to 身边；迈出去了返回 true */
   private def approach(w: World, p: Player, to: Cell)(using t: BotTactics): Boolean =

@@ -49,7 +49,12 @@ final case class CharacterData(
      */
     pets: List[PetData] = Nil,
     /** 在试炼房里时的凭证（#1516）：掉线后限时内重连回房重新开打；不在试炼房、旧存档都是没有 */
-    trial: Option[TrialPass] = None
+    trial: Option[TrialPass] = None,
+    /**
+     * 雇着的雇佣兵（#1712）：下线时它们消失，契约（剩多久）存在这里，上线在身边照现在的雇佣表刷回来接着算；
+     * 进试炼房时在外面等的也在这里。旧存档没有这个字段算没有。
+     */
+    hires: List[Hireling] = Nil
 ):
   /**
    * 上线进哪儿：死着下线的（血为 0）照原版回城复活（UsrEngn.pas 上线时 HP≤0 放回城，#1510），不原地复活；
@@ -59,6 +64,15 @@ final case class CharacterData(
 
   /** 身上和仓库里全部物品（找最大编号、查重用）。 */
   def allItems: List[ItemInstance] = bag.flatten.toList ++ belt.flatten ++ worn.values ++ storage
+
+/**
+ * 一份雇佣契约（#1712）：雇的哪一档（hire.tsv）、什么职业、还剩多少毫秒（只算主人在线、雇佣兵跟在身边的时间）。
+ * ticket 认这一份：换图、停服快照时人机随从（Retainer.hire）和存档（CharacterData.hires）各带一份，进图时同一份只放一个。
+ */
+final case class Hireling(ticket: Long, tier: GearTier, job: Job, leftMs: Long)
+
+object Hireling:
+  given JsonCodec[Hireling] = DeriveJsonCodec.gen
 
 object CharacterData:
   private val derived: JsonCodec[CharacterData] = DeriveJsonCodec.gen

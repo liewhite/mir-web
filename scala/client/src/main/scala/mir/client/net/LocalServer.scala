@@ -71,7 +71,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val tried  = if trial then trialOf(worn) else worn
       val guilded = if guildKit then guildKitOf(tried) else tried
       val tailored = if tailor then tailorOf(guilded) else guilded
-      val data   = startAt.fold(tailored)(p => tailored.copy(place = p))
+      val hiring = if hireKit then hireKitOf(tailored) else tailored
+      val data   = startAt.fold(hiring)(p => hiring.copy(place = p))
       chars :+= CharSummary(id, name, job, sex, data.level) -> data
       deliver(ServerMsg.CharList(chars.map(_._1).toList))
     case SessionCmd.DeleteChar(id) =>
@@ -210,6 +211,15 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       bag = free.zip(horn.toList).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
       place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
     )
+
+  /**
+   * 地址带 &hirekit（#1712，本机看雇佣兵用）：新建的角色生在盟重雇佣兵头领身边，2 亿金币（雇得起 3 个星王）。
+   */
+  private def hireKit: Boolean = dom.window.location.search.contains("hirekit")
+
+  private def hireKitOf(d: CharacterData): CharacterData =
+    val npc = catalog.data.merchants.find(_.service == mir.data.MerchantService.Hire)
+    d.copy(gold = Gold(200_000_000), place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down))))
 
   /**
    * 地址带 &tailor（#1703，本机看裁缝铺换性别用）：新建的角色生在第一家裁缝铺身边，包裹里放一件带极品、持久磨过的天魔神甲、
