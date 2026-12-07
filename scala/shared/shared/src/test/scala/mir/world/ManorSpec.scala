@@ -28,7 +28,7 @@ object ManorSpec extends ZIOSpecDefault:
    */
   private val rewards = Map("护卫" -> List("300000", "0.5"), "庄主" -> List("5000000", "5"))
   private val Orb     = ItemName("火龙珠")
-  private val botDrops = List("人机\t物品\t掉率\t数量\t次数", "庄主\t火龙珠\t1\t1\t1").mkString("", "\n", "\n")
+  private val botDrops = List("人机\t职业\t物品\t掉率\t数量\t次数", "庄主\t\t火龙珠\t1\t1\t1").mkString("", "\n", "\n")
 
   /** bot-ranks.tsv 里 rewards 列出的档换上测试用的奖励（经验、每件装备掉率% 是第 5、6 列） */
   private def ranksWithRewards: String =

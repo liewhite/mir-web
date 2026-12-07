@@ -17,8 +17,8 @@ import zio.test.*
 object BotEscortSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
   private val field = MapDef(MapId("T"), "T", "测试", Set.empty, 100, 100)
-  private val Rank  = "雇佣祖玛战士"
-  private val Tao   = "雇佣祖玛道士"
+  private val Rank  = "雇佣祖玛"
+  private val Tao   = "雇佣祖玛"
 
   private def world(): World =
     val w = World(catalog, field, Terrain.open(100, 100), Rng.seeded(11), UidSource.counter(1_000_000), Millis(0))
@@ -46,7 +46,7 @@ object BotEscortSpec extends ZIOSpecDefault:
   private def pick(w: World, b: Bot): Option[ActorId] = pickAs(w, b, Rank)
 
   /** 表里现成的另一档雇佣兵 */
-  private val Hired = "雇佣沃玛战士"
+  private val Hired = "雇佣沃玛"
 
   /** 照 rank 那档的风格，b 这一下想挑谁 */
   private def pickAs(w: World, b: Bot, rank: String): Option[ActorId] =

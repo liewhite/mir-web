@@ -5,9 +5,8 @@ import mir.model.Job
 import mir.rules.{BotSquads, BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRuleParams, MoveKind, Percent, Tuning, WorldParams}
+import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRuleParams, MoveKind, Percent, SupplyUse, Tuning, WorldParams}
 import mir.world.skills.Amulets
-import mir.data.ItemKind
 
 /**
  * 中心思想（用户 12-01 16:42 #1519）：打伤害，不因为自己的血量改变打法（残血不逃、不缩）。自己的血只用来决定喝不喝药。
@@ -96,22 +95,22 @@ object BotAi:
     case Hp, Mp
 
   /**
-   * 一条喝药规矩：gauge 低于这一列 line 的百分比、包裹里有 potion 这种药（物品名，bot-tactics.tsv 的 hpPotion 等）就喝一瓶。
+   * 一条喝药规矩：gauge 低于这一列 line 的百分比、包裹里有补给表里这种用途（use）的药就喝一瓶。
    * 慢慢回的药：同一样（血或蓝）的待回池还够回一拍以上时这条不算（Refill.runningLow，#1728）。
    */
-  private final case class Sip(potion: BotParams.Key[String], gauge: Gauge, line: BotParams.Key[Int])
+  private final case class Sip(use: SupplyUse, gauge: Gauge, line: BotParams.Key[Int])
 
   /**
    * 喝药的先后（#1707，用户 12-07：一条一条看，门槛到了、包裹里有这种药就喝，没有就跳过看下一条，没有别的兜底和开关）：
    * 急救药（血 < urgentHpPct）→ 太阳水（血 < sunHpPct）→ 太阳水（蓝 < sunMpPct）→ 红药（血 < potionHpPct）→ 蓝药（蓝 < manaPct）。
-   * 带没带只看人机档表（bot-ranks.tsv 写 0 = 不带）；门槛在这档风格那一列（卧龙山庄「不满就喝」= 那一列写 100）。
+   * 带没带只看这一档的补给（bot-supplies.tsv，#1743）；门槛在这档风格那一列（卧龙山庄「不满就喝」= 那一列写 100）。
    */
   private val Sips: List[Sip] = List(
-    Sip(BotParams.urgentPotion, Gauge.Hp, BotParams.urgentHpPct),
-    Sip(BotParams.sunPotion, Gauge.Hp, BotParams.sunHpPct),
-    Sip(BotParams.sunPotion, Gauge.Mp, BotParams.sunMpPct),
-    Sip(BotParams.hpPotion, Gauge.Hp, BotParams.potionHpPct),
-    Sip(BotParams.mpPotion, Gauge.Mp, BotParams.manaPct)
+    Sip(SupplyUse.Urgent, Gauge.Hp, BotParams.urgentHpPct),
+    Sip(SupplyUse.Sun, Gauge.Hp, BotParams.sunHpPct),
+    Sip(SupplyUse.Sun, Gauge.Mp, BotParams.sunMpPct),
+    Sip(SupplyUse.Hp, Gauge.Hp, BotParams.potionHpPct),
+    Sip(SupplyUse.Mp, Gauge.Mp, BotParams.manaPct)
   )
 
   /** 一样低于上限的百分之 line */
@@ -124,14 +123,12 @@ object BotAi:
     val pools = p.refill.fold(mir.rules.Refill.Pools.empty)(_.pools)
     !mir.rules.Refill.runningLow(g match { case Gauge.Hp => pools.hp; case Gauge.Mp => pools.mp }, p.level)
 
-  /** 照 Sips 从头看，第一条门槛到了、包裹里有这种药（慢回的不在回同一样）的就喝；隔 botPotionGapMs 才喝下一瓶 */
-  private def drink(w: World, p: Player, mind: BotMind)(using t: BotTactics): Unit =
+  /** 照 Sips 从头看，第一条门槛到了、包裹里有这种用途的药（慢回的不在回同一样）的就喝；隔 botPotionGapMs 才喝下一瓶 */
+  private def drink(w: World, p: Bot, mind: BotMind)(using t: BotTactics): Unit =
     if w.now - mind.lastPotion >= t(BotParams.botPotionGapMs) then
-      def slow(it: mir.model.ItemInstance) = w.catalog.item(it.name).exists(_.kind match
-        case k: ItemKind.Potion => !k.instant
-        case _                  => false)
-      val pick = Sips.iterator.filter(s => below(p, s.gauge, t(s.line))).flatMap { s =>
-        p.bag.iterator.flatten.find(it => it.name.value == t(s.potion) && !(slow(it) && mending(p, s.gauge)))
+      val rank = p.rank.flatMap(BotSquads.rank)
+      val pick = Sips.iterator.filter(s => below(p, s.gauge, t(s.line)) && !(s.use.slow && mending(p, s.gauge))).flatMap { s =>
+        rank.flatMap(BotSquads.supply(_, p.job, s.use)).flatMap(name => p.bag.iterator.flatten.find(_.name == name))
       }.nextOption()
       pick.foreach { it =>
         if PlayerOps.useItem(w, p, it.uid).isRight then mind.lastPotion = w.now

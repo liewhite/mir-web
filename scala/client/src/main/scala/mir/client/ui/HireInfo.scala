@@ -39,13 +39,13 @@ object HireInfo:
             )
         (lines, Option.when(refusal.isEmpty)(row.price))
 
-  /** 「50 级，穿赤月套」（三个职业一样就写一份） */
+  /** 「50 级，穿赤月套」 */
   private def bodyText(row: HireTier): String =
-    Job.values.toList.flatMap(j => BotSquads.rank(row.rank(j)).map(rk => s"${rk.level.fold("")(l => s"$l 级，")}穿${rk.outfit}套")).distinct.mkString("；")
+    BotSquads.rank(row.rank).fold("")(rk => s"${rk.level.fold("")(l => s"$l 级，")}穿${rk.outfit}套")
 
   /** 出招先后：「魔法盾、雷电（打怪）、冰咆哮（打人）」 */
   private def movesText(row: HireTier, job: Job): String =
-    BotSquads.rank(row.rank(job)).fold("")(rk => BotTactics.of(rk)(BotParams.moves(job)).map(p => p.move.label + p.on.fold("")(c => s"（打${c.label}）")).mkString("、"))
+    BotSquads.rank(row.rank).fold("")(rk => BotTactics.of(rk)(BotParams.moves(job)).map(p => p.move.label + p.on.fold("")(c => s"（打${c.label}）")).mkString("、"))
 
   /** 一个雇佣兵还剩多久：「1小时05分」「12分30秒」「45秒」；在外面等的加「（在外面等）」 */
   def leftText(h: HirelingView, now: Millis): String =

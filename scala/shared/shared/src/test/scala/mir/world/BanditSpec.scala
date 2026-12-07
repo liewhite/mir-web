@@ -74,7 +74,10 @@ object BanditSpec extends ZIOSpecDefault:
         roams.map(_.map).toSet == moLong ++ illusion, inBlood == Map("雷霆强盗" -> 5, "终极强盗" -> 2),
         roams.forall(sp => BotSquads.rank(sp.rank).exists(rk => rk.level.isDefined && rk.style == "强盗" && rk.seats == List(BotSeat(Job.values.toList)))),
         // 强盗带满红蓝药、不带瞬回药（用户 12-07 16:31）
-        roams.forall(sp => BotSquads.rank(sp.rank).exists(rk => rk.supplies.hpPotions == 9999 && rk.supplies.mpPotions == 9999 && rk.supplies.urgent == 0 && rk.supplies.sun == 0)),
+        roams.forall(sp => BotSquads.rank(sp.rank).exists(rk => Job.values.forall { j =>
+          val kit = BotSquads.supplies(rk, j).toMap.map((n, c) => n.value -> c)
+          kit.get("强效金创药").contains(9999) && kit.get("强效魔法药").contains(9999) && !kit.contains("万年雪霜") && !kit.contains("太阳水")
+        })),
         badJobs("战士|战士").exists(_.contains("「战士|战士」里职业写重了")),
         badJobs("战士|剑客").exists(_.contains("不认识的职业「剑客」")),
         badJobs("战士|法师 法师").isEmpty,

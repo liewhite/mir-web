@@ -17,7 +17,7 @@ object BountyTable extends TableOf[BountyTable]:
 
   /** 各职业用的档在 bot-ranks.tsv 里有、写了等级、「一组」只写这一个职业。 */
   def check(t: BountyTable, ranks: BotRankTable): List[String] =
-    BotTermsSheet.check(File, t.rows, ranks)
+    BotTermsSheet.check(File, t.rows, ranks, owned = false)
 
 /**
  * 悬赏的规矩 bounty-rules.tsv（#1723）：键值表（读法见 KeyValueSchema）。规则代码（mir.rules.BountyRules、mir.social.BountyBoard、

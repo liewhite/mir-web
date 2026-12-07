@@ -47,8 +47,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
 
   /** #1580 加进 bot-tactics.tsv 的非数字键（挑目标先后、带的物品），在 NamesParamsSpec 比对 */
   /** 以及 #1707 加的键（发呆看门狗、太阳水、出招先后），在 BotStyleSpec 测 */
-  private val Since1580 = Set("targetOrder", "hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder",
-    "botStallMs", "sunHpPct", "sunMpPct", "sunPotion", "warriorMoves", "wizardMoves", "taoistMoves",
+  private val Since1580 = Set("targetOrder",
+    "botStallMs", "sunHpPct", "sunMpPct", "warriorMoves", "wizardMoves", "taoistMoves",
     // #1710 加的护主的键，在 BotEscortSpec 测（挑目标策略 targeting #1743 删了，由来路定）
     "escortOrder", "escortLeash", "followNear",
     // #1716 遛人的键（躲近战、魔法盾一破就补），在 BotKiteSpec 测

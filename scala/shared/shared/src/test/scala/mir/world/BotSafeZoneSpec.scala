@@ -33,7 +33,7 @@ object BotSafeZoneSpec extends ZIOSpecDefault:
     val d = CharacterData.newbie(catalog, "猎人", Job.Taoist, Sex.Male, UidSource.counter(616161)).copy(place = Place(w.mapId, at), level = 40)
     val b = w.roster.place(d, Carried()) { (id, cell) =>
       val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, w.now)
-      b.rank = Some("试炼祖玛道士")
+      b.rank = Some("试炼祖玛")
       b
     }
     b.arrivedAt = Millis(-Pk.ArrivalGraceMs)

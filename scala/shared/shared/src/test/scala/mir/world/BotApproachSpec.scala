@@ -70,7 +70,7 @@ object BotApproachSpec extends ZIOSpecDefault:
   private def warriorChase(from: Cell, at: Cell, blocked: Set[Cell] = Set.empty): (Trip, Long, Boolean) =
     val w = world(blocked)
     val p = dummy(w, at)
-    w.bots.challenge("试炼祖玛战士", Job.Warrior, 40, from)
+    w.bots.challenge("试炼祖玛", Job.Warrior, 40, from)
     val b = bots(w).head
     w.grid.teleportActor(b, from)
     val hp0 = p.hp
@@ -98,7 +98,7 @@ object BotApproachSpec extends ZIOSpecDefault:
       val ring = (for dx <- -2 to 2; dy <- -2 to 2 if dx.abs == 2 || dy.abs == 2 yield Cell(50 + dx, 50 + dy)).toSet
       val w = world(ring)
       val p = dummy(w, Cell(50, 50))
-      w.bots.challenge("试炼祖玛战士", Job.Warrior, 40, Cell(62, 50))
+      w.bots.challenge("试炼祖玛", Job.Warrior, 40, Cell(62, 50))
       val b = bots(w).head
       w.grid.teleportActor(b, Cell(62, 50))
       val (way, _) = follow(w, b, 8000)()
@@ -109,7 +109,7 @@ object BotApproachSpec extends ZIOSpecDefault:
       val bad = List(Cell(60, 50), Cell(57, 57), Cell(58, 53)).flatMap { from =>
         val w = world()
         val p = dummy(w, Cell(50, 50))
-        w.bots.challenge("试炼祖玛战士", Job.Warrior, 40, from)
+        w.bots.challenge("试炼祖玛", Job.Warrior, 40, from)
         val b = bots(w).head
         w.grid.teleportActor(b, from)
         follow(w, b, 10_000)(b.cell.chebyshev(p.cell) <= 1): Unit

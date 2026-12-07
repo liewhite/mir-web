@@ -468,10 +468,10 @@ object TrialSpec extends ZIOSpecDefault:
         BlessOil.surely(full).isEmpty
       )
     },
-    test("试炼房表：写了哪档开哪档（星王档没写，#1705）、至少一档，门票装备件数至少 1（现在各档 5 件）；各职业的对手那一档「一组」只写这个职业") {
+    test("试炼房表：写了哪档开哪档（星王档没写，#1705）、至少一档，门票装备件数至少 1（现在各档 5 件）；对手那一档一个人三个职业任挑（#1743）") {
       val text = Tables.builtin.files(TrialTable.File)
       val none = text.replace("沃玛\t500000\t5\t", "沃玛\t500000\t0\t")
-      val swap = text.replace("试炼祖玛战士\t试炼祖玛法师", "试炼祖玛法师\t试炼祖玛法师")
+      val swap = text.replace("\t试炼祖玛\t", "\t护卫\t")
       val dataRows = text.linesIterator.filter(l => !l.startsWith("#")).drop(1).toList
       val empty = text.linesIterator.filterNot(dataRows.contains).mkString("\n")
       val noWoma = text.linesIterator.filterNot(_.startsWith("沃玛\t")).mkString("\n")
@@ -479,12 +479,12 @@ object TrialSpec extends ZIOSpecDefault:
       assertTrue(
         dec(text).isRight,
         dec(none).left.exists(_.exists(_.contains("门票装备件数"))),
-        dec(swap).toOption.exists(t => TrialTable.check(t, Tables.builtin.botRanks).exists(_.contains("只写一个战士"))),
+        dec(swap).toOption.exists(t => TrialTable.check(t, Tables.builtin.botRanks).exists(_.contains("战士|法师|道士"))),
         dec(empty).left.exists(_.exists(_.contains("至少写一档"))),
         dec(noWoma).toOption.map(_.offered) == Some(List(GearTier.Zuma, GearTier.Redmoon, GearTier.Thunder, GearTier.Ultimate)),
         none != text, swap != text, dataRows.size == 5,
         TrialRules.offered.forall(_._2.pieces == 5),
-        TrialRules.offered.forall((_, t) => Job.values.forall(j => TrialRules.foeRank(t, j).exists(_.supplies.mpPotions == 300))) // 用户 12-02 #1566：蓝够打满限时
+        TrialRules.offered.forall((_, t) => Job.values.forall(j => TrialRules.foeRank(t).exists(rk => mir.rules.BotSquads.supplies(rk, j).contains(ItemName("强效魔法药") -> 300)))) // 用户 12-02 #1566：蓝够打满限时
       )
     }
   )

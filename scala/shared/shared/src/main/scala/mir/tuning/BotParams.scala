@@ -1,6 +1,5 @@
 package mir.tuning
 
-import mir.data.ItemKind
 import mir.model.Job
 
 /** 人机挑目标先看的一条（bot-tactics.tsv 的 targetOrder，#1580）：对得上的排在前面 */
@@ -159,7 +158,7 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
   /** 有目标时多久没走动、没出手算发呆（毫秒）：打日志、强行走向目标（#1707 看门狗） */
   val botStallMs       = long("botStallMs", 1000, 600_000)
-  /** 太阳水（一口回血回蓝）：血或蓝低于各自的百分比就喝（没带就不喝；带几瓶看 bot-ranks.tsv「太阳水」） */
+  /** 太阳水（一口回血回蓝）：血或蓝低于各自的百分比就喝（没带就不喝；带不带看 bot-supplies.tsv） */
   val sunHpPct         = int("sunHpPct", 0, 100)
   val sunMpPct         = int("sunMpPct", 0, 100)
 
@@ -200,41 +199,8 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   /** 魔法盾没了（打破、到时）马上想一次，不等下一轮（1 开 0 关） */
   val shieldReflex = flag("shieldReflex")
 
-  // ---------- 包裹里带的是哪种物品（#1580） ----------
-  val hpPotion     = word("hpPotion")
-  val mpPotion     = word("mpPotion")
-  val urgentPotion = word("urgentPotion")
-  val talisman     = word("talisman")
-  val greyPowder   = word("greyPowder")
-  val yellowPowder = word("yellowPowder")
-  val sunPotion    = word("sunPotion")
-
-  /** 带的物品在物品表里有，而且是对的那一类（报错不带文件名，verify 加上是哪几列）（慢回的血药、蓝药，一口回的急救药，护身符，绿毒、红毒药粉） */
-  def check(v: Values, items: ItemTable): List[String] =
-    import mir.model.PoisonKind
-    val wants: List[(Key[String], String, ItemKind => Boolean)] = List(
-      (hpPotion, "慢慢回血的药", { case k: ItemKind.Potion => !k.instant && k.hp > 0; case _ => false }),
-      (mpPotion, "慢慢回蓝的药", { case k: ItemKind.Potion => !k.instant && k.hp <= 0 && k.mp > 0; case _ => false }),
-      (urgentPotion, "一口回血的药", { case k: ItemKind.Potion => k.instant && k.hp > 0; case _ => false }),
-      (sunPotion, "一口回血又回蓝的药", { case k: ItemKind.Potion => k.instant && k.hp > 0 && k.mp > 0; case _ => false }),
-      (talisman, "护身符", _ == ItemKind.Amulet(None)),
-      (greyPowder, "绿毒药粉（灰色药粉）", _ == ItemKind.Amulet(Some(PoisonKind.Green))),
-      (yellowPowder, "红毒药粉（黄色药粉）", _ == ItemKind.Amulet(Some(PoisonKind.Red)))
-    )
-    wants.flatMap { (k, what, ok) =>
-      items.item(mir.core.ItemName(v(k))) match
-        case None                       => List(s"${k.name} 的「${v(k)}」物品表 ${ItemTable.File} 里没有")
-        case Some(d) if !ok(d.kind)     => List(s"${k.name} 的「${v(k)}」不是$what")
-        case _                          => Nil
-    }
-
   ascending(rushMinDist, rushMaxDist)
 
-  /** 各风格带的物品都对（报错前面写是哪一列） */
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] =
-    val s = t.botTactics
-    val found = s.names.toList.flatMap(n => s(n).toList.flatMap(check(_, t.items)).map(_ -> n))
-    found.map(_._1).distinct.map(e => s"$file「${found.collect { case (`e`, n) => n }.mkString("、")}」列：$e")
 
 /**
  * 人机通用的走位和刷法 bot-rules.tsv（#1743 由 bot-tactics.tsv 拆出：原来每种风格一格、各风格从没改过）：键值表（读法见 KeyValueSchema），

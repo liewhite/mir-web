@@ -90,7 +90,7 @@ object HireSpec extends ZIOSpecDefault:
         catalog.data.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
-        t.rows.values.forall(r => Job.values.forall(j => Tuning.current.botRanks(r.rank(j)).exists(rk => rk.level.isDefined && rk.jobs == List(j)))),
+        t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.level.isDefined && rk.pickable && rk.spoils.contains(false))),
         HireRules.max == 3,
         HireTable.check(t, Tuning.current.botRanks).isEmpty
       )
@@ -99,12 +99,12 @@ object HireSpec extends ZIOSpecDefault:
       val t     = Tuning.current.hire
       val ranks = Tuning.current.botRanks
       val wom0  = t.rows(GearTier.Woma)
-      def with_(job: Job, rank: String) = HireTable(t.rows.updated(GearTier.Woma, wom0.copy(ranks = wom0.ranks.updated(job, rank))))
+      def with_(rank: String) = HireTable(t.rows.updated(GearTier.Woma, wom0.copy(rank = rank)))
       assertTrue(
-        HireTable.check(with_(Job.Warrior, "没有这档"), ranks).exists(_.contains("没有")),
-        HireTable.check(with_(Job.Warrior, "试炼沃玛战士"), ranks).exists(_.contains("要写等级")),
-        HireTable.check(with_(Job.Wizard, "雇佣沃玛战士"), ranks).exists(_.contains("只写一个法师")),
-        HireTable.check(with_(Job.Warrior, "护卫"), ranks).exists(e => e.contains("只写一个战士"))
+        HireTable.check(with_("没有这档"), ranks).exists(_.contains("没有")),
+        HireTable.check(with_("试炼沃玛"), ranks).exists(_.contains("等级要写")),
+        HireTable.check(with_("护卫"), ranks).exists(e => e.contains("战士|法师|道士")),
+        HireTable.check(with_("赏金沃玛"), ranks).exists(e => e.contains("要空着（有主人的死了谁也不给）"))
       )
     },
     test("雇一个：扣价钱，刷在身边（城里也能站）、认主、跟着走；界面上列出名字、血、几点到期") {

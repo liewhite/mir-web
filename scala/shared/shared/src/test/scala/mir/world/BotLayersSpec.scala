@@ -30,12 +30,12 @@ object BotLayersSpec extends ZIOSpecDefault:
     p.arrivedAt = Millis(-Pk.ArrivalGraceMs)
     p
 
-  /** 不经 Bots、不进任何组的道士人机：会 skills，包裹里带一叠护身符，照「试炼赤月道士」那档的风格打 */
+  /** 不经 Bots、不进任何组的道士人机：会 skills，包裹里带一叠护身符，照「试炼赤月」那档的风格打 */
   private def loneTaoist(w: World, at: Cell, skills: List[Skill]): Bot =
     val d = CharacterData.newbie(catalog, "单干道士", Job.Taoist, Sex.Male, UidSource.counter(424242)).copy(place = Place(w.mapId, at), level = 45)
     val b = w.roster.place(d, Carried()) { (id, cell) =>
       val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, w.now)
-      b.rank = Some("试炼赤月道士")
+      b.rank = Some("试炼赤月")
       b
     }
     b.skills ++= skills.map(s => LearnedSkill(s.id, 3, 0, None))

@@ -66,11 +66,9 @@ object TrialInfo:
   /** 「100 万」；不是整万的照写 */
   def wan(n: Long): String = if n % 10_000 == 0 then s"${n / 10_000} 万" else n.toString
 
-  /** 对手穿什么：「穿祖玛整套装备、」（对手那一档的套装，bot-ranks.tsv；各职业的套装不一样或查不到就不写） */
+  /** 对手穿什么：「穿祖玛整套装备、」（对手那一档的套装，bot-ranks.tsv；查不到就不写） */
   private def outfitText(t: TrialTier): String =
-    Job.values.toList.map(j => TrialRules.foeRank(t, j).map(_.outfit)).distinct match
-      case List(Some(o)) => s"穿${o}整套装备、"
-      case _             => ""
+    TrialRules.foeRank(t).fold("")(rk => s"穿${rk.outfit}整套装备、")
 
   /** 房里许喝哪些药（trial-room.tsv 的 drugs）；long 时把为什么、人机带什么药也写上 */
   def drugsText(long: Boolean): String =
@@ -105,7 +103,6 @@ object TrialInfo:
 
   private def decimal(x: Double): String = BigDecimal(x).bigDecimal.stripTrailingZeros.toPlainString
 
-  /** 对手学会的技能等级（各职业对手那档的风格里的 skillLevel，#1707）：都一样写一个数，不一样按职业列 */
+  /** 对手学会的技能等级（对手那档的风格里的 skillLevel，#1707） */
   private def skillText(t: mir.tuning.TrialTier): String =
-    val levels = Job.values.toList.map(j => j -> mir.rules.BotSquads.tactics(t.foe(j))(BotParams.skillLevel))
-    if levels.map(_._2).distinct.size == 1 then levels.head._2.toString else levels.map((j, n) => s"${j.label} $n").mkString("、")
+    mir.rules.BotSquads.tactics(t.foe)(BotParams.skillLevel).toString

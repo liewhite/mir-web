@@ -45,9 +45,9 @@ object BountyInfo:
     List(Line(s"悬赏 $target：雇几个${BountyRules.nameOf(tier, job)}？", Tint.Title)) ++
       (if can.isEmpty then List(Line("金币不够雇一个", Tint.Bad)) else Nil)
 
-  /** 「50 级，穿赤月套」（三个职业一样就写一份） */
+  /** 「50 级，穿赤月套」 */
   private def bodyText(row: BountyTier): String =
-    Job.values.toList.flatMap(j => BotSquads.rank(row.rank(j)).map(rk => s"${rk.level.fold("")(l => s"$l 级，")}穿${rk.outfit}套")).distinct.mkString("；")
+    BotSquads.rank(row.rank).fold("")(rk => s"${rk.level.fold("")(l => s"$l 级，")}穿${rk.outfit}套")
 
   /** 公告板：还在追的（目标、雇主、几个猎人还活几个、还剩多久），最近的结果 */
   def boardLines(b: BountyBoardView, now: Millis): List[Line] =

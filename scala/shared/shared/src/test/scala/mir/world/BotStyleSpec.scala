@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{BotTactics, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRankTable, Builtin, Tables, Tuning}
+import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRankTable, BotSupplyTable, Builtin, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -37,6 +37,11 @@ object BotStyleSpec extends ZIOSpecDefault:
       val c = l.split("\t", -1)
       if c.head == rank then c.updated(i, v).mkString("\t") else l
     }.mkString("\n"))
+
+  /** 试炼房对手那包补给加 count 瓶太阳水（0 = 不加） */
+  private def withSun(files: Map[String, String], count: Int): Map[String, String] =
+    if count == 0 then files
+    else files.updated(BotSupplyTable.File, files(BotSupplyTable.File).stripSuffix("\n") + s"\n试炼\t\t太阳水\t$count\t太阳水\n")
 
   private def load(files: Map[String, String]): Either[List[String], Tables] = Tables.load(files, catalog)
   private def tables(files: Map[String, String]): Tables = load(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
@@ -80,12 +85,12 @@ object BotStyleSpec extends ZIOSpecDefault:
 
   /** 赤月档 job 人机（风格 style）守在离木桩 6 格处：跑 ms 毫秒，返回（木桩掉血的次数，期间的发呆日志） */
   private def bout(t: Tables, style: String, job: Job, ms: Long): (Int, Vector[Chronicle]) =
-    val rank = s"试炼赤月${job.label}"
+    val rank = "试炼赤月"
     val tt   = tables(setRank(t.files, rank, "风格", style))
     Tuning.withTables(tt) {
       val w = world(7)
       val p = dummy(w, Cell(50, 50))
-      w.bots.muster(rank, Cell(56, 50), Watch(12, 15), Some(45))
+      w.bots.muster(rank, Cell(56, 50), Watch(12, 15), Some(45), Some(List(job)))
       val (hits, logs) = watchHits(w, p, ms)
       (hits, logs.collect { case e: Chronicle.BotStalled => e })
     }
@@ -100,7 +105,7 @@ object BotStyleSpec extends ZIOSpecDefault:
    */
   private def hireBout(job: Job, prey: BotMark): Hired =
     // 表里现成的雇佣兵档
-    val rank = s"雇佣赤月${job.label}"
+    val rank = "雇佣赤月"
     Tuning.withTables(Tables.builtin) {
       val w      = world(9)
       val master = dummy(w, Cell(50, 50))
@@ -137,19 +142,19 @@ object BotStyleSpec extends ZIOSpecDefault:
 
   def spec = suite("人机打法风格（#1707）")(
     test("宽表：别的风格空格子照标准，写了的按它；档表按「风格」取那一列，空着是标准") {
-      val t = tables(setRank(styled, "试炼赤月战士", "风格", "倒序"))
+      val t = tables(setRank(styled, "试炼赤月", "风格", "倒序"))
       val s = t.botTactics
       Tuning.withTables(t) {
         val std = BotTactics.standard
-        val rev = mir.rules.BotSquads.tactics("试炼赤月战士")
+        val rev = mir.rules.BotSquads.tactics("试炼赤月")
         assertTrue(
           // addStyle 每次加在标准右边
-          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵", "试炼道士", "强盗", "赏金猎人"),
+          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵", "试炼", "强盗", "赏金猎人"),
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
           rev(BotParams.moves(Job.Warrior)) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev(BotParams.botThinkMs) == 500,
           rev(BotParams.switchNear) == std(BotParams.switchNear),
           std(BotParams.moves(Job.Warrior)) == Vector(BotMove.FireSword, BotMove.Strike, BotMove.Rush).map(BotPlay.any),
-          mir.rules.BotSquads.tactics("试炼赤月法师")(BotParams.botThinkMs) == std(BotParams.botThinkMs)
+          mir.rules.BotSquads.tactics("试炼祖玛")(BotParams.botThinkMs) == std(BotParams.botThinkMs)
         )
       }
     },
@@ -158,14 +163,12 @@ object BotStyleSpec extends ZIOSpecDefault:
       val rush      = errs(addStyle(good, "乱", "rushMinDist" -> "5"))
       val range     = errs(addStyle(good, "乱", "skillLevel" -> "9"))
       val noStyle   = errs(setRank(good, "护卫", "风格", "没有的"))
-      val sunWrong  = errs(addStyle(good, "乱", "sunPotion" -> "强效金创药"))
       val firstCol  = errs(good.updated(BotParams.File, good(BotParams.File).replace("键\t标准", "键\t值")))
       assertTrue(
         wrongJob.exists(e => e.contains("「乱」") && e.contains("冰咆哮")),
         rush.contains("bot-tactics.tsv「乱」列：要 rushMinDist ≤ rushMaxDist（现在是 5、3）"),
         range.exists(e => e.contains("「乱」") && e.contains("超出允许范围")),
         noStyle.exists(e => e.contains("护卫") && e.contains("没有的")),
-        sunWrong.exists(e => e.contains("「乱」列") && e.contains("sunPotion")),
         firstCol.exists(_.contains("标准")),
         errs(styled) == Nil
       )
@@ -224,7 +227,7 @@ object BotStyleSpec extends ZIOSpecDefault:
       Tuning.withTables(Tables.builtin) {
         val w = world(3)
         val p = dummy(w, Cell(50, 50))
-        w.bots.muster("试炼赤月法师", Cell(56, 50), Watch(12, 15), Some(45))
+        w.bots.muster("试炼赤月", Cell(56, 50), Watch(12, 15), Some(45), jobs = Some(List(Job.Wizard)))
         val b = bots(w).head
         run(w, 1_000)
         val stallMs = BotTactics.standard(BotParams.botStallMs)
@@ -233,7 +236,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         val from = b.cell.chebyshev(p.cell)
         val logs = run(w, stallMs + 1_000).collect { case e: Chronicle.BotStalled => e }
         assertTrue(
-          logs.size == 1, logs.head.rank == "试炼赤月法师", logs.head.why.contains("等着放招"),
+          logs.size == 1, logs.head.rank == "试炼赤月", logs.head.why.contains("等着放招"),
           b.cell.chebyshev(p.cell) < from
         )
       }
@@ -241,10 +244,10 @@ object BotStyleSpec extends ZIOSpecDefault:
     test("人机喝不喝只看带没带（用户 12-07）：不许用药的图上，配了太阳水的人机照样带、照样喝；真人在那儿喝被拒") {
       val noDrug = MapDef(MapId("ND"), "ND", "禁药", Set(MapFlag.NoDrug), 100, 100)
       def sun(b: Player) = b.bag.iterator.flatten.filter(_.name == ItemName("太阳水")).map(_.count).sum
-      Tuning.withTables(tables(setRank(good, "试炼赤月战士", "太阳水", "10"))) {
+      Tuning.withTables(tables(withSun(good, 10))) {
         val w = world(5, noDrug)
         val p = dummy(w, Cell(5, 5))
-        w.bots.muster("试炼赤月战士", Cell(56, 50), Watch(12, 15), Some(45))
+        w.bots.muster("试炼赤月", Cell(56, 50), Watch(12, 15), Some(45), jobs = Some(List(Job.Warrior)))
         val b = bots(w).head
         val carried = sun(b)
         b.hp = b.maxHp / 10
@@ -257,13 +260,13 @@ object BotStyleSpec extends ZIOSpecDefault:
     },
     test("喝药一条条看：急救药门槛到了没带就跳过，接着看下一条（太阳水）") {
       // 急救药门槛 80%、没带；太阳水门槛 50%：血 70% 不喝，血 40% 喝太阳水
-      val files = setRank(addStyle(good, "急", "urgentHpPct" -> "80", "sunHpPct" -> "50"), "试炼赤月战士", "风格", "急")
-      val t     = tables(setRank(files, "试炼赤月战士", "太阳水", "10"))
+      val files = setRank(addStyle(good, "急", "urgentHpPct" -> "80", "sunHpPct" -> "50"), "试炼赤月", "风格", "急")
+      val t     = tables(withSun(files, 10))
       def sun(b: Player) = b.bag.iterator.flatten.filter(_.name == ItemName("太阳水")).map(_.count).sum
       Tuning.withTables(t) {
         val w = world(5)
         dummy(w, Cell(5, 5))
-        w.bots.muster("试炼赤月战士", Cell(56, 50), Watch(12, 15), Some(45))
+        w.bots.muster("试炼赤月", Cell(56, 50), Watch(12, 15), Some(45), jobs = Some(List(Job.Warrior)))
         val b = bots(w).head
         b.hp = b.maxHp * 7 / 10
         run(w, 2_000)
@@ -273,20 +276,20 @@ object BotStyleSpec extends ZIOSpecDefault:
         assertTrue(at70 == 10, sun(b) == 9)
       }
     },
-    test("太阳水：档表配了就带、血低于门槛就喝；没配不带") {
+    test("太阳水：补给表配了就带、血低于门槛就喝；没配不带") {
       def bag(b: Bot) = b.bag.iterator.flatten.filter(_.name == ItemName("太阳水")).map(_.count).sum
-      def setup(count: String): (World, Bot) =
-        val t = tables(setRank(good, "试炼赤月战士", "太阳水", count))
+      def setup(count: Int): (World, Bot) =
+        val t = tables(withSun(good, count))
         Tuning.withTables(t) {
           val w = world(5)
           dummy(w, Cell(5, 5)) // 图上有人才动（离得远，不当目标）
-          w.bots.muster("试炼赤月战士", Cell(56, 50), Watch(12, 15), Some(45))
+          w.bots.muster("试炼赤月", Cell(56, 50), Watch(12, 15), Some(45), jobs = Some(List(Job.Warrior)))
           (w, bots(w).head)
         }
-      val (w1, with1) = setup("10")
-      val (_, without) = setup("0")
+      val (w1, with1) = setup(10)
+      val (_, without) = setup(0)
       val before = bag(with1)
-      Tuning.withTables(tables(setRank(good, "试炼赤月战士", "太阳水", "10"))) {
+      Tuning.withTables(tables(withSun(good, 10))) {
         with1.hp = with1.maxHp / 10
         run(w1, 2_000) // 刷出后先过喝药间隔（botPotionGapMs）
       }

@@ -277,7 +277,7 @@ final class Bots(w: World):
       // 照档表给经验、掉身上装备、掷人机爆率表，掉的东西归 o
       def spoil(o: Player): Vector[ItemInstance] =
         BotSquads.rank(q.rank).fold(Vector.empty[ItemInstance]) { rk =>
-          w.vitals.killExp(o, rk.exp)
+          w.vitals.killExp(o, rk.exp.getOrElse(Exp.zero))
           w.vitals.shed(p, BotSquads.deathDrop(rk), Some(o.charName)) ++ extras(rk, p, o)
         }
       val lost: Vector[ItemInstance] = q.origin match
@@ -296,7 +296,7 @@ final class Bots(w: World):
   /** 身上装备之外另掉的：人机爆率表 bot-drops.tsv 这档的行（#1625），掷法同打怪、不限件数，给归属者 */
   private def extras(rk: BotRank, p: Bot, owner: Player): Vector[ItemInstance] =
     given Rng = w.rngOf
-    w.vitals.spill(Tuning.current.botDrops.on(rk.key), p.cell, owner, identity)
+    w.vitals.spill(Tuning.current.botDrops.on(rk.key, p.job), p.cell, owner, identity)
 
   /**
    * 人机离开本图（尸体清掉、到期、收起、换表撤掉都走这里）：人和它的随从离开本图，有主人的从主人的随从名单里拿掉
@@ -345,7 +345,7 @@ final class Bots(w: World):
       w.out.notice(owner, s"${h.tier.label}${h.job.label}雇佣兵现在不雇了，契约作废", Tone.System)
 
   private def engage(owner: Player, h: Hire): Option[Bot] =
-    HireRules.open(h.tier).toOption.flatMap(row => attend(row.rank(h.job), h.job, owner, Origin.Hired(h)))
+    HireRules.open(h.tier).toOption.flatMap(row => attend(row.rank, h.job, owner, Origin.Hired(h)))
 
   /** p 雇着、此刻在本图跟着的雇佣兵（活着的）和各自的契约，按雇的先后 */
   private[world] def hirelings(p: Player): Vector[(Bot, Hire)] =
@@ -456,7 +456,7 @@ final class Bots(w: World):
    * 告诉目标。表里没这一档了就作废。
    */
   private def dispatch(p: Player, b: Bounty, spot: Cell): Unit =
-    BountyRules.open(b.tier).toOption.map(_.rank(b.job)) match
+    BountyRules.open(b.tier).toOption.map(_.rank) match
       case None => w.bounties.void(b.id, w.now)
       case Some(rank) =>
         val origin = Origin.Hunter(Chase(b.id, b.target))

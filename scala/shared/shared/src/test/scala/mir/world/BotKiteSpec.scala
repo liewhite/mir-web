@@ -112,13 +112,13 @@ object BotKiteSpec extends ZIOSpecDefault:
       val s = Tables.builtin.botTactics
       Tuning.withTables(Tables.builtin) {
         val manor = BotTactics.of("卧龙山庄")
-        val trial = mir.rules.BotSquads.tactics("试炼赤月道士")
+        val trial = mir.rules.BotSquads.tactics("试炼赤月")
         assertTrue(
           manor(BotParams.moves(Job.Wizard)) == Vector(BotMove.MagicShield, BotMove.Dodge, BotMove.IceStorm).map(BotPlay.any),
           manor(BotParams.moves(Job.Taoist)).map(_.move).indexOf(BotMove.Dodge) == manor(BotParams.moves(Job.Taoist)).map(_.move).indexOf(BotMove.Poisoning) - 1,
           manor(BotParams.shieldReflex), !BotTactics.standard(BotParams.shieldReflex),
           trial(BotParams.moves(Job.Taoist)).map(_.move).contains(BotMove.Dodge),
-          !mir.rules.BotSquads.tactics("试炼赤月法师")(BotParams.moves(Job.Wizard)).map(_.move).contains(BotMove.Dodge),
+          !mir.rules.BotSquads.tactics("试炼赤月")(BotParams.moves(Job.Wizard)).map(_.move).contains(BotMove.Dodge),
           !BotTactics.standard(BotParams.moves(Job.Wizard)).map(_.move).contains(BotMove.Dodge),
           !BotTactics.standard(BotParams.moves(Job.Taoist)).map(_.move).contains(BotMove.Dodge),
           s.base(BotParams.coverJobs) == Vector(Job.Warrior), s.base(BotParams.dodgeFrom) == Vector(Job.Warrior),
@@ -144,8 +144,8 @@ object BotKiteSpec extends ZIOSpecDefault:
       assertTrue(bad.isEmpty, mean < 600) ?? report.mkString("\n")
     },
     test("单个道士（试炼房）绕着宝宝躲：被贴身的时间明显少于标准打法，照常下毒、放火符；单个法师（就算风格里有躲近战）不躲，和标准一举一动一样") {
-      val withDodge = tables(setRank(good, "试炼赤月法师", "风格", "卧龙山庄"))
-      val taoist = List(3L, 7L).map(s => (s, soloChase(Tables.builtin, "试炼赤月道士", Job.Taoist, s), soloChase(tables(setRank(good, "试炼赤月道士", "风格", "")), "试炼赤月道士", Job.Taoist, s)))
+      val withDodge = tables(setRank(good, "试炼赤月", "风格", "卧龙山庄"))
+      val taoist = List(3L, 7L).map(s => (s, soloChase(Tables.builtin, "试炼赤月", Job.Taoist, s), soloChase(tables(setRank(good, "试炼赤月", "风格", "")), "试炼赤月", Job.Taoist, s)))
       val report = taoist.map((s, k, std) => s"道士#$s 遛人 ${k.closePermille}‰ 标准 ${std.closePermille}‰ 放了 ${k.casts.map(_.toString).mkString(",")} 发呆 ${k.stalls}")
       val badTaoist = taoist.filter((_, k, std) => k.closePermille * 10 > std.closePermille * 7 || !k.casts(Skill.SoulFireBall) || !k.casts(Skill.Poisoning) || k.stalls > 0)
       // 法师：卧龙山庄列（有躲近战，也开了魔法盾一没就补）和同样开了 shieldReflex 的「只差躲近战」列比，一举一动一样
@@ -154,11 +154,11 @@ object BotKiteSpec extends ZIOSpecDefault:
           val c = l.split("\t", -1)
           if c.head == "wizardMoves" then c.updated(2, "魔法盾 冰咆哮").mkString("\t") else l
         }.mkString("\n")),
-        "试炼赤月法师", "风格", "卧龙山庄"))
+        "试炼赤月", "风格", "卧龙山庄"))
       def trace(t: Tables): Vector[(Cell, Int)] = Tuning.withTables(t) {
         val w = world(5)
         val q = chaser(w, Cell(50, 50))
-        w.bots.challenge("试炼赤月法师", Job.Wizard, 45, Cell(58, 50))
+        w.bots.challenge("试炼赤月", Job.Wizard, 45, Cell(58, 50))
         val b = bots(w).head
         (0 until 300).toVector.map { _ =>
           press(w, q, b)
@@ -206,7 +206,7 @@ object BotKiteSpec extends ZIOSpecDefault:
       Tuning.withTables(Tables.builtin) {
         val w = world(3)
         val q = chaser(w, Cell(1, 1))
-        w.bots.challenge("试炼赤月道士", Job.Taoist, 45, Cell(8, 8))
+        w.bots.challenge("试炼赤月", Job.Taoist, 45, Cell(8, 8))
         val b = bots(w).head
         w.grid.teleportActor(b, Cell(0, 0))
         b.stats = b.stats.copy(maxHp = 10_000_000)

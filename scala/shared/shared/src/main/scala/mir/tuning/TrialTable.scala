@@ -1,19 +1,17 @@
 package mir.tuning
 
 import mir.core.Gold
-import mir.model.{GearTier, Job}
+import mir.model.GearTier
 
 /**
  * 一档试炼（试炼房表 trial.tsv 的一行，#1515）：
  * - fee：门票里的金币；
  * - pieces：门票里要交几件本档装备（#1522 起进表，原为代码常量 5）；
  * - limitMs：限时；
- * - foes：挑战者挑的对手职业 → 人机档表 bot-ranks.tsv 的哪一档（名号，#1626；12-04 #1658 按职业拆开）。
+ * - foe：对手是人机档表 bot-ranks.tsv 的哪一档（名号，#1626；#1743 起一档三个职业任挑战者挑，原来按职业拆三列）。
  *   对手的装备、带的药符、经验、身上装备掉率照那一档，另掉的（祝福油、高一档装备）在 bot-drops.tsv，等级和挑战者同级。
  */
-final case class TrialTier(fee: Gold, pieces: Int, limitMs: Long, foes: Map[Job, String]):
-  /** 挑了 job 职业的对手时用哪一档人机（解码时已保证三个职业都有） */
-  def foe(job: Job): String = foes(job)
+final case class TrialTier(fee: Gold, pieces: Int, limitMs: Long, foe: String)
 
 /**
  * 试炼房表 trial.tsv：纵轴装备档位，横轴各项数。写了哪档就开哪档（#1705 星王单独成档后不再是每档都有试炼房，
@@ -33,9 +31,8 @@ object TrialTable extends TableOf[TrialTable]:
   private val FeeCol     = "门票金币"
   private val PiecesCol  = "门票装备件数"
   private val LimitCol   = "限时分钟"
-  /** 「战士对手」「法师对手」「道士对手」 */
-  private def foeCol(j: Job): String = s"${j.label}对手"
-  private val Columns    = Vector(TierCol, FeeCol, PiecesCol, LimitCol) ++ Job.values.map(foeCol)
+  private val FoeCol     = "对手"
+  private val Columns    = Vector(TierCol, FeeCol, PiecesCol, LimitCol, FoeCol)
 
   def decode(s: Sheet): Either[List[String], TrialTable] =
     val r = Reader()
@@ -48,28 +45,24 @@ object TrialTable extends TableOf[TrialTable]:
           r.fail(s"$File 第 ${row.line} 行：不认识的档位「${row(TierCol)}」（只有${GearTier.values.map(_.label).mkString("、")}）")
           None
         case Some(t) =>
-          Job.values.map(foeCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$File 第 ${row.line} 行：「$c」是空的"))
+          if row(FoeCol).isEmpty then r.fail(s"$File 第 ${row.line} 行：「$FoeCol」是空的")
           Some(t -> TrialTier(
             fee = Gold(r.take(Sheet.int(row, File, FeeCol, 0, 100_000_000L), 0L).toInt),
             // 至少 1 件；上限 40 = 包裹格数（多了谁都凑不齐）
             pieces = r.take(Sheet.int(row, File, PiecesCol, 1, 40), 1L).toInt,
             limitMs = r.take(Sheet.int(row, File, LimitCol, 1, 120), 1L) * 60_000L,
-            foes = Job.values.map(j => j -> row(foeCol(j))).toMap
+            foe = row(FoeCol)
           ))
     }.toMap
     if rows.isEmpty then r.fail(s"$File：至少写一档")
     r.result(TrialTable(rows))
 
-  /**
-   * 各职业的对手在 bot-ranks.tsv 里有、等级空着（和挑战者同级，用户 12-01 #1519）、「一组」只写这一个职业（#1658）。
-   */
+  /** 对手那一档在 bot-ranks.tsv 里有、等级空着（和挑战者同级，用户 12-01 #1519）、一个人三个职业任挑（#1743）、写了经验和掉率 */
   def check(t: TrialTable, ranks: BotRankTable): List[String] =
     for
       (tier, row) <- t.rows.toList.sortBy(_._1.ordinal)
-      job         <- Job.values.toList
-      err <- ranks(row.foe(job)) match
-        case None => List(s"$File：${tier.label}档的${foeCol(job)}「${row.foe(job)}」${BotRankTable.File} 里没有")
-        case Some(rk) =>
-          Option.when(rk.level.isDefined)(s"$File：${tier.label}档的${foeCol(job)}「${rk.key}」在 ${BotRankTable.File} 里等级要空着（和挑战者同级）").toList ++
-            Option.when(rk.jobs != List(job))(s"$File：${tier.label}档的${foeCol(job)}「${rk.key}」在 ${BotRankTable.File} 的「一组」要只写一个${job.label}")
+      where        = s"$File：${tier.label}档的$FoeCol「${row.foe}」"
+      err <- ranks(row.foe) match
+        case None     => List(s"$where${BotRankTable.File} 里没有")
+        case Some(rk) => BotRankTable.demand(where, rk, level = false, pickable = true, spoils = true)
     yield err

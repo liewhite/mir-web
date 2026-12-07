@@ -2,6 +2,7 @@ package mir.tuning
 
 import mir.core.ItemName
 import mir.data.Catalog
+import mir.model.Job
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -34,9 +35,9 @@ object BotDropTableSpec extends ZIOSpecDefault:
       val Oil      = ItemName("祝福油")
       val SuperOil = ItemName("超级祝福油")
       val perRank = before.map { case (rank, (perTenThousand, sure)) =>
-        val lines           = t.on(rank).filter(_.item == Orb)
+        val lines           = t.on(rank, Job.Warrior).filter(_.item == Orb)
         val (always, maybe) = lines.partition(_.odds == DropOdds.Always)
-        val others          = t.on(rank).filterNot(_.item == Orb).map(l => (l.item, l.odds, l.amount, l.rolls))
+        val others          = t.on(rank, Job.Warrior).filterNot(_.item == Orb).map(l => (l.item, l.odds, l.amount, l.rolls))
         val superOil        = if rank == "庄主" then List((SuperOil, DropOdds.Always, 1, 1)) else Nil
         rank -> (
           others == (Oil, DropOdds(1, 5), 1, 1) :: superOil &&
@@ -50,17 +51,24 @@ object BotDropTableSpec extends ZIOSpecDefault:
         Tables.check(Tables.builtin, catalog).isEmpty
       )
     },
-    test("按名号认：档表里有的进表") {
-      val t = Tables.decode(withRow("试炼赤月战士", "金币", "1/2", "1000", "2")).toOption.get
-      assertTrue(t.botDrops.on("试炼赤月战士").contains(DropLine(ItemName("金币"), DropOdds(1, 2), 1000, 2)))
+    test("按名号、职业认（#1743）：写了职业的只给那个职业掷，空着的都掷") {
+      val t    = Tables.decode(withRow("试炼赤月", "战士", "金币", "1/2", "1000", "2")).toOption.get
+      val gold = DropLine(ItemName("金币"), DropOdds(1, 2), 1000, 2)
+      val oil  = ItemName("祝福油")
+      assertTrue(
+        t.botDrops.on("试炼赤月", Job.Warrior).contains(gold), !t.botDrops.on("试炼赤月", Job.Wizard).contains(gold),
+        Job.values.forall(j => t.botDrops.on("试炼赤月", j).headOption.exists(_.item == oil))
+      )
     },
-    test("写错整份不要：名号、物品、掉率、空着") {
+    test("写错整份不要：名号、职业、物品、掉率、空着") {
       def has(files: Map[String, String], word: String) = problems(files).exists(e => e.contains(BotDropTable.File) && e.contains(word))
       assertTrue(
-        has(withRow("门卫", "火龙珠", "1", "1", "1"), "门卫"),
-        has(withRow("护卫", "火龙蛋", "1", "1", "1"), "火龙蛋"),
-        has(withRow("护卫", "火龙珠", "2/1", "1", "1"), "掉率"),
-        has(withRow("", "火龙珠", "1", "1", "1"), "人机")
+        has(withRow("门卫", "", "火龙珠", "1", "1", "1"), "门卫"),
+        has(withRow("护卫", "剑客", "火龙珠", "1", "1", "1"), "剑客"),
+        problems(withRow("雷霆强盗", "战士", "火龙珠", "1", "1", "1")).isEmpty,
+        has(withRow("护卫", "", "火龙蛋", "1", "1", "1"), "火龙蛋"),
+        has(withRow("护卫", "", "火龙珠", "2/1", "1", "1"), "掉率"),
+        has(withRow("", "", "火龙珠", "1", "1", "1"), "人机")
       )
     }
   )

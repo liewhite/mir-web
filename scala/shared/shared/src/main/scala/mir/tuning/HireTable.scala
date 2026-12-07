@@ -17,7 +17,7 @@ object HireTable extends TableOf[HireTable]:
 
   /** 各职业用的档在 bot-ranks.tsv 里有、写了等级（雇佣兵不随主人等级）、「一组」只写这一个职业。 */
   def check(t: HireTable, ranks: BotRankTable): List[String] =
-    BotTermsSheet.check(File, t.rows, ranks)
+    BotTermsSheet.check(File, t.rows, ranks, owned = true)
 
 /**
  * 雇佣兵的规矩 hire-rules.tsv（#1712）：键值表（读法见 KeyValueSchema）。规则代码（mir.rules.HireRules）现查

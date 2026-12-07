@@ -57,9 +57,21 @@ object NamesParamsSpec extends ZIOSpecDefault:
     case MerchantService.Shop if m.itemModes.exists(OldDurable.contains) =>
       RepairKind.Normal :: (if OldSpecial.exists(m.name.contains) then List(RepairKind.Special) else Nil)
     case _ => Nil
-  private def oldSupplies(t: mir.tuning.BotSupplies, job: Job): List[(String, Int)] =
-    val potions = List("强效金创药" -> t.hpPotions, "强效魔法药" -> t.mpPotions, "万年雪霜" -> t.urgent)
-    val charms  = if job == Job.Taoist then List("护身符(大)" -> t.talisman, "灰色药粉(大量)" -> t.greyPowder, "黄色药粉(大量)" -> t.yellowPowder) else Nil
+  /**
+   * #1743 前各档带几个（档表七列：回血药、回魔药、急救药、护身符、绿毒药粉、红毒药粉；太阳水都是 0），物品名照打法表的 hpPotion 等；
+   * 道士才带护身符和药粉。#1743 起合成 bot-supplies.tsv，带的东西和先后要一样。
+   */
+  private val oldCounts: Map[String, (Int, Int, Int, Int, Int, Int)] =
+    val manor = List("护卫", "将军", "护法", "长老", "庄主").map(_ -> (9999, 9999, 0, 9999, 9999, 9999))
+    val trial = List("沃玛", "祖玛", "赤月", "雷霆", "终极").map(t => s"试炼$t" -> (0, 300, 0, 600, 500, 500))
+    val urgent = List("沃玛" -> 0, "祖玛" -> 0, "赤月" -> 30, "雷霆" -> 60, "终极" -> 100, "星王" -> 150)
+    val hire   = urgent.map((t, u) => s"雇佣$t" -> (600, 600, u, 1200, 600, 600))
+    val bounty = urgent.map((t, u) => s"赏金$t" -> (300, 300, u / 2, 600, 300, 300))
+    (manor ++ trial ++ hire ++ bounty ++ List("雷霆强盗" -> (9999, 9999, 0, 600, 300, 300), "终极强盗" -> (9999, 9999, 0, 1000, 500, 500))).toMap
+  private def oldSupplies(rank: String, job: Job): List[(String, Int)] =
+    val (hp, mp, ur, ta, gr, ye) = oldCounts(rank)
+    val potions = List("强效金创药" -> hp, "强效魔法药" -> mp, "万年雪霜" -> ur)
+    val charms  = if job == Job.Taoist then List("护身符(大)" -> ta, "灰色药粉(大量)" -> gr, "黄色药粉(大量)" -> ye) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
   /** 搬表前 BotAi.best 的排序键（不含距离）：先残血，再法师、带宝宝的道士、其他 */
   private def oldRank(lowHp: Boolean, job: Job, pets: Boolean): (Boolean, (Boolean, Boolean)) =
@@ -82,8 +94,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
         t.mineOres.rows.toList.map(o => (o.item.value, o.band, o.haul)) == OldOres,
         t.bestiary.shelves.toList.map(s => s.label -> s.pick) == OldShelves,
         bot("targetOrder") == "残血 法师 带宝宝的道士",
-        List("hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder").map(bot) ==
-          List("强效金创药", "强效魔法药", "万年雪霜", "护身符(大)", "灰色药粉(大量)", "黄色药粉(大量)"),
         room("tamedPets") == "0", room("randomMove") == "0", room("drugs") == "只能喝魔法药",
         Tables.check(t, catalog) == Nil
       )
@@ -112,7 +122,8 @@ object NamesParamsSpec extends ZIOSpecDefault:
         shops.forall(m => dmg.forall((d, it) => RepairKind.values.forall { k =>
           Repair.refusal(m, k, d, it).isEmpty == (oldOffered(m).contains(k) && OldDurable.contains(d.mode) && m.itemModes.contains(d.mode) && Repair.worth(d, it) > 0)
         })),
-        Tables.builtin.botRanks.rows.forall(rk => Job.values.forall(j => BotSquads.supplies(rk, j).map((n, c) => n.value -> c) == oldSupplies(rk.supplies, j))),
+        Tables.builtin.botRanks.rows.forall(rk => Job.values.forall(j => BotSquads.supplies(rk, j).toList.map((n, c) => n.value -> c) == oldSupplies(rk.key, j))),
+        Tables.builtin.botRanks.rows.size == oldCounts.size,
         sameOrder,
         Bestiary.Shelves.map(s => s.label -> s.monsters) == OldShelves
       )
@@ -123,7 +134,8 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val edited = tables(
         setKeys(TrialRoomParams.File, "tamedPets" -> "1", "randomMove" -> "1", "drugs" -> "随便喝") ++
           Map(EconomyParams.File -> setKeys(EconomyParams.File, "forgeJewelSlots" -> "项链", "repairSpecialWords" -> "", "repairModes" -> "5")(EconomyParams.File)) ++
-          Map(BotParams.File -> setKeys(BotParams.File, "hpPotion" -> "金创药(中量)", "targetOrder" -> "战士")(BotParams.File)) ++
+          Map(BotParams.File -> setKeys(BotParams.File, "targetOrder" -> "战士")(BotParams.File)) ++
+          Map(BotSupplyTable.File -> setLine(BotSupplyTable.File, "卧龙山庄\t\t强效金创药\t", "卧龙山庄\t\t金创药(中量)\t9999\t回血药")(BotSupplyTable.File)) ++
           Map(MineOreTable.File -> setLine(MineOreTable.File, "黑铁矿石\t", "黑铁矿石\t46\t56\t换金币")(MineOreTable.File)) ++
           Map(BestiaryTable.File -> setLine(BestiaryTable.File, "封魔谷\t", "封魔谷\t全部")(BestiaryTable.File))
       )
@@ -148,7 +160,11 @@ object NamesParamsSpec extends ZIOSpecDefault:
     },
     test("坏表整份不要") {
       val badMode   = errs(setKeys(EconomyParams.File, "repairModes" -> "5 5"))
-      val wrongKind = loadErrs(setKeys(BotParams.File, "hpPotion" -> "强效魔法药"))
+      val wrongKind = loadErrs(setLine(BotSupplyTable.File, "卧龙山庄\t\t强效金创药\t", "卧龙山庄\t\t太阳水\t9999\t回血药"))
+      val twoUses   = errs(setLine(BotSupplyTable.File, "卧龙山庄\t\t强效魔法药\t", "卧龙山庄\t\t金创药(中量)\t9999\t回血药"))
+      val charmUse  = loadErrs(setLine(BotSupplyTable.File, "卧龙山庄\t道士\t护身符(大)\t", "卧龙山庄\t道士\t护身符(大)\t9999\t急救药"))
+      val noUse     = loadErrs(setLine(BotSupplyTable.File, "卧龙山庄\t\t强效金创药\t", "卧龙山庄\t\t强效金创药\t9999\t"))
+      val noPack    = loadErrs(setLine(BotSupplyTable.File, "试炼\t", ""))
       val badPrey   = errs(setKeys(BotParams.File, "targetOrder" -> "残血 牧师"))
       val dupPrey   = errs(setKeys(BotParams.File, "targetOrder" -> "法师 法师"))
       val badDrug   = errs(setKeys(TrialRoomParams.File, "drugs" -> "只能喝红药"))
@@ -161,7 +177,9 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val badPick   = errs(setLine(BestiaryTable.File, "圣域\t", "圣域\t一半"))
       assertTrue(
         badMode.exists(_.contains("写了不止一次")),
-        wrongKind.exists(_.contains("hpPotion")),
+        wrongKind.exists(e => e.contains("太阳水") && e.contains("回血药")),
+        twoUses.exists(_.contains("一种用途只能带一样")), charmUse.exists(_.contains("要空着")), noUse.exists(_.contains("要写")),
+        noPack.exists(_.contains("补给「试炼」")),
         badPrey.exists(_.contains("牧师")), dupPrey.exists(_.contains("写了不止一次")),
         badDrug.exists(_.contains("只能喝红药")),
         overlap.exists(_.contains("重叠")), twoRest.exists(_.contains("其余")),

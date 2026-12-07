@@ -36,8 +36,8 @@ object RetinueSpec extends ZIOSpecDefault:
     p
 
   /** 放一个 rank 档的人机，挂到 master 名下 */
-  private def retain(w: World, master: Player, rank: String, at: Cell): Bot =
-    w.bots.muster(rank, at, Watch(12, 15), Some(40))
+  private def retain(w: World, master: Player, rank: String, job: Job, at: Cell): Bot =
+    w.bots.muster(rank, at, Watch(12, 15), Some(40), Some(List(job)))
     val b = w.characters.collect { case b: Bot if b.master.isEmpty => b }.head
     b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
     w.retinue.bind(b, master)
@@ -61,7 +61,7 @@ object RetinueSpec extends ZIOSpecDefault:
       val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
       val mate   = join(w, "队友", Cell(51, 51), AttackMode.Group)
       val other  = join(w, "路人", Cell(49, 51), AttackMode.All)
-      val bot    = retain(w, master, "试炼祖玛战士", Cell(52, 50))
+      val bot    = retain(w, master, "试炼祖玛", Job.Warrior, Cell(52, 50))
       val mob    = put(w, "半兽人", Cell(53, 53))
       assertTrue(
         bot.allegiance == Pilot.Person, bot.look.side(catalog.isGuard).contains(Side.Players),
@@ -75,7 +75,7 @@ object RetinueSpec extends ZIOSpecDefault:
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))
       val other  = join(w, "路人", Cell(49, 51))
-      val bot    = retain(w, master, "试炼祖玛战士", Cell(52, 50))
+      val bot    = retain(w, master, "试炼祖玛", Job.Warrior, Cell(52, 50))
       val calm   = !w.isEnemy(bot, other)
       master.engaged = Some(Engaged(other.id, w.now))
       val hunted = w.isEnemy(bot, other)
@@ -86,7 +86,7 @@ object RetinueSpec extends ZIOSpecDefault:
     test("它杀怪：经验给主人（照归属），它自己不涨") {
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))
-      val bot    = retain(w, master, "试炼祖玛战士", Cell(52, 50))
+      val bot    = retain(w, master, "试炼祖玛", Job.Warrior, Cell(52, 50))
       val mob    = put(w, "半兽人", Cell(53, 50))
       val (me, it) = (master.exp, bot.exp)
       hit(w, bot, mob, 100_000): Unit
@@ -96,7 +96,7 @@ object RetinueSpec extends ZIOSpecDefault:
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))
       val victim = join(w, "路人", Cell(53, 51))
-      val bot    = retain(w, master, "试炼祖玛战士", Cell(52, 50))
+      val bot    = retain(w, master, "试炼祖玛", Job.Warrior, Cell(52, 50))
       master.engaged = Some(Engaged(victim.id, w.now))
       victim.hp = 1
       hit(w, bot, victim, 10): Unit
@@ -106,7 +106,7 @@ object RetinueSpec extends ZIOSpecDefault:
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))
       val other  = join(w, "路人", Cell(53, 51))
-      val bot    = retain(w, master, "试炼祖玛战士", Cell(52, 50))
+      val bot    = retain(w, master, "试炼祖玛", Job.Warrior, Cell(52, 50))
       val worn   = bot.worn.size
       hit(w, other, bot, 1): Unit
       hit(w, other, bot, 10_000_000): Unit
@@ -116,7 +116,7 @@ object RetinueSpec extends ZIOSpecDefault:
     test("主人死了它跟着死，它带着的宝宝也跟着死；不给谁经验") {
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))
-      val bot    = retain(w, master, "试炼祖玛道士", Cell(52, 50))
+      val bot    = retain(w, master, "试炼祖玛", Job.Taoist, Cell(52, 50))
       val pets   = w.retinue.petsOf(bot)
       val mob    = put(w, "半兽人", Cell(51, 50))
       val camps  = pets.forall(_.bond.exists(_.camp == Pilot.Person)) && pets.forall(p => w.retinue.ownerOf(p).contains(master))
@@ -127,7 +127,7 @@ object RetinueSpec extends ZIOSpecDefault:
     test("跟着主人走：离太远瞬移回身边、同图传送跟过去、换图跟到新图（装备血量照旧、宝宝一起来、认回主人）") {
       val w      = world()
       val master = join(w, "主人", Cell(10, 10))
-      val bot    = retain(w, master, "试炼祖玛道士", Cell(12, 10))
+      val bot    = retain(w, master, "试炼祖玛", Job.Taoist, Cell(12, 10))
       w.grid.teleportActor(master, Cell(80, 80))
       // 瞬移回主人身后（之后怎么走是大脑的事，#1710）：一步步推进，看有没有一下子到了主人身边
       val leashed = (1 to 40).exists { _ =>

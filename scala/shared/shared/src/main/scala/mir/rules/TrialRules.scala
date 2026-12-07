@@ -12,7 +12,7 @@ import mir.tuning.{BotRank, DropLine, TrialRoomParams, TrialTier, Tuning}
  *
  * - 门票（用户定）：所选档的任意装备若干件（件数在 trial.tsv，#1522；档位按 GearTiers，不限职业，只收包裹里的；12-01 13:34 起不用凑一套，13:55 起头盔腰带靴子也算）加金币（trial.tsv），
  *   进房时扣掉，输了、超时、认输都不退。多于要的件数时先收不是极品的、再收持久低的（好的留给玩家）；客户端按同一个函数列出要收走哪几件。
- * - 对手：trial.tsv 里挑战者挑的职业那一列的那一档人机（bot-ranks.tsv：装备、带的药符、名字，#1626），和挑战者同级（#1519）；房里只许喝蓝药（#1562），
+ * - 对手：trial.tsv「对手」那一档人机、挑战者挑的职业（bot-ranks.tsv：装备、带的药符、名字，#1626；#1743 起一档三个职业），和挑战者同级（#1519）；房里只许喝蓝药（#1562），
  *   对手那一档只带强效魔法药（够打满限时，用户 12-02 #1566）。
  * - 试炼房：游戏数据里标了 TRIAL 的图（tools/data/trial.json 的 SL01～SL20），一间同时只给一个挑战者（mir.world.TrialRooms），
  *   没有门、不进传送菜单；进房、限时、胜负、送回在 mir.world.Trials。
@@ -59,8 +59,8 @@ object TrialRules:
   def ticketText(tier: GearTier, t: TrialTier): String =
     s"${tier.label}档的任意装备 ${t.pieces} 件（武器、衣服、头盔、首饰、腰带、靴子都算，不限职业，从包裹里收），加 ${t.fee.value} 金币"
 
-  /** 挑了 job 职业的对手时用的那一档人机（bot-ranks.tsv；表里查不到为空） */
-  def foeRank(t: TrialTier, job: Job): Option[BotRank] = BotSquads.rank(t.foe(job))
+  /** 对手那一档人机（bot-ranks.tsv；表里查不到为空） */
+  def foeRank(t: TrialTier): Option[BotRank] = BotSquads.rank(t.foe)
 
   /**
    * 打赢的奖励（#1658，用户 12-04 定和卧龙山庄统一走人机表，给试炼使者的说明用）：对手那一档的经验（bot-ranks.tsv），
@@ -71,9 +71,9 @@ object TrialRules:
     def chancyMean: Double = chancy.map(l => l.odds.num.toDouble / l.odds.den * l.rolls).sum
 
   def reward(t: TrialTier, job: Job): Reward =
-    val lines = Tuning.current.botDrops.on(t.foe(job)).filterNot(_.isGold)
+    val lines = Tuning.current.botDrops.on(t.foe, job).filterNot(_.isGold)
     val (sure, chancy) = lines.partition(l => l.odds.num >= l.odds.den)
-    Reward(foeRank(t, job).fold(Exp(0L))(_.exp), sure.map(_.item).distinct, chancy)
+    Reward(foeRank(t).flatMap(_.exp).getOrElse(Exp(0L)), sure.map(_.item).distinct, chancy)
 
   /**
    * 打赢后的全服公告（用户 12-01 定）：「甲 在试炼房（祖玛档）成功通过试炼，获得了 祝福油、圣战戒指！」。

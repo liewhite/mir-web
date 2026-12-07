@@ -27,4 +27,4 @@ abstract class PaidBots(who: String):
 
   /** 这一档这个职业刷出来叫什么；表里没这档了写「档位职业」 */
   def nameOf(tier: GearTier, job: Job): String =
-    open(tier).toOption.flatMap(row => BotSquads.rank(row.rank(job))).fold(s"${tier.label}${job.label}")(_.nameOf(job))
+    open(tier).toOption.flatMap(row => BotSquads.rank(row.rank)).fold(s"${tier.label}${job.label}")(_.nameOf(job))

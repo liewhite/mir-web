@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{ManorRules, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotSpot, BotSpotTable, BotStatTable, Builtin, Tables, Tuning}
+import mir.tuning.{BotRankTable, BotSeat, BotSpot, BotSpotTable, BotStatTable, Builtin, Tables, Tuning}
 import zio.test.*
 
 /** 人机固有属性（#1663）：bot-stats.tsv 配了的档刷出来属性按表加（按职业细分、全档和单职业相加），没配的不变；换表后在场的跟着变；写错整份不要。 */
@@ -69,7 +69,10 @@ object BotInnateSpec extends ZIOSpecDefault:
       assertTrue(
         has("门卫", "门卫\t\t血量\t1"),
         has("刺客", "护卫\t刺客\t血量\t1"),
-        has("法师", "试炼沃玛战士\t法师\t血量\t1"),
+        // 这档没有的职业：内置各档都是三个职业，把护卫改成只有战士再查
+        BotStatTable.check(BotStatTable(Map(("护卫", Some(Job.Wizard)) -> mir.data.Innate(hp = 1))),
+          BotRankTable(Tables.builtin.botRanks.rows.map(r => if r.key == "护卫" then r.copy(seats = List(BotSeat(List(Job.Warrior)))) else r)))
+          .exists(_.contains("没有法师")),
         has("体重", "护卫\t\t体重\t1"),
         has("下限-上限", "护卫\t\t攻击\t30"),
         has("整数", "护卫\t\t血量\t-5"),
