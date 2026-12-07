@@ -101,9 +101,10 @@ final class Placement(w: World):
         case _: Npc     => Pace.WalkMs
       setAction(a, if run then ActKind.Run else ActKind.Walk, dur, from = Some(from))
       a.busyFor(w.now, dur)
+      w.conditions.trodden(a)
       a match
-        case p: Player => afterPlayerMove(p, run)
-        case _         => ()
+        case p: Player if !p.dead => afterPlayerMove(p, run)
+        case _                    => ()
       true
 
   private def relocate(a: Actor, to: Cell): Unit =

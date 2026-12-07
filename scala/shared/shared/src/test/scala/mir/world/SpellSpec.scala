@@ -894,6 +894,28 @@ object SpellSpec extends ZIOSpecDefault:
         s.view.fields.isEmpty
       )
     },
+    test("火墙：走进火的那一步当场挨烧，在火边一进一出、进来那步烧出去那步不烧（#1724，原版 Walk 踩火）") {
+      val s = sim()
+      val p = caster(s, Job.Wizard, List(22))
+      val m = put(s, "蛤蟆", Cell(36, 30))
+      pin(m)
+      m.maxHpNow = 100_000
+      m.hp = 100_000
+      s.cast(p, 22, None, Cell(33, 30))
+      s.run(200)
+      val fire = s.w.activeFields.map(_.cell).toSet
+      s.w.grid.teleportActor(m, Cell(35, 30))
+      def stepHp(d: Dir): Int =
+        val before = m.hp
+        s.w.grid.move(m, d, run = false)
+        before - m.hp
+      val in1  = stepHp(Dir.Left)  // 35 → 34：火里
+      val out1 = stepHp(Dir.Right) // 34 → 35：火外
+      val in2  = stepHp(Dir.Left)
+      val deep = stepHp(Dir.Left)  // 34 → 33：火里走到火里
+      assertTrue(fire.contains(Cell(34, 30)), fire.contains(Cell(33, 30)), !fire.contains(Cell(35, 30)),
+        in1 > 0, out1 == 0, in2 > 0, deep > 0)
+    },
     test("诱惑之光：反复放能收服，宝宝认主、看得出是宝宝；定住、发狂、失败都有提示") {
       val s = sim(seed = 11)
       val p = caster(s, Job.Wizard, List(20), level = 30)

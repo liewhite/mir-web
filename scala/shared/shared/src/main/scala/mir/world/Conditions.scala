@@ -90,6 +90,18 @@ final class Conditions(w: World):
       fields(f.id) = f
       true
 
+  /**
+   * 走/跑一步落在有火的格上，当场按那格火的威力烧一下（#1724，原版 ObjBase.pas TBaseObject.Walk 踩 OS_EVENTOBJECT
+   * 且 IsProperTarget 就 RM_MAGSTRUCK_MINE）：不带冷却，在火里每走一步烧一下；跑只看落脚那格（原版 RunTo 走完两格才 Walk）；
+   * 被推、瞬移不算。和每 3 秒那一跳互不影响；放火的人不在了不烧（原版 m_OwnBaseObject 为空不判）。
+   */
+  private[world] def trodden(a: Actor): Unit =
+    fields.valuesIterator.find(f => f.cell == a.cell && w.now < f.until).map(_.effect).foreach {
+      case FieldEffect.Fire(owner, damage) =>
+        w.actor(owner).foreach(o => w.vitals.strike(Some(o), a, Blow(Defence.MagicArmor, damage, staggers = false)): Unit)
+      case FieldEffect.HolyCurtain => ()
+    }
+
   /** 到期的去掉；火墙每 3 秒烧一次站在上面的敌人（放下就烧第一次，按魔防减，经验归放火的人）。 */
   private[world] def tickFields(): Unit =
     fields.values.toVector.foreach { f =>
