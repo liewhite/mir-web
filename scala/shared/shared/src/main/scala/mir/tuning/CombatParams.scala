@@ -42,7 +42,7 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   val weaponWearPerHitMilli = int("weaponWearPerHitMilli", 0, 65_535)
 
   // ---------- 魔法躲避（#1608） ----------
-  /** 被魔法打中的概率 = (这个数%)^魔法躲避点数（用户 12-03 定 90） */
+  /** 被魔法打中的概率 = (这个数%)^魔法躲避点数（用户 12-03 定 90，12-07 #1726 改 95） */
   val magicAvoidKeepPct = int("magicAvoidKeepPct", 0, 100)
 
   // ---------- 毒物躲避（#1688） ----------
