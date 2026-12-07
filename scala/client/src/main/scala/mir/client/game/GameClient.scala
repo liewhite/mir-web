@@ -7,7 +7,7 @@ import mir.client.render.*
 import mir.core.*
 import mir.data.Catalog
 import mir.model.{GearTier, ItemBonus}
-import mir.rules.{AutoRules, GearTiers, Pace, RandomUpgrade, Rates, Rules, Upgrade}
+import mir.rules.{AutoRules, GearTiers, PickupClass, Pace, RandomUpgrade, Rates, Rules, Upgrade}
 import mir.model.{Skill, SkillUse}
 import mir.protocol.*
 import mir.view.ViewState
@@ -255,6 +255,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    * 视野里出现了达到设置档位的装备（不分谁打的，#1301）：聊天栏提示一句，同一件只提示一次。
    * 门槛是自动捡装备那张「职业 × 档位」表里这件所属职业那一行（#1485，不管开没开自动捡）。
    * 过了「自动捡小极品」拖动条那一挡的小极品也提示（#1628，不管档位；#1662 起门槛是玩家自己拖的点数）；两样都算的合成一句。
+   * 自动捡「特殊」名单里的东西（#1715，用户 12-07 要提示）勾着「特殊」时也提示（和档位一样：不捡就不提示）。
    */
   private def spotted(g: GroundView): Unit = g.thing match
     case GroundThing.Item(n, bonus) if arrived && !announced(g.id) =>
@@ -264,7 +265,8 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
         t  <- GearTiers.worthAnnouncing(d, view.settings.pickupTiers, me.job)
       yield t
       val special = AutoRules.smallSpecial(view.settings.smallSpecialAt, bonus)
-      GameClient.dropHint(n, bonus, tier, special, g.cell).foreach { hint =>
+      val listed  = view.settings.pickupSpecial && catalog.item(n).exists(AutoRules.pickupClass(_) == PickupClass.Special)
+      GameClient.dropHint(n, bonus, tier, special, listed, g.cell).foreach { hint =>
         announced += g.id
         ui.notice(hint, Tone.Item)
       }
@@ -490,12 +492,12 @@ object GameClient:
   /**
    * 地上出现好装备的聊天栏提示：入了档的（#1301）如「[掉落] 裁决之杖（祖玛）在 (123,45)」，
    * 小极品（#1628；special 是总点数，#1656 起名字里带「(极品+N)」）如「[极品] 炙火剑(极品+3) 在 (123,45)」、「[极品] 裁决之杖(极品+2)（祖玛）在 …」；
-   * 入档的极品也带名字后缀；都不是为空。
+   * 入档的极品也带名字后缀；listed（#1715：自动捡「特殊」名单里的、且勾着「特殊」）如「[掉落] 沃玛号角 在 (123,45)」；都不是为空。
    */
-  def dropHint(name: ItemName, bonus: Option[ItemBonus], tier: Option[GearTier], special: Option[Int], at: Cell): Option[String] =
+  def dropHint(name: ItemName, bonus: Option[ItemBonus], tier: Option[GearTier], special: Option[Int], listed: Boolean, at: Cell): Option[String] =
     val head  = if special.isDefined then "[极品]" else "[掉落]"
     val shown = RandomUpgrade.shownName(name, bonus) + tier.fold(" ")(t => s"（${t.label}）")
-    Option.when(tier.isDefined || special.isDefined)(s"$head ${shown}在 (${at.x},${at.y})")
+    Option.when(tier.isDefined || special.isDefined || listed)(s"$head ${shown}在 (${at.x},${at.y})")
 
   /** boss 进入视野的提示（#1323），如「[BOSS] 沃玛教主出现在你东北方 (123,45)」；不知道自己在哪就不写方向 */
   def bossHint(name: MonsterName, me: Option[Cell], at: Cell): String =

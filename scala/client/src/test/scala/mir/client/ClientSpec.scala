@@ -1058,8 +1058,14 @@ object ClientSpec extends ZIOSpecDefault:
       got(ServerMsg.Settings(CharSettings(smallSpecialAt = SpecialFloor.AtLeast(4))))
       special(10, "铁剑", ItemBonus(dc = 3))
       special(11, "铁剑", ItemBonus(dc = 4))
+      // 自动捡「特殊」名单（#1715）：勾着就提示（默认勾着），取消就不提示；麻痹戒指本身在星王档，档位「不捡」也照提示
+      got(ServerMsg.Settings(CharSettings(pickupTiers = PickupTiers.uniform(PickupFloor.Off))))
+      drop(12, "沃玛号角"); drop(13, "麻痹戒指")
+      got(ServerMsg.Settings(CharSettings(pickupSpecial = false, pickupTiers = PickupTiers.uniform(PickupFloor.Off))))
+      drop(14, "祖玛头像")
       assertTrue(notes == Vector("[掉落] 炼狱（沃玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)", "[掉落] 裁决之杖（祖玛）在 (12,34)",
-        "[极品] 铁剑(极品+3) 在 (12,34)", "[极品] 炼狱(极品+3)（沃玛）在 (12,34)", "[极品] 铁剑(极品+4) 在 (12,34)"))
+        "[极品] 铁剑(极品+3) 在 (12,34)", "[极品] 炼狱(极品+3)（沃玛）在 (12,34)", "[极品] 铁剑(极品+4) 在 (12,34)",
+        "[掉落] 沃玛号角 在 (12,34)", "[掉落] 麻痹戒指 在 (12,34)"))
     },
     test("服务端换的数值表页面解不开（页面旧了）：接着用手上的表，提示刷新；和手上一样的不提示（#1584）") {
       var notes = Vector.empty[(String, Tone)]
