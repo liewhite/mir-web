@@ -103,13 +103,18 @@ object BotStyleSpec extends ZIOSpecDefault:
    * prey 是怪就放一只血很厚的怪、主人正打它；是人就放一个血很厚的玩家、刚打了主人（主人全体攻击模式）。跑 15 秒。
    * 放了哪些魔法看主人听到的、雇佣兵所在格的施法声音（Combat.cast 放成就响 Sounds.magic），蓄烈火听 Sounds.fireHitReady。
    */
-  private def hireBout(job: Job, prey: BotMark): Hired =
+  private def hireBout(job: Job, prey: BotMark, masterAt: Cell = Cell(50, 50), flank: List[Cell] = Nil, buddy: Boolean = false, pinned: Boolean = false): Hired =
     // 表里现成的雇佣兵档
     val rank = "雇佣赤月"
     Tuning.withTables(Tables.builtin) {
       val w      = world(9)
-      val master = dummy(w, Cell(50, 50))
+      val master = dummy(w, masterAt)
       master.attackMode = AttackMode.All
+      // 木桩旁边另放的怪（血很厚）：半月砍得到的第二个敌人
+      flank.foreach { c =>
+        val m = w.spawner.spawnMonster(catalog.monster(MonsterName("半兽人")).get, None, c, 0).get
+        m.hp = 1_000_000
+      }
       val foe: Actor = prey match
         case BotMark.Beast =>
           val m = w.spawner.spawnMonster(catalog.monster(MonsterName("半兽人")).get, None, Cell(56, 50), 0).get
@@ -122,6 +127,8 @@ object BotStyleSpec extends ZIOSpecDefault:
           q
       val b = w.bots.enlist(rank, job, master, Some(45)).get
       b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+      // 同一个主人的另一个雇佣兵战士：友军
+      if buddy then w.bots.enlist(rank, Job.Warrior, master, Some(45)).get.arrivedAt = Millis(-Pk.ArrivalGraceMs)
       val pets  = w.roster.summoned(b).size
       val sound = Skill.values.map(s => Sounds.magic(s.id, Sounds.SpellPhase.Start) -> s).toMap
       (0L until 15_000L by 50L).foldLeft(Hired(0, 0, Set.empty, false, false, pets)) { (r, _) =>
@@ -130,6 +137,8 @@ object BotStyleSpec extends ZIOSpecDefault:
         if foe.hp < 1000 then foe.hp = foe.maxHp
         // 主人一直锁着它、一直记着仇（不过 30 秒）
         if prey == BotMark.Beast then master.engaged = Some(Engaged(foe.id, w.now)) else master.hitBy = Some(Grudge(foe.id, w.now))
+        // pinned：野怪都一直忙着、不走不打，站位固定
+        if pinned then w.monsters.filter(_.master.isEmpty).foreach(_.busyUntil = w.now + 1_000)
         w.tick(w.now + 50)
         val out    = w.flush()
         val heard  = out.messages.getOrElse(master.id, Vector.empty).collect { case mir.protocol.ServerMsg.Sound(id, Some(c)) if c == b.cell => id }
@@ -214,14 +223,21 @@ object BotStyleSpec extends ZIOSpecDefault:
         // 法师：开盾；打怪只用雷电，打人只用冰咆哮
         mage(BotMark.Beast)(Skill.MagicShield), mage(BotMark.Beast)(Skill.Thunder), !mage(BotMark.Beast)(Skill.IceStorm),
         mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.IceStorm), !mage(BotMark.Person)(Skill.Thunder),
-        // 战士：只一个敌人也开半月、蓄烈火（不冲撞：列里没有）
-        war(BotMark.Beast).wide, war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
+        // 战士：蓄烈火（不冲撞：列里没有）；只一个敌人不开半月（#1746）
+        !war(BotMark.Beast).wide, !war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
         Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(BotMove.FireSword, BotMove.Strike).map(BotPlay.any),
         // 道士：宝宝开局带满，给主人加防、下毒、火符
         tao(BotMark.Beast)(Skill.HolyArmor), tao(BotMark.Beast)(Skill.Poisoning), tao(BotMark.Beast)(Skill.SoulFireBall),
         tao(BotMark.Person)(Skill.Poisoning), tao(BotMark.Person)(Skill.SoulFireBall),
         of(Job.Taoist, BotMark.Beast).pets == 2 * mir.rules.SpellRules.SummonsEach
       )
+    },
+    test("雇佣兵战士开半月看敌人数（#1746）：只有目标一个、身边是主人和另一个雇佣兵不开；目标两边各贴一只怪就开") {
+      // 主人站在木桩左上方贴身，另一个雇佣兵也挤过来，雇佣兵身边都是友军
+      val friends = hireBout(Job.Warrior, BotMark.Beast, masterAt = Cell(55, 49), buddy = true, pinned = true)
+      // 木桩上下各一只怪、都站着不动：雇佣兵从左边贴上木桩，站哪格身边都至少再有一只
+      val crowd   = hireBout(Job.Warrior, BotMark.Beast, flank = List(Cell(56, 49), Cell(56, 51)), pinned = true)
+      assertTrue(friends.hits > 0, !friends.wide, crowd.hits > 0, crowd.wide)
     },
     test("看门狗：有目标、施法距离内一直放不出招，到 botStallMs 报一条人机发呆并走向目标") {
       Tuning.withTables(Tables.builtin) {
