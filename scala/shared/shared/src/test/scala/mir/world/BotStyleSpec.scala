@@ -98,7 +98,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         val std = BotTactics.standard
         val rev = mir.rules.BotSquads.tactics("试炼赤月战士")
         assertTrue(
-          s.names == Vector("标准", "一招", "只辅助", "倒序"), // addStyle 每次加在标准右边
+          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄"), // addStyle 每次加在标准右边
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
           rev.moves(Job.Warrior) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword), rev.ThinkMs == 500,
           rev.SwitchNear == std.SwitchNear,
@@ -131,7 +131,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         job   <- Job.values.toList
       yield (style, job, bout(t, style, job, 15_000))
       val idle = results.filter((_, _, r) => r._1 <= 0 || r._2.nonEmpty).map((s, j, r) => s"$s$j 打中 ${r._1} 次 发呆 ${r._2.size}")
-      assertTrue(results.size == 12, idle == Nil)
+      assertTrue(results.size == 15, idle == Nil)
     },
     test("看门狗：有目标、施法距离内一直放不出招，到 botStallMs 报一条人机发呆并走向目标") {
       Tuning.withTables(Tables.builtin) {
@@ -166,6 +166,24 @@ object BotStyleSpec extends ZIOSpecDefault:
         p.bag(0) = Some(it)
         val refused = PlayerOps.useItem(w, p, it.uid)
         assertTrue(carried == 10, sun(b) == 9, refused.isLeft)
+      }
+    },
+    test("喝药一条条看：急救药门槛到了没带就跳过，接着看下一条（太阳水）") {
+      // 急救药门槛 80%、没带；太阳水门槛 50%：血 70% 不喝，血 40% 喝太阳水
+      val files = setRank(addStyle(good, "急", "urgentHpPct" -> "80", "sunHpPct" -> "50"), "试炼赤月战士", "风格", "急")
+      val t     = tables(setRank(files, "试炼赤月战士", "太阳水", "10"))
+      def sun(b: Player) = b.bag.iterator.flatten.filter(_.name == ItemName("太阳水")).map(_.count).sum
+      Tuning.withTables(t) {
+        val w = world(5)
+        dummy(w, Cell(5, 5))
+        w.bots.muster("试炼赤月战士", Cell(56, 50), Watch(12, 15), Some(45))
+        val b = bots(w).head
+        b.hp = b.maxHp * 7 / 10
+        run(w, 2_000)
+        val at70 = sun(b)
+        b.hp = b.maxHp * 4 / 10
+        run(w, 2_000)
+        assertTrue(at70 == 10, sun(b) == 9)
       }
     },
     test("太阳水：档表配了就带、血低于门槛就喝；没配不带") {

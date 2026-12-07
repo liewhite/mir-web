@@ -5,7 +5,7 @@ import mir.model.Job
 import mir.rules.{BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.{BotMove, BotParams, BotThirst, Percent}
+import mir.tuning.{BotMove, BotParams, Percent}
 import mir.world.skills.Amulets
 import mir.data.ItemKind
 import mir.rules.SkillCost
@@ -38,7 +38,7 @@ import mir.rules.SkillCost
  *  - 道士有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（用户 12-03 #1604：被人一直打时一次治愈回不满血，原来会一直加血不还手），
  *    没目标时照旧连着补辅助；
  *  - 看门狗（watchdog）：有目标、StallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
- * 喝药照档表的「喝药」（bot-ranks.tsv）和这一列的门槛（见 drink）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
+ * 喝药照这一列的门槛一条条看（见 Sips）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
  * 没目标时跟着组里第一个人，第一个人守着的回站点、巡逻的沿路线走（idle）。
  * 人机不进安全区、不踩传送点（allowed）。
  */
@@ -55,7 +55,7 @@ object BotAi:
       val focus = watch(w, p, mind, squad.order)
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(a => Engaged(a.id, w.now))
-      drink(w, p, mind, squad.thirst)
+      drink(w, p, mind)
       // 喝药占着手（忙）也算在做事
       val step = if w.now >= p.busyUntil then fight(w, p, mind, squad, focus, mates) else Step.Acted
       watchdog(w, p, mind, squad, focus, step)
@@ -154,40 +154,50 @@ object BotAi:
   private def hpPct(p: Player): Int = p.hp * Percent.Whole / math.max(1, p.maxHp)
   private def mpPct(p: Player): Int = p.mp * Percent.Whole / math.max(1, p.stats.maxMp)
 
-  /** 包裹里第一瓶合要求的药（人机不管这张图的许喝药规矩，带了就喝，#1707） */
-  private def potion(w: World, p: Player)(want: (ItemName, ItemKind.Potion) => Boolean): Option[ItemUid] =
-    p.bag.iterator.flatten.find { it =>
-      w.catalog.item(it.name).map(_.kind).exists {
-        case k: ItemKind.Potion => want(it.name, k)
-        case _                  => false
-      }
-    }.map(_.uid)
+  /** 血还是蓝 */
+  private enum Gauge:
+    case Hp, Mp
 
   /**
-   * 该喝就喝，先后（#1707 加太阳水；表头也写了）：
-   *  1. 血低于 UrgentHpPct：急救药（urgentPotion），没有就太阳水（sunPotion），再没有喝慢回的红药（没在回血时）；
-   *  2. 血低于 SunHpPct 或蓝低于 SunMpPct：太阳水；
-   *  3. 血低于门槛、没在回血：慢回的红药；
-   *  4. 蓝低于门槛、没在回蓝：蓝药（试炼房只带蓝药，#1562）。
-   * 门槛：照打法表的是 PotionHpPct / ManaPct；不满就喝（BotThirst.Full，卧龙山庄，#1570）是满血满蓝。急救药、太阳水按名字认（两种都是一口回血回蓝的），慢回的按种类认。
+   * 一条喝药规矩：gauge 低于这一列 line 的百分比、包裹里有 potion 这种药（物品名，bot-tactics.tsv 的 hpPotion 等）就喝一瓶。
+   * 慢慢回的药正在回同一样（血或蓝）时这条不算。
    */
-  private def drink(w: World, p: Player, mind: BotMind, thirst: BotThirst)(using t: BotTactics): Unit =
+  private final case class Sip(potion: BotParams.Key[String], gauge: Gauge, line: BotParams.Key[Int])
+
+  /**
+   * 喝药的先后（#1707，用户 12-07：一条一条看，门槛到了、包裹里有这种药就喝，没有就跳过看下一条，没有别的兜底和开关）：
+   * 急救药（血 < urgentHpPct）→ 太阳水（血 < sunHpPct）→ 太阳水（蓝 < sunMpPct）→ 红药（血 < potionHpPct）→ 蓝药（蓝 < manaPct）。
+   * 带没带只看人机档表（bot-ranks.tsv 写 0 = 不带）；门槛在这档风格那一列（卧龙山庄「不满就喝」= 那一列写 100）。
+   */
+  private val Sips: List[Sip] = List(
+    Sip(BotParams.urgentPotion, Gauge.Hp, BotParams.urgentHpPct),
+    Sip(BotParams.sunPotion, Gauge.Hp, BotParams.sunHpPct),
+    Sip(BotParams.sunPotion, Gauge.Mp, BotParams.sunMpPct),
+    Sip(BotParams.hpPotion, Gauge.Hp, BotParams.potionHpPct),
+    Sip(BotParams.mpPotion, Gauge.Mp, BotParams.manaPct)
+  )
+
+  /** 一样低于上限的百分之 line */
+  private def below(p: Player, g: Gauge, line: Int): Boolean = g match
+    case Gauge.Hp => p.hp * Percent.Whole < p.maxHp * line
+    case Gauge.Mp => p.mp * Percent.Whole < p.stats.maxMp * line
+
+  /** 正在慢慢回这一样 */
+  private def mending(p: Player, g: Gauge): Boolean = g match
+    case Gauge.Hp => p.potions.exists(_.hpPerTick > 0)
+    case Gauge.Mp => p.potions.exists(_.mpPerTick > 0)
+
+  /** 照 Sips 从头看，第一条门槛到了、包裹里有这种药（慢回的不在回同一样）的就喝；隔 PotionGapMs 才喝下一瓶 */
+  private def drink(w: World, p: Player, mind: BotMind)(using t: BotTactics): Unit =
     if w.now - mind.lastPotion >= t.PotionGapMs then
-      val healing = p.potions.exists(_.hpPerTick > 0)
-      val manaing = p.potions.exists(_.mpPerTick > 0)
-      val (hpLine, mpLine) = thirst match
-        case BotThirst.Tactics => (t.PotionHpPct, t.ManaPct)
-        case BotThirst.Full    => (Percent.Whole, Percent.Whole)
-      def named(key: BotParams.Key[String]) = potion(w, p)((n, _) => n.value == t.k(key))
-      def red                               = Option.when(!healing)(potion(w, p)((_, k) => !k.instant && k.hp > 0)).flatten
-      def blue                              = Option.when(!manaing)(potion(w, p)((_, k) => !k.instant && k.mp > 0)).flatten
-      def sun                               = named(BotParams.sunPotion)
-      val urgent = Option.when(hpPct(p) < t.UrgentHpPct)(named(BotParams.urgentPotion).orElse(sun).orElse(red)).flatten
-      def sunny  = Option.when(hpPct(p) < t.SunHpPct || mpPct(p) < t.SunMpPct)(sun).flatten
-      def forHp  = Option.when(p.hp * Percent.Whole < p.maxHp * hpLine)(red).flatten
-      def forMp  = Option.when(p.mp * Percent.Whole < p.stats.maxMp * mpLine)(blue).flatten
-      urgent.orElse(sunny).orElse(forHp).orElse(forMp).foreach { uid =>
-        if PlayerOps.useItem(w, p, uid).isRight then mind.lastPotion = w.now
+      def slow(it: mir.model.ItemInstance) = w.catalog.item(it.name).exists(_.kind match
+        case k: ItemKind.Potion => !k.instant
+        case _                  => false)
+      val pick = Sips.iterator.filter(s => below(p, s.gauge, t.k(s.line))).flatMap { s =>
+        p.bag.iterator.flatten.find(it => it.name.value == t.k(s.potion) && !(slow(it) && mending(p, s.gauge)))
+      }.nextOption()
+      pick.foreach { it =>
+        if PlayerOps.useItem(w, p, it.uid).isRight then mind.lastPotion = w.now
       }
 
   // ---------------- 出招 ----------------

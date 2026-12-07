@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.rules.{BotSquads, BotTactics, RandomUpgrade, Rng, SpellRules, TrialRules}
-import mir.tuning.{BotRank, BotThirst, Tuning}
+import mir.tuning.{BotRank, Tuning}
 import mir.model.Skill
 
 import scala.collection.mutable
@@ -320,8 +320,6 @@ final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[wo
   private[world] var vacantSince: Option[Millis] = None
   /** 巡逻走到 loop 的第几个点 */
   private[world] var leg: Int = 0
-  /** 什么时候喝药（档表的「喝药」，现查；表里没这档了照打法表） */
-  private[world] def thirst: BotThirst = BotSquads.rank(rank).fold(BotThirst.Tactics)(_.thirst)
   /** 照哪种风格打（档表的「风格」那一列 bot-tactics.tsv，现查；表里没这档了照标准，#1707） */
   private[world] def tactics: BotTactics = BotSquads.tactics(rank)
 

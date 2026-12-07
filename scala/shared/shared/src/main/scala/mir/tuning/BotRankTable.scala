@@ -4,11 +4,6 @@ import mir.core.{Cell, Exp, MapId}
 import mir.data.Catalog
 import mir.model.Job
 
-/** 人机什么时候喝药（bot-ranks.tsv「喝药」）：照 bot-tactics.tsv 的门槛（血少于一半等），或不满血、不满蓝就喝（卧龙山庄，用户 12-02 #1570） */
-enum BotThirst(val label: String):
-  case Tactics extends BotThirst("照打法表")
-  case Full    extends BotThirst("不满就喝")
-
 /** 包裹里带几个（不会掉）：药（sun 是太阳水，#1707），道士再带护身符和红绿药粉（次数）；是哪种物品在 bot-tactics.tsv 的 hpPotion 等 */
 final case class BotSupplies(hpPotions: Int, mpPotions: Int, urgent: Int, sun: Int, talisman: Int, greyPowder: Int, yellowPowder: Int)
 
@@ -20,7 +15,7 @@ final case class BotGait(walkMs: Int, runMs: Int)
  * - key 名号（站点表、爆率表、试炼房表按它认）；nameTemplate 头顶的名字，「{职业}」「{职}」换成职业名、职业的第一个字；
  * - jobs 一组几个人、各什么职业（试炼房的对手一档只一个职业，#1658）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
  * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；
- * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；thirst 喝药方式；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；refillMs 站点上一组死了多久补齐（空 = 不补）；
+ * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；refillMs 站点上一组死了多久补齐（空 = 不补）；
  * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；
  * - unpushable 野蛮冲撞、抗拒火环推不动（#1652，判断在 world.Shove）。
  */
@@ -33,7 +28,6 @@ final case class BotRank(
     wornDropPerTenThousand: Int,
     outfit: String,
     supplies: BotSupplies,
-    thirst: BotThirst,
     style: String,
     refillMs: Option[Long],
     scalePct: Int,
@@ -73,7 +67,6 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val TalismanCol = "护身符"
   private val GreyCol   = "绿毒药粉"
   private val YellowCol = "红毒药粉"
-  private val ThirstCol = "喝药"
   private val StyleCol  = "风格"
   private val RefillCol = "补齐分钟"
   private val ScaleCol  = "放大倍数"
@@ -84,7 +77,7 @@ object BotRankTable extends TableOf[BotRankTable]:
   private val Yes       = "是"
   val Columns: Vector[String] = Vector(
     KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, HpCol, MpCol, UrgentCol, SunCol, TalismanCol, GreyCol, YellowCol,
-    ThirstCol, StyleCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
+    StyleCol, RefillCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
   )
 
   /** 一分钟的毫秒数（表里写分钟） */
@@ -108,8 +101,6 @@ object BotRankTable extends TableOf[BotRankTable]:
       }
       if words.isEmpty then r.fail(s"$at「$JobsCol」：至少写一个职业")
       if jobs.distinct.size != jobs.size then r.fail(s"$at「$JobsCol」：职业写重了")
-      val thirst = BotThirst.values.find(_.label == row(ThirstCol))
-      if thirst.isEmpty then r.fail(s"$at「$ThirstCol」：要写${BotThirst.values.map(t => s"「${t.label}」").mkString("或")}，现在是「${row(ThirstCol)}」")
       val gait = (row(WalkCol).isEmpty, row(RunCol).isEmpty) match
         case (true, true)   => None
         case (false, false) => Some(BotGait(int(row, WalkCol, 100, 5000).toInt, int(row, RunCol, 100, 5000).toInt))
@@ -129,7 +120,6 @@ object BotRankTable extends TableOf[BotRankTable]:
           opt(row, SunCol)(int(row, SunCol, 0, 100_000).toInt).getOrElse(0),
           int(row, TalismanCol, 0, 100_000).toInt, int(row, GreyCol, 0, 100_000).toInt, int(row, YellowCol, 0, 100_000).toInt
         ),
-        thirst = thirst.getOrElse(BotThirst.Tactics),
         style = Option(row(StyleCol)).filter(_.nonEmpty).getOrElse(BotParams.Standard),
         refillMs = opt(row, RefillCol)(int(row, RefillCol, 1, 100_000) * MinuteMs),
         scalePct = r.take(Sheet.hundredths(row, File, ScaleCol, 0.5, 3), 1),
