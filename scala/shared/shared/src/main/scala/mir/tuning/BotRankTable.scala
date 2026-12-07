@@ -7,13 +7,19 @@ import mir.model.Job
 /** 包裹里带几个（不会掉）：药（sun 是太阳水，#1707），道士再带护身符和红绿药粉（次数）；是哪种物品在 bot-tactics.tsv 的 hpPotion 等 */
 final case class BotSupplies(hpPotions: Int, mpPotions: Int, urgent: Int, sun: Int, talisman: Int, greyPowder: Int, yellowPowder: Int)
 
+/**
+ * 一组里的一个人：职业是 options 里的一个。只有一个就是定了的；几个（表里写「战士|法师|道士」）= 每次刷出、补齐都重新随机挑
+ * （#1722 强盗，用户 12-07 16:28 定职业随机）。
+ */
+final case class BotSeat(options: List[Job])
+
 /** 走一步、跑一次（两格）的时长（毫秒）；人机档表里空着就照玩家（pace.tsv） */
 final case class BotGait(walkMs: Int, runMs: Int)
 
 /**
  * 一档人机（人机档表 bot-ranks.tsv 的一行，#1626 由 bots.tsv、manor-ranks.tsv 合并）：
  * - key 名号（站点表、爆率表、试炼房表按它认）；nameTemplate 头顶的名字，「{职业}」「{职}」换成职业名、职业的第一个字；
- * - jobs 一组几个人、各什么职业（试炼房的对手一档只一个职业，#1658）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
+ * - seats 一组几个人、各什么职业（一个人可以是几个职业里随机挑，#1722；试炼房的对手一档只一个职业，#1658）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
  * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；
  * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带的药符；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；refillMs 站点上一组死了多久补齐（空 = 不补）；
  * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；
@@ -22,7 +28,7 @@ final case class BotGait(walkMs: Int, runMs: Int)
 final case class BotRank(
     key: String,
     nameTemplate: String,
-    jobs: List[Job],
+    seats: List[BotSeat],
     level: Option[Int],
     exp: Exp,
     wornDropPerTenThousand: Int,
@@ -35,6 +41,9 @@ final case class BotRank(
     watched: Boolean,
     unpushable: Boolean
 ):
+  /** 这一档可能出现的职业（按先后、不重复）：各位定了的和随机备选的 */
+  def jobs: List[Job] = seats.flatMap(_.options).distinct
+
   /** 这一档的叫法（boss 现状里一组的标题）：名字里没有职业的就是名字（「卧龙庄主」），有的用名号（「星王长老」） */
   def title: String = if nameTemplate.contains(BotRank.JobWord) || nameTemplate.contains(BotRank.JobChar) then key else nameTemplate
 
@@ -46,6 +55,8 @@ object BotRank:
   /** 名字模板里换成职业名、职业第一个字的写法 */
   val JobWord = "{职业}"
   val JobChar = "{职}"
+  /** 「一组」里一个人的几个备选职业用它隔开（每次刷出随机挑一个，#1722） */
+  val Either = "|"
 
 /** 人机档表 bot-ranks.tsv：一档一行（名号不重复）。 */
 final case class BotRankTable(rows: Vector[BotRank]):
@@ -94,13 +105,18 @@ object BotRankTable extends TableOf[BotRankTable]:
       List(KeyCol, NameCol, OutfitCol).filter(row(_).isEmpty).foreach(c => r.fail(s"$at：「$c」不能空着"))
       List(WatchCol, FixedCol).filterNot(c => Set("", Yes)(row(c))).foreach(c => r.fail(s"$at：$c 要么空着、要么写「$Yes」，现在是「${row(c)}」"))
       val words = row(JobsCol).split("\\s+").toList.filter(_.nonEmpty)
-      val jobs  = words.flatMap { w =>
-        val j = Job.values.find(_.label == w)
-        if j.isEmpty then r.fail(s"$at「$JobsCol」：不认识的职业「$w」（只有${Job.values.map(_.label).mkString("、")}，空格分开）")
-        j
+      val seats = words.map { w =>
+        val opts = w.split(java.util.regex.Pattern.quote(BotRank.Either), -1).toList.flatMap { o =>
+          val j = Job.values.find(_.label == o)
+          if j.isEmpty then r.fail(s"$at「$JobsCol」：不认识的职业「$o」（只有${Job.values.map(_.label).mkString("、")}，一个人一个词、空格分开，随机职业写「战士${BotRank.Either}法师」）")
+          j
+        }
+        if opts.distinct.size != opts.size then r.fail(s"$at「$JobsCol」：「$w」里职业写重了")
+        BotSeat(opts)
       }
       if words.isEmpty then r.fail(s"$at「$JobsCol」：至少写一个职业")
-      if jobs.distinct.size != jobs.size then r.fail(s"$at「$JobsCol」：职业写重了")
+      val fixed = seats.collect { case BotSeat(List(j)) => j }
+      if fixed.distinct.size != fixed.size then r.fail(s"$at「$JobsCol」：职业写重了")
       val gait = (row(WalkCol).isEmpty, row(RunCol).isEmpty) match
         case (true, true)   => None
         case (false, false) => Some(BotGait(int(row, WalkCol, 100, 5000).toInt, int(row, RunCol, 100, 5000).toInt))
@@ -110,7 +126,7 @@ object BotRankTable extends TableOf[BotRankTable]:
       BotRank(
         key = row(KeyCol),
         nameTemplate = row(NameCol),
-        jobs = jobs,
+        seats = seats,
         level = opt(row, LevelCol)(int(row, LevelCol, 1, 1000).toInt),
         exp = Exp(int(row, ExpCol, 0, 2_000_000_000L)),
         wornDropPerTenThousand = r.take(Sheet.hundredths(row, File, DropCol, 0, 100), 0),

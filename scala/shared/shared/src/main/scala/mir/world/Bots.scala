@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
 import mir.rules.{BotSquads, BotTactics, HireRules, RandomUpgrade, Rng, SpellRules, TrialRules}
-import mir.tuning.{BotRank, Percent, Tuning}
+import mir.tuning.{BotRank, BotSeat, Percent, Tuning}
 import mir.model.Skill
 
 import scala.collection.mutable
@@ -21,8 +21,12 @@ import scala.collection.mutable
 final class Bots(w: World):
   private given Rng = w.rngOf
 
-  /** 一个人机位：组里的哪个职业、等级（空 = 照人机档表那一档）；现在占着它的人机（死了的尸体也算，直到清掉）。 */
-  private final class Seat(val squad: Squad, val job: Job, val level: Option[Int]):
+  /**
+   * 一个人机位：组里的哪一位（slot：定了职业，或几个职业里每次刷出随机挑，#1722）、等级（空 = 照人机档表那一档）；
+   * job 是这一位此刻（上次刷出时挑定）的职业；现在占着它的人机（死了的尸体也算，直到清掉）。
+   */
+  private final class Seat(val squad: Squad, val slot: BotSeat, val level: Option[Int]):
+    var job: Job                     = slot.options.head
     var bot: Option[Bot]             = None
     var corpseGoneAt: Option[Millis] = None
 
@@ -53,32 +57,35 @@ final class Bots(w: World):
     q
 
   /** 新开一组，给每个职业一个人机位、马上在 at 附近刷出 */
-  private def form(rank: String, spoils: Spoils, crew: Muster, jobs: List[Job], at: Cell, level: Option[Int] = None, town: Boolean = false)(setup: Squad => Unit = _ => ()): Squad =
+  private def form(rank: String, spoils: Spoils, crew: Muster, slots: List[BotSeat], at: Cell, level: Option[Int] = None, town: Boolean = false)(setup: Squad => Unit = _ => ()): Squad =
     val q = newSquad(rank, spoils, crew)
     setup(q)
-    jobs.foreach { job =>
-      val s = Seat(q, job, level)
+    slots.foreach { slot =>
+      val s = Seat(q, slot, level)
       seats += s
       spawn(s, at, town)
     }
     q
 
-  /** 这一档一组有哪几个职业（人机档表「一组」；表里没这档了为空） */
-  private def jobsOf(rank: String): List[Job] = BotSquads.rank(rank).fold(Nil)(_.jobs)
+  /** 这一档一组有哪几位（人机档表「一组」；表里没这档了为空） */
+  private def slotsOf(rank: String): List[BotSeat] = BotSquads.rank(rank).fold(Nil)(_.seats)
+
+  /** 定了职业的一位 */
+  private def fixed(job: Job): BotSeat = BotSeat(List(job))
 
   /**
    * 放一组不补齐的人机（rank 档、守着 at、按 watch 警戒；level 不给就照档表）：死了按档表给经验掉装备，不重刷。
    * 测试和临时放人机用（站点上的组走 garrison）。
    */
   private[world] def muster(rank: String, at: Cell, watch: Watch, level: Option[Int] = None, jobs: Option[List[Job]] = None): Unit =
-    form(rank, Spoils.Ranked, band(BotOrder.Hold(at, watch)), jobs.getOrElse(jobsOf(rank)), at, level)(): Unit
+    form(rank, Spoils.Ranked, band(BotOrder.Hold(at, watch)), jobs.fold(slotsOf(rank))(_.map(fixed)), at, level)(): Unit
 
   /**
    * 试炼房（#1515）放对手：rank 档（trial.tsv 的「对手」）、job 职业、level 级（和挑战者同级，用户 12-01 #1519）的人机，刷在 at 附近、
    * 警戒 trial-room.tsv 的 foeGuard 格（整间房），房里就它一个、不用叫帮手；死了不重刷，挑战者赢了才照档表和人机爆率表给经验、掉东西（#1658）。
    */
   private[world] def challenge(rank: String, job: Job, level: Int, at: Cell): Unit =
-    form(rank, Spoils.Trial, solo(BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0))), List(job), at, Some(level))(): Unit
+    form(rank, Spoils.Trial, solo(BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0))), List(fixed(job)), at, Some(level))(): Unit
 
   /** 试炼收场：对手人机连宝宝清掉 */
   private[world] def dismissTrial(): Unit = drop(_.squad.spoils == Spoils.Trial)
@@ -101,13 +108,13 @@ final class Bots(w: World):
     val standing = Standing(tag, anchor)
     landing(rank, anchor) match
       case Some(home) =>
-        val q = form(rank, Spoils.Ranked, band(order), jobsOf(rank), home)(_.standing = Some(standing))
+        val q = form(rank, Spoils.Ranked, band(order), slotsOf(rank), home)(_.standing = Some(standing))
         q.home = home
         report(q)(Chronicle.GarrisonMustered(home, mates(q).map(_.charName)))
       case None =>
         val q = newSquad(rank, Spoils.Ranked, band(order))
         q.standing = Some(standing)
-        jobsOf(rank).foreach(job => seats += Seat(q, job, None))
+        slotsOf(rank).foreach(slot => seats += Seat(q, slot, None))
         vacate(q)
 
   /**
@@ -157,7 +164,7 @@ final class Bots(w: World):
   private def matchesRank(q: Squad): Boolean =
     val mine = seats.filter(_.squad eq q).toList
     BotSquads.rank(q.rank).exists { rk =>
-      mine.map(_.job) == rk.jobs && mine.forall(s => s.bot.forall(_.charName == rk.nameOf(s.job)))
+      mine.map(_.slot) == rk.seats && mine.forall(s => s.bot.forall(_.charName == rk.nameOf(s.job)))
     }
 
   /** 这一组的档表那一档要不要盯（「boss报告」，#1620）：要盯就报一条给服务端记日志 */
@@ -295,7 +302,7 @@ final class Bots(w: World):
    * 可以刷在安全区里（主人在城里，同宝宝）。contract：雇来的契约（#1712，到点自己走），测试里放的为空。
    */
   private[world] def enlist(rank: String, job: Job, owner: Player, watch: Watch, level: Option[Int] = None, contract: Option[Hire] = None): Option[Bot] =
-    val q = form(rank, Spoils.Ranked, follow(owner.id, watch), List(job), owner.cell, level, town = true)(_.hire = contract)
+    val q = form(rank, Spoils.Ranked, follow(owner.id, watch), List(fixed(job)), owner.cell, level, town = true)(_.hire = contract)
     mates(q).headOption.map { b =>
       w.retinue.bind(b, owner)
       b
@@ -353,7 +360,7 @@ final class Bots(w: World):
     val d = r.data
     val q = newSquad(r.rank, Spoils.Ranked, follow(owner.id, r.watch))
     q.hire = r.hire.map(Hire.resume(_, w.now))
-    val s = Seat(q, d.job, Some(d.level))
+    val s = Seat(q, fixed(d.job), Some(d.level))
     seats += s
     // 档位先挂上，进图重算属性时自带属性（bot-stats.tsv）才算得进去
     val p = w.roster.place(d, Carried()) { (id, cell) =>
@@ -386,6 +393,10 @@ final class Bots(w: World):
     do
       val rng  = w.rngOf
       val tac  = BotTactics.of(rk)
+      // 随机职业的位每次刷出重挑（#1722）；定了的不掷，随机数序列和以前一样
+      s.job = s.slot.options match
+        case List(j) => j
+        case opts    => opts(rng.random(opts.size))
       val cell = w.freeCellNear(near, tac.SpawnSpread).filter(BotAi.allowed(w, _, town)).getOrElse(near)
       val sex  = Sex.fromOrdinal(rng.random(Sex.values.length))
       val hair = 1 + rng.random(2) // 发型 1、2 两种（人物发型素材）
