@@ -245,6 +245,21 @@ object BountySpec extends ZIOSpecDefault:
         s.notices("甲").exists(_.contains("悬赏失败"))
       )
     },
+    test("守卫不打人机（用户 12-07 #1721）：目标躲到卫士旁边，猎人照样追杀，卫士不管；猎人碰了卫士卫士也不还手，玩家打卫士照样还手") {
+      val s  = Sim()
+      val a  = s.join("甲")
+      val b  = s.join("乙", at = Some(s.outside))
+      b.hp = 1_000_000
+      s.order(a, "乙", count = 2)
+      s.run(BountyRules.catchUpMs + 500)
+      val hs = hunters(s.town)
+      val g  = s.town.spawner.spawnMonster(catalog.monster(MonsterName("卫士")).get, None, b.cell.step(Dir.Up), 0).get
+      s.town.vitals.damage(g, 1, Some(hs.head.id))
+      val calm = !s.town.isEnemy(g, hs.head)
+      s.run(20_000)
+      s.town.vitals.damage(g, 1, Some(b.id))
+      assertTrue(calm, hunters(s.town).size == 2, !g.dead, s.town.isEnemy(g, b), s.board.board(s.town.now).open.map(_.alive) == List(2))
+    },
     test("换图：猎人收起来带着血跟到新图，过 bountyCatchUpMs 追上来；旧图上没了") {
       val s = Sim()
       val a = s.join("甲")

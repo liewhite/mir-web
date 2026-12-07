@@ -24,15 +24,17 @@ object Side:
    * 守卫砍红名、守卫和宝宝、宝宝护主是在表之外按原版补的几条（Look.hostile、Hostility.guardVsPet、Justice.defends）。
    *  - 同阵营不打；发狂的怪和谁都互为敌人；
    *  - 玩家（含宝宝）和野怪、人机互为敌人（人机长得像玩家，算怪，#1440）；
-   *  - 守卫：见了野怪就打（不主动找哪些怪另见 GuardKind.huntsWild）；玩家、人机和他们的宝宝打了它才还手
+   *  - 守卫：见了野怪就打（不主动找哪些怪另见 GuardKind.huntsWild）；玩家和他们的宝宝打了它才还手
    *    （原版 GuardUnit 认 LastHiter，#1205；守卫和宝宝另看守卫种类 GuardKind.huntsPet）；
+   *  - 守卫不打人机一边（没主人的人机和它们的宝宝，挨了打也不还手；用户 12-07 #1721 定：赏金猎人、强盗追人到卫士旁边不被卫士打死）；
+   *    雇佣兵有主人、站玩家一边，照玩家算；
    *  - 玩家、野怪、人机都不打守卫（#1217，原版 ObjBase.IsAttackTarget：没主人的怪只认玩家、宝宝；玩家亲手打守卫见 Look.attackable）；
    *  - 野怪和人机互不相干。
    */
   def stance(a: Side, b: Side): Stance = (a, b) match
     case _ if a == b                                     => Peaceful
     case (Crazy, _) | (_, Crazy)                         => Hostile
-    case (Guards, Players | Bots)                        => Provoked
+    case (Guards, Players)                               => Provoked
     case (Guards, Wild)                                  => Hostile
     case (_, Guards)                                     => Peaceful
     case (Players, Wild | Bots) | (Wild | Bots, Players) => Hostile

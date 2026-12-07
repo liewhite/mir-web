@@ -98,12 +98,12 @@ final class Hostility(w: World):
 
   /**
    * 守卫和宝宝（#1216，阵营上宝宝跟玩家一边，这里按原版补上）：
-   *  - 守卫打宝宝看守卫种类（GuardKind.huntsPet：卫士、带刀护卫见了就砍，弓箭守卫不打）；
+   *  - 守卫打玩家一边的宝宝看守卫种类（GuardKind.huntsPet：卫士、带刀护卫见了就砍，弓箭守卫不打）；人机的宝宝不打（守卫不打人机一边，Side.stance）；
    *  - 随从（宝宝、有主人的人机，#1709）打守卫：守卫正打着它主人或主人的任何一个随从（原版 IsAttackTarget：BaseObject.m_TargetCret = m_Master
    *    或 m_TargetCret.m_Master = m_Master），所以挨砍的宝宝会还手，旁边的同主人宝宝也会围上去。
    */
   private def guardVsPet(a: Actor, b: Actor): Boolean = (a, b) match
-    case (g: Monster, pet: Monster) if pet.master.isDefined =>
+    case (g: Monster, pet: Monster) if pet.master.isDefined && side(pet).contains(Side.Players) =>
       g.defn.guard.exists(_.huntsPet(pet.defn.guardPrey, targetsMe = pet.target.contains(g.id)))
     case (f, g: Monster) if g.isGuard && f.master.isDefined =>
       f.master.exists(owner => g.target.flatMap(w.actor).exists(t => t.id == owner || t.master.contains(owner)))
