@@ -72,6 +72,8 @@ object BanditSpec extends ZIOSpecDefault:
         Tables.load(Builtin.files.updated(BotSpotTable.File, spots + "66\t魔龙血域\t雷霆强盗\t30\t30\t10\t1\t游荡\t10\t30\t30\n"), catalog).isRight,
         // 用户 12-07 16:28：幻境五层以后才有，魔龙血域 5 个雷霆、2 个终极，职业随机；12-07 22:43：魔龙这边只有魔龙血域（雷霆+终极）和龙源血路（只雷霆）
         roams.map(_.map).toSet == moLong ++ illusion, onMap("66") == Map("雷霆强盗" -> 5, "终极强盗" -> 2), onMap("65").keySet == Set("雷霆强盗"),
+        // 用户 12-08 01:25：幻境五到九层各 2 个赤月、1 个雷霆，十层 5 个雷霆、2 个终极
+        (5 to 9).forall(i => onMap(f"H$i%03d") == Map("赤月强盗" -> 2, "雷霆强盗" -> 1)), onMap("H010") == Map("雷霆强盗" -> 5, "终极强盗" -> 2),
         roams.forall(sp => BotSquads.rank(sp.rank).exists(rk => rk.level.isDefined && rk.style == "强盗" && rk.seats == List(BotSeat(Job.values.toList)))),
         // 强盗带满红蓝药、不带瞬回药（用户 12-07 16:31）
         roams.forall(sp => BotSquads.rank(sp.rank).exists(rk => Job.values.forall { j =>
