@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{BotTactics, Rng, SafeZone, SpellRules}
+import mir.rules.{BotSquads, BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
 import mir.tuning.{BotMove, BotParams, Percent}
@@ -15,23 +15,25 @@ import mir.rules.SkillCost
  *
  * 人机怎么打（#1440）：每个人机隔 ThinkMs 想一次，用和真人一样的规则出手（Combat.attack / Combat.cast、PlayerOps.useItem、
  * Placement.move），所以伤害、冷却、耗蓝、护身符、施法动作都和玩家一样，不作弊。
- * 各种旋钮和出招先后都在 bot-tactics.tsv，一种风格一列（#1707）；这一组用哪一列看人机档表「风格」（Squad.tactics），每次想事情现取。
+ * 各种旋钮和出招先后都在 bot-tactics.tsv，一种风格一列（#1707）；用哪一列看这个人机那一档在人机档表的「风格」，每次想事情现取。
  *
- * 选目标（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：BotOrder.watch；见 watch）：
+ * 这里是个人打法层（#1714）：所有人机都一样，不认识组；同伴是谁、警戒多大、守点还是游走、没目标时去哪都问组层 Crew（见 BotCrew.scala）。
+ *
+ * 选目标（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：组层给的 Crew.watch、Crew.post；见 watch）：
  *  - 各自选，不按组共享：警戒中心 guard 格内的玩家都打；自己或身边 help 格内的人机挨打就记仇，追到离警戒中心 guard + 施法距离；
  *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，30 秒内都记得；先挑的按 targetOrder（标准：残血，再法师、带宝宝的道士、其他）；
  *  - 锁定后不轻易换：被别人打也不换；目标死了、离开本图、进了安全区、出了范围才放下（隐身骗不了人机：原版隐身只骗怪，
  *    用户 12-02 #1561 定人机照样看得见隐身的玩家；人机的骷髅神兽是怪，照原版看不见，MonsterAi），
  *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
  *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
- *  - 没目标时干什么是另一层（idle）：守着的回站点闲逛，巡逻的沿路线来回走（#1626）。
+ *  - 没目标时干什么问组层（Crew.errand，idle 照着走）：守着的回站点闲逛，巡逻的沿路线来回走（#1626），组里其他人跟着第一个人。
  *
  * 出招（#1707 起是表里的一串招式 BotMove，标准风格就是用户 12-02 #1562 定的三职业各几条）：每次想事情从头试，第一招放出去就停。
  * 标准风格：
  *  - 战士：烈火 砍 冲撞——贴身烈火好了就砸，砍得到就砍（身边两个以上敌人开半月、刺杀位出刀），隔两三格直线时野蛮冲撞；
  *  - 法师：魔法盾 冰咆哮——魔法盾破了就重开，冰咆哮砸目标；
- *  - 道士：补召骷髅 补召神兽 治愈 神圣战甲 幽灵盾 下毒 火符——宝宝死了先补召（开局就带满，Bots.escort），组里（试炼房只有自己）
- *    没满血、也没在治愈回血的加血，没神圣战甲术、幽灵盾的补上，目标没中毒就下毒，其余时间灵魂火符砸人。
+ *  - 道士：补召骷髅 补召神兽 治愈 神圣战甲 幽灵盾 下毒 火符——宝宝死了先补召（开局就带满，Bots.escort），同伴（Crew.allies：站点上是同组，
+ *    试炼房只有自己）没满血、也没在治愈回血的加血，没神圣战甲术、幽灵盾的补上，目标没中毒就下毒，其余时间灵魂火符砸人。
  * 所有风格都有、不进表的兜底：
  *  - 列表试完都没放成：有目标就「够得着砍、够不着走过去」（fallback）：战士砍得到就砍、砍不到走过去；法师道士超出施法距离走过去，
  *    贴身就砍，列表里的攻击魔法（冰咆哮、火符）都没蓝放了就走上去砍，有蓝只是冷却、施法间隔没到就等下一招（#1562）；不退步、不躲火墙；
@@ -39,7 +41,6 @@ import mir.rules.SkillCost
  *    没目标时照旧连着补辅助；
  *  - 看门狗（watchdog）：有目标、StallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
  * 喝药照这一列的门槛一条条看（见 Sips）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
- * 没目标时跟着组里第一个人，第一个人守着的回站点、巡逻的沿路线走（idle）。
  * 人机不进安全区、不踩传送点（allowed）。
  */
 object BotAi:
@@ -48,17 +49,18 @@ object BotAi:
   def allowed(w: World, c: Cell): Boolean =
     !SafeZone.covers(w.mapId, c) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
 
-  def think(w: World, p: Player, mind: BotMind, squad: Squad, mates: Vector[Player]): Unit =
+  /** 想一次（到点了、手不忙时）：crew 是它所在的组层（同伴、警戒、没目标时去哪） */
+  def think(w: World, p: Bot, mind: BotMind, crew: Crew): Unit =
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
-      given t: BotTactics = squad.tactics
+      given t: BotTactics = p.rank.fold(BotTactics.standard)(BotSquads.tactics)
       mind.nextThink = w.now + t.ThinkMs + w.rngOf.random(t.ThinkJitterMs)
-      val focus = watch(w, p, mind, squad.order)
+      val focus = watch(w, p, mind, crew)
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(a => Engaged(a.id, w.now))
       drink(w, p, mind)
       // 喝药占着手（忙）也算在做事
-      val step = if w.now >= p.busyUntil then fight(w, p, mind, squad, focus, mates) else Step.Acted
-      watchdog(w, p, mind, squad, focus, step)
+      val step = if w.now >= p.busyUntil then fight(w, p, mind, crew, focus) else Step.Acted
+      watchdog(w, p, mind, focus, step)
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
       if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(t.ThinkJitterMs)
 
@@ -79,9 +81,9 @@ object BotAi:
    * 警戒中心：守着的地方（站点中心、试炼房的刷出点）；巡逻的跟着自己走，开打后定在开打那一刻站的地方
    * （记仇的追到离那儿 guard + 施法距离，跑远了放下、回到路上接着走，不被遛离路线，#1593）。
    */
-  private def center(me: Player, mind: BotMind, order: BotOrder): Cell = order match
-    case BotOrder.Hold(post, _)   => post
-    case BotOrder.Patrol(_, _)    => mind.ground.getOrElse(me.cell)
+  private def center(me: Player, mind: BotMind, post: Post): Cell = post match
+    case Post.Fixed(at) => at
+    case Post.Roving    => mind.ground.getOrElse(me.cell)
 
   /**
    * 选目标（各处共用，#1593；原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
@@ -92,11 +94,12 @@ object BotAi:
    *    （用户 12-03 #1593：慢慢走回去的几秒会被圈外的人白打），巡逻的接着走。
    * 先挑、换目标（BotTactics）：按 targetOrder；锁定后过了冷却、身边有更残的才换；身边一个能打的人都没有时打正在打我们的宝宝。
    */
-  private def watch(w: World, me: Player, mind: BotMind, order: BotOrder)(using t: BotTactics): Option[Actor] =
-    val at      = center(me, mind, order)
-    val guard   = order.watch.guard
-    val chase   = order.watch.chase
-    val help    = order.watch.help
+  private def watch(w: World, me: Player, mind: BotMind, crew: Crew)(using t: BotTactics): Option[Actor] =
+    val post    = crew.post
+    val at      = center(me, mind, post)
+    val guard   = crew.watch.guard
+    val chase   = crew.watch.chase
+    val help    = crew.watch.help
     val allies  = w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help && b.allegiance == me.allegiance => b: Player }.toVector
     val hitters = BotAi.hitters(w, (me +: allies).distinctBy(_.id))
     val grudge  = hitters.flatMap(w.retinue.ownerOf).map(_.id).toSet
@@ -124,9 +127,9 @@ object BotAi:
       case Some(a) => best(w, me, people).fold(Some(a))(set)
       case None    => best(w, me, people).orElse(pets.headOption).flatMap(set)
     if picked.isEmpty then
-      if mind.focus.isDefined then order match
-        case BotOrder.Hold(post, _) if me.cell.chebyshev(post) > guard => recall(w, me, post)
-        case _                                                          => ()
+      if mind.focus.isDefined then post match
+        case Post.Fixed(home) if me.cell.chebyshev(home) > guard => recall(w, me, home)
+        case _                                                    => ()
       mind.focus = None
     mind.ground = picked.map(_ => at)
     picked
@@ -212,9 +215,10 @@ object BotAi:
    * 有目标没目标都走这里：按这一列的出招先后从头试，第一招放出去就停（道士有目标时上一招是辅助就跳过辅助，#1604）；
    * 都没放成：有目标兜底 fallback，没目标 idle。
    */
-  private def fight(w: World, p: Player, mind: BotMind, squad: Squad, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics): Step =
+  private def fight(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor])(using t: BotTactics): Step =
     val alternates = p.job == Job.Taoist
     val skipSupport = alternates && mind.owesAttack && focus.isDefined
+    val mates = crew.allies(p)
     t.moves(p.job).find(m => !(m.support && skipSupport) && perform(w, p, m, focus, mates)) match
       case Some(m) =>
         if alternates then mind.owesAttack = m.support
@@ -222,7 +226,7 @@ object BotAi:
       case None =>
         focus match
           case None =>
-            idle(w, p, squad, mates)
+            idle(w, p, crew)
             Step.Acted
           case Some(tg) =>
             val step = fallback(w, p, tg)
@@ -323,11 +327,11 @@ object BotAi:
    * 看门狗（#1707，用户担心人机发呆罚站）：有目标、StallMs 内没走动没出手，就报一条「人机发呆」（服务端日志）并强行走向目标；
    * 报过后重新计时（一直发呆就每 StallMs 报一次）。没目标、或这一下做了事就重新计时。
    */
-  private def watchdog(w: World, p: Player, mind: BotMind, squad: Squad, focus: Option[Actor], step: Step)(using t: BotTactics): Unit =
+  private def watchdog(w: World, p: Bot, mind: BotMind, focus: Option[Actor], step: Step)(using t: BotTactics): Unit =
     (focus, step) match
       case (Some(tg), Step.Waited(why)) =>
         if w.now - mind.lastActive >= t.StallMs then
-          w.out.chronicle(Chronicle.BotStalled(p.charName, squad.rank, p.cell, tg.cell, s"$why，${w.now - mind.lastActive} 毫秒没走动没出手"))
+          w.out.chronicle(Chronicle.BotStalled(p.charName, p.rank.getOrElse(""), p.cell, tg.cell, s"$why，${w.now - mind.lastActive} 毫秒没走动没出手"))
           approach(w, p, tg.cell): Unit
           mind.lastActive = w.now
       case _ => mind.lastActive = w.now
@@ -377,27 +381,19 @@ object BotAi:
     moved
 
   /**
-   * 没目标（优先级低于打人，#1593）：组里第一个人按这组的打法走，其他人跟着第一个人。
-   *  - 守着（Hold）：回站点或刷出点，在 HomeLeash 格内偶尔走两步；
-   *  - 巡逻（Patrol，#1626）：走向路线上的下一个点，到了 WaypointReach 格内就换下一个，一圈走完从头再来；跟着的人离第一个人超过 MarchKeepUp 就追上去。
+   * 没目标（优先级低于打人，#1593）：照组层给的差事走（Crew.errand）。
+   *  - 走向一个格子（跟上组里第一个人、巡逻的下一个点）；
+   *  - 守着 home：离远了走回去，在 HomeLeash 格内偶尔随便走一步；
+   *  - 原地不动。
    */
-  private def idle(w: World, p: Player, squad: Squad, mates: Vector[Player])(using t: BotTactics): Unit =
+  private def idle(w: World, p: Player, crew: Crew)(using t: BotTactics): Unit =
     val rng: Rng = w.rngOf
-    mates.headOption.filter(_.id != p.id) match
-      case Some(lead) if p.cell.chebyshev(lead.cell) > t.Regroup => approach(w, p, lead.cell): Unit
-      case Some(lead) =>
-        squad.order match
-          case BotOrder.Patrol(_, _) if p.cell.chebyshev(lead.cell) > t.MarchKeepUp => approach(w, p, lead.cell): Unit
-          case _                                                                    => ()
-      case None =>
-        squad.order match
-          case BotOrder.Patrol(loop, _) =>
-            val next = loop(squad.leg % loop.size)
-            if p.cell.chebyshev(next) <= t.WaypointReach then squad.leg = (squad.leg + 1) % loop.size
-            else approach(w, p, next): Unit
-          case BotOrder.Hold(home, _) =>
-            if p.cell.chebyshev(home) > t.HomeLeash then approach(w, p, home): Unit
-            else if rng.random(Percent.Whole) < t.WanderPct then
-              val d    = Dir.fromCode(rng.random(Dir.values.length))
-              val next = p.cell.step(d)
-              if walkable(w, p)(next) && home.chebyshev(next) <= t.HomeLeash then w.grid.move(p, d, run = false): Unit
+    crew.errand(w, p) match
+      case Errand.Goto(to) => approach(w, p, to): Unit
+      case Errand.Loiter(home) =>
+        if p.cell.chebyshev(home) > t.HomeLeash then approach(w, p, home): Unit
+        else if rng.random(Percent.Whole) < t.WanderPct then
+          val d    = Dir.fromCode(rng.random(Dir.values.length))
+          val next = p.cell.step(d)
+          if walkable(w, p)(next) && home.chebyshev(next) <= t.HomeLeash then w.grid.move(p, d, run = false): Unit
+      case Errand.Stay => ()

@@ -10,6 +10,7 @@ import scala.collection.mutable
 
 /**
  * 人机（#1440，规则在 mir.rules.BotSquads，打法在 BotAi，各档的数在人机档表 bot-ranks.tsv）：本图的人机组、刷出与补齐、挨打归属、死了给经验掉装备。
+ * 分层（#1714）：这里和组层（BotCrew.scala：同伴、队形）是「组」，BotAi 是所有人机通用的个人打法，只经 Crew 知道组的事。
  * 人机是 Player 的一种（Bot），放在对象表里和真人一样走、打、放技能；这里只管它们的生老病死和组。
  * 挨打的归属和怪共用 Vitals 的一份（Claimable，#1542）。
  * 两种来路：站点上的组（garrison：守点或沿路线巡逻，站哪由 Outposts 照人机站点表 bot-spots.tsv 定，#1570、#1626），死了过一阵整组补齐；
@@ -30,15 +31,24 @@ final class Bots(w: World):
   /** 人机在想什么（BotAi 用） */
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
+  /** 组层怎么搭：拿到「这组此刻活着、在本图的人」，给出 Band（一组几个人）或 Solo（单人） */
+  private type Muster = (() => Vector[Player]) => Formation
+
+  /** 一组几个人，跟着组里第一个人走 */
+  private def band(order: BotOrder): Muster = Band(order, _)
+
+  /** 单人 */
+  private def solo(order: BotOrder): Muster = _ => Solo(order)
+
   /** 新开一组（组号接着本图已有的往下编） */
-  private def newSquad(rank: String, spoils: Spoils, order: BotOrder): Squad =
-    val q = Squad(squads.map(_.key).maxOption.fold(0)(_ + 1), rank, spoils, order)
+  private def newSquad(rank: String, spoils: Spoils, crew: Muster): Squad =
+    lazy val q: Squad = Squad(squads.map(_.key).maxOption.fold(0)(_ + 1), rank, spoils, crew(() => mates(q)))
     squads += q
     q
 
   /** 新开一组，给每个职业一个人机位、马上在 at 附近刷出 */
-  private def form(rank: String, spoils: Spoils, order: BotOrder, jobs: List[Job], at: Cell, level: Option[Int] = None)(setup: Squad => Unit = _ => ()): Squad =
-    val q = newSquad(rank, spoils, order)
+  private def form(rank: String, spoils: Spoils, crew: Muster, jobs: List[Job], at: Cell, level: Option[Int] = None)(setup: Squad => Unit = _ => ()): Squad =
+    val q = newSquad(rank, spoils, crew)
     setup(q)
     jobs.foreach { job =>
       val s = Seat(q, job, level)
@@ -55,14 +65,14 @@ final class Bots(w: World):
    * 测试和临时放人机用（站点上的组走 garrison）。
    */
   private[world] def muster(rank: String, at: Cell, watch: Watch, level: Option[Int] = None, jobs: Option[List[Job]] = None): Unit =
-    form(rank, Spoils.Ranked, BotOrder.Hold(at, watch), jobs.getOrElse(jobsOf(rank)), at, level)(): Unit
+    form(rank, Spoils.Ranked, band(BotOrder.Hold(at, watch)), jobs.getOrElse(jobsOf(rank)), at, level)(): Unit
 
   /**
    * 试炼房（#1515）放对手：rank 档（trial.tsv 的「对手」）、job 职业、level 级（和挑战者同级，用户 12-01 #1519）的人机，刷在 at 附近、
    * 警戒 trial-room.tsv 的 foeGuard 格（整间房），房里就它一个、不用叫帮手；死了不重刷，挑战者赢了才照档表和人机爆率表给经验、掉东西（#1658）。
    */
   private[world] def challenge(rank: String, job: Job, level: Int, at: Cell): Unit =
-    form(rank, Spoils.Trial, BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0)), List(job), at, Some(level))(): Unit
+    form(rank, Spoils.Trial, solo(BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0))), List(job), at, Some(level))(): Unit
 
   /** 试炼收场：对手人机连宝宝清掉 */
   private[world] def dismissTrial(): Unit = drop(_.squad.spoils == Spoils.Trial)
@@ -82,7 +92,7 @@ final class Bots(w: World):
    * 死了的位留着，档表的「补齐分钟」后整组补齐（空着不补）。
    */
   private[world] def garrison(tag: String, rank: String, home: Cell, order: BotOrder): Unit =
-    val q = form(rank, Spoils.Ranked, order, jobsOf(rank), home)(_.standing = Some(Standing(tag, home)))
+    val q = form(rank, Spoils.Ranked, band(order), jobsOf(rank), home)(_.standing = Some(Standing(tag, home)))
     report(q)(Chronicle.GarrisonMustered(home, mates(q).map(_.charName)))
 
   /** 站点上的组（tag → 组），Outposts 换表时对着表增删 */
@@ -97,7 +107,7 @@ final class Bots(w: World):
    */
   private[world] def regarrison(tag: String, order: BotOrder): Unit =
     garrisons.get(tag).foreach { q =>
-      q.standing.filter(_ => !matchesRank(q)).fold(reorder(q, order)) { st =>
+      q.standing.filter(_ => !matchesRank(q)).fold(q.crew.reorder(order)) { st =>
         disband(tag)
         garrison(tag, q.rank, st.home, order)
       }
@@ -109,14 +119,6 @@ final class Bots(w: World):
     BotSquads.rank(q.rank).exists { rk =>
       mine.map(_.job) == rk.jobs && mine.forall(s => s.bot.forall(_.charName == rk.nameOf(s.job)))
     }
-
-  /** 组成没变的组改打法：巡逻的路线变了就从头走 */
-  private def reorder(q: Squad, order: BotOrder): Unit =
-    if q.order != order then
-      (q.order, order) match
-        case (BotOrder.Patrol(was, _), BotOrder.Patrol(now, _)) if was == now => ()
-        case _                                                                 => q.leg = 0
-      q.order = order
 
   /** 这一组的档表那一档要不要盯（「boss报告」，#1620）：要盯就报一条给服务端记日志 */
   private def report(q: Squad)(e: => Chronicle): Unit =
@@ -187,7 +189,7 @@ final class Bots(w: World):
       mind <- minds.get(p.id)
     do
       if p.master.isDefined && !p.dead && !w.hostility.resting(p) then w.retinue.leash(p): Unit
-      BotAi.think(w, p, mind, seat.squad, mates(seat.squad))
+      BotAi.think(w, p, mind, seat.squad.crew)
 
   /** 同组活着、在图上的人机（含自己） */
   private def mates(q: Squad): Vector[Bot] =
@@ -246,7 +248,7 @@ final class Bots(w: World):
 
   /** 换图要带走的一个人机随从：档、警戒圈和它此刻的存档 data（不在人机位上的为 None） */
   private[world] def retainer(b: Bot, data: CharacterData): Option[Retainer] =
-    byBot.get(b.id).map(s => Retainer(s.squad.rank, s.squad.order.watch, data))
+    byBot.get(b.id).map(s => Retainer(s.squad.rank, s.squad.crew.watch, data))
 
   /**
    * 跟着主人换图来的人机随从放回本图（Roster.place 调）：照存档原样建出来（装备极品、血蓝、技能、它的宝宝都照旧），
@@ -254,7 +256,7 @@ final class Bots(w: World):
    */
   private[world] def rejoin(owner: Player, r: Retainer): Unit =
     val d = r.data
-    val q = newSquad(r.rank, Spoils.Ranked, BotOrder.Hold(owner.cell, r.watch))
+    val q = newSquad(r.rank, Spoils.Ranked, solo(BotOrder.Hold(owner.cell, r.watch)))
     val s = Seat(q, d.job, Some(d.level))
     seats += s
     // 档位先挂上，进图重算属性时自带属性（bot-stats.tsv）才算得进去
@@ -326,26 +328,6 @@ final class Bots(w: World):
       }
     }
 
-/**
- * 警戒（#1593：站点上的组、试炼房共用一套，只是参数不同，见 BotAi.watch）：
- * 离警戒中心 guard 格内的敌人都打；自己或身边 help 格内的人机挨打就记仇，打的人离警戒中心 chase 格以内都追（站在圈外放魔法也跑不掉）。
- */
-final case class Watch(guard: Int, help: Int):
-  /** 记仇的追多远：警戒范围 + 施法距离（用户 12-03 00:47 #1591 给卧龙山庄定的，#1593 通用） */
-  def chase: Int = guard + SpellRules.CastRange
-
-/**
- * 一组人机没目标时干什么（优先级低于打人，#1593；打谁统一由 watch 定）：
- *  - Hold：守着 post（站点中心、试炼房的刷出点），警戒中心就是 post，没目标回去闲逛，追出去放下目标后瞬移回来；
- *  - Patrol：沿 loop 一圈圈走（站点表的「路线」，中心 → 路线各点 → 原路折回，#1626），警戒中心跟着自己走，开打后定在开打的地方，
- *    追远了放下、回到路上接着走。
- */
-enum BotOrder:
-  case Hold(post: Cell, watch: Watch)
-  case Patrol(loop: Vector[Cell], watch: Watch)
-
-  def watch: Watch
-
 /** 人机死了给什么：Ranked 照人机档表那一档给归属者经验、身上每件按掉率掉地上，另掉的照 bot-drops.tsv（#1625）；Trial 是试炼房的对手（#1515），Trials 判赢了才照同样的表给挑战者（#1658）。 */
 enum Spoils:
   case Ranked, Trial
@@ -354,17 +336,14 @@ enum Spoils:
 final case class Standing(tag: String, home: Cell)
 
 /**
- * 一组人机：rank 人机档表的哪一档（组里都是这一档），spoils 死了给什么；没目标时一起走（order，跟着组里第一个人）；目标各自选（BotMind.focus）。
+ * 一组人机的账（Bots 管：刷出、补齐、换表重刷、死了给什么）：rank 人机档表的哪一档（组里都是这一档），spoils 死了给什么；
+ * crew 是给个人打法层看的组层（同伴、警戒、没目标时去哪，BotCrew.scala，#1714）；目标各自选（BotMind.focus）。
  */
-final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[world] var order: BotOrder):
+final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[world] val crew: Formation):
   /** 站点上、死了补齐的组；试炼房的对手为空 */
   private[world] var standing: Option[Standing] = None
   /** 站点上的组从什么时候起缺人（死第一个人的时刻；补齐后清掉） */
   private[world] var vacantSince: Option[Millis] = None
-  /** 巡逻走到 loop 的第几个点 */
-  private[world] var leg: Int = 0
-  /** 照哪种风格打（档表的「风格」那一列 bot-tactics.tsv，现查；表里没这档了照标准，#1707） */
-  private[world] def tactics: BotTactics = BotSquads.tactics(rank)
 
 /** 一个人机此刻的心思：下次想事的时刻、上次喝药、正在打谁。 */
 final class BotMind(born: Millis):
