@@ -376,7 +376,7 @@ final class Renderer(
           case _             => 0.0
         val top = y - lift
         // 行会（#1603，原版 GetShowName）：名字下面一行「行会名[头衔]」，行会战时本会、联盟蓝色，敌对行会橙色
-        nameOf(a, targeted || s.hovered.contains(a.id), s.options, Renderer.botTagged(Some(s.map.id))).foreach { (name, color) =>
+        nameOf(a, targeted || s.hovered.contains(a.id), s.options).foreach { (name, color) =>
           val c = s.ties.get(a.id).fold(color)(Renderer.tieColor)
           Renderer.guildLine(a.look) match
             case Some(line) =>
@@ -427,14 +427,14 @@ final class Renderer(
       }
     }
 
-  private def nameOf(a: ActorView, targeted: Boolean, o: ViewOptions, tagged: Boolean): Option[(String, String)] = a.look match
-    case h: Look.Human => Some(Renderer.humanName(h, tagged))
+  private def nameOf(a: ActorView, targeted: Boolean, o: ViewOptions): Option[(String, String)] = a.look match
+    case h: Look.Human => Some(Renderer.humanName(h))
     case Look.Npc(ref) => catalog.merchant(ref).map(_.name -> "#7fdcff")
     case Look.Monster(kind, _, pet, mood) =>
       val base = catalog.displayName(kind).value
       // 名字颜色：宝宝绿（人机的宝宝跟主人用人机色，#1445）、发狂红（原版 0xF9）、被定住蓝紫（原版 0x7D，MonsterObject.GetChrColor）
       val tag = pet match
-        case Some(p) => Renderer.petName(p, base, tagged)
+        case Some(p) => Renderer.petName(p, base)
         case None =>
           mood match
             case Mood.Crazy  => base -> "#ff4040"
@@ -474,30 +474,22 @@ object Renderer:
   val TierItemColor = "#ff9a2e"
 
   /**
-   * 人机的头顶名字（用户 11-29 #1445「不然分不清敌我」）：前面加「[人机]」，用品红色。品红是原版名字颜色里没有的
+   * 人机的头顶名字（用户 11-29 #1445「不然分不清敌我」）用品红色。品红是原版名字颜色里没有的
    * （原版白=普通、灰=灰名、黄/红=PK 值，本服宝宝绿、NPC 青、被定住蓝紫），所以和 PK 名字颜色不混。
+   * 原先名字前还加「[人机]」，用户 12-07 #1720 定去掉（「颜色不一样就行了」），只靠颜色区分。
    */
-  val BotTag       = "[人机]"
   val BotNameColor = "#ff5cd6"
   val PetNameColor = "#9cff8a"
 
-  /**
-   * 玩家头顶的名字和颜色：真人按 PK 身份上色，人机加前缀用人机色。tagged 为假时人机不加前缀（只用人机色）：
-   * 卧龙山庄里（用户 12-03 #1570「山庄里不带人机前缀」，见 botTagged）。
-   */
-  def humanName(h: Look.Human, tagged: Boolean = true): (String, String) = h.pilot match
+  /** 玩家头顶的名字和颜色：真人按 PK 身份上色，人机用人机色 */
+  def humanName(h: Look.Human): (String, String) = h.pilot match
     case Pilot.Person => h.name -> pkColor(h.pk)
-    case Pilot.Bot    => s"${tag(tagged)}${h.name}" -> BotNameColor
+    case Pilot.Bot    => h.name -> BotNameColor
 
-  /** 宝宝头顶的名字和颜色：「怪名(主人名)」，人机的宝宝也加前缀（tagged 同上）、跟主人用人机色 */
-  def petName(p: PetView, kind: String, tagged: Boolean = true): (String, String) = p.pilot match
+  /** 宝宝头顶的名字和颜色：「怪名(主人名)」，人机的宝宝跟主人用人机色 */
+  def petName(p: PetView, kind: String): (String, String) = p.pilot match
     case Pilot.Person => p.label(kind) -> PetNameColor
-    case Pilot.Bot    => s"${tag(tagged)}${p.label(kind)}" -> BotNameColor
-
-  private def tag(tagged: Boolean): String = if tagged then BotTag else ""
-
-  /** 这张图上人机名字加不加「[人机]」：卧龙山庄里不加（#1570，名字本身是「卧龙长老【道】」这类） */
-  def botTagged(map: Option[MapId]): Boolean = !map.contains(mir.rules.ManorRules.map)
+    case Pilot.Bot    => p.label(kind) -> BotNameColor
 
   /** 名字下面行会那一行的行高 */
   val GuildLineH = 14

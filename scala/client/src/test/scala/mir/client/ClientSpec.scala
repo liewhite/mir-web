@@ -1243,17 +1243,16 @@ object ClientSpec extends ZIOSpecDefault:
         after.contains("60"), after.contains(s"${"/甲 ".length + 80}")
       )
     },
-    test("锁定人物的信息卡标题写职业和等级（#1623）：真人「名字  职业  N 级」，人机带「[人机]」") {
+    test("锁定人物的信息卡标题写职业和等级（#1623）：「名字  职业  N 级」，人机也不加前缀（#1720）") {
       import mir.client.ui.Board
       val person = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, level = 35)
       val bot    = person.copy(name = "李四", pilot = Pilot.Bot, job = Job.Taoist, level = 40)
       assertTrue(
-        Board.humanTitle(person, tagged = true) == "张三  战士  35 级",
-        Board.humanTitle(bot, tagged = true) == "[人机]李四  道士  40 级",
-        Board.humanTitle(bot, tagged = false) == "李四  道士  40 级"
+        Board.humanTitle(person) == "张三  战士  35 级",
+        Board.humanTitle(bot) == "李四  道士  40 级"
       )
     },
-    test("人机名字（#1445）：加「[人机]」、用不同于任何 PK 身份和宝宝的颜色；它的宝宝跟主人；真人不变") {
+    test("人机名字（#1445、#1720）：不加前缀，用不同于任何 PK 身份和宝宝的颜色；它的宝宝跟主人；真人不变") {
       import mir.client.render.Renderer
       import mir.rules.PkStanding
       val person: Look.Human = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, PkStanding.Red)
@@ -1262,13 +1261,9 @@ object ClientSpec extends ZIOSpecDefault:
       val pkColors = PkStanding.values.map(Renderer.pkColor).toSet
       assertTrue(
         Renderer.humanName(person) == ("张三" -> Renderer.pkColor(PkStanding.Red)),
-        Renderer.humanName(bot) == ("[人机]李四" -> Renderer.BotNameColor),
-        Renderer.petName(pet, "骷髅") == ("[人机]骷髅(李四)" -> Renderer.BotNameColor),
+        Renderer.humanName(bot) == ("李四" -> Renderer.BotNameColor),
+        Renderer.petName(pet, "骷髅") == ("骷髅(李四)" -> Renderer.BotNameColor),
         Renderer.petName(pet.copy(pilot = Pilot.Person), "骷髅") == ("骷髅(李四)" -> Renderer.PetNameColor),
-        // 卧龙山庄里人机不加前缀（#1570）
-        Renderer.humanName(bot, tagged = false) == ("李四" -> Renderer.BotNameColor),
-        Renderer.petName(pet, "骷髅", tagged = false) == ("骷髅(李四)" -> Renderer.BotNameColor),
-        !Renderer.botTagged(Some(mir.rules.ManorRules.map)), Renderer.botTagged(Some(MapId("3"))), Renderer.botTagged(None),
         !pkColors.contains(Renderer.BotNameColor) && Renderer.BotNameColor != Renderer.PetNameColor
       )
     }
