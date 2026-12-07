@@ -31,14 +31,18 @@ final class Bots(w: World):
   /** 人机在想什么（BotAi 用） */
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
-  /** 组层怎么搭：拿到「这组此刻活着、在本图的人」，给出 Band（一组几个人）或 Solo（单人） */
-  private type Muster = (() => Vector[Player]) => Formation
+  /** 组层怎么搭：拿到「这组此刻活着、在本图的人」，给出 Band（一组几个人）、Solo（单人）或 Escort（跟着主人） */
+  private type Muster = (() => Vector[Player]) => Crew
 
   /** 一组几个人，跟着组里第一个人走 */
   private def band(order: BotOrder): Muster = Band(order, _)
 
   /** 单人 */
   private def solo(order: BotOrder): Muster = _ => Solo(order)
+
+  /** 跟着 owner 走（#1710）：主人此刻活着、在本图才算 */
+  private def follow(owner: ActorId, watch: Watch): Muster =
+    _ => Escort(watch, () => w.player(owner).filter(m => !m.dead && w.present(m)))
 
   /** 新开一组（组号接着本图已有的往下编） */
   private def newSquad(rank: String, spoils: Spoils, crew: Muster): Squad =
@@ -107,11 +111,16 @@ final class Bots(w: World):
    */
   private[world] def regarrison(tag: String, order: BotOrder): Unit =
     garrisons.get(tag).foreach { q =>
-      q.standing.filter(_ => !matchesRank(q)).fold(q.crew.reorder(order)) { st =>
+      q.standing.filter(_ => !matchesRank(q)).fold(reorder(q, order)) { st =>
         disband(tag)
         garrison(tag, q.rank, st.home, order)
       }
     }
+
+  /** 站点上的组（Band）换打法；别的组层没有守点巡逻可换 */
+  private def reorder(q: Squad, order: BotOrder): Unit = q.crew match
+    case f: Formation => f.reorder(order)
+    case _            => ()
 
   /** 这组的人机位和档表现在写的一样：职业一个个对得上（先后也算），在的人机名字是现在的名字模板 */
   private def matchesRank(q: Squad): Boolean =
@@ -241,7 +250,19 @@ final class Bots(w: World):
     byBot.remove(p.id): Unit
     minds.remove(p.id): Unit
 
-  // ---------------- 有主人的人机跟着换图（#1709） ----------------
+  // ---------------- 有主人的人机（#1709 跟着换图，#1710 跟着主人走） ----------------
+
+  /**
+   * 给 owner 刷一个跟着他的人机（rank 档、job 职业、level 级，不给照档表）：在主人身边刷出、认他做主人，
+   * 自己一组、跟着主人走（Escort；警戒 watch 只在这档风格用守点警戒时看）；死了不重刷。返回刷出的人机（档表没这档、定不出等级为空）。
+   * 雇佣（#1712）和测试用。
+   */
+  private[world] def enlist(rank: String, job: Job, owner: Player, watch: Watch, level: Option[Int] = None): Option[Bot] =
+    val q = form(rank, Spoils.Ranked, follow(owner.id, watch), List(job), owner.cell, level)()
+    mates(q).headOption.map { b =>
+      w.retinue.bind(b, owner)
+      b
+    }
 
   /** 人机随从离开本图（主人换图、下线）：连它的随从一起收起，人机位、组撤掉（换图的由新图 rejoin 重开） */
   private[world] def dismiss(b: Bot): Unit = drop(_.bot.exists(_ eq b))
@@ -252,11 +273,11 @@ final class Bots(w: World):
 
   /**
    * 跟着主人换图来的人机随从放回本图（Roster.place 调）：照存档原样建出来（装备极品、血蓝、技能、它的宝宝都照旧），
-   * 档位带来的画面放大、走跑快慢、自带属性现查档表；认回主人，自己一组、守在主人身边（怎么跟、打谁是大脑的事，#1710）。
+   * 档位带来的画面放大、走跑快慢、自带属性现查档表；认回主人，自己一组、跟着主人（Escort，#1710；打谁看风格那一列的挑目标策略）。
    */
   private[world] def rejoin(owner: Player, r: Retainer): Unit =
     val d = r.data
-    val q = newSquad(r.rank, Spoils.Ranked, solo(BotOrder.Hold(owner.cell, r.watch)))
+    val q = newSquad(r.rank, Spoils.Ranked, follow(owner.id, r.watch))
     val s = Seat(q, d.job, Some(d.level))
     seats += s
     // 档位先挂上，进图重算属性时自带属性（bot-stats.tsv）才算得进去
@@ -339,7 +360,7 @@ final case class Standing(tag: String, home: Cell)
  * 一组人机的账（Bots 管：刷出、补齐、换表重刷、死了给什么）：rank 人机档表的哪一档（组里都是这一档），spoils 死了给什么；
  * crew 是给个人打法层看的组层（同伴、警戒、没目标时去哪，BotCrew.scala，#1714）；目标各自选（BotMind.focus）。
  */
-final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[world] val crew: Formation):
+final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[world] val crew: Crew):
   /** 站点上、死了补齐的组；试炼房的对手为空 */
   private[world] var standing: Option[Standing] = None
   /** 站点上的组从什么时候起缺人（死第一个人的时刻；补齐后清掉） */

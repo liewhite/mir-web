@@ -44,7 +44,9 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
   /** #1580 加进 bot-tactics.tsv 的非数字键（挑目标先后、带的物品），在 NamesParamsSpec 比对 */
   /** 以及 #1707 加的键（发呆看门狗、太阳水、出招先后），在 BotStyleSpec 测 */
   private val Since1580 = Set("targetOrder", "hpPotion", "mpPotion", "urgentPotion", "talisman", "greyPowder", "yellowPowder",
-    "botStallMs", "sunHpPct", "sunMpPct", "sunPotion", "warriorMoves", "wizardMoves", "taoistMoves")
+    "botStallMs", "sunHpPct", "sunMpPct", "sunPotion", "warriorMoves", "wizardMoves", "taoistMoves",
+    // #1710 加的挑目标策略和护主的键，在 BotEscortSpec 测
+    "targeting", "escortOrder", "escortLeash", "followNear")
   private def tsvValues(file: String): Map[String, Int] =
     good(file).split("\n").toList.filterNot(l => l.startsWith("#") || l.startsWith("键\t") || l.trim.isEmpty)
       .map(_.split("\t", -1)).filterNot(c => Since1580(c(0))).map(c => c(0) -> c(1).toInt).toMap

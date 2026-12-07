@@ -19,14 +19,11 @@ import mir.rules.SkillCost
  *
  * 这里是个人打法层（#1714）：所有人机都一样，不认识组；同伴是谁、警戒多大、守点还是游走、没目标时去哪都问组层 Crew（见 BotCrew.scala）。
  *
- * 选目标（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：组层给的 Crew.watch、Crew.post；见 watch）：
- *  - 各自选，不按组共享：警戒中心 guard 格内的玩家都打；自己或身边 help 格内的人机挨打就记仇，追到离警戒中心 guard + 施法距离；
- *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，30 秒内都记得；先挑的按 targetOrder（标准：残血，再法师、带宝宝的道士、其他）；
- *  - 锁定后不轻易换：被别人打也不换；目标死了、离开本图、进了安全区、出了范围才放下（隐身骗不了人机：原版隐身只骗怪，
- *    用户 12-02 #1561 定人机照样看得见隐身的玩家；人机的骷髅神兽是怪，照原版看不见，MonsterAi），
- *    或者过了换目标冷却、另一个玩家残血就在身边才改打他；
- *  - 宝宝不当目标：宝宝打它就去打宝宝的主人；只有身边一个能打的玩家都没有时，才打正在打它的宝宝（人穿怪走，宝宝挡不住路）。
- *  - 没目标时干什么问组层（Crew.errand，idle 照着走）：守着的回站点闲逛，巡逻的沿路线来回走（#1626），组里其他人跟着第一个人。
+ * 选目标（#1710 起是可换的策略 Targeting，见 BotTargeting.scala；用哪种看这一列的 targeting）：
+ *  - 守点警戒（Sentry，站点上的组、试炼房的对手）：警戒圈里的真人都打，同伴挨打一起记仇，锁定后过了冷却才换；
+ *  - 护主（Bodyguard，雇佣兵）：打主人的 → 打自己的 → 主人的目标 → 主人附近的怪（先后在表里），能打怪，离主人太远放下目标回去。
+ *  - 没目标时干什么问组层（Crew.errand，idle 照着走）：守着的回站点闲逛，巡逻的沿路线来回走（#1626），组里其他人跟着第一个人，
+ *    跟着主人的走到主人身边（Escort，#1710）。
  *
  * 出招（#1707 起是表里的一串招式 BotMove，标准风格就是用户 12-02 #1562 定的三职业各几条）：每次想事情从头试，第一招放出去就停。
  * 标准风格：
@@ -54,7 +51,7 @@ object BotAi:
     if !p.dead && w.now >= mind.nextThink && w.now >= p.busyUntil then
       given t: BotTactics = p.rank.fold(BotTactics.standard)(BotSquads.tactics)
       mind.nextThink = w.now + t.ThinkMs + w.rngOf.random(t.ThinkJitterMs)
-      val focus = watch(w, p, mind, crew)
+      val focus = aim.pick(w, p, mind, crew)
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(a => Engaged(a.id, w.now))
       drink(w, p, mind)
@@ -64,93 +61,10 @@ object BotAi:
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
       if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(t.ThinkJitterMs)
 
-  // ---------------- 选目标（各自选，#1593） ----------------
+  // ---------------- 选目标（#1710：可换的策略，BotTargeting.scala） ----------------
 
-  /**
-   * 能当目标的：活着、在本图、不在安全区的真人玩家或真人的宝宝，而且是我的敌人（Look.hostile）。
-   * 隐身的照样算（人机是人，原版隐身只骗怪，#1561）。
-   */
-  private def valid(w: World, me: Player, t: Actor): Boolean =
-    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && w.retinue.personOf(t).isDefined && w.isEnemy(me, t)
-
-  /** 30 秒内打过 bodies 里谁（含他们的随从）的：人或宝宝 */
-  private def hitters(w: World, bodies: Vector[Player]): Vector[Actor] =
-    (bodies ++ bodies.flatMap(w.retinue.retinueOf)).flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
-
-  /**
-   * 警戒中心：守着的地方（站点中心、试炼房的刷出点）；巡逻的跟着自己走，开打后定在开打那一刻站的地方
-   * （记仇的追到离那儿 guard + 施法距离，跑远了放下、回到路上接着走，不被遛离路线，#1593）。
-   */
-  private def center(me: Player, mind: BotMind, post: Post): Cell = post match
-    case Post.Fixed(at) => at
-    case Post.Roving    => mind.ground.getOrElse(me.cell)
-
-  /**
-   * 选目标（各处共用，#1593；原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
-   *  - 警戒：离警戒中心 guard 格内的玩家都打；
-   *  - 仇恨：自己和身边 help 格内的人机（含它们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离警戒中心 guard + 施法距离以内就追着打；
-   *  - 宝宝打我们（用户 12-03 #1593：不许主人躲在圈外放宝宝打）：那只宝宝在 guard + 施法距离以内，主人站多远都追；
-   *  - 目标出了上面的范围（离开警戒圈且不记仇，或跑出 guard + 施法距离）就放下：守着的放下时人在警戒圈外就瞬移回站点
-   *    （用户 12-03 #1593：慢慢走回去的几秒会被圈外的人白打），巡逻的接着走。
-   * 先挑、换目标（BotTactics）：按 targetOrder；锁定后过了冷却、身边有更残的才换；身边一个能打的人都没有时打正在打我们的宝宝。
-   */
-  private def watch(w: World, me: Player, mind: BotMind, crew: Crew)(using t: BotTactics): Option[Actor] =
-    val post    = crew.post
-    val at      = center(me, mind, post)
-    val guard   = crew.watch.guard
-    val chase   = crew.watch.chase
-    val help    = crew.watch.help
-    val allies  = w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help && b.allegiance == me.allegiance => b: Player }.toVector
-    val hitters = BotAi.hitters(w, (me +: allies).distinctBy(_.id))
-    val grudge  = hitters.flatMap(w.retinue.ownerOf).map(_.id).toSet
-    // 宝宝在追打范围里打我们的主人：不管主人站多远
-    val masters = hitters.collect { case m: Monster if at.chebyshev(m.cell) <= chase => m }.flatMap(w.retinue.ownerOf).map(_.id).toSet
-    def eligible(a: Actor): Boolean =
-      val d = at.chebyshev(a.cell)
-      def avenged = a match
-        case q: Player => masters(q.id)
-        case _         => false
-      valid(w, me, a) && (d <= guard || (d <= chase && w.retinue.ownerOf(a).exists(o => grudge(o.id))) || avenged)
-    val people = w.players.filter(eligible).toVector
-    val pets   = hitters.collect { case m: Monster if eligible(m) => m }
-    def set(a: Actor): Option[Actor] =
-      if !mind.focus.contains(a.id) then
-        mind.focus = Some(a.id)
-        mind.focusSince = w.now
-      Some(a)
-    val picked = mind.focus.flatMap(w.actor).filter(eligible) match
-      case Some(a: Player) =>
-        val switchTo = Option.when(w.now - mind.focusSince >= t.SwitchCooldownMs)(
-          people.find(q => q.id != a.id && q.cell.chebyshev(me.cell) <= t.SwitchNear && lowHp(q) && !lowHp(a))
-        ).flatten
-        switchTo.fold(Some(a))(set)
-      case Some(a) => best(w, me, people).fold(Some(a))(set)
-      case None    => best(w, me, people).orElse(pets.headOption).flatMap(set)
-    if picked.isEmpty then
-      if mind.focus.isDefined then post match
-        case Post.Fixed(home) if me.cell.chebyshev(home) > guard => recall(w, me, home)
-        case _                                                    => ()
-      mind.focus = None
-    mind.ground = picked.map(_ => at)
-    picked
-
-  /** 瞬移回站点附近（连宝宝；找不到空地就留在原地，下次放下目标再试） */
-  private def recall(w: World, p: Player, post: Cell)(using t: BotTactics): Unit =
-    w.freeCellNear(post, t.SpawnSpread).filter(allowed(w, _)).foreach { c =>
-      w.out.sound(p.cell, Sounds.spaceOut)
-      w.grid.teleportActor(p, c)
-      w.retinue.gather(p, c)
-      w.out.sound(c, Sounds.spaceIn)
-    }
-
-  private def lowHp(a: Actor)(using t: BotTactics): Boolean = a.hp * Percent.Whole < a.maxHp * t.SwitchLowHpPct
-
-  /** 按 targetOrder 逐条比（BotTactics.preyRank），都一样按离我的距离 */
-  private def best(w: World, me: Player, people: Vector[Player])(using t: BotTactics): Option[Player] =
-    import scala.math.Ordering.Implicits.seqOrdering
-    val order = t.TargetOrder
-    def rank(q: Player): Vector[Boolean] = BotTactics.preyRank(order, lowHp(q), q.job, w.retinue.petsOf(q).nonEmpty)
-    people.minByOption(q => (rank(q), me.cell.chebyshev(q.cell)))
+  /** 这一列用的挑目标策略（换表后下一次想事情就换） */
+  private def aim(using t: BotTactics): Targeting = Targeting.of(t.Aim)
 
   // ---------------- 喝药 ----------------
 
@@ -350,12 +264,12 @@ object BotAi:
     p.knows(s) && Combat.cast(w, p, s.id, SpellTarget(target.fold(p.cell)(_.cell), target)) == Outcome.Done
 
   /** 冲撞面前这格冲得过去：空地，或站着推得动的（不钉在原地、比自己等级低的敌人） */
-  private def rushOpen(w: World, p: Player, front: Cell): Boolean =
-    w.grid.canEnter(front) || w.occupants(front).exists(a => valid(w, p, a) && !Shove.anchored(w, a) && levelOf(a) < p.level)
+  private def rushOpen(w: World, p: Player, front: Cell)(using BotTactics): Boolean =
+    w.grid.canEnter(front) || w.occupants(front).exists(a => aim.foe(w, p, a) && !Shove.anchored(w, a) && levelOf(a) < p.level)
 
-  /** 朝 t 砍一刀半月砍得到的敌人（玩家和玩家的宝宝）：和半月实际砍到的格子一致（#1586） */
-  private def wideFoes(w: World, p: Player, t: Actor): Int =
-    Combat.wideReach(w, p, p.cell.dirTo(t.cell)).count(a => valid(w, p, a))
+  /** 朝 t 砍一刀半月砍得到的敌人（挑目标策略认的敌人，#1710）：和半月实际砍到的格子一致（#1586） */
+  private def wideFoes(w: World, p: Player, t: Actor)(using BotTactics): Int =
+    Combat.wideReach(w, p, p.cell.dirTo(t.cell)).count(a => aim.foe(w, p, a))
 
   private def inLine(a: Cell, b: Cell): Boolean =
     val dx = b.x - a.x

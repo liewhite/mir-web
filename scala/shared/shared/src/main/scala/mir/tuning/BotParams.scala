@@ -13,6 +13,26 @@ enum BotPrey(val label: String):
   case Warrior   extends BotPrey("战士")
 
 /**
+ * 人机挑目标的策略（bot-tactics.tsv 的 targeting，#1710）：每种怎么挑在 mir.world.Targeting。
+ *  - Sentry 守点警戒：警戒圈里的真人都打、同伴挨打一起记仇（站点上的组、试炼房的对手，#1593）；
+ *  - Bodyguard 护主：跟着主人，按 escortOrder 的先后挑（打主人的、打自己的、主人的目标、主人附近的怪），能打怪（雇佣兵，#1708）。
+ */
+enum BotAim(val label: String):
+  case Sentry    extends BotAim("守点警戒")
+  case Bodyguard extends BotAim("护主")
+
+/** 护主挑目标先看的一类（bot-tactics.tsv 的 escortOrder，#1710；用户 12-07 定的仇恨顺序）：先写的那类里有能打的就打那类 */
+enum EscortPrey(val label: String):
+  /** Grudge.Ms 内最后打过主人的（人、怪、宝宝） */
+  case MasterAttacker extends EscortPrey("打主人的")
+  /** Grudge.Ms 内最后打过自己的 */
+  case OwnAttacker extends EscortPrey("打自己的")
+  /** 主人正在打的 */
+  case MasterTarget extends EscortPrey("主人的目标")
+  /** 主人 escortLeash 格内的野怪和没主人的人机；别人（不是主人和他的队友）已归属的不打 */
+  case NearMonster extends EscortPrey("主人附近的怪")
+
+/**
  * 人机的一招（bot-tactics.tsv 的 warriorMoves 等，#1707）：每次想事情按表里写的先后从头试，第一招放出去了就停。
  * job 哪个职业的招；support 是辅助（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）。
  * 每招什么时候能放、放了做什么在 mir.world.BotAi（招式本身是代码，加新招 = 这里加一项、BotAi 加一种做法）。
@@ -86,6 +106,14 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   /** 太阳水（一口回血回蓝）：血或蓝低于各自的百分比就喝（没带就不喝；带几瓶看 bot-ranks.tsv「太阳水」） */
   val sunHpPct         = int("sunHpPct", 0, 100)
   val sunMpPct         = int("sunMpPct", 0, 100)
+
+  // ---------- 挑目标（#1710）：哪种策略；护主的先后和拴绳；跟着主人走多近 ----------
+  val targeting   = choice("targeting", BotAim.values.toSeq, _.label)
+  val escortOrder = choices("escortOrder", EscortPrey.values.toSeq, _.label, 1)
+  /** 护主：离主人超过这么多格就放下目标回去；主人这么多格内的才打 */
+  val escortLeash = int("escortLeash", 1, 30)
+  /** 跟着主人的人机没目标时离主人超过这么多格就走过去 */
+  val followNear  = int("followNear", 1, 10)
 
   // ---------- 出招先后（#1707）：从头试，第一招放出去就停；都放不了就「够得着砍、够不着走过去」 ----------
   private def movesOf(job: Job): Seq[BotMove] = BotMove.values.toSeq.filter(_.job == job)

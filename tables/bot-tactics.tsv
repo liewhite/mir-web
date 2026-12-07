@@ -9,6 +9,8 @@
 #   急救药 urgentPotion（血 < urgentHpPct）→ 太阳水 sunPotion（血 < sunHpPct）→ 太阳水（蓝 < sunMpPct）→ 红药 hpPotion（血 < potionHpPct）→ 蓝药 mpPotion（蓝 < manaPct）。
 #   慢回的红药蓝药正在回同一样时那条不算；两瓶之间至少隔 botPotionGapMs。带几瓶在 bot-ranks.tsv（0 = 不带）；人机不管各图的许喝药规矩。
 #   「卧龙山庄」列：红药蓝药门槛 100 = 不满就喝（用户 12-02 #1570 定）。
+# 挑目标（#1710）：targeting 选策略——守点警戒（站点上的组、试炼房的对手，标准列）或护主（雇佣兵用：escortOrder 的先后、escortLeash 拴绳）；
+#   没目标时干什么不在这张表：守点/巡逻看站点表，跟着主人的离主人超过 followNear 格就走过去。
 # 各档的等级、经验、药量、掉率、风格在 bot-ranks.tsv，装备在 bot-outfits.tsv。
 # 键由代码认，不能增删、改名；改格子后照 deploy/jvm/tables.sh 重载即生效，不用重启（在场的人机下一次想事情就按新数；技能等级、刷出散开、带的药只管之后新刷出的人机）。
 # 「说明」「备注」两列只给人看：备注写这个数的来历；改值时把谁定的、哪天、哪个 issue 补进去。

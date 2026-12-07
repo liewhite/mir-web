@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.core.ItemName
 import mir.model.{EquipSlot, Job, Sex}
-import mir.tuning.{BotMove, BotParams, BotPrey, BotRank, Tuning}
+import mir.tuning.{BotAim, BotMove, BotParams, BotPrey, BotRank, EscortPrey, Tuning}
 import mir.model.DeathDrop
 import mir.model.Skill
 
@@ -109,6 +109,14 @@ final class BotTactics private (v: BotParams.Values):
   def StallMs: Long = k(BotParams.botStallMs)
   /** 这个职业的出招先后（#1707） */
   def moves(job: Job): Vector[BotMove] = k(BotParams.moves(job))
+  /** 挑目标的策略（#1710）：守点警戒、护主 */
+  def Aim: BotAim = k(BotParams.targeting)
+  /** 护主先挑哪类（#1710） */
+  def EscortOrder: Vector[EscortPrey] = k(BotParams.escortOrder)
+  /** 护主的拴绳：离主人超过这么多格放下目标回去，主人这么多格内的才打（#1710） */
+  def EscortLeash: Int = k(BotParams.escortLeash)
+  /** 跟着主人的人机没目标时离主人超过这么多格就走过去（#1710） */
+  def FollowNear: Int = k(BotParams.followNear)
 
 object BotTactics:
   /** 「标准」那一列 */

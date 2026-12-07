@@ -7,8 +7,9 @@ import mir.rules.{BotTactics, SpellRules}
  * 人机分两层（#1714，用户 12-07：「人机通用逻辑上加一个组的逻辑，这样分层，而不是混在一起」）：
  *  - 个人打法层（BotAi）：挑目标、出招、喝药、兜底和看门狗、走位，所有人机都一样，只看「我自己 + 组层告诉我的」，不认识组；
  *  - 组层（Crew）：只管同伴是谁、警戒多大、守点还是游走、没目标时去哪。刷出、补齐、换表重刷、死了给什么是 Bots 的事，也不在个人层。
- * 组层的实现：Band（一组几个人：跟着组里第一个人走，站点上的组、测试里放的组）、Solo（单人：试炼房对手、跟着主人换图来的人机随从）。
- * 以后要别的队形（如雇佣兵跟随主人，#1710）就加一种 Crew，不动 BotAi。
+ * 组层的实现：Band（一组几个人：跟着组里第一个人走，站点上的组、测试里放的组）、Solo（单人：试炼房对手）、
+ * Escort（跟着主人的人机：雇佣兵、跟着主人换图来的人机随从，#1710）。要别的队形就加一种 Crew，不动 BotAi。
+ * 打谁（挑目标策略 Targeting）和组层是两根独立的轴：策略看风格那一列的 targeting，组层看人机怎么来的。
  */
 trait Crew:
   /** 警戒圈和叫帮手的范围 */
@@ -19,6 +20,15 @@ trait Crew:
 
   /** 加血、加防给谁（含自己；活着、在本图的） */
   def allies(me: Player): Vector[Player]
+
+  /**
+   * 替谁记仇（#1710）：这些人和他们的随从 30 秒内挨了谁的打，守点警戒就追打谁（可含自己；自己挨打不管写没写都记）。
+   * 站点上的组：身边 help 格内同一边的人机；跟着主人的：主人（不替别的雇主的人机记仇）。
+   */
+  def comrades(w: World, me: Player): Vector[Player]
+
+  /** 放下目标时怎么收队（#1710）：守点的追出警戒圈就瞬移回站点，巡逻的、跟着主人的不动（之后照 errand 走回去） */
+  def disengage(w: World, me: Player)(using BotTactics): Unit
 
   /** 没目标时干什么（可能推进组里的进度，如巡逻走到下一个点） */
   def errand(w: World, me: Player)(using BotTactics): Errand
@@ -82,6 +92,25 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
         case _                                                                 => leg = 0
       current = order
 
+  /** 身边 help 格内、和我同一边的人机（含自己）：一个挨打大家一起记仇（#1591） */
+  def comrades(w: World, me: Player): Vector[Player] =
+    val help = watch.help
+    w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help && b.allegiance == me.allegiance => b: Player }.toVector
+
+  /** 守着的放下目标时人在警戒圈外就瞬移回站点（用户 12-03 #1593：慢慢走回去的几秒会被圈外的人白打），巡逻的接着走 */
+  def disengage(w: World, me: Player)(using BotTactics): Unit = post match
+    case Post.Fixed(home) if me.cell.chebyshev(home) > watch.guard => recall(w, me, home)
+    case _                                                          => ()
+
+  /** 瞬移回站点附近（连宝宝；找不到空地就留在原地，下次放下目标再试） */
+  private def recall(w: World, p: Player, post: Cell)(using t: BotTactics): Unit =
+    w.freeCellNear(post, t.SpawnSpread).filter(BotAi.allowed(w, _)).foreach { c =>
+      w.out.sound(p.cell, Sounds.spaceOut)
+      w.grid.teleportActor(p, c)
+      w.retinue.gather(p, c)
+      w.out.sound(c, Sounds.spaceIn)
+    }
+
   /** 领头的人没目标时：守着的回去闲逛；巡逻的走向下一个点，到了 WaypointReach 格内就换下一个（这一下不走），一圈走完从头再来 */
   protected def lead(me: Player)(using t: BotTactics): Errand = current match
     case BotOrder.Patrol(loop, _) =>
@@ -109,8 +138,28 @@ final class Band(initial: BotOrder, members: () => Vector[Player]) extends Forma
           case _                                                                         => Errand.Stay
       case None => lead(me)
 
-/** 单人（试炼房对手、换图来的人机随从）：同伴只有自己，自己领头 */
+/** 单人（试炼房对手）：同伴只有自己，自己领头 */
 final class Solo(initial: BotOrder) extends Formation(initial):
   def allies(me: Player): Vector[Player] = Vector(me)
 
   def errand(w: World, me: Player)(using BotTactics): Errand = lead(me)
+
+/**
+ * 跟着主人的人机（雇佣兵、跟着主人换图来的人机随从，#1710）：没目标时离主人超过 FollowNear 格就走过去，否则原地；
+ * 主人不在本图（或死了）原地不动。同伴是自己和主人（用户 12-07 #1708：道士治愈自己和主人、不治宝宝）。
+ * 警戒中心跟着自己走（配守点警戒策略时用 watch；护主策略不看它，看 escortLeash）。
+ * leader：主人此刻（活着、在本图的），由 Bots 给。
+ */
+final class Escort(val watch: Watch, leader: () => Option[Player]) extends Crew:
+  def post: Post = Post.Roving
+
+  def allies(me: Player): Vector[Player] = (me +: leader().toVector).distinctBy(_.id)
+
+  /** 替主人记仇（连主人的随从），不替身边别的雇主的人机记 */
+  def comrades(w: World, me: Player): Vector[Player] = leader().toVector
+
+  /** 放下目标不瞬移：照 errand 走回主人身边（太远了由跟随拴绳 Retinue.leash 瞬移） */
+  def disengage(w: World, me: Player)(using BotTactics): Unit = ()
+
+  def errand(w: World, me: Player)(using t: BotTactics): Errand =
+    leader().filter(m => me.cell.chebyshev(m.cell) > t.FollowNear).fold(Errand.Stay)(m => Errand.Goto(m.cell))
