@@ -273,7 +273,8 @@ object ManorSpec extends ZIOSpecDefault:
         val guard  = bots(w).find(_.charName.startsWith("卧龙护卫")).get
         (lords.map(n => bots(w).find(_.charName == n).get) :+ guard).foreach { b =>
           w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
-          w.vitals.damage(b, b.hp, Some(p.id))
+          // 法师庄主戴护身戒指（#1731），掉血先扣蓝，打到死为止
+          while !b.dead do w.vitals.damage(b, b.hp, Some(p.id))
         }
         val t0    = w.now
         val due   = t0 + 60 * 60_000L // 庄主补齐 60 分钟（12-03 #1627，原 120）

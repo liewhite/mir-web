@@ -603,7 +603,7 @@ object TuningSpec extends ZIOSpecDefault:
         EquipSlot.BraceletL -> "星王护腕(战)", EquipSlot.BraceletR -> "星王护腕(战)", EquipSlot.RingL -> "星王战戒", EquipSlot.RingR -> "麻痹戒指",
         EquipSlot.Belt -> "星王腰带(战)", EquipSlot.Boots -> "星王战靴")
       assertTrue(
-        o.rows.size == 18,
+        o.rows.size == 21,
         worn("试炼沃玛战士", Job.Warrior, Sex.Male) == Map(
           EquipSlot.Weapon -> "炼狱", EquipSlot.Dress -> "重盔甲(男)", EquipSlot.Helmet -> "骷髅头盔", EquipSlot.Necklace -> "幽灵项链",
           EquipSlot.BraceletL -> "幽灵手套", EquipSlot.BraceletR -> "幽灵手套", EquipSlot.RingL -> "龙之戒指", EquipSlot.RingR -> "龙之戒指"
@@ -617,6 +617,9 @@ object TuningSpec extends ZIOSpecDefault:
         worn("长老", Job.Warrior, Sex.Male)(EquipSlot.Helmet) == "圣龙盔",
         worn("庄主", Job.Warrior, Sex.Male) == king,
         worn("庄主", Job.Wizard, Sex.Female)(EquipSlot.Dress) == "星王魔衣(女)", worn("庄主", Job.Taoist, Sex.Male)(EquipSlot.Weapon) == "星王道剑",
+        // #1731：法师庄主右手护身戒指，雇佣星王法师照旧两只星王魔戒
+        worn("庄主", Job.Wizard, Sex.Male)(EquipSlot.RingL) == "星王魔戒", worn("庄主", Job.Wizard, Sex.Male)(EquipSlot.RingR) == "护身戒指",
+        worn("雇佣星王法师", Job.Wizard, Sex.Male)(EquipSlot.RingR) == "星王魔戒",
         BotSquads.supplies(BotSquads.rank("试炼沃玛道士").get, Job.Taoist).map((n, k) => (n.value, k)) ==
           List("强效魔法药" -> 300, "护身符(大)" -> 600, "灰色药粉(大量)" -> 500, "黄色药粉(大量)" -> 500)
       )
