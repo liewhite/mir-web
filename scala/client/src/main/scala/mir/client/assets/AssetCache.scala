@@ -71,7 +71,9 @@ object AssetCache:
 
   /** 打开本机素材库，顺便申请持久存储（浏览器同意了就不会在磁盘紧张时先清它；不同意也照样能用）。 */
   def open(): Future[AssetCache] =
-    val caches = js.Dynamic.global.selectDynamic("caches")
+    // 从 window 上取属性，不能写 js.Dynamic.global.caches：非安全来源（http 且不是本机地址，如经 tailscale 打开测试服）
+    // 没有 caches 这个全局名，直接引用会抛 ReferenceError、启动黑屏（#1706）；取属性只得到 undefined，退回不缓存
+    val caches = dom.window.asInstanceOf[js.Dynamic].selectDynamic("caches")
     if js.isUndefined(caches) || caches == null then Future.successful(Off)
     else
       requestPersist()
