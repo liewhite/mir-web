@@ -7,7 +7,7 @@ import mir.server.auth.SessionTokens
 import mir.server.game.{GameServer, Maps}
 import mir.server.http.{AssetVersion, BoardApi, HttpServer, WsCompression}
 import mir.server.store.*
-import mir.server.tools.{Migration, Smoke}
+import mir.server.tools.{Migration, Smoke, TestSeed}
 import zio.{durationInt, Exit, Runtime, Scope, Unsafe, ZEnvironment, ZIO, ZLayer}
 import zio.http.Server
 
@@ -99,6 +99,7 @@ object Boot:
  *   tables <目录>                     让正在跑的服务不重启换上目录里的数值表（#1452，整份校验过才换；用 deploy/jvm/tables.sh）
  *   check                              打开 DATA_DIR 的库（会升级表结构），检查全部角色存档都解得开（#1288，部署试启动对副本库用）
  *   smoke <网址>                       冒烟检查：注册一次性账号、建角色、进图（#1288，只对试启动的副本跑，见 tools.Smoke）
+ *   seed <说明.json>                  测试服造号：建（重建）测试账号和角色（#1706，要 MIR_STAGING=1，见 tools.TestSeed）
  */
 object Main:
   def main(args: Array[String]): Unit =
@@ -125,8 +126,9 @@ object Main:
       report(mir.server.game.TableFiles.read(path).left.map(_.mkString("\n")).flatMap(fs => admin(cfg, AdminCmd.ReloadTables(path.toString, fs))))
     case List("check")  => withStore(cfg)(_.chars.checkAll().map(n => s"$n 个角色存档都解得开").left.map(bad => s"${bad.size} 个角色存档解不开：\n${bad.mkString("\n")}"))
     case List("smoke", url) => report(Smoke.run(url))
+    case List("seed", file) => seed(cfg, file)
     case _ =>
-      java.lang.System.err.println("用法：serve | account add|passwd <账号> | account list | migrate <账号> <save.json> [角色名] | announce [内容] | bosses | tables <目录> | check | smoke <网址>")
+      java.lang.System.err.println("用法：serve | account add|passwd <账号> | account list | migrate <账号> <save.json> [角色名] | announce [内容] | bosses | tables <目录> | check | smoke <网址> | seed <说明.json>")
       2
 
   /** 发给正在跑的服务一条管理指令。 */
@@ -147,6 +149,16 @@ object Main:
           1
         case _ => 0
     }
+
+  /** 测试服造号：要游戏数据和数值表（查物品、技能、地图），和开服一样装上 TABLES_DIR 的表。 */
+  private def seed(cfg: ServerConfig, file: String): Int =
+    val loaded = for
+      spec    <- scala.util.Try(Files.readString(Paths.get(file))).toEither.left.map(e => s"读不了 $file：${e.getMessage}")
+      json    <- scala.util.Try(Files.readString(cfg.gameJson)).toEither.left.map(e => s"读不了 ${cfg.gameJson}：${e.getMessage}")
+      catalog <- Catalog.decode(json).left.map(e => s"${cfg.gameJson} 解码失败：$e")
+      _       <- mir.server.game.TableFiles.startup(cfg.tablesDir, catalog)
+    yield (spec, catalog)
+    loaded.fold(e => report(Left(e)), (spec, catalog) => withStore(cfg)(TestSeed.run(_, catalog, spec, sys.env)))
 
   private def withStore(cfg: ServerConfig)(f: Store => Either[String, String]): Int =
     val store = Store(Db.open(cfg.dbFile))

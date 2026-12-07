@@ -5,8 +5,12 @@
 #   KEEP_DB=1 deploy/jvm/staging.sh  同上，但不重拉线上库，接着用测试服现有的库（保留上一轮测试的进度）
 #   deploy/jvm/staging.sh --db       只重拉线上库并重启（不打包）
 #   deploy/jvm/staging.sh --restart  不打包、不换库，只重启（机器重启后测试服不会自己起来，用它拉起）
+#   deploy/jvm/staging.sh --seed     不打包、不换库，只按造号说明重建测试账号并重启
 #   deploy/jvm/staging.sh --stop     停测试服
 #   deploy/jvm/staging.sh --status   看在不在跑、跑的哪个提交、访问地址
+#
+# 造号（用户 12-07 定）：每次启动前按 SEED（默认 staging/seed.json）建测试账号和角色（mir176.jar seed，写法见 tools/TestSeed.scala），
+# 账号已在就重置密码、删掉它原有的角色再建。说明文件不在就不造号、只提醒。
 #
 # 测试服只听 127.0.0.1:MIR_STAGING_PORT（默认 18186）。tailscaled 跑在 userspace 模式时，tailnet 里连到本机 tailscale IP
 # 的 TCP 会被它转给 127.0.0.1 的同一端口，所以在 tailnet 里的设备上打开 http://<本机 tailscale IP>:18186 即可；不对局域网开放。
@@ -31,7 +35,7 @@ export JAVA_HOME=${MIR_JAVA_HOME:-/opt/homebrew/opt/openjdk@21}
 FLOCK=$(command -v flock || echo /opt/homebrew/bin/flock)
 JAR=scala/server/target/scala-3.10.1/mir176.jar
 MODE=${1:-deploy}
-case ${MODE} in deploy|--db|--restart|--stop|--status) ;; *) echo "用法：$0 [--db | --restart | --stop | --status]"; exit 2 ;; esac
+case ${MODE} in deploy|--db|--restart|--seed|--stop|--status) ;; *) echo "用法：$0 [--db | --restart | --seed | --stop | --status]"; exit 2 ;; esac
 
 APP=${DIR}/app
 DATA=${DIR}/data
@@ -86,12 +90,23 @@ pull_db() {
   echo "库 $(du -h "${DATA}/mir.db" | cut -f1)，$(sqlite3 "${DATA}/mir.db" 'SELECT count(*) FROM characters WHERE deleted_at IS NULL') 个角色"
 }
 
+assets_dir() { (cd "${MAIN}/public/assets" && pwd -P); }
+
+# 按造号说明建测试账号（测试服停着时跑，和开服一样用 app/tables 的数值表）
+seed() {
+  local f=${SEED:-${DIR}/seed.json}
+  [[ -f ${f} ]] || { echo "== 没有造号说明 ${f}，这次不建测试账号"; return 0; }
+  echo "== 造号（${f}）"
+  env MIR_STAGING=1 DATA_DIR="${DATA}" ASSETS_DIR="$(assets_dir)" TABLES_DIR="${APP}/tables" \
+    "${JAVA_HOME}/bin/java" -Xmx512m -jar "${APP}/mir176.jar" seed "${f}" || { echo "造号失败，测试服没起"; exit 1; }
+}
+
 start() {
   [[ -f ${APP}/mir176.jar ]] || { echo "还没打过包：先不带参数跑一次"; exit 1; }
   [[ -f ${DATA}/mir.db ]] || pull_db
   [[ -f ${DIR}/secret ]] || { (umask 077; /usr/bin/python3 -c 'import secrets; print(secrets.token_hex(24))' > "${DIR}/secret"); }
   local assets
-  assets=$(cd "${MAIN}/public/assets" && pwd -P)
+  assets=$(assets_dir)
   echo "== 起测试服（127.0.0.1:${PORT}）"
   echo "---- $(date '+%F %T') 启动 $(cat "${APP}/COMMIT")" >> "${DIR}/serve.log"
   # 脱离当前 shell（调用方结束、会话重启都不带走它）；JVM 参数和线上 mir176.service 一致
@@ -111,8 +126,9 @@ start() {
 case ${MODE} in
   --status) status; exit 0 ;;
   --stop)   stop; status; exit 0 ;;
-  --db)     stop; pull_db; start; exit 0 ;;
+  --db)     stop; pull_db; seed; start; exit 0 ;;
   --restart) stop; start; exit 0 ;;
+  --seed)   stop; seed; start; exit 0 ;;
 esac
 
 COMMIT=$(git rev-parse --short HEAD)
@@ -134,4 +150,5 @@ rsync -a --delete scala/client/web/ "${APP}/web/"
 rsync -a --delete tables/ "${APP}/tables/"
 echo "${COMMIT}${DIRTY:++未提交} ($(git rev-parse --abbrev-ref HEAD))" > "${APP}/COMMIT"
 [[ ${KEEP_DB:-} == 1 && -f ${DATA}/mir.db ]] && echo "== 沿用测试服现有的库（拉自 $(cat "${DATA}/PULLED_AT" 2>/dev/null || echo ?)）" || pull_db
+seed
 start
