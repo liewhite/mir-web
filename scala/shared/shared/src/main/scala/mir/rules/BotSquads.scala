@@ -117,6 +117,17 @@ final class BotTactics private (v: BotParams.Values):
   def EscortLeash: Int = k(BotParams.escortLeash)
   /** 跟着主人的人机没目标时离主人超过这么多格就走过去（#1710） */
   def FollowNear: Int = k(BotParams.followNear)
+  /** 遛人（#1716）：躲哪些职业的敌人；多近算贴身、直线上多远也算；多久内打过我才躲；两次躲最少隔多久 */
+  def DodgeFrom: Vector[Job] = k(BotParams.dodgeFrom)
+  def DodgeNear: Int         = k(BotParams.dodgeNear)
+  def DodgeLine: Int         = k(BotParams.dodgeLine)
+  def DodgeHitMs: Long       = k(BotParams.dodgeHitMs)
+  def DodgeGapMs: Long       = k(BotParams.dodgeGapMs)
+  /** 组里哪些职业当靠山、躲到离靠山最多几格（#1716） */
+  def CoverJobs: Vector[Job] = k(BotParams.coverJobs)
+  def CoverLeash: Int        = k(BotParams.coverLeash)
+  /** 魔法盾一没就马上想一次（#1716） */
+  def ShieldReflex: Boolean = k(BotParams.shieldReflex)
 
 object BotTactics:
   /** 「标准」那一列 */

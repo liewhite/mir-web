@@ -134,7 +134,8 @@ object TuningSpec extends ZIOSpecDefault:
       val trialSame = Tables.builtin.trials.offered.forall { g =>
         Job.values.forall { j =>
           Tables.builtin.trials.get(g).flatMap(tt => t(tt.foe(j))).exists(r =>
-            r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 0, 600, 500, 500) && r.style == "标准" && r.gait.isEmpty &&
+            // 道士对手 12-07 #1716 改用「试炼道士」列（遛人）
+            r.level.isEmpty && r.supplies == BotSupplies(0, 300, 0, 0, 600, 500, 500) && r.style == (if j == Job.Taoist then "试炼道士" else "标准") && r.gait.isEmpty &&
               r.scalePct == 100 && r.outfit == g.label && r.jobs == List(j) && r.nameOf(j) == s"${g.label}${j.label}·1")
         }
       }

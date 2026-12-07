@@ -70,6 +70,7 @@ object BotLayersSpec extends ZIOSpecDefault:
         def watch: Watch                                           = Watch(0, help = 0)
         def post: Post                                             = Post.Fixed(Cell(5, 5))
         def allies(me: Player): Vector[Player]                     = Vector(me, friend)
+        def cover(me: Player): Vector[Player]                      = Vector.empty
         def comrades(w: World, me: Player): Vector[Player]         = Vector(me)
         def disengage(w: World, me: Player)(using BotTactics): Unit = ()
         def errand(w: World, me: Player)(using BotTactics): Errand = Errand.Stay

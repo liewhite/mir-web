@@ -33,38 +33,57 @@ enum EscortPrey(val label: String):
   case NearMonster extends EscortPrey("主人附近的怪")
 
 /**
+ * 一招是哪一类：
+ *  - Attack 对目标出手（可带「@人/@怪」条件，#1711）；
+ *  - Support 辅助（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）；
+ *  - Maneuver 走位（躲近战，#1716）：不算出手也不算辅助，不影响道士辅助和攻击轮流。
+ */
+enum MoveKind(val label: String):
+  case Attack   extends MoveKind("攻击招")
+  case Support  extends MoveKind("辅助招")
+  case Maneuver extends MoveKind("走位招")
+
+/**
  * 人机的一招（bot-tactics.tsv 的 warriorMoves 等，#1707）：每次想事情按表里写的先后从头试，第一招放出去了就停。
- * job 哪个职业的招；support 是辅助（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）。
+ * jobs 哪些职业的出招菜单里有它；kind 是哪一类（MoveKind）。
  * 每招什么时候能放、放了做什么在 mir.world.BotAi（招式本身是代码，加新招 = 这里加一项、BotAi 加一种做法）。
  * 菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
  */
-enum BotMove(val label: String, val job: Job, val support: Boolean):
+enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
   /** 贴身、烈火没蓄好时蓄上烈火再砍 */
-  case FireSword extends BotMove("烈火", Job.Warrior, false)
+  case FireSword extends BotMove("烈火", Set(Job.Warrior), MoveKind.Attack)
   /** 砍得到就砍（身边敌人够 wideHitFoes 个开半月，刺杀位出刀） */
-  case Strike extends BotMove("砍", Job.Warrior, false)
+  case Strike extends BotMove("砍", Set(Job.Warrior), MoveKind.Attack)
   /** 和目标在一条直线上、隔 rushMinDist～rushMaxDist 格、面前冲得过去时野蛮冲撞 */
-  case Rush extends BotMove("冲撞", Job.Warrior, false)
+  case Rush extends BotMove("冲撞", Set(Job.Warrior), MoveKind.Attack)
   /** 自己没有魔法盾就开 */
-  case MagicShield extends BotMove("魔法盾", Job.Wizard, true)
+  case MagicShield extends BotMove("魔法盾", Set(Job.Wizard), MoveKind.Support)
   /** 目标在施法距离内就冰咆哮 */
-  case IceStorm extends BotMove("冰咆哮", Job.Wizard, false)
+  case IceStorm extends BotMove("冰咆哮", Set(Job.Wizard), MoveKind.Attack)
   /** 目标在施法距离内就雷电术（#1711，雇佣兵法师打怪用） */
-  case Thunder extends BotMove("雷电", Job.Wizard, false)
+  case Thunder extends BotMove("雷电", Set(Job.Wizard), MoveKind.Attack)
   /** 骷髅（48 级起白虎）不满就补召 */
-  case SummonSkeleton extends BotMove("补召骷髅", Job.Taoist, true)
+  case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support)
   /** 神兽不满就补召 */
-  case SummonShinsu extends BotMove("补召神兽", Job.Taoist, true)
+  case SummonShinsu extends BotMove("补召神兽", Set(Job.Taoist), MoveKind.Support)
   /** 施法距离内组里（试炼房只有自己）没满血、没在回血的，给最残的加血 */
-  case Healing extends BotMove("治愈", Job.Taoist, true)
+  case Healing extends BotMove("治愈", Set(Job.Taoist), MoveKind.Support)
   /** 施法距离内组里没神圣战甲术的补上 */
-  case HolyArmor extends BotMove("神圣战甲", Job.Taoist, true)
+  case HolyArmor extends BotMove("神圣战甲", Set(Job.Taoist), MoveKind.Support)
   /** 施法距离内组里没幽灵盾的补上 */
-  case SoulShield extends BotMove("幽灵盾", Job.Taoist, true)
+  case SoulShield extends BotMove("幽灵盾", Set(Job.Taoist), MoveKind.Support)
   /** 目标在施法距离内、还能再中毒就下毒 */
-  case Poisoning extends BotMove("下毒", Job.Taoist, false)
+  case Poisoning extends BotMove("下毒", Set(Job.Taoist), MoveKind.Attack)
   /** 目标在施法距离内就灵魂火符 */
-  case SoulFireBall extends BotMove("火符", Job.Taoist, false)
+  case SoulFireBall extends BotMove("火符", Set(Job.Taoist), MoveKind.Attack)
+  /**
+   * 被近战贴身时躲到靠山（组里的战士，没有就自己的宝宝）身边、跑一步就到的安全格（#1716，用户 12-07 定，遛人）：
+   * 没有靠山、没被贴身、找不到地方躲就算没放成，接着试下一招。
+   */
+  case Dodge extends BotMove("躲近战", Set(Job.Wizard, Job.Taoist), MoveKind.Maneuver)
+
+  /** 辅助招（道士放完辅助下一招要先攻击，#1604） */
+  def support: Boolean = kind == MoveKind.Support
 
 /**
  * 出招的条件（#1711）：当前目标是哪一类才放。人 = 玩家角色（真人和人机），怪 = 怪物（含宝宝）。
@@ -76,7 +95,7 @@ enum BotMark(val label: String):
 
 /**
  * 出招先后里的一项（#1711）：一招，可带条件 on（空 = 不限）。表里写「招式」或「招式@条件」，如「雷电@怪 冰咆哮@人」。
- * 只有对敌人的招（不是辅助）能带条件。
+ * 只有对敌人的招（攻击招）能带条件。
  */
 final case class BotPlay(move: BotMove, on: Option[BotMark]):
   def label: String = move.label + on.fold("")(c => s"${BotPlay.At}${c.label}")
@@ -99,7 +118,7 @@ object BotPlay:
         for
           mv <- move(m)
           on <- mark(c)
-          _  <- Either.cond(!mv.support, (), s"「$raw」：${mv.label}是辅助招，不对敌人，不能带条件")
+          _  <- Either.cond(mv.kind == MoveKind.Attack, (), s"「$raw」：${mv.label}是${mv.kind.label}，不对敌人，不能带条件")
         yield BotPlay(mv, Some(on))
       case _ => Left(s"「$raw」只能有一个 ${At}（写成「招式」或「招式${At}条件」）")
 
@@ -156,7 +175,7 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
 
   // ---------- 出招先后（#1707）：从头试，第一招放出去就停；都放不了就「够得着砍、够不着走过去」 ----------
   // #1711 起一招可带条件：「雷电@怪」只在目标是怪时放
-  private def movesOf(job: Job): Seq[BotMove] = BotMove.values.toSeq.filter(_.job == job)
+  private def movesOf(job: Job): Seq[BotMove] = BotMove.values.toSeq.filter(_.jobs(job))
   private def plays(name: String, job: Job): Key[Vector[BotPlay]] = tokens(name, 0)(BotPlay.parse(movesOf(job)))
   val warriorMoves = plays("warriorMoves", Job.Warrior)
   val wizardMoves  = plays("wizardMoves", Job.Wizard)
@@ -167,6 +186,24 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
     case Job.Warrior => warriorMoves
     case Job.Wizard  => wizardMoves
     case Job.Taoist  => taoistMoves
+
+  // ---------- 遛人（#1716，用户 12-07 定）：躲近战、魔法盾一破就补 ----------
+  /** 躲哪些职业的敌人（玩家） */
+  val dodgeFrom = choices("dodgeFrom", Job.values.toSeq, _.label, 0)
+  /** 这么多格内（含）算贴身 */
+  val dodgeNear = int("dodgeNear", 1, 10)
+  /** 在一条直线上（横竖斜）这么多格内（含）也算（够得着冲撞）；0 = 不看直线 */
+  val dodgeLine = int("dodgeLine", 0, 10)
+  /** 这么久（毫秒）内打过我的才躲（正盯着我打的也躲） */
+  val dodgeHitMs = long("dodgeHitMs", 0, 60_000)
+  /** 两次躲之间最少隔多久（毫秒），防止来回抖 */
+  val dodgeGapMs = long("dodgeGapMs", 0, 60_000)
+  /** 组里哪些职业当靠山 */
+  val coverJobs = choices("coverJobs", Job.values.toSeq, _.label, 0)
+  /** 躲到离最近的靠山最多这么多格 */
+  val coverLeash = int("coverLeash", 1, 10)
+  /** 魔法盾没了（打破、到时）马上想一次，不等下一轮（1 开 0 关） */
+  val shieldReflex = flag("shieldReflex")
 
   // ---------- 包裹里带的是哪种物品（#1580） ----------
   val hpPotion     = word("hpPotion")

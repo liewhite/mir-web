@@ -22,6 +22,13 @@ trait Crew:
   def allies(me: Player): Vector[Player]
 
   /**
+   * 靠山的人选（#1716 遛人，用户 12-07 定）：被近战贴身时可以绕着谁躲（不含自己；活着、在本图的）。
+   * 这里只给「有没有人帮忙输出」，挑哪几个职业是风格那一列的 coverJobs（个人层 BotAi）。
+   * 成队的（Band）：组里别的人；单人（Solo）、跟着主人的（Escort，用户这次没提，先不给）：没有。
+   */
+  def cover(me: Player): Vector[Player]
+
+  /**
    * 替谁记仇（#1710）：这些人和他们的随从 30 秒内挨了谁的打，守点警戒就追打谁（可含自己；自己挨打不管写没写都记）。
    * 站点上的组：身边 help 格内同一边的人机；跟着主人的：主人（不替别的雇主的人机记仇）。
    */
@@ -129,6 +136,8 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
 final class Band(initial: BotOrder, members: () => Vector[Player]) extends Formation(initial):
   def allies(me: Player): Vector[Player] = members()
 
+  def cover(me: Player): Vector[Player] = members().filter(_.id != me.id)
+
   def errand(w: World, me: Player)(using t: BotTactics): Errand =
     members().headOption.filter(_.id != me.id) match
       case Some(leader) if me.cell.chebyshev(leader.cell) > t.Regroup => Errand.Goto(leader.cell)
@@ -142,6 +151,8 @@ final class Band(initial: BotOrder, members: () => Vector[Player]) extends Forma
 final class Solo(initial: BotOrder) extends Formation(initial):
   def allies(me: Player): Vector[Player] = Vector(me)
 
+  def cover(me: Player): Vector[Player] = Vector.empty
+
   def errand(w: World, me: Player)(using BotTactics): Errand = lead(me)
 
 /**
@@ -154,6 +165,9 @@ final class Escort(val watch: Watch, leader: () => Option[Player]) extends Crew:
   def post: Post = Post.Roving
 
   def allies(me: Player): Vector[Player] = (me +: leader().toVector).distinctBy(_.id)
+
+  /** 雇佣兵的靠山用户这次没提（#1716），先不给 */
+  def cover(me: Player): Vector[Player] = Vector.empty
 
   /** 替主人记仇（连主人的随从），不替身边别的雇主的人机记 */
   def comrades(w: World, me: Player): Vector[Player] = leader().toVector
