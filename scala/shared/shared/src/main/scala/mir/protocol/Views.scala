@@ -464,7 +464,7 @@ object SwordArt:
 
 /**
  * 一份悬赏怎么结束的（#1723，用户 12-07 定：三件事先到为准）：
- * Caught 目标被猎人 by 杀了（这个目标身上的悬赏全部结束）；Routed 猎人全被打死；Expired 到时间（只算目标在线的时间）；
+ * Caught 目标被猎人 by 杀了（这个目标身上的悬赏全部结束）；Routed 猎人全死了（目标、他的队友、守卫打死的都算）；Expired 到时间（只算目标在线的时间）；
  * Void 这一档悬赏表里没了（换表删了），作废。
  */
 enum BountyOutcome:
@@ -476,7 +476,7 @@ enum BountyOutcome:
   /** 公告板、通知上的说法（主语是目标） */
   def label: String = this match
     case Caught(by) => s"被${by}杀了"
-    case Routed     => "把猎人都打死了"
+    case Routed     => "活着，猎人都死了"
     case Expired    => "撑到了时间"
     case Void       => "悬赏作废"
 

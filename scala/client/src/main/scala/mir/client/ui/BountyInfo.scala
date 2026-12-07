@@ -17,7 +17,7 @@ object BountyInfo:
   /** 使者对话：规矩、各档链接（link：档 → 链接命令）、公告板链接 */
   def talk(name: String, link: GearTier => String, boardLink: String): String =
     val tiers = BountyRules.offered.map((t, row) => s"<${t.label} ${TrialInfo.wan(row.price.value.toLong)}/${link(t)}>").grouped(TiersPerLine).map(_.mkString("  ")).mkString("\\")
-    s"$name：\\出钱雇赏金猎人追杀一个人：只算他在线的时间，\\杀死他一次就收工；猎人进不了城，在城外等。\\谁悬赏了谁、结果如何，公告板上谁都看得到。挑一档（一个猎人的价钱）：\\$tiers\\<看公告板/$boardLink>   <离开/@exit>"
+    s"$name：\\出钱雇赏金猎人追杀一个人：只算他在线的时间，\\杀死他一次就收工；猎人进不了城，在城外等。\\谁悬赏了谁、结果如何，公告板上谁都看得到。\\挑一档（一个猎人的价钱）：\\$tiers\\<看公告板/$boardLink>   <离开/@exit>"
 
   /** 一档的说明（选职业那一步）：几级、穿什么、追多久、价钱、规矩 */
   def tierLines(tier: GearTier, target: String): List[Line] =

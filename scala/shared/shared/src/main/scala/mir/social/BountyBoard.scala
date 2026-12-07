@@ -159,7 +159,7 @@ final class BountyBoard(lookup: BountyLookup, ledger: BountyLedger = BountyLedge
     done = (BountyDone(b.target, b.employer, b.tier, b.job, b.count, outcome, now) +: done).take(BountyRules.history)
     val (toEmployer, toTarget) = outcome match
       case BountyOutcome.Caught(by) => (s"你悬赏的${b.target}被赏金猎人${by}杀了，悬赏完成" -> Tone.Good, s"你被赏金猎人${by}杀了，身上的悬赏都结束了" -> Tone.Bad)
-      case BountyOutcome.Routed     => (s"你雇去追杀${b.target}的赏金猎人都被打死了，悬赏失败" -> Tone.Bad, s"${b.employer}雇来追杀你的赏金猎人都被你打死了，这份悬赏结束了" -> Tone.Good)
+      case BountyOutcome.Routed     => (s"你雇去追杀${b.target}的赏金猎人都死了，悬赏失败" -> Tone.Bad, s"${b.employer}雇来追杀你的赏金猎人都死了，这份悬赏结束了" -> Tone.Good)
       case BountyOutcome.Expired    => (s"你对${b.target}的悬赏到时间了，他活了下来" -> Tone.Bad, s"${b.employer}的悬赏到时间了，赏金猎人走了" -> Tone.Good)
       case BountyOutcome.Void       => (s"你对${b.target}的悬赏作废了（这一档现在不雇了）" -> Tone.System, s"${b.employer}的悬赏作废了" -> Tone.System)
     tell(b.employer, toEmployer._1, toEmployer._2)
