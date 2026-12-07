@@ -21,11 +21,15 @@ enum CampAttitude(val label: String):
  */
 final case class BotCamp(name: String, players: CampAttitude, wild: CampAttitude, guards: CampAttitude, shunsSafeZone: Boolean)
 
-/** 人机阵营表 camps.tsv：一行一个阵营，至少一行；第一行是查不到时的兜底（换表删了在场人机的阵营、测试里没定档的人机）。 */
+/**
+ * 人机阵营表 camps.tsv：一行一个阵营，至少一行。线上换表不许删、改名已有的阵营（在场人机和它们的宝宝认名字，#1747），
+ * 所以在场的人机总查得到；查不到（不该有）由调用方明说怎么算（mir.rules.Side），不再静默按第一行。
+ * 第一行是测试里没定档的人机站的阵营（fallback）。
+ */
 final case class CampTable(rows: Vector[BotCamp]):
-  def apply(name: String): BotCamp = rows.find(_.name == name).getOrElse(rows.head)
-  def has(name: String): Boolean   = rows.exists(_.name == name)
-  /** 兜底的阵营名 */
+  def apply(name: String): Option[BotCamp] = rows.find(_.name == name)
+  def has(name: String): Boolean           = rows.exists(_.name == name)
+  /** 没定档的人机（测试里放的）站的阵营名 */
   def fallback: String = rows.head.name
 
 object CampTable extends TableOf[CampTable]:
@@ -63,3 +67,8 @@ object CampTable extends TableOf[CampTable]:
     r.result(CampTable(rows))
 
   override def verify(t: Tables, catalog: Catalog): List[String] = Nil
+
+  /** 线上换表不许删、改名已有的阵营（#1747）：在场的人机（站点、试炼对手、赏金猎人）和它们的宝宝认阵营名，删了就查不到 */
+  override def swapErrors(current: Tables, next: Tables): List[String] =
+    current.camps.rows.map(_.name).filterNot(next.camps.has).toList
+      .map(n => s"$File：线上换表不能删掉或改名阵营「$n」（在场的人机认这个名字），要改先发版")

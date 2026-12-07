@@ -116,7 +116,7 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
 
   /** 瞬移回站点附近（连宝宝；找不到空地就留在原地，下次放下目标再试） */
   private def recall(w: World, p: Player, post: Cell): Unit =
-    w.freeCellNear(post, botRule(BotRuleParams.spawnSpread)).filter(BotAi.allowed(w, _, w.hostility.shunsSafeZone(p))).foreach { c =>
+    w.freeCellNear(post, botRule(BotRuleParams.spawnSpread), BotAi.allowed(w, _, w.hostility.shunsSafeZone(p))).foreach { c =>
       w.out.sound(p.cell, Sounds.spaceOut)
       w.grid.teleportActor(p, c)
       w.retinue.gather(p, c)

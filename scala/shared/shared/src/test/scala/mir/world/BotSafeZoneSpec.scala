@@ -97,6 +97,29 @@ object BotSafeZoneSpec extends ZIOSpecDefault:
         SafeZone.covers(w.mapId, skel.cell)
       }
       assertTrue(stepsIn == 0, target.hp == hp0)
+    },
+    test("瞬移和刷出不落进安全区（#1747）：人机的骷髅拴绳拉回、跟着同图聚拢、补召，最近的空格在城里也挑城外的；真人的宝宝照旧能进城") {
+      val w         = world()
+      val (in, out) = cells(w)
+      val hunter    = bot(w, out)
+      hunter.dir = Dir.Down // 拴绳拉到主人身后 = 往上一格 = 城里
+      val far       = out.step(Dir.Down, mir.world.Retinue.Leash + 5)
+      val skel      = pet(w, hunter, far)
+      val leashed   = w.retinue.leash(skel)
+      val afterLeash = skel.cell
+      w.grid.teleportActor(skel, far)
+      w.retinue.gather(hunter, in)
+      val afterGather = skel.cell
+      val conjured  = w.roster.conjure(hunter, catalog.monster(MonsterName("变异骷髅")).get, 1, in).get.cell
+      val me        = person(w, "城里人", in.step(Dir.Up, 3))
+      val myPet     = pet(w, me, far.step(Dir.Right, 3))
+      w.retinue.gather(me, in)
+      assertTrue(
+        SafeZone.covers(w.mapId, in), leashed,
+        !SafeZone.covers(w.mapId, afterLeash), afterLeash.chebyshev(out) <= 3,
+        !SafeZone.covers(w.mapId, afterGather), !SafeZone.covers(w.mapId, conjured),
+        SafeZone.covers(w.mapId, myPet.cell)
+      )
     }
   )
 

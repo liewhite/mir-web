@@ -105,10 +105,10 @@ final class Spawner(w: World, start: Millis):
     }
 
   /** 在 at 周围 radius 格内找空格放一只怪（找不到就扩大范围找）。 */
-  private[world] def spawnMonster(d: MonsterDef, spawn: Option[SpawnKey], at: Cell, radius: Int): Option[Monster] =
+  private[world] def spawnMonster(d: MonsterDef, spawn: Option[SpawnKey], at: Cell, radius: Int, ok: Cell => Boolean = _ => true): Option[Monster] =
     val rng   = w.rngOf
     val tries = Iterator.fill(Tuning.current.world(WorldParams.spawnTries))(Cell(at.x + rng.random(radius * 2 + 1) - radius, at.y + rng.random(radius * 2 + 1) - radius))
-    tries.find(w.grid.canSettle).orElse(w.freeCellNear(at, math.max(Tuning.current.world(WorldParams.spawnMinRadius), radius))).map(place(d, spawn, _))
+    tries.find(c => w.grid.canSettle(c) && ok(c)).orElse(w.freeCellNear(at, math.max(Tuning.current.world(WorldParams.spawnMinRadius), radius), ok)).map(place(d, spawn, _))
 
   /** 把一只怪放在 c 上，不看那格有没有人（调用方先挑好格；Roster 刷回宝宝放不下时叠在主人脚下，#1402）。 */
   private[world] def place(d: MonsterDef, spawn: Option[SpawnKey], c: Cell): Monster =

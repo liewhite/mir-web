@@ -106,7 +106,8 @@ object BotAi:
   /**
    * 喝药的先后（#1707，用户 12-07：一条一条看，门槛到了、包裹里有这种药就喝，没有就跳过看下一条，没有别的兜底和开关）：
    * 急救药（血 < urgentHpPct）→ 太阳水（血 < sunHpPct）→ 太阳水（蓝 < sunMpPct）→ 红药（血 < potionHpPct）→ 蓝药（蓝 < manaPct）。
-   * 带没带只看这一档的补给（bot-supplies.tsv，#1743）；门槛在这档风格那一列（卧龙山庄「不满就喝」= 那一列写 100）。
+   * 认哪瓶药看刷出时记在身上的「用途 → 药名」（Bot.drugs，照这一档的补给 bot-supplies.tsv，#1743；换表后在场的照旧认自己带的，#1747）；
+   * 门槛在这档风格那一列（卧龙山庄「不满就喝」= 那一列写 100）。
    */
   private val Sips: List[Sip] = List(
     Sip(SupplyUse.Urgent, Gauge.Hp, BotParams.urgentHpPct),
@@ -129,9 +130,8 @@ object BotAi:
   /** 照 Sips 从头看，第一条门槛到了、包裹里有这种用途的药（慢回的不在回同一样）的就喝；隔 botPotionGapMs 才喝下一瓶 */
   private def drink(w: World, p: Bot, mind: BotMind)(using t: BotTactics): Unit =
     if w.now - mind.lastPotion >= t(BotParams.botPotionGapMs) then
-      val rank = p.rank.flatMap(BotSquads.rank)
       val pick = Sips.iterator.filter(s => below(p, s.gauge, t(s.line)) && !(s.use.slow && mending(p, s.gauge))).flatMap { s =>
-        rank.flatMap(BotSquads.supply(_, p.job, s.use)).flatMap(name => p.bag.iterator.flatten.find(_.name == name))
+        p.drugs.get(s.use).flatMap(name => p.bag.iterator.flatten.find(_.name == name))
       }.nextOption()
       pick.foreach { it =>
         if PlayerOps.useItem(w, p, it.uid).isRight then mind.lastPotion = w.now

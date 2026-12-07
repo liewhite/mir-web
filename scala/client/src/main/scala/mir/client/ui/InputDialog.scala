@@ -31,9 +31,9 @@ final class InputDialog(ui: ClassicUi) extends Window:
   input.addEventListener(
     "keydown",
     (e: dom.KeyboardEvent) =>
-      // 打字时的按键不给游戏（F 键、数字键、空格都是快捷键）
+      // 打字时的按键不给游戏（F 键、数字键、空格都是快捷键）；输入法组字时的回车、Esc 是选字用的，不当确定、取消（#1747）
       e.stopPropagation()
-      if key(e.key) then e.preventDefault()
+      if !Ime.composing(e) && key(e.key) then e.preventDefault()
   )
 
   def isOpen: Boolean = ask.isDefined

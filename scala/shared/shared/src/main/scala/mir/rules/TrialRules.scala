@@ -73,7 +73,7 @@ object TrialRules:
   def reward(t: TrialTier, job: Job): Reward =
     val lines = Tuning.current.botDrops.on(t.foe, job).filterNot(_.isGold)
     val (sure, chancy) = lines.partition(l => l.odds.num >= l.odds.den)
-    Reward(foeRank(t).flatMap(_.exp).getOrElse(Exp(0L)), sure.map(_.item).distinct, chancy)
+    Reward(foeRank(t).fold(Exp.zero)(_.exp), sure.map(_.item).distinct, chancy)
 
   /**
    * 打赢后的全服公告（用户 12-01 定）：「甲 在试炼房（祖玛档）成功通过试炼，获得了 祝福油、圣战戒指！」。

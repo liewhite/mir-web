@@ -257,9 +257,11 @@ final class Board(ui: ClassicUi):
       a    <- ui.client.actor(id)
       base <- targetCard(a.look, m.actor.id)
     do
+      // 人机一边一直按敌人色（#1747：原来城里锁定城外的人机按「打不着」变绿、像友军），停战时另标一行；别的人物按此刻打不打得着
       val side = a.look match
-        case _: Look.Human => base.copy(friend = !ui.client.canAttack(a))
-        case _             => base
+        case l if l.botSide => base.copy(lines = base.lines ++ Option.when(ui.client.truced(a))(Board.TruceLine))
+        case _: Look.Human  => base.copy(friend = !ui.client.canAttack(a))
+        case _              => base
       val card = side.copy(lines = side.lines ++ afflictionLine(a.afflictions))
       val sickColor = Affliction.tint(a.afflictions).map(tintColor)
       val x = math.round((ui.W - TargetW) / 2).toDouble
@@ -274,7 +276,7 @@ final class Board(ui: ClassicUi):
       g.text(hp, x + (TargetW - g.width(hp)) / 2, top + 21, "#fff", bold = true)
       // 中毒、麻痹那行（有的话是最后一行）按身子的染色上色
       card.lines.zipWithIndex.foreach { (line, i) =>
-        val color = if i >= base.lines.size then sickColor.getOrElse("#c0c0c0") else if i == 0 then "#ddd" else "#c0c0c0"
+        val color = if i >= side.lines.size then sickColor.getOrElse("#c0c0c0") else if i == 0 then "#ddd" else "#c0c0c0"
         g.text(line, x + 6, top + 37 + 15 * i, color)
       }
       val close = Rect(x + TargetW - 30, top, 30, 22)
@@ -422,6 +424,8 @@ final class Board(ui: ClassicUi):
     }
 
 object Board:
+  /** 锁定人机一边时、我或它在安全区里（Look.truce，#1740）：卡上加这一行 */
+  val TruceLine = "安全区内停战：你或它在安全区里，互相打不着"
   val Width     = 800.0
   val Height    = 251.0
   val ChatLines = 9

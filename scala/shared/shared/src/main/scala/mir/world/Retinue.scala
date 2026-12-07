@@ -20,8 +20,8 @@ final class Retinue(w: World):
     p.followers += f.id
     recamp(f)
 
-  /** a 带着的随从重新认一遍 a（a 站的那边变了），一路往下 */
-  private def recamp(a: Actor): Unit = a match
+  /** a 带着的随从重新认一遍 a（a 站的那边变了：认主、换表改了人机的阵营），一路往下 */
+  private[world] def recamp(a: Actor): Unit = a match
     case q: Player =>
       followersOf(q).foreach {
         case g: Follower =>
@@ -73,13 +73,13 @@ final class Retinue(w: World):
 
   /**
    * 跟随拴绳：f 离主人横或竖超过 Leash 格就瞬移到主人身后（ObjMon.pas MonsterObject.Run：abs(dx) > 20 or abs(dy) > 20 时
-   * SpaceMove 到主人 GetBackPosition）。返回是否瞬移了；主人不在本图、找不到空格（下回合再试）为 false。
+   * SpaceMove 到主人 GetBackPosition）。人机一边的不落进安全区（Placement.sideAllows，#1747）。返回是否瞬移了；主人不在本图、找不到空格（下回合再试）为 false。
    * 什么时候拴（休息的宝宝不拴）由大脑定：MonsterAi.hunt、Bots.think。
    */
   private[world] def leash(f: Actor): Boolean =
     f.master.flatMap(w.actor).exists { master =>
       f.cell.chebyshev(master.cell) > Retinue.Leash && {
-        val to = w.freeCellNear(master.cell.step(master.dir.opposite))
+        val to = w.freeCellNear(master.cell.step(master.dir.opposite), ok = w.grid.sideAllows(f))
         to.foreach { c =>
           w.out.sound(f.cell, Sounds.spaceOut)
           w.grid.teleportActor(f, c)
@@ -89,9 +89,9 @@ final class Retinue(w: World):
       }
     }
 
-  /** 主人在同图挪到 c（传送、瞬移回站点）：随从全跟过去，各找 c 附近的空格（找不到的留原地） */
+  /** 主人在同图挪到 c（传送、瞬移回站点）：随从全跟过去，各找 c 附近的空格（人机一边的不找安全区里的，#1747；找不到的留原地） */
   private[world] def gather(p: Player, c: Cell): Unit =
-    retinueOf(p).foreach(f => w.freeCellNear(c).foreach(w.grid.teleportActor(f, _)))
+    retinueOf(p).foreach(f => w.freeCellNear(c, ok = w.grid.sideAllows(f)).foreach(w.grid.teleportActor(f, _)))
 
   /** 主人离开本图（换图、下线、尸体清掉）：随从连随从的随从一起离开（宝宝进存档，人机随从由 Bots 收起） */
   private[world] def depart(p: Player): Unit =

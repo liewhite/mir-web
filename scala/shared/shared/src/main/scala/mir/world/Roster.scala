@@ -91,7 +91,8 @@ final class Roster(w: World):
    * 不查名额、不扣符扣蓝（调用方管）。放不下为 None。
    */
   private[world] def conjure(p: Player, md: MonsterDef, lv: Int, at: Cell): Option[Monster] =
-    w.spawner.spawnMonster(md, None, at, 1).map { m =>
+    // 人机一边的宝宝不刷进安全区（#1747）：宝宝站主人那一边，按主人查
+    w.spawner.spawnMonster(md, None, at, 1, w.grid.sideAllows(p)).map { m =>
       w.retinue.bind(m, p)
       m.petLevel = lv
       MonsterAi.petPace(m)
@@ -125,8 +126,8 @@ final class Roster(w: World):
    * 原先只找 3 格，十几只宝宝在窄处放不下的直接丢了、也没提示）。
    */
   private def petBeside(p: Player, d: MonsterDef): Monster =
-    w.spawner.spawnMonster(d, None, p.cell, 1)
-      .orElse(w.freeCellNear(p.cell, Roster.PetSearchRadius).map(w.spawner.place(d, None, _)))
+    w.spawner.spawnMonster(d, None, p.cell, 1, w.grid.sideAllows(p))
+      .orElse(w.freeCellNear(p.cell, Roster.PetSearchRadius, w.grid.sideAllows(p)).map(w.spawner.place(d, None, _)))
       .getOrElse {
         w.out.chronicle(Chronicle.PetStacked(p.charName, d.name, p.cell))
         w.spawner.place(d, None, p.cell)

@@ -23,9 +23,9 @@ final class ChatInput(say: String => Unit):
   input.addEventListener(
     "keydown",
     (e: dom.KeyboardEvent) =>
-      // 打字时的按键不给游戏（F 键、数字键、空格都是快捷键）
+      // 打字时的按键不给游戏（F 键、数字键、空格都是快捷键）；输入法组字时的回车、Esc 是选字用的，不发出、不收起（#1747）
       e.stopPropagation()
-      e.key match
+      if !Ime.composing(e) then e.key match
         case "Enter" =>
           e.preventDefault()
           val text = input.value.trim

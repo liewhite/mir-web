@@ -36,7 +36,8 @@ object HireInfo:
           ) ++ full.map(Line(_, Tint.Bad)).toList ++
             Job.values.toList.map(j => Line(s"${j.label}：${movesText(row, j)}", Tint.Plain)) ++
             List(
-              Line("打怪护你，杀怪经验归你；你和队友打不到它；它杀人算你的 PK；你死它跟着走", Tint.Dim),
+              Line("打怪护你，杀怪经验归你；你和队友打不到它；它杀人算你的 PK；你死它跟着死", Tint.Dim),
+              Line(HireRules.ForfeitText, Tint.Bad),
               Line("只算你在线的时间：你下线它走，上线回来接着算；进试炼房时在外面等（不计时）；攻击/休息跟宝宝一起切", Tint.Dim)
             ) ++ (if full.isEmpty then List(Line("下面选雇多久：", Tint.Plain)) else Nil)
         (lines, if full.isEmpty then HireRules.terms.map(m => m -> HireRules.price(row, m)) else Nil)
@@ -50,6 +51,7 @@ object HireInfo:
         val short = HireRules.short(gold, cost)
         val lines = List(
           Line(s"雇${tier.label}档雇佣兵 ${HireRules.termText(minutes)}（只算你在线的时间）：一个 ${money(cost)}金币", Tint.Title),
+          Line(HireRules.ForfeitText, Tint.Bad),
           short.fold(Line("下面选职业：", Tint.Plain))(Line(_, Tint.Bad))
         )
         (lines, Option.when(short.isEmpty)(cost))

@@ -33,22 +33,11 @@ trait SkillHandler:
   def castFx: Option[CastFx] = None
   /** 放出去后隐身还在（隐身术自己） */
   def keepsInvisible: Boolean = false
-  /** 蓝之外要带的消耗品（护身符）：放不放得出看 Combat.affordable（#1737）；用护身符的处理器继承 CharmSkill */
-  def reagent: Reagent = Reagent.Free
+  /**
+   * 施放效果。蓝之外要带的护符（护身符、药粉）只看 mir.model.Skill.reagent 一处（#1747：原来处理器另有一份 CharmSkill），
+   * 没带的 Combat.cast 先拒；处理器里的 SpellCtx.charm / poisonPowder 只管找出用哪一份。
+   */
   def cast(c: SpellCtx)(using Rng): Effect
-
-/** 要护身符的技能：施放时用 SpellCtx.charm 取那一份 */
-trait CharmSkill extends SkillHandler:
-  override def reagent: Reagent = Reagent.Charm
-
-/** 蓝之外要带的消耗品（药粉要看目标身上的毒，不在这里，见 Amulets.powderFor） */
-enum Reagent:
-  case Free, Charm
-
-  /** 身上带着 */
-  def stocked(w: World, p: Player): Boolean = this match
-    case Free    => true
-    case Charm   => Amulets.charm(w, p).isDefined
 
 /** 被动技能：学会就生效（效果在属性重算和普攻里），放不了。 */
 object PassiveSkill extends SkillHandler:
@@ -162,13 +151,13 @@ final class SpellCtx(
     if delay > 0 then fx("magic", 1160 + p.cell.dir16(center) * 10, 3, 60, Anchor.OnCell(center), from = Some(p.cell), duration = Some(delay))
     w.afterOn(p, delay)(_ => fx("magic", burst, frames, frameTime, Anchor.OnCell(center)))
 
-  /** 要有护身符 */
+  /** 用哪一份护身符（带没带 Combat.cast 已按 Skill.reagent 查过，这里找不到不该有） */
   def charm: Either[Effect, AmuletAt] =
-    Amulets.charm(w, p).toRight(Effect.Fail("身上没有护身符（包裹里或左手镯位都行）", RefuseKind.Shortage))
+    Amulets.charm(w, p).toRight(Effect.Fail(Amulets.lacking(Reagent.Amulet), RefuseKind.Shortage))
 
-  /** 要有灰色或黄色药粉：给 t 下什么毒、用哪份（挑法见 Amulets.powderFor） */
+  /** 给 t 下什么毒、用哪份药粉（挑法见 Amulets.powderFor；带没带 Combat.cast 已查过） */
   def poisonPowder(t: Actor): Either[Effect, (AmuletAt, PoisonKind)] =
-    Amulets.powderFor(w, p, t).toRight(Effect.Fail("身上没有灰色或黄色药粉（包裹里或左手镯位都行）", RefuseKind.Shortage))
+    Amulets.powderFor(w, p, t).toRight(Effect.Fail(Amulets.lacking(Reagent.Powder), RefuseKind.Shortage))
 
   /** 用掉找到的那一叠护符的一次（数量就是剩余次数，#1213 Charges）；次数用完就没了。 */
   def consume(a: AmuletAt): Unit =
@@ -234,6 +223,16 @@ object Amulets:
 
   /** 身上第一份护身符 */
   def charm(w: World, p: Player): Option[AmuletAt] = find(w, p) { case None => () }.map(_._1)
+
+  /** 这种护符身上带着（药粉两种有一种就算） */
+  def stocked(w: World, p: Player, r: Reagent): Boolean = r match
+    case Reagent.Amulet => charm(w, p).isDefined
+    case Reagent.Powder => find(w, p) { case Some(k) => k }.isDefined
+
+  /** 没带时的提示 */
+  def lacking(r: Reagent): String = r match
+    case Reagent.Amulet => "身上没有护身符（包裹里或左手镯位都行）"
+    case Reagent.Powder => "身上没有灰色或黄色药粉（包裹里或左手镯位都行）"
 
   /**
    * 给 t 下什么毒、用哪份药粉：t 身上还没有的那种优先（#1308 缺哪个补哪个），

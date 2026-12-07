@@ -225,6 +225,11 @@ final class Bot(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, ce
   override def scalePct: Int            = scale
   /** 哪一档（bot-ranks.tsv 的名号；刷出时定）：自带属性每次现查 bot-stats.tsv，换表后重算属性就跟着变（#1663） */
   private[world] var rank: Option[String] = None
+  /**
+   * 带的药各是什么用途（刷出时照这档的补给包记下，#1747）：喝药只认它。不每次现查表——换表把档改名、删档、改了补给包后，
+   * 在场的人机包裹里还是刷出时带的那几瓶，现查就对不上、不喝药了。
+   */
+  private[world] var drugs: Map[mir.tuning.SupplyUse, mir.core.ItemName] = Map.empty
   override def innate: mir.data.Innate =
     rank.fold(mir.data.Innate.none)(mir.tuning.Tuning.current.botStats.of(_, job))
 

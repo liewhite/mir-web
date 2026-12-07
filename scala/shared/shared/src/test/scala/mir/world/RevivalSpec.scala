@@ -20,9 +20,10 @@ object RevivalSpec extends ZIOSpecDefault:
     val w = World(catalog, testMap, Terrain.open(60, 60), Rng.seeded(7), UidSource.counter(1_000_000), Millis(0))
 
     /** 血 1000、蓝 300 的战士，ring 为真时左手戴复活戒指（持久 dura） */
-    def join(ring: Boolean, dura: Int = 5000): Player =
-      val d = CharacterData.newbie(catalog, "甲", Job.Warrior, Sex.Male, UidSource.counter(1000))
-      val p = w.player(w.join(d.copy(place = Place(w.mapId, Cell(30, 30))))).get
+    def join(ring: Boolean, dura: Int = 5000, name: String = "甲", at: Cell = Cell(30, 30)): Player =
+      val d = CharacterData.newbie(catalog, name, Job.Warrior, Sex.Male, UidSource.counter(1000 + name.hashCode.abs.toLong * 100))
+      val p = w.player(w.join(d.copy(place = Place(w.mapId, at)))).get
+      p.arrivedAt = Millis(-mir.rules.Pk.ArrivalGraceMs) // 刚进图的保护期不让 PK
       if ring then
         p.worn(EquipSlot.RingL) = ItemInstance(ItemUid(9), Ring, dura, 5000)
         w.vitals.recalc(p)
@@ -70,6 +71,39 @@ object RevivalSpec extends ZIOSpecDefault:
       val t = Sim(); val b = t.join(ring = true, dura = 0)
       t.hit(b)
       assertTrue(a.dead, b.dead)
+    },
+    test("被真人打死时复活（#1747 补测）：不算杀人（凶手不加 PK 值）、身上包裹不掉东西") {
+      val s = Sim(); val p = s.join(ring = true)
+      val k = s.join(ring = false, name = "乙", at = Cell(31, 30))
+      k.attackMode = AttackMode.All
+      val bag0 = p.bag.toVector
+      s.w.vitals.strike(Some(k), p, Blow(Defence.Pierce, 5000))
+      s.w.tick(s.w.now + 1000)
+      assertTrue(
+        p.revivedAt.isDefined, !p.dead, p.hp == p.stats.maxHp,
+        k.pkPoints == 0, p.bag.toVector == bag0, p.worn.get(EquipSlot.RingL).exists(_.name == Ring), s.w.groundItems.isEmpty
+      )
+    },
+    test("护身戒指先把蓝扣光、剩下的伤害才打血，打到 0 照样复活：血回满、蓝还是 0（#1747 补测）") {
+      val s = Sim(); val p = s.join(ring = true)
+      p.worn(EquipSlot.RingR) = ItemInstance(ItemUid(10), ItemName("护身戒指"), 5000, 5000)
+      s.w.vitals.recalc(p)
+      p.stats = p.stats.copy(maxHp = 1000, maxMp = 1000)
+      p.hp = 1000; p.mp = 300
+      s.hit(p)
+      assertTrue(!p.dead, p.hp == p.stats.maxHp, p.mp == 0, p.worn(EquipSlot.RingL).dura == 4000)
+    },
+    test("人机戴着复活：站起来不算死（不给打它的人经验、不掉东西、不记缺人）（#1747 补测）") {
+      val s = Sim()
+      val k = s.join(ring = false, name = "乙", at = Cell(31, 30))
+      s.w.bots.muster("护卫", Cell(40, 40), Watch(12, 15), jobs = Some(List(Job.Warrior)))
+      val b = s.w.characters.collect { case b: Bot => b }.head
+      b.worn(EquipSlot.RingL) = ItemInstance(ItemUid(11), Ring, 5000, 5000)
+      s.w.vitals.recalc(b)
+      val exp0 = k.exp
+      s.w.vitals.strike(Some(k), b, Blow(Defence.Pierce, 10_000_000))
+      s.w.tick(s.w.now + 1000)
+      assertTrue(!b.dead, b.revivedAt.isDefined, b.hp == b.stats.maxHp, k.exp == exp0, s.w.groundItems.isEmpty)
     },
     test("冷却换图带着（Carried 转 JSON 读回来一样）") {
       import zio.json.*

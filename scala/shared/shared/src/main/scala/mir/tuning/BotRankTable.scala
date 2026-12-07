@@ -1,6 +1,6 @@
 package mir.tuning
 
-import mir.core.{Cell, Exp, MapId}
+import mir.core.{Cell, Exp, MapId, Minutes}
 import mir.data.Catalog
 import mir.model.Job
 
@@ -10,6 +10,9 @@ import mir.model.Job
  */
 final case class BotSeat(options: List[Job])
 
+/** 打死一个人机给的：经验（实际拿到的，不乘倍率）、身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）。两格一起写、一起空（#1747 合成一个） */
+final case class BotSpoils(exp: Exp, wornDropPerTenThousand: Int)
+
 /** 走一步、跑一次（两格）的时长（毫秒）；人机档表里空着就照玩家（pace.tsv） */
 final case class BotGait(walkMs: Int, runMs: Int)
 
@@ -17,8 +20,7 @@ final case class BotGait(walkMs: Int, runMs: Int)
  * 一档人机（人机档表 bot-ranks.tsv 的一行，#1626 由 bots.tsv、manor-ranks.tsv 合并）：
  * - key 名号（站点表、爆率表、试炼房表按它认）；nameTemplate 头顶的名字，「{职业}」「{职}」换成职业名、职业的第一个字；
  * - seats 一组几个人、各什么职业（一个人可以是几个职业里随机挑，#1722；试炼房、雇佣、悬赏的档一个人三个职业任玩家挑，#1743）；level 等级，空 = 由场合定（试炼房和挑战者同级，用户 12-01 #1519）；
- * - exp 打死给的经验（实际拿到的，不乘倍率）；wornDropPerTenThousand 身上每件装备掉率（万分之几；另掉的在 bot-drops.tsv）；两格空着 = 不给
- *   （雇佣兵的档要空着：有主人的死了谁也不给，#1743）；
+ * - spoils 打死给的经验和身上装备掉率（BotSpoils）；空 = 表里两格空着、不给（雇佣兵的档要空着：有主人的死了谁也不给，#1743）；
  * - outfit 穿哪套（bot-outfits.tsv 的套装）；supplies 带 bot-supplies.tsv 的哪一包（空 = 不带，#1743）；style 打法风格（bot-tactics.tsv 的哪一列，#1707）；
  *   camp 阵营（camps.tsv 的名字，#1743；有主人的不看它，跟主人站一边）；
  * - scalePct 画面放大（百分数）；gait 走跑快慢（空 = 照玩家）；watched 列进 boss 现状和死亡、补齐日志（#1620）；
@@ -29,8 +31,7 @@ final case class BotRank(
     nameTemplate: String,
     seats: List[BotSeat],
     level: Option[Int],
-    exp: Option[Exp],
-    wornDropPerTenThousand: Option[Int],
+    spoils: Option[BotSpoils],
     outfit: String,
     supplies: Option[String],
     style: String,
@@ -48,11 +49,8 @@ final case class BotRank(
     case List(BotSeat(opts)) => opts.toSet == Job.values.toSet
     case _                   => false
 
-  /** 写没写死了给的东西（经验、身上装备掉率两格；#1743：雇佣兵的档要都空着，别的档都要写） */
-  def spoils: Option[Boolean] = (exp, wornDropPerTenThousand) match
-    case (Some(_), Some(_)) => Some(true)
-    case (None, None)       => Some(false)
-    case _                  => None
+  /** 打死给的经验（没写为 0） */
+  def exp: Exp = spoils.fold(Exp.zero)(_.exp)
 
   /** 这一档的叫法（boss 现状里一组的标题）：名字里没有职业的就是名字（「卧龙庄主」），有的用名号（「星王长老」） */
   def title: String = if nameTemplate.contains(BotRank.JobWord) || nameTemplate.contains(BotRank.JobChar) then key else nameTemplate
@@ -94,9 +92,6 @@ object BotRankTable extends TableOf[BotRankTable]:
     KeyCol, NameCol, JobsCol, LevelCol, ExpCol, DropCol, OutfitCol, SupplyCol, StyleCol, CampCol, ScaleCol, WalkCol, RunCol, WatchCol, FixedCol
   )
 
-  /** 一分钟的毫秒数（表里写分钟） */
-  val MinuteMs: Long = 60_000L
-
   def decode(s: Sheet): Either[List[String], BotRankTable] =
     val r = Reader()
     if s.dataColumns != Columns then r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
@@ -126,13 +121,19 @@ object BotRankTable extends TableOf[BotRankTable]:
         case _ =>
           r.fail(s"$at：「$WalkCol」「$RunCol」要么都写、要么都空着（照玩家）")
           None
-      val rk = BotRank(
+      val spoils = (row(ExpCol).isEmpty, row(DropCol).isEmpty) match
+        case (true, true) => None
+        case (false, false) =>
+          Some(BotSpoils(Exp(int(row, ExpCol, 0, 2_000_000_000L)), r.take(Sheet.hundredths(row, File, DropCol, 0, 100), 0)))
+        case _ =>
+          r.fail(s"$at：「$ExpCol」「$DropCol」要么都写、要么都空着（雇佣兵）")
+          None
+      BotRank(
         key = row(KeyCol),
         nameTemplate = row(NameCol),
         seats = seats,
         level = opt(row, LevelCol)(int(row, LevelCol, 1, 1000).toInt),
-        exp = opt(row, ExpCol)(Exp(int(row, ExpCol, 0, 2_000_000_000L))),
-        wornDropPerTenThousand = opt(row, DropCol)(r.take(Sheet.hundredths(row, File, DropCol, 0, 100), 0)),
+        spoils = spoils,
         outfit = row(OutfitCol),
         supplies = opt(row, SupplyCol)(row(SupplyCol)),
         style = Option(row(StyleCol)).filter(_.nonEmpty).getOrElse(BotParams.Standard),
@@ -142,8 +143,6 @@ object BotRankTable extends TableOf[BotRankTable]:
         watched = row(WatchCol) == Yes,
         unpushable = row(FixedCol) == Yes
       )
-      if rk.spoils.isEmpty then r.fail(s"$at：「$ExpCol」「$DropCol」要么都写、要么都空着（雇佣兵）")
-      rk
     }
     if rows.isEmpty then r.fail(s"$File：至少要写一行")
     r.result(BotRankTable(rows))
@@ -169,7 +168,7 @@ object BotRankTable extends TableOf[BotRankTable]:
   def demand(where: String, rk: BotRank, level: Boolean, pickable: Boolean, spoils: Boolean): List[String] =
     Option.when(rk.level.isDefined != level)(s"${where}在 $File 里等级要${if level then "写" else "空着（和挑战者同级）"}").toList ++
       Option.when(pickable && !rk.pickable)(s"${where}在 $File 的「$JobsCol」要写一个人「${Job.values.map(_.label).mkString(BotRank.Either)}」（职业由玩家挑）") ++
-      Option.when(!rk.spoils.contains(spoils))(s"${where}在 $File 的「$ExpCol」「$DropCol」要${if spoils then "写（不给写 0）" else "空着（有主人的死了谁也不给）"}")
+      Option.when(rk.spoils.isDefined != spoils)(s"${where}在 $File 的「$ExpCol」「$DropCol」要${if spoils then "写（不给写 0）" else "空着（有主人的死了谁也不给）"}")
 
 /**
  * 站点上的组刷在哪、没目标时怎么走（bot-spots.tsv 的 X、Y 和「路线」两格合起来）：
@@ -254,7 +253,7 @@ object BotSpotTable extends TableOf[BotSpotTable]:
           val route = raw.split("\\s+").toList.flatMap(cell => r.take(KeyValueSchema.cellText(File, row, RouteCol, cell).map(Some(_)), None))
           Some(SpotBeat.Patrol(c, route))
       val refill = Option.when(row(RefillCol).nonEmpty)(
-        BotRefill(int(row, RefillCol, 1, 100_000) * BotRankTable.MinuteMs, Option.when(row(JitterCol).nonEmpty)(int(row, JitterCol, 0, 100)).getOrElse(0))
+        BotRefill(Minutes.ms(int(row, RefillCol, 1, 100_000)), Option.when(row(JitterCol).nonEmpty)(int(row, JitterCol, 0, 100)).getOrElse(0))
       )
       if refill.isEmpty && row(JitterCol).nonEmpty then r.fail(s"$at：「$RefillCol」空着（不补）时「$JitterCol」也要空着")
       beat.map(b => row.line -> BotSpot(MapId(row(MapCol)), row(TitleCol), row(RankCol), b, int(row, RangeCol, 1, 100), int(row, CountCol, 1, 50), int(row, HelpCol, 0, 50), refill))

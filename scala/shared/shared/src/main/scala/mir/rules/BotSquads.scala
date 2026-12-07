@@ -47,6 +47,10 @@ object BotSquads:
   def supply(rk: BotRank, job: Job, use: SupplyUse): Option[ItemName] =
     rk.supplies.flatMap(Tuning.current.botSupplies.item(_, job, use))
 
+  /** 这一档这个职业带的药各是什么用途（刷出时记在人机身上，喝药只认它，#1747） */
+  def drugs(rk: BotRank, job: Job): Map[SupplyUse, ItemName] =
+    SupplyUse.values.flatMap(u => supply(rk, job, u).map(u -> _)).toMap
+
   /**
    * 这个职业有目标时辅助和攻击轮着来（用户 12-03 #1604：道士上一招放了补召、加血、加防，下一招先攻击，mir.world.BotAi.fight）；
    * 战士、法师按出招先后从头试。
@@ -56,7 +60,7 @@ object BotSquads:
     case Job.Warrior | Job.Wizard => false
 
   /** 死的时候掉什么：身上每件按这一档的掉率独立判（没写 = 不掉），包裹（药、符）不掉 */
-  def deathDrop(rk: BotRank): DeathDrop = DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = rk.wornDropPerTenThousand.getOrElse(0))
+  def deathDrop(rk: BotRank): DeathDrop = DeathDrop(bagPerTenThousand = 0, wornPerTenThousand = rk.spoils.fold(0)(_.wornDropPerTenThousand))
 
 /**
  * 人机打法的旋钮（#1440，难度：用户要「比较大」；不让人遛：用户 11-29 15:52 补充）：bot-tactics.tsv 的一列（一种风格，#1707）。

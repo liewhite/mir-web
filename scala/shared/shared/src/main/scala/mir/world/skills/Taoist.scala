@@ -51,7 +51,7 @@ object Taoist:
       })
 
   /** 灵魂火符：要护身符。飞符 1160 起每方向 10 帧取 3 帧，命中炸开 1360 起 10 帧（PlayScn.pas mtExploBujauk 10 号；1320 是幽灵盾的落地光）。 */
-  object SoulFireBall extends CharmSkill:
+  object SoulFireBall extends SkillHandler:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       run(enemy.flatMap { t =>
@@ -70,7 +70,7 @@ object Taoist:
       })
 
   /** 幽灵盾（魔防）、神圣战甲术（防御）：中心周围 3 格的自己人（MagMakeDefenceArea）。 */
-  final class DefenceUp(magic: Boolean, burst: Int) extends CharmSkill:
+  final class DefenceUp(magic: Boolean, burst: Int) extends SkillHandler:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       run(charm.map { a =>
@@ -90,7 +90,7 @@ object Taoist:
   val HolyArmor  = DefenceUp(magic = false, burst = 1340)
 
   /** 困魔咒：目标周围 1 格等级够低的怪定住，四周围一圈光（MagMakeHolyCurtain）。 */
-  object HolyCurtain extends CharmSkill:
+  object HolyCurtain extends SkillHandler:
     override val castFx = fx(1380)
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
@@ -114,7 +114,7 @@ object Taoist:
    * 召唤宝宝：召出哪种、占谁的名额按宝宝表 pets.tsv 查（召唤骷髅 48 级起是白虎、占骷髅的名额，#1539），
    * 一个名额最多 SpellRules.SummonsEach 只；按技能等级和主人道术上限加成（SpellRules.summonedBody）。
    */
-  final class Summon(summon: Skill, override val castFx: Option[CastFx]) extends CharmSkill:
+  final class Summon(summon: Skill, override val castFx: Option[CastFx]) extends SkillHandler:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       val breed = SpellRules.summonBreed(summon, p.level)
@@ -144,7 +144,7 @@ object Taoist:
       case q: Player => w.out.notice(q, s"隐身 $secs 秒（打怪或被打会现身）", Tone.System)
       case _         => ()
 
-  object Invisible extends CharmSkill:
+  object Invisible extends SkillHandler:
     override val castFx         = fx(1520)
     override val keepsInvisible = true
     def cast(c: SpellCtx)(using Rng): Effect =
@@ -155,7 +155,7 @@ object Taoist:
       })
 
   /** 集体隐身术：中心周围 1 格还没隐身的自己人（MagMakeGroupTransparent）。 */
-  object GroupInvisible extends CharmSkill:
+  object GroupInvisible extends SkillHandler:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       run(charm.map { a =>

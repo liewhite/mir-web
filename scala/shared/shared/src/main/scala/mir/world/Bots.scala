@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
 import mir.rules.{BotSquads, BotTactics, BountyRules, HireRules, RandomUpgrade, Rng, Side, SpellRules, TrialRules}
-import mir.tuning.{BotRank, BotRefill, BotRuleParams, BotSeat, Percent, Tuning}
+import mir.tuning.{BotRank, BotRefill, BotRuleParams, BotSeat, PaidUse, Percent, Tuning}
 import mir.model.Skill
 
 import scala.collection.mutable
@@ -149,7 +149,7 @@ final class Bots(w: World):
   private[world] def disband(tag: String): Unit = drop(_.squad.standing.exists(_.tag == tag))
 
   /**
-   * 换表后对着表再认一组站点上的人机：组成（档表「一组」的职业和先后、名字模板）和现查的表不一样了就整组撤掉、按新表马上重刷
+   * 换表后对着表再认一组站点上的人机：组成（档表「一组」的职业和先后、名字模板、阵营，#1743）和现查的表不一样了就整组撤掉、按新表马上重刷
    * （在场的东西跟现查的表走，#1572、#1629）；一样就接着用，只改打法（范围、叫帮手范围、路线；巡逻的路线变了就从头走）和补齐。
    */
   private[world] def regarrison(tag: String, order: BotOrder, refill: Option[BotRefill]): Unit =
@@ -162,6 +162,20 @@ final class Bots(w: World):
           reorder(q, order)
           q.refill = refill
     }
+
+  /**
+   * 换表后（World.retune）在场人机的阵营按现在的档重设，它带着的宝宝跟着认（#1747：原来只有站点上的组会因阵营变了整组重刷，
+   * 试炼对手、赏金猎人一直带着旧阵营名）。档已不在表里的照旧（阵营表不许删已有的阵营，CampTable.swapErrors，查得到）。
+   */
+  private[world] def recamp(): Unit =
+    for
+      s  <- seats.toVector
+      b  <- s.bot
+      rk <- BotSquads.rank(s.squad.rank)
+      camp = Camp.Bots(rk.camp) if b.side != camp
+    do
+      b.side = camp
+      w.retinue.recamp(b)
 
   /** 站点上的组（Band）换打法；别的组层没有守点巡逻可换 */
   private def reorder(q: Squad, order: BotOrder): Unit = q.crew match
@@ -284,7 +298,7 @@ final class Bots(w: World):
       // 照档表给经验、掉身上装备、掷人机爆率表，掉的东西归 o
       def spoil(o: Player): Vector[ItemInstance] =
         BotSquads.rank(q.rank).fold(Vector.empty[ItemInstance]) { rk =>
-          w.vitals.killExp(o, rk.exp.getOrElse(Exp.zero))
+          w.vitals.killExp(o, rk.exp)
           w.vitals.shed(p, BotSquads.deathDrop(rk), Some(o.charName)) ++ extras(rk, p, o)
         }
       val lost: Vector[ItemInstance] = q.origin match
@@ -399,8 +413,12 @@ final class Bots(w: World):
    * 档位带来的画面放大、走跑快慢、自带属性现查档表；认回主人，自己一组、跟着主人（Escort，#1710；挑目标用护主）。
    */
   private[world] def rejoin(owner: Player, r: Retainer): Unit =
-    val q = newSquad(r.rank, r.hire.fold(Origin.Tagalong)(h => Origin.Hired(Hire.resume(h, w.now))))
-    w.retinue.bind(revive(q, r.rank, r.data), owner)
+    BotSquads.rank(r.rank) match
+      case Some(_) =>
+        val q = newSquad(r.rank, r.hire.fold(Origin.Tagalong)(h => Origin.Hired(Hire.resume(h, w.now))))
+        w.retinue.bind(revive(q, r.rank, r.data), owner)
+      // 档已不在表里（换表改名、删了，#1747）：照原样放回会变成没打法、不喝药、放大快慢不对的样子。有契约的照现在的雇佣表重雇（满血满药、接着算剩下的时长），没契约的不放回
+      case None => r.hire.foreach(rehire(owner, _))
 
   /**
    * 照存档原样建出一个人机（装备极品、血蓝、技能、剩的药符、它的宝宝都照旧，落在 d.place），坐进 q 的一个新人机位：
@@ -417,6 +435,8 @@ final class Bots(w: World):
         b.gait = rk.gait.map(g => Gait(g.walkMs, g.runMs))
         b.scale = rk.scalePct
         b.side = Camp.Bots(rk.camp)
+        // 存档里只有包裹、没记药的用途：照现在的表认（换图前后表一般没换；档已不在表里的雇佣兵由 rejoin 照现表重雇，#1747）
+        b.drugs = BotSquads.drugs(rk, d.job)
       }
       b
     }
@@ -465,8 +485,13 @@ final class Bots(w: World):
    * 告诉目标。表里没这一档了就作废。
    */
   private def dispatch(p: Player, b: Bounty, spot: Cell): Unit =
+    val nobody = b.pack match
+      case Pack.Stowed(hunters)     => hunters.isEmpty
+      case Pack.Fresh | Pack.Afield => b.alive <= 0
     BountyRules.open(b.tier).toOption.map(_.rank) match
       case None => w.bounties.void(b.id, w.now)
+      // 没人可派（登记里活着的已是 0，正常走不到：最后一个死时就结束了）：作废，免得永远挂着（#1737）
+      case Some(_) if nobody => w.bounties.void(b.id, w.now)
       case Some(rank) =>
         val origin = Origin.Hunter(Chase(b.id, b.target))
         val q = b.pack match
@@ -476,10 +501,14 @@ final class Bots(w: World):
             fresh
           case Pack.Fresh | Pack.Afield =>
             form(rank, origin, List.fill(b.alive)(fixed(b.job)), spot)
-        // 一个都没刷出来（档表里那档刷不出人等）：作废这份，不发通知（#1737：原来留着一份没人的悬赏，猎人永远不来、也永远不结束）
+        // 一个都没摆下（空地刚被占等）：同 arrival 找不到空地，猎人照原样交回登记、等下一轮再追（#1747；
+        // #1737 曾作废，雇主收到「这一档不雇了」、钱不退，说错了原因）
         if mates(q).isEmpty then
           drop(_.squad eq q)
-          w.bounties.void(b.id, w.now)
+          w.bounties.stow(b.id, b.pack match
+            case Pack.Stowed(hunters)     => hunters
+            case Pack.Fresh | Pack.Afield => Nil)
+          due(b.id) = w.now + BountyRules.catchUpMs
         else w.out.notice(p, s"${mates(q).size} 个赏金猎人追上来了（${b.employer}的悬赏，还剩 ${BountyRules.leftText(b.leftMs)}）", Tone.Bad)
 
   /**
@@ -533,7 +562,8 @@ final class Bots(w: World):
       s.job = s.slot.options match
         case List(j) => j
         case opts    => opts(rng.random(opts.size))
-      val cell = w.freeCellNear(near, Tuning.current.botRules(BotRuleParams.spawnSpread)).filter(BotAi.allowed(w, _, shuns(rk, s.squad.origin.owned))).getOrElse(near)
+      // 找能去的空格（#1747：原来只看最近的一格，它在安全区里就刷在 near 上）
+      val cell = w.freeCellNear(near, Tuning.current.botRules(BotRuleParams.spawnSpread), BotAi.allowed(w, _, shuns(rk, s.squad.origin.owned))).getOrElse(near)
       val sex  = Sex.fromOrdinal(rng.random(Sex.values.length))
       val hair = 1 + rng.random(2) // 发型 1、2 两种（人物发型素材）
       val p    = Bot(w.newActorId(), rk.nameOf(s.job), s.job, sex, hair, cell, Dir.fromCode(rng.random(Dir.values.length)), w.now)
@@ -550,6 +580,7 @@ final class Bots(w: World):
       BotSquads.supplies(rk, s.job).zipWithIndex.foreach { case ((name, count), i) =>
         if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
       }
+      p.drugs = BotSquads.drugs(rk, s.job)
       p.skills ++= BotSquads.skills(s.job).filter(sk => w.catalog.skill(sk.id).isDefined)
         .map(sk => LearnedSkill(sk.id, BotTactics.of(rk)(mir.tuning.BotParams.skillLevel), 0, None))
       p.longHitOn = true
@@ -593,10 +624,20 @@ enum Origin:
   case Tagalong
   case Hunter(chase: Chase)
 
-  /** 有主人（雇来的、跟来的）：跟主人站一边，阵营、安全区都照主人（同宝宝） */
+  /** 花钱叫来的是哪种用途（人机雇佣表「用途」）；别的来路为空 */
+  def paid: Option[PaidUse] = this match
+    case Hired(_)  => Some(PaidUse.Hire)
+    case Hunter(_) => Some(PaidUse.Bounty)
+    case Station(_, _) | Drill(_) | Foe(_) | Tagalong => None
+
+  /**
+   * 有主人：跟主人站一边，阵营、安全区都照主人（同宝宝）。花钱叫来的照用途（PaidUse.owned，「有没有主人」只在那一处定，#1747），
+   * 跟来的（测试里放的随从）有，站点、临时、试炼对手没有。
+   */
   def owned: Boolean = this match
-    case Hired(_) | Tagalong => true
-    case _                   => false
+    case Tagalong                         => true
+    case Station(_, _) | Drill(_) | Foe(_) => false
+    case Hired(_) | Hunter(_)             => paid.exists(_.owned)
 
 /** 站点上的组（#1570）：tag 认这一组（Outposts 换表时按它增删），anchor 站点中心（补齐刷在这里；空 = 整图随机落点，每次重挑，#1722） */
 final case class Standing(tag: String, anchor: Option[Cell])

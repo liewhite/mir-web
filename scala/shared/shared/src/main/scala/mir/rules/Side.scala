@@ -24,8 +24,13 @@ enum Stance:
 object Side:
   import Stance.*
 
-  /** 一个人机阵营在表里的样子（现查生效的 camps.tsv；换表删了的照第一行） */
-  private def camp(c: String): BotCamp = Tuning.current.camps(c)
+  /**
+   * 一个人机阵营在表里的样子（现查生效的 camps.tsv）。线上换表不许删阵营（CampTable.swapErrors，#1747），查不到不该有；
+   * 万一查不到按 Lost：和谁都互不相干、不进安全区（不打人也不被当成敌人，比随便认成哪个阵营安全）。
+   */
+  private def camp(c: String): BotCamp = Tuning.current.camps(c).getOrElse(Lost(c))
+
+  private def Lost(c: String): BotCamp = BotCamp(c, CampAttitude.Peaceful, CampAttitude.Peaceful, CampAttitude.Peaceful, shunsSafeZone = true)
 
   private def of(a: CampAttitude): Stance = a match
     case CampAttitude.Hostile  => Hostile

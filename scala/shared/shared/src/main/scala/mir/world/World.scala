@@ -335,6 +335,7 @@ final class World(
    * 换了数值表（#1452）：图上的角色（含人机）按新表重算属性（职业加成等），宝宝（召唤的、诱惑来的）跟着主人按现查的怪物表重算（Vitals.refreshPets，#1588）；下次 flush 发给本人。
    * 刷新变短的刷怪点把下次补怪时刻提前（Spawner.retune）。在场的宝宝（召唤的、诱惑来的）按新表重定走路、出手间隔（#1581：
    * 间隔存在宝宝身上，召唤加成没变时 recalc 不会动它）。本图传送落点变了的，主区域（reachable）下次用到时重算（#1586）。
+   * 在场人机（站点之外的：试炼对手、赏金猎人、雇佣兵）的阵营按现在的档重设（#1747；站点上的组阵营变了由 Outposts 整组重刷）。
    */
   def retune(): Unit =
     if reach.exists(_._1 != teleportLandings) then reach = None
@@ -342,6 +343,7 @@ final class World(
     monsters.filter(m => m.master.isDefined && !m.dead).foreach(MonsterAi.petPace)
     spawner.retune()
     outposts.retune()
+    bots.recamp()
 
   /** 视野重来：玩家同图传送后，进图消息之后重新发身边的一切。 */
   private[world] def resetView(p: Player): Unit = visibility.restart(p.id)

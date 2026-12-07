@@ -310,5 +310,27 @@ object BotStyleSpec extends ZIOSpecDefault:
         run(w1, 2_000) // 刷出后先过喝药间隔（botPotionGapMs）
       }
       assertTrue(before == 10, bag(with1) == 9, bag(without) == 0)
+    },
+    test("换表后在场人机照旧认自己带的药（#1747）：补给表拿掉太阳水、或这档改了名，刷出时带的太阳水照样喝") {
+      def bag(b: Bot) = b.bag.iterator.flatten.filter(_.name == ItemName("太阳水")).map(_.count).sum
+      // 档改名：试炼赤月 → 试炼赤月二（试炼表跟着引用新名字）
+      def lead(file: String) = good(file).split("\n", -1).map(l => if l.startsWith("试炼赤月\t") then "试炼赤月二" + l.drop("试炼赤月".length) else l).mkString("\n")
+      val renamed = tables(good.updated(BotRankTable.File, lead(BotRankTable.File)).updated(mir.tuning.BotDropTable.File, lead(mir.tuning.BotDropTable.File))
+        .updated(mir.tuning.TrialTable.File, good(mir.tuning.TrialTable.File).replace("\t试炼赤月\t", "\t试炼赤月二\t")))
+      def drinks(after: Tables): (Int, Int) =
+        val (w, b) = Tuning.withTables(tables(withSun(good, 10))) {
+          val w = world(5)
+          dummy(w, Cell(5, 5))
+          w.bots.muster("试炼赤月", Cell(56, 50), Watch(12, 15), Some(45), jobs = Some(List(Job.Warrior)))
+          (w, bots(w).head)
+        }
+        val before = bag(b)
+        Tuning.withTables(after) {
+          w.retune()
+          b.hp = b.maxHp / 10
+          run(w, 2_000)
+        }
+        (before, bag(b))
+      assertTrue(drinks(tables(good)) == (10, 9), drinks(renamed) == (10, 9))
     }
   )

@@ -122,7 +122,7 @@ object TuningSpec extends ZIOSpecDefault:
       val t = Tables.builtin.botRanks
       val manorSame = manor.forall { case (k, (name, lv, exp, drop, refill, scale, walk, run, watched, jobs)) =>
         t(k).exists(rk =>
-          rk.level.contains(lv) && rk.exp.contains(Exp(exp)) && rk.wornDropPerTenThousand.contains(drop) &&
+          rk.level.contains(lv) && rk.spoils.contains(mir.tuning.BotSpoils(Exp(exp), drop)) &&
             Tables.builtin.botSpots.rows.filter(_.rank == k).forall(_.refill.contains(BotRefill(refill * 60_000L, 0))) &&
             rk.scalePct == scale && rk.gait.contains(BotGait(walk, run)) && rk.watched == watched && rk.jobs == jobs &&
             // manor.tsv 的 manorSupplyStock 9999：红药蓝药、道士的符和药粉，不带急救药（#1743 起在 bot-supplies.tsv，NamesParamsSpec 逐档核对）；不满就喝（原代码 Thirst.Full）
@@ -687,8 +687,8 @@ object TuningSpec extends ZIOSpecDefault:
       val before = snapshot
       val during = Tuning.withTables(Tables.decode(edited).toOption.get)(snapshot)
       assertTrue(
-        before == Some(("卧龙护卫【道】", Some(45), Some(Exp(1_000_000)), 500)),
-        during == Some(("卧龙卫兵【道】", Some(30), Some(Exp(100_000)), 750)),
+        before == Some(("卧龙护卫【道】", Some(45), Exp(1_000_000), 500)),
+        during == Some(("卧龙卫兵【道】", Some(30), Exp(100_000), 750)),
         snapshot == before
       )
     },

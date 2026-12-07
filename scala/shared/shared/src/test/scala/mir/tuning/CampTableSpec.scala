@@ -39,7 +39,7 @@ object CampTableSpec extends ZIOSpecDefault:
         Tables.check(Tables.builtin, catalog).isEmpty
       )
     },
-    test("改表马上生效：野怪敌对、守卫挨打还手、能进安全区；另加的阵营和别的人机阵营互不相干；查不到的阵营照第一行") {
+    test("改表马上生效：野怪敌对、守卫挨打还手、能进安全区；另加的阵营和别的人机阵营互不相干；查不到的阵营（不该有）和谁都互不相干、不进安全区（#1747：原来静默照第一行）") {
       val t = load(withCamps("人机\t敌对\t敌对\t挨打还手\t进\t", "中立\t互不相干\t互不相干\t互不相干\t不进\t")).toOption.get
       // 断言是延后求值的：在换上的表里先把结果算成值
       val got = Tuning.withTables(t) {
@@ -49,10 +49,21 @@ object CampTableSpec extends ZIOSpecDefault:
           !Side.shunsSafeZone(Bot), !Side.huntsPlayersOnly(Side.Wild), !Side.huntsPlayersOnly(Bot),
           Side.stance(Side.Players, Side.Bots("中立")) == Stance.Peaceful, Side.shunsSafeZone(Side.Bots("中立")),
           Side.stance(Bot, Side.Bots("中立")) == Stance.Peaceful,
-          Side.stance(Side.Players, Side.Bots("删掉的")) == Stance.Hostile
+          Side.stance(Side.Players, Side.Bots("删掉的")) == Stance.Peaceful,
+          Side.stance(Side.Bots("删掉的"), Side.Wild) == Stance.Peaceful, Side.shunsSafeZone(Side.Bots("删掉的"))
         )
       }
-      assertTrue(got.size == 11, got.forall(identity))
+      assertTrue(got.size == 13, got.forall(identity))
+    },
+    test("线上换表不许删、改名已有的阵营（#1747：在场人机认名字）；加阵营、改态度可以") {
+      val renamed = load(withCamps("山贼\t敌对\t互不相干\t互不相干\t不进\t")).left.getOrElse(Nil) // 档表还引用「人机」，整份就不要
+      val added   = load(withCamps("人机\t敌对\t敌对\t互不相干\t不进\t", "中立\t互不相干\t互不相干\t互不相干\t不进\t")).toOption.get
+      val gone    = Tables.swapErrors(added, Tables.builtin)
+      assertTrue(
+        renamed.nonEmpty,
+        Tables.swapErrors(Tables.builtin, added).isEmpty,
+        gone.exists(_.contains("阵营「中立」")), gone.size == 1
+      )
     },
     test("写错整份不要：态度、安全区写错，阵营重复、没有一行；档表写了没有的阵营") {
       def errs(files: Map[String, String]) = load(files).left.getOrElse(Nil)

@@ -110,7 +110,7 @@ object BountySpec extends ZIOSpecDefault:
         !SafeZone.covers(s.town.mapId, s.npc.cell), SafeZone.covers(s.town.mapId, s.npc.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
         BotHireTable.check(Tuning.current.botHire, Tuning.current.botRanks).isEmpty,
-        t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.exp.contains(mir.core.Exp.zero) && rk.wornDropPerTenThousand.contains(0) && rk.pickable))
+        t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.spoils.contains(mir.tuning.BotSpoils(mir.core.Exp.zero, 0)) && rk.pickable))
       )
     },
     test("刷出 0 个猎人（#1737）：这份作废、不发「追上来了」，不卡在登记里") {

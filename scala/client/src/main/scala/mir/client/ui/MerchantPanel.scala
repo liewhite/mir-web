@@ -226,7 +226,11 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
    */
   private def hire(s: Session, tier: GearTier): Unit = ui.me.foreach { m =>
     val (lines, terms) = HireInfo(m.view.status.hirelings.size, tier)
-    val go = terms.map((minutes, cost) => MenuAction(s"${HireRules.termText(minutes)} ${HireInfo.money(cost)}", () => hireJob(s, tier, minutes)))
+    // 总价超过金币上限的时长照列（表里写了），按钮标出来免得以为只是自己钱不够（#1747）
+    val go = terms.map { (minutes, cost) =>
+      val price = if HireRules.overCap(cost) then "超过金币上限" else HireInfo.money(cost)
+      MenuAction(s"${HireRules.termText(minutes)} $price", () => hireJob(s, tier, minutes))
+    }
     ui.itemMenu.show(ItemMenu(lines, go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }
 

@@ -343,6 +343,9 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
         view.map.exists(Look.duel(_, me.look, me.cell, a.look, a.cell)) && modeAllows(me, a))
     }
 
+  /** 我和 a 之间此刻安全区停战（锁定卡上标一行，#1747） */
+  def truced(a: ActorView): Boolean = self.exists(truce(_, a))
+
   /** 安全区停战（#1740，服务端 Hostility 同一条 Look.truce）：我和人机一边之间，任一方在安全区里就打不着 */
   private def truce(me: ActorView, a: ActorView): Boolean =
     view.map.exists(Look.truce(_, me.look, me.cell, a.look, a.cell, catalog.isGuard))

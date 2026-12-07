@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{HireRules, ManorRules, Rng, SafeZone, TrialRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotHireTable, BotTermsRows, Builtin, HireParams, Tables, Tuning}
+import mir.tuning.{BotHireTable, BotRankTable, BotTermsRows, Builtin, HireParams, SupplyUse, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -83,6 +83,13 @@ object HireSpec extends ZIOSpecDefault:
     val f = Builtin.files
     Tables.load(f.updated(HireParams.file, f(HireParams.file).replace("hireMax\t3\t", s"hireMax\t$n\t")), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
+  /** 人机档「雇佣沃玛」改名成「雇佣沃玛二」（雇佣表跟着引用新名字）：换图时旧档名查不到了 */
+  private lazy val renamed: Tables =
+    val f    = Builtin.files
+    val rank = f(BotRankTable.File).split("\n", -1).map(l => if l.startsWith("雇佣沃玛\t") then "雇佣沃玛二" + l.drop("雇佣沃玛".length) else l).mkString("\n")
+    val hire = f(BotHireTable.File).replace("\t雇佣沃玛\t", "\t雇佣沃玛二\t")
+    Tables.load(f.updated(BotRankTable.File, rank).updated(BotHireTable.File, hire), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
+
   /** 每档只雇 1 分钟（#1733：按表里的 60 分钟逐 50 毫秒跑，Node 上一个用例一分多钟） */
   private lazy val oneMinute: Tables = ShortTerms(1, catalog)
 
@@ -96,7 +103,7 @@ object HireSpec extends ZIOSpecDefault:
         catalog.data.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
-        t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.level.isDefined && rk.pickable && rk.spoils.contains(false))),
+        t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.level.isDefined && rk.pickable && rk.spoils.isEmpty)),
         HireRules.max == 3,
         BotHireTable.check(Tuning.current.botHire, Tuning.current.botRanks).isEmpty
       )
@@ -206,6 +213,7 @@ object HireSpec extends ZIOSpecDefault:
         hired(s.town, p).isEmpty,
         told,
         s.town.retinue.retinueOf(p).isEmpty,
+        p.followers.isEmpty, // #1737 第 13 条：到期走掉后主人的随从名单里也没它（#1747 补测）
         s.town.roster.snapshot(p).hires.isEmpty
       )
     }),
@@ -255,6 +263,31 @@ object HireSpec extends ZIOSpecDefault:
         w2.mapId == ManorRules.map,
         hired(w2, p2).size == 1,
         hired(s.town, p).isEmpty
+      )
+    },
+    test("换图时档已不在表里（换表改了名，#1747）：有契约的照现在的雇佣表重雇（新档、满血、接着算剩下的时长、会喝药），没契约的跟来的不放回") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.run(1000)
+      val b0 = hired(s.town, p).head
+      b0.hp = b0.hp - 1
+      val tag = s.town.bots.enlist("雇佣沃玛", Job.Warrior, p)
+      val (got, all, mp) = Tuning.withTables(renamed) {
+        s.town.roster.transfer(p, CharacterData.start)
+        s.settle()
+        val w1 = s.where("甲")
+        val p1 = s.me("甲")
+        (w1.bots.hirelings(p1), w1.characters.collect { case b: Bot => b }, w1.bots.hirelings(p1).headOption.map(_._1.drugs))
+      }
+      assertTrue(
+        tag.isDefined,
+        got.size == 1,
+        all.size == 1,
+        got.head._1.rank.contains("雇佣沃玛二"),
+        got.head._1.hp == got.head._1.maxHp,
+        got.head._2.clock.left(s.where("甲").now) == termMs - 1000,
+        mp.exists(_.contains(SupplyUse.Hp))
       )
     },
     test("试炼房：雇佣兵在外面等（不在房里、不计时，界面上写着在等），出来回到身边接着算") {

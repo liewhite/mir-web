@@ -51,8 +51,14 @@ final class Placement(w: World):
    */
   def walkableFor(a: Actor)(c: Cell): Boolean = a match
     case _: Player  => w.terrain.walkable(c) && occupants(c).forall(isMonster)
-    case m: Monster => canEnter(c) && !(w.hostility.shunsSafeZone(m) && SafeZone.covers(w.mapId, c))
+    case m: Monster => canEnter(c) && sideAllows(m)(c)
     case _          => canEnter(c)
+
+  /**
+   * a 这一边能不能待在这格：人机一边（不进安全区的阵营，连它们的宝宝，Hostility.shunsSafeZone）不能在安全区里，别的都能。
+   * 走路（walkableFor 的怪）、瞬移和刷出找空格（拴绳、同图聚拢、召唤、人机刷出和瞬移回站点，#1747）都按它，免得被放进城里站着不动。
+   */
+  def sideAllows(a: Actor)(c: Cell): Boolean = !(w.hostility.shunsSafeZone(a) && SafeZone.covers(w.mapId, c))
 
   private def isMonster(a: Actor): Boolean = a match
     case _: Monster => true
@@ -73,14 +79,14 @@ final class Placement(w: World):
       .find(c => canSettle(c) && ok(c)).toRight("没找到落脚的地方")
 
   /** p 周围由近到远第一个能放的格（canSettle）。 */
-  def freeCellNear(p: Cell, radius: Int = Tuning.current.world(WorldParams.freeCellRadius)): Option[Cell] =
+  def freeCellNear(p: Cell, radius: Int = Tuning.current.world(WorldParams.freeCellRadius), ok: Cell => Boolean = _ => true): Option[Cell] =
     (0 to radius).iterator.flatMap { r =>
       for
         dy <- (-r to r).iterator
         dx <- (-r to r).iterator
         if math.max(math.abs(dx), math.abs(dy)) == r
         c = Cell(p.x + dx, p.y + dy)
-        if canSettle(c)
+        if canSettle(c) && ok(c)
       yield c
     }.nextOption()
 

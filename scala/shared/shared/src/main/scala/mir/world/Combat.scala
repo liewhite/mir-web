@@ -5,7 +5,7 @@ import mir.model.*
 import mir.protocol.{Anchor, RefuseKind, Tone}
 import mir.rules.{Durability, Pace, Paralysis, Rates, Rng, Rules, SwordRules}
 import mir.model.Skill
-import mir.world.skills.{Effect, SkillHandlers, SpellCtx}
+import mir.world.skills.{Amulets, Effect, SkillHandlers, SpellCtx}
 import mir.rules.SkillCost
 
 /** 一个操作的结果：做了；在忙（冷却、上个动作没做完，不用提示）；不行（告诉玩家原因，kind 分缺东西和别的）。 */
@@ -176,14 +176,17 @@ object Combat:
   // ---------------- 技能 ----------------
 
   /**
-   * 放得出 skill：学会了、蓝够、要的护身符带着（SkillHandler.reagent）；不看冷却、施法间隔和目标。
+   * 放得出 skill：学会了、蓝够、要的护符带着（Skill.reagent）；不看冷却、施法间隔和目标。
    * 人机兜底判「攻击魔法都放不了了、走上去砍」用（#1737：原来只看蓝，道士没符时站桩）。
    */
   def affordable(w: World, p: Player, skill: Skill): Boolean =
     (for
       s <- p.skill(skill.id)
       d <- w.catalog.skill(skill.id)
-    yield p.mp >= SkillCost.mana(d, s.level) && SkillHandlers.of(skill).reagent.stocked(w, p)).getOrElse(false)
+    yield p.mp >= SkillCost.mana(d, s.level) && stocked(w, p, skill)).getOrElse(false)
+
+  /** 这个技能要的护符（Skill.reagent，#1747 起只这一处）身上带着；不要护符的总是带着 */
+  private def stocked(w: World, p: Player, skill: Skill): Boolean = skill.reagent.forall(Amulets.stocked(w, p, _))
 
   /** 放技能：查表找到技能的处理器施放；成功则按技能的用法扣蓝、冷却、进施法动作、加熟练度。早到 slack 毫秒以内也算。 */
   def cast(w: World, p: Player, skillId: SkillId, tgt: SpellTarget, slack: Int = 0): Outcome =
@@ -200,6 +203,7 @@ object Combat:
             else
               val cost = SkillCost.mana(d, s.level)
               if p.mp < cost then Outcome.Refused("魔法值不够", RefuseKind.Shortage)
+              else if !stocked(w, p, skill) then Outcome.Refused(skill.reagent.fold("")(Amulets.lacking), RefuseKind.Shortage)
               else
                 val t = tgt.actor.filter(a => !a.dead && w.actor(a.id).contains(a))
                 t.map(_.cell).orElse(Option.when(tgt.cell != p.cell)(tgt.cell)).foreach(c => w.grid.face(p, p.cell.dirTo(c)))
