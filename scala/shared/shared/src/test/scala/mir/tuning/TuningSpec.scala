@@ -138,7 +138,7 @@ object TuningSpec extends ZIOSpecDefault:
           r.level.isEmpty && r.supplies.contains("试炼") && r.style == "试炼" && r.gait.isEmpty && r.pickable &&
             r.scalePct == 100 && r.outfit == g.label && Job.values.forall(j => r.nameOf(j) == s"${g.label}${j.label}·1"))
       }
-      assertTrue(manorSame, trialSame, Tables.builtin.trials.offered.size == 5, t.rows.size == 25) // 12-03 #1627 星王长老并进庄主；试炼对手 5 档、雇佣兵 6 档、赏金猎人 6 档（#1743 起各一档一行）；12-07 #1722 强盗 2 档（职业随机），12-08 加赤月强盗共 3 档
+      assertTrue(manorSame, trialSame, Tables.builtin.trials.offered.size == 5, t.rows.size == 27) // 12-03 #1627 星王长老并进庄主；试炼对手 5 档、雇佣兵 6 档、赏金猎人 6 档（#1743 起各一档一行）；12-07 #1722 强盗 2 档（职业随机），12-08 加沃玛、祖玛、赤月强盗共 5 档
     },
     test("宝宝成长：和迁移前的 SpellRules.StandardGrowth（骷髅）、Rates.shinsuGrowth（神兽、白虎）一样") {
       val t        = Tables.builtin.pets

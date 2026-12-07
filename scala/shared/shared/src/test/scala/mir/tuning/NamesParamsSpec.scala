@@ -67,7 +67,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
     val urgent = List("沃玛" -> 0, "祖玛" -> 0, "赤月" -> 30, "雷霆" -> 60, "终极" -> 100, "星王" -> 150)
     val hire   = urgent.map((t, u) => s"雇佣$t" -> (600, 600, u, 1200, 600, 600))
     val bounty = urgent.map((t, u) => s"赏金$t" -> (300, 300, u / 2, 600, 300, 300))
-    (manor ++ trial ++ hire ++ bounty ++ List("赤月强盗" -> (9999, 9999, 0, 600, 300, 300), "雷霆强盗" -> (9999, 9999, 0, 600, 300, 300), "终极强盗" -> (9999, 9999, 0, 1000, 500, 500))).toMap
+    (manor ++ trial ++ hire ++ bounty ++ List("沃玛强盗" -> (9999, 9999, 0, 600, 300, 300), "祖玛强盗" -> (9999, 9999, 0, 600, 300, 300), "赤月强盗" -> (9999, 9999, 0, 600, 300, 300), "雷霆强盗" -> (9999, 9999, 0, 600, 300, 300), "终极强盗" -> (9999, 9999, 0, 1000, 500, 500))).toMap
   private def oldSupplies(rank: String, job: Job): List[(String, Int)] =
     val (hp, mp, ur, ta, gr, ye) = oldCounts(rank)
     val potions = List("强效金创药" -> hp, "强效魔法药" -> mp, "万年雪霜" -> ur)
