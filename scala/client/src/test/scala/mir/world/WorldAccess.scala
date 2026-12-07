@@ -11,7 +11,7 @@ object WorldAccess:
   def adopt(w: World, m: Monster, owner: mir.core.ActorId): Unit =
     w.player(owner).foreach { p =>
       m.adopt(p)
-      p.pets += m.id
+      p.followers += m.id
     }
 
   /** 把怪的血设成 hp（做打不死的靶子）。 */

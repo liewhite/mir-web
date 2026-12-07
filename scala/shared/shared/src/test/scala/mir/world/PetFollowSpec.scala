@@ -34,7 +34,7 @@ object PetFollowSpec extends ZIOSpecDefault:
     val m = put(w, name, at)
     m.adopt(master)
     m.petLevel = 1
-    master.pets += m.id
+    master.followers += m.id
     m
 
   /** 召唤的宝宝（带召唤加成） */
@@ -62,7 +62,7 @@ object PetFollowSpec extends ZIOSpecDefault:
       val logs = out.chronicle.collect { case e: Chronicle.PetSlain => e.pet }
       assertTrue(
         p.dead, skel.dead, pig.dead, skel.hp == 0, pig.hp == 0,
-        p.pets.isEmpty,
+        p.followers.isEmpty,
         w.roster.snapshot(p.id).exists(_.pets.isEmpty),
         said.contains("你的宝宝 变异骷髅 死了"), said.contains("你的宝宝 蛤蟆 死了"),
         logs.toSet == Set(MonsterName("变异骷髅"), MonsterName("蛤蟆"))
@@ -79,7 +79,7 @@ object PetFollowSpec extends ZIOSpecDefault:
       slay(w, p, Some(k))
       val lostByP = w.flush().chronicle.collect { case e: Chronicle.PlayerSlain => e.lost.size }.sum
       assertTrue(
-        p.dead, p.pets.isEmpty,
+        p.dead, p.followers.isEmpty,
         w.monsters.forall(m => m.master.isEmpty || m.dead),
         k.exp == exp, k.level == level,
         k.pkPoints == Pk.KillPoints,
@@ -105,10 +105,10 @@ object PetFollowSpec extends ZIOSpecDefault:
         PetData(MonsterName("蛤蟆"), 300, body, 1, None)
       )
       val p    = w.player(w.join(d.copy(place = Place(w.mapId, Cell(30, 30)), pets = pets))).get
-      val got  = p.pets.flatMap(w.actor).collect { case m: Monster => m }.toList
+      val got  = p.followers.flatMap(w.actor).collect { case m: Monster => m }.toList
       val mob  = put(w, "鸡", Cell(29, 30))
       slay(w, p, Some(mob))
-      assertTrue(got.size == 2, got.forall(_.dead), p.pets.isEmpty, w.roster.snapshot(p.id).exists(_.pets.isEmpty))
+      assertTrue(got.size == 2, got.forall(_.dead), p.followers.isEmpty, w.roster.snapshot(p.id).exists(_.pets.isEmpty))
     },
     test("别人的宝宝、主人活着的宝宝不受影响") {
       val w   = world()
@@ -117,7 +117,7 @@ object PetFollowSpec extends ZIOSpecDefault:
       tame(w, p, "蛤蟆", Cell(31, 30))
       val his = summon(w, q, "变异骷髅", Cell(51, 50))
       slay(w, p, None)
-      assertTrue(p.dead, !q.dead, !his.dead, q.pets.contains(his.id))
+      assertTrue(p.dead, !q.dead, !his.dead, q.followers.contains(his.id))
     },
     test("人机死了，它的宝宝也跟着死") {
       val w = world()
@@ -125,6 +125,6 @@ object PetFollowSpec extends ZIOSpecDefault:
       val tao = w.characters.collectFirst { case b: Bot if b.job == Job.Taoist => b }.get
       val pet = summon(w, tao, "神兽", tao.cell.step(Dir.Left))
       slay(w, tao, None)
-      assertTrue(tao.dead, pet.dead, tao.pets.isEmpty)
+      assertTrue(tao.dead, pet.dead, tao.followers.isEmpty)
     }
   )

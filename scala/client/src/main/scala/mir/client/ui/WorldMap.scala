@@ -90,7 +90,7 @@ final class WorldMap(ui: ClassicUi) extends ToggleWindow:
       if !a.dead && a.id != m.actor.id then
         a.look match
           case Look.Npc(_)                    => ()
-          case l if l.controller.contains(Pilot.Bot) => dot(a.cell, "#f33", 2.5) // 人机算怪（#1440）
+          case l if l.allegiance.contains(Pilot.Bot) => dot(a.cell, "#f33", 2.5) // 人机算怪（#1440）
           case Look.Monster(_, _, Some(_), _) => dot(a.cell, "#6cf", 2.5)
           case _: Look.Human                  => dot(a.cell, "#39f", 3)
           case _                              => dot(a.cell, "#f33", 2.5)

@@ -21,7 +21,7 @@ object MiniMark:
   /** boss 名单是 Rates.bosses（怪物表 monsters.tsv 的 boss 列，#1536），不另立。 */
   def of(look: Look): MiniMark = look match
     case Look.Npc(_)                         => Npc
-    case l if l.controller.contains(Pilot.Bot) => Monster // 人机和它的宝宝算怪（#1440）
+    case l if l.allegiance.contains(Pilot.Bot) => Monster // 人机和它的宝宝算怪（#1440）
     case _: Look.Human                       => Player
     case m: Look.Monster if m.pet.isDefined  => Pet
     case m: Look.Monster if Rates.bosses(m.kind) => Boss

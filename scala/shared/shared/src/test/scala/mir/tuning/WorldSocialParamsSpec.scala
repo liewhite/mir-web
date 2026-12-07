@@ -5,7 +5,7 @@ import mir.data.Catalog
 import mir.model.{AttackMode, EquipSlot, Job, Sex}
 import mir.rules.{Claim, GroupRules, Pk, PkStanding, SafeZone, SpellRules, TrialRules}
 import mir.testkit.TestFiles
-import mir.world.{CharacterData, Engaged, Grudge, MonsterAi, Roster, StarterKit, UidSource, World}
+import mir.world.{CharacterData, Engaged, Grudge, Retinue, Roster, StarterKit, UidSource, World}
 import zio.test.*
 
 /**
@@ -132,7 +132,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
         TrialRules.Entry == Cell(11, 22), TrialRules.FoeAt == Cell(19, 14), TrialRules.FoeGuard == 33, TrialRules.LeaveMs == 30_000L, TrialRules.WarnMs == 60_000L,
         TrialRules.HoldGraceMs == 60_000L,
         World.ViewRange == 14, World.CorpseMs == 10_000L, World.ItemKeepMs == 600_000L, World.DropSearchRadius == 3,
-        Roster.PetSearchRadius == 12, MonsterAi.PetLeash == 20, SpellRules.rushPushTwoLevel == 3,
+        Roster.PetSearchRadius == 12, Retinue.Leash == 20, SpellRules.rushPushTwoLevel == 3,
         mir.social.Friends.Max == 50, mir.social.Whispers.MaxLength == 100
       )
     },
@@ -167,7 +167,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
       def snapshot = (
         (Pk.KillPoints, Pk.isRed(250), SafeZone.Radius, Pk.DefaultAttackMode, GroupRules.MaxMembers, GroupRules.bonus(5)),
         (mir.social.Friends.Max, TrialRules.Entry, TrialRules.HoldGraceMs),
-        (MonsterAi.PetLeash, MonsterAiParams.zumaMinionNames(Tuning.current.monsterAi), World.ViewRange, Claim.HoldMs),
+        (Retinue.Leash, MonsterAiParams.zumaMinionNames(Tuning.current.monsterAi), World.ViewRange, Claim.HoldMs),
         (StarterKit.gold, StarterKit.outfit(Job.Warrior, Sex.Male)(EquipSlot.Weapon), Tuning.current.maps.footing(mir.core.MapId("0")))
       )
       val before = snapshot

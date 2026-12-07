@@ -50,7 +50,7 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   private[world] val statuses: Statuses   = Statuses()
   /**
    * 最近一次对我动手的对象和时刻（打中、打空、下毒都算，Vitals.noteAssault 记；原版 LastHiter）。对所有对象都记这一份（#1542）：
-   * 守卫还手、记仇的阵营还手（Hostility.isEnemy）、宝宝护主（Justice.petDefends、MonsterAi.inFight）、人机找回打它的人（BotAi）
+   * 守卫还手、记仇的阵营还手（Hostility.isEnemy）、宝宝护主（Justice.defends、MonsterAi.inFight）、人机找回打它的人（BotAi）
    * 都查它，Grudge.Ms 内算数。
    */
   private[world] var hitBy: Option[Grudge] = None
@@ -65,6 +65,11 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
 
   def maxHp: Int
   def look: Look
+
+  /** 主人（#1709）：宝宝、有主人的人机才有（Follower）；玩家、野怪、NPC 为空 */
+  def bond: Option[Liege] = None
+  /** 主人的对象编号 */
+  final def master: Option[ActorId] = bond.map(_.id)
 
   /** 身上看得见的异常状态（中毒、麻痹） */
   def afflictions: Set[Affliction] =
@@ -97,6 +102,17 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
  */
 trait Claimable:
   private[world] var claim: Option[Claim] = None
+
+/**
+ * 能有主人的（#1709）：怪物身子（宝宝）和人形身子（人机）都可以。有主人时站主人那一边、护主、经验掉落归属和 PK 算主人的、
+ * 跟着主人换图、主人死了跟着死——这些规矩都只问「背后的主人是谁」（Retinue.ownerOf），不分身子写两遍。
+ * 只管「主人是谁」；主人那边的随从名单是 Player.followers，两边由 Retinue.bind 一起挂上。
+ */
+sealed trait Follower extends Actor:
+  private[world] var liege: Option[Liege] = None
+  override def bond: Option[Liege] = liege
+  /** 认 p 做主人（召唤、诱惑、上线换图带回、雇佣）；记下主人此刻站的那一边（Player.allegiance） */
+  private[world] def adopt(p: Player): Unit = liege = Some(Liege(p.id, p.charName, p.allegiance))
 
 /**
  * 玩家角色：角色存档里的全部内容 + 在线时才有的战斗状态。按「谁在操控」分两种（#1542）：
@@ -135,8 +151,8 @@ sealed abstract class Player(
    * 再放魔法要等满施法间隔（#1525，用户 12-01 定，照原版）。和 busyFor 一样从原来的时刻接着算，早到量不累积。
    */
   private[world] var spellUntil: Millis = Millis.zero
-  /** 宝宝 */
-  private[world] val pets: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
+  /** 跟着我的随从（#1709：宝宝、有主人的人机都在这里；只要宝宝的用 World.petsOf） */
+  private[world] val followers: mutable.ArrayBuffer[ActorId] = mutable.ArrayBuffer.empty
   /** 寄存的诱惑宝宝（试炼房、卧龙山庄里不带，#1515、#1570）：不出现在图上，存档和换图时照样带着，到了许带的图放回来 */
   private[world] var parkedPets: List[PetData] = Nil
   /** 宝宝模式（#1386）：不存档，换图跟着走（Carried） */
@@ -144,7 +160,7 @@ sealed abstract class Player(
   /**
    * 正在打谁（#1483 起挂机在客户端，服务端只记玩家最近亲手出手的目标）：攻击、攻击技能带着能打的目标就记下，
    * Engaged.HoldMs 内没再对它出手、它死了或人换了图就不算。宝宝护主（MonsterAi.inFight）、宝宝帮主人打别的玩家
-   * （Justice.petDefends，原版 Master.TargetCret）看它；人机由 BotAi 每次想好目标时记。
+   * （Justice.defends，原版 Master.TargetCret）看它；人机由 BotAi 每次想好目标时记。
    */
   private[world] var engaged: Option[Engaged] = None
   /** 此刻正在打的目标（还算数的 engaged；死没死由调用方看） */
@@ -180,8 +196,10 @@ sealed abstract class Player(
   def innate: mir.data.Innate = mir.data.Innate.none
   /** 行会名和头衔（#1603）：真人由 World.refreshGuilds 照行会（GuildHall）每步对一遍，人机没有 */
   private[world] var guild: Option[GuildTag] = None
+  /** 站哪一边（#1709）：有主人的看主人那一边，没主人的看自己由谁操控 */
+  def allegiance: Pilot = bond.fold(pilot)(_.camp)
   def look: Look   =
-    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, scalePct, guild, level)
+    Look.Human(charName, job, sex, hair, worn.get(EquipSlot.Weapon).map(_.name), worn.get(EquipSlot.Dress).map(_.name), standing, pilot, scalePct, guild, level, bond)
 
   def skill(id: SkillId): Option[LearnedSkill] = skills.find(_.id == id)
   def knows(s: Skill): Boolean                 = skill(s.id).isDefined
@@ -194,11 +212,12 @@ final class Person(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int,
   def pilot: Pilot = Pilot.Person
 
 /**
- * 人机（#1440）：长得和玩家一样，算怪（阵营 Side.Bots）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。
+ * 人机（#1440）：长得和玩家一样，没主人时算怪（阵营 Side.Bots）；不存档、不踩门、不算 PK，被人打就像怪一样记归属。
+ * 可以有主人（#1709，Follower）：站主人那一边，规矩同宝宝。
  * gait、scale：人机按档位可另有走跑快慢和画面放大（#1570，bot-ranks.tsv）；没写的照玩家。
  */
 final class Bot(id: ActorId, charName: String, job: Job, sex: Sex, hair: Int, cell: Cell, dir: Dir, now: Millis)
-    extends Player(id, charName, job, sex, hair, cell, dir, now) with Claimable:
+    extends Player(id, charName, job, sex, hair, cell, dir, now) with Claimable with Follower:
   def pilot: Pilot = Pilot.Bot
   private[world] var gait: Option[Gait] = None
   private[world] var scale: Int         = Look.FullScale
@@ -221,7 +240,7 @@ object Engaged:
 
 /** 怪物（含守卫、宝宝）。 */
 final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKey], cell: Cell, dir: Dir, now: Millis)
-    extends Actor(id, cell, dir, now) with Claimable:
+    extends Actor(id, cell, dir, now) with Claimable with Follower:
   // 形态：怪物表那一行（含行为）、按外观的画法，一起变（只有变身会变，见 morph）
   private var form: MonsterDef        = initDefn
   private var formStyle: MonsterLook  = MonsterLook.of(initDefn)
@@ -249,11 +268,6 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
   private[world] var lastAttack: Millis = Millis.zero
   /** 上次找最近目标的时刻（有目标时按 behavior.retarget 定时重找） */
   private[world] var lastSearch: Millis = Millis.zero
-  /** 召唤物或被诱惑的怪：主人（编号和名字；名字给头顶显示「怪名(主人名)」，#1409） */
-  private[world] var owner: Option[PetOwner] = None
-  def master: Option[ActorId] = owner.map(_.id)
-  /** 认 p 做主人（召唤、诱惑、上线换图带回宝宝） */
-  private[world] def adopt(p: Player): Unit = owner = Some(PetOwner(p.id, p.charName, p.pilot))
   private[world] var petLevel: Int = 0
   /** 召唤出来的：现在的加成（跟着主人技能等级和道术变，#1406；变身时按它重算身板）；野怪、收服的为 None */
   private[world] var summoning: Option[Summoning] = None
@@ -291,10 +305,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
     if statuses.has(StatusKind.Seized) then Mood.Seized
     else if statuses.has(StatusKind.Crazy) && master.isEmpty then Mood.Crazy
     else Mood.Calm
-  def look: Look   = Look.Monster(defn.name, cover, owner.map(o => PetView(o.id, o.name, dc, ac, mac, o.pilot)), mood)
-
-/** 宝宝的主人：编号、角色名（角色名不会变，认主时记下）、是不是人机（人机的宝宝也算野怪阵营，#1440）。 */
-final case class PetOwner(id: ActorId, name: String, pilot: Pilot = Pilot.Person)
+  def look: Look   = Look.Monster(defn.name, cover, liege.map(o => PetView(o.id, o.name, dc, ac, mac, o.camp)), mood)
 
 /** 记的仇：谁、最后一次对它动手的时刻（Actor.hitBy）。 */
 final case class Grudge(by: ActorId, at: Millis):

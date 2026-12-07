@@ -138,7 +138,7 @@ object ManorSpec extends ZIOSpecDefault:
         guard.level == 45, guard.scalePct == 100, elder.level == 60,
         bagged.contains(ItemName("强效金创药")), !bagged.contains(ItemName("万年雪霜")),
         elder.bag.flatten.find(_.name == ItemName("强效金创药")).exists(_.count == 9999),
-        elder.pets.nonEmpty
+        elder.followers.nonEmpty
       )
     },
     test("一个挨打全组都打他；人跑出地盘就放下目标回去") {

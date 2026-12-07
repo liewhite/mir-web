@@ -261,7 +261,7 @@ object BotSpec extends ZIOSpecDefault:
       val b = lone(w, GearTier.Woma, Job.Warrior, Cell(70 + Guard + 3, 70))
       val pet = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, b.cell.step(Dir.Left), 0).get
       pet.adopt(p)
-      p.pets += pet.id
+      p.followers += pet.id
       w.vitals.strike(Some(pet), b, Blow(Defence.Pierce, 5)): Unit
       run(w, 1000)
       assertTrue(focus(w, b).contains(p.id))
@@ -286,7 +286,7 @@ object BotSpec extends ZIOSpecDefault:
       val tao = squad.find(_.job == Job.Taoist).get
       val war = squad.find(_.job == Job.Warrior).get
       assertTrue(
-        squad.size == 3, wiz.statuses.has(StatusKind.Shield), tao.pets.nonEmpty,
+        squad.size == 3, wiz.statuses.has(StatusKind.Shield), tao.followers.nonEmpty,
         squad.exists(_.statuses.has(StatusKind.ArmorUp)), war.cell.chebyshev(p.cell) <= 2, p.hp < 100_000 - 2000
       )
     },
@@ -352,7 +352,7 @@ object BotSpec extends ZIOSpecDefault:
       val b = lone(w, GearTier.Woma, Job.Warrior, post)
       val pet = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, b.cell.step(Dir.Right), 0).get
       pet.adopt(p)
-      p.pets += pet.id
+      p.followers += pet.id
       w.vitals.strike(Some(pet), b, Blow(Defence.Pierce, 5)): Unit
       run(w, 1000)
       assertTrue(focus(w, b).contains(p.id))
@@ -447,7 +447,7 @@ object BotSpec extends ZIOSpecDefault:
         val (w48, b48) = fresh(48)
         val each  = mir.rules.SpellRules.SummonsEach
         val slots = List.fill(each)(mir.rules.SpellRules.SkeletonPet) ++ List.fill(each)(mir.rules.SpellRules.ShinsuPet)
-        def kinds(w: World, b: Player) = b.pets.flatMap(w.actor).collect { case m: Monster => m.defn.name.value }.toList.sorted
+        def kinds(w: World, b: Player) = b.followers.flatMap(w.actor).collect { case m: Monster => m.defn.name.value }.toList.sorted
         def talismans(b: Player) = b.bag.flatten.find(_.name.value == "护身符(大)").map(_.count)
         assertTrue(
           w40.roster.summoned(b40).map(_.value).sorted == slots.map(_.value).sorted, w48.roster.summoned(b48).map(_.value).sorted == slots.map(_.value).sorted,

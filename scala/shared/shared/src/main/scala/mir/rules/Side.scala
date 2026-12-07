@@ -2,7 +2,7 @@ package mir.rules
 
 /**
  * 阵营：玩家和他们的宝宝、人机和它们的宝宝（#1440 / #1542）、野怪、守卫、发狂的怪（和谁都是敌人，原版 CrazyMode）。
- * NPC 不属于任何阵营。真人和人机按「谁在操控」分（Look.controller），野怪、守卫、发狂按怪物表和状态分。
+ * NPC 不属于任何阵营。人物和随从按站哪一边分（Look.allegiance：有主人看主人那边，没主人看谁在操控，#1709），野怪、守卫、发狂按怪物表和状态分。
  */
 enum Side:
   case Players, Bots, Wild, Guards, Crazy
@@ -21,7 +21,7 @@ object Side:
 
   /**
    * 敌我表（#1542：原来散在 Side.attacks、人机判断、守卫记仇几处，合成这一张）。玩家之间的 PK 不在表里，看攻击模式（Look.duel、Pk.allows）；
-   * 守卫砍红名、守卫和宝宝、宝宝护主是在表之外按原版补的几条（Look.hostile、Hostility.guardVsPet、Justice.petDefends）。
+   * 守卫砍红名、守卫和宝宝、宝宝护主是在表之外按原版补的几条（Look.hostile、Hostility.guardVsPet、Justice.defends）。
    *  - 同阵营不打；发狂的怪和谁都互为敌人；
    *  - 玩家（含宝宝）和野怪、人机互为敌人（人机长得像玩家，算怪，#1440）；
    *  - 守卫：见了野怪就打（不主动找哪些怪另见 GuardKind.huntsWild）；玩家、人机和他们的宝宝打了它才还手

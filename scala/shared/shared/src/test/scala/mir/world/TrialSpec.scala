@@ -199,11 +199,11 @@ object TrialSpec extends ZIOSpecDefault:
       val d = s.town.leave(p0.id).get
       val p = s.town.player(s.town.join(d.copy(pets = List(tamed, shinsu)))).get
       s.settle()
-      val before = p.pets.size
+      val before = p.followers.size
       s.cmd(p, GameCmd.EnterTrial(n.id, GearTier.Zuma, Job.Wizard, ticketOf(s, p)))
       val room = s.where("甲").get
       val me   = s.me("甲")
-      def names(w: World, q: Player) = q.pets.flatMap(w.actor).collect { case m: Monster => m.defn.name.value }.toSet
+      def names(w: World, q: Player) = q.followers.flatMap(w.actor).collect { case m: Monster => m.defn.name.value }.toSet
       val inRoom = names(room, me)
       val parked = me.parkedPets.map(_.kind.value)
       me.bag(10) = Some(s.item("回城卷"))

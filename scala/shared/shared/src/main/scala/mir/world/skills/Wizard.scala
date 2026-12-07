@@ -139,10 +139,7 @@ object Wizard:
         case (_, Some(m: Monster)) if m.master.contains(p.id) => Effect.Fail("已经是你的宝宝了")
         case (_, Some(m: Monster)) if w.isEnemy(p, m) =>
           val t     = SpellRules.TameTarget.of(m.defn, m.maxHp)
-          val tamed = p.pets.flatMap(w.actor).count {
-            case pet: Monster => !pet.dead && !SpellRules.isSummoned(pet.defn.name)
-            case _            => false
-          }
+          val tamed = w.retinue.petsOf(p).count(pet => !pet.dead && !SpellRules.isSummoned(pet.defn.name))
           val blocker = SpellRules.tameCapBlocker(tamed).orElse(SpellRules.tameBlocker(t))
           run(inReach(m.cell).flatMap(_ => blocker.map(Effect.Fail(_)).toLeft(())).map { _ =>
             c.fx("magic", 1570, 10, 80, Anchor.OnActor(m.id))
@@ -169,14 +166,13 @@ object Wizard:
     private def makePet(c: SpellCtx, m: Monster): Unit =
       if Watch(m.defn.name) then
         c.w.out.chronicle(Chronicle.BossTamed(m.defn.name, m.cell, c.p.charName, m.spawn.flatMap(c.w.spawner.nextRefill)))
-      m.adopt(c.p)
+      c.w.retinue.bind(m, c.p)
       m.target = None
       m.spawn = None
       m.statuses.remove(StatusKind.Seized)
       m.statuses.remove(StatusKind.Crazy)
       m.petLevel = c.lv
       MonsterAi.petPace(m)
-      c.p.pets += m.id
 
   /** 圣言术：有机会直接打死不死系（MagTurnUndead）。 */
   object TurnUndead extends SkillHandler:

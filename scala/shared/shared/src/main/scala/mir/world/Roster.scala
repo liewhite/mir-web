@@ -20,9 +20,10 @@ final class Roster(w: World):
     p.id
 
   /**
-   * 把一个角色放上本图（真人上线换图）：make 用编号和落脚格建出角色。
+   * 把一个角色放上本图（真人上线换图、跟着雇主换图的人机，Bots.rejoin）：make 用编号和落脚格建出角色。
+   * 存档里的宝宝放回身边，换图跟来的人机随从（Carried.retainers，#1709）交给 Bots 放回。
    */
-  private def place[P <: Player](data: CharacterData, carried: Carried)(make: (ActorId, Cell) => P): P =
+  private[world] def place[P <: Player](data: CharacterData, carried: Carried)(make: (ActorId, Cell) => P): P =
     val cell = w.freeCellNear(data.place.cell).getOrElse(data.place.cell)
     val p    = make(w.newActorId(), cell)
     def valid(it: ItemInstance): Option[ItemInstance] = w.catalog.item(it.name).map(_ => it)
@@ -64,6 +65,7 @@ final class Roster(w: World):
     if parked.nonEmpty then parkedNote(p, parked.size)
     pets.foreach(bring(p, _))
     w.vitals.refreshPets(p) // 下线、换图期间道术变了、换了表的按现在算（#1406、#1588）
+    carried.retainers.foreach(w.bots.rejoin(p, _))
     p
 
   /**
@@ -72,26 +74,24 @@ final class Roster(w: World):
    */
   private[world] def conjure(p: Player, md: MonsterDef, lv: Int, at: Cell): Option[Monster] =
     w.spawner.spawnMonster(md, None, at, 1).map { m =>
-      m.adopt(p)
+      w.retinue.bind(m, p)
       m.petLevel = lv
       MonsterAi.petPace(m)
       val how = mir.rules.Summoning(lv, p.stats.sc.hi)
       m.summoning = Some(how)
       w.vitals.shape(m, how.body(md))
-      p.pets += m.id
       m
     }
 
   /** 把一只宝宝（存档里的样子）放到主人身边 */
   private def bring(p: Player, pd: PetData): Unit =
     w.catalog.monster(pd.kind).map(petBeside(p, _)).foreach { m =>
-      m.adopt(p)
+      w.retinue.bind(m, p)
       m.petLevel = pd.level
       MonsterAi.petPace(m)
       m.summoning = pd.summoning
       w.vitals.shape(m, pd.body, Some(pd.hp))
       m.cover = Cover.Open
-      p.pets += m.id
     }
 
   /** 诱惑来的宝宝不让带的地方：试炼房、卧龙山庄（召唤的骷髅神兽照带；许不许在表里，SpellRules.tamedBan） */
@@ -114,12 +114,15 @@ final class Roster(w: World):
         w.spawner.place(d, None, p.cell)
       }
 
-  /** 玩家下线：取出存档（带着活着的宝宝，#1383），人和宝宝从图上消失。 */
+  /**
+   * 玩家下线：取出存档（带着活着的宝宝，#1383），人和随从从图上消失。
+   * 人机随从不进存档（#1709 只做到换图跟着走；下线后还在不在归雇佣玩法定，#1712）。
+   */
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
     w.trials.left(p, TrialExit.Dropped)
     val data = snapshot(p)
     w.remove(p)
-    p.pets.flatMap(w.actor).foreach(w.remove)
+    w.retinue.depart(p)
     data
   }
 
@@ -140,19 +143,17 @@ final class Roster(w: World):
    * 召唤时查名额、人机补召、发给本人（SelfStatus.summoned，挂机自动召唤照它数，#1511）都用它。
    */
   private[world] def summoned(p: Player): List[MonsterName] =
-    p.pets.flatMap(w.actor).toList.collect { case m: Monster if !m.dead => mir.rules.SpellRules.summonedAs(m.defn.name) }.flatten
+    w.retinue.petsOf(p).toList.filter(!_.dead).flatMap(m => mir.rules.SpellRules.summonedAs(m.defn.name))
 
   /** 活着的宝宝：此刻的形态、血、身板、等级；加上寄存着的诱惑宝宝（#1440）。 */
   private def petsOf(p: Player): List[PetData] =
-    p.pets.flatMap(w.actor).collect {
-      case m: Monster if !m.dead => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning)
-    }.toList ++ p.parkedPets
+    w.retinue.petsOf(p).toList.filter(!_.dead).map(m => PetData(m.defn.name, m.hp, m.body, m.petLevel, m.summoning)) ++ p.parkedPets
 
   /**
    * 把玩家送到某处：同图直接挪过去（像重新进图），别的图交给服务端。
-   * 宝宝：同图传送时进攻模式跟过去、休息模式留在原地（#1386，原版宝宝只在 MonsterObject.Run 里离主人太远时瞬移回去，
-   * 休息时跳过）。换图一律跟着走：原版休息的宝宝留在旧图、切回进攻才飞过来，本服每张图是单独的世界，宝宝离开主人的图
-   * 要改存档和跨图通信，没做。
+   * 随从（宝宝、有主人的人机，#1709）：同图传送时进攻模式跟过去、休息模式留在原地（#1386，原版宝宝只在 MonsterObject.Run 里离主人太远时瞬移回去，
+   * 休息时跳过）。换图一律跟着走（宝宝随存档、人机随 Carried.retainers）：原版休息的宝宝留在旧图、切回进攻才飞过来，
+   * 本服每张图是单独的世界，宝宝离开主人的图要改存档和跨图通信，没做。
    */
   private[world] def transfer(p: Player, to: Place): Unit =
     p.engaged = None
@@ -160,29 +161,32 @@ final class Roster(w: World):
       val c = w.freeCellNear(to.cell).getOrElse(p.cell)
       w.grid.teleportActor(p, c)
       p.arrivedAt = w.now
-      if p.petMode == PetMode.Attack then
-        p.pets.flatMap(w.actor).foreach(pet => w.freeCellNear(c).foreach(w.grid.teleportActor(pet, _)))
+      if p.petMode == PetMode.Attack then w.retinue.gather(p, c)
       w.resetView(p)
       w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
       w.out.sound(p.cell, Sounds.spaceIn)
     else
       w.trials.left(p, TrialExit.Moved)
       w.out.sound(p.cell, Sounds.spaceOut)
-      w.out.depart(Departure(p.id, snapshot(p).copy(place = to), carried(p)))
+      w.out.depart(Departure(p.id, snapshot(p).copy(place = to), carried(p).copy(retainers = retainers(p, to))))
       w.remove(p)
-      p.pets.flatMap(w.actor).foreach(w.remove)
+      w.retinue.depart(p)
 
   /** 在线玩家不进存档、要跟着人走的东西（停服快照用，#1279）。 */
   def carriedOf(id: ActorId): Option[Carried] = w.player(id).map(carried)
 
-  /** 换图、停服时带走的：身上的限时状态、没回完的药、下次降 PK 值的时刻、宝宝模式、上次打架的时刻（宝宝在存档里，#1383）。 */
+  /** 换图、停服时带走的：身上的限时状态、没回完的药、下次降 PK 值的时刻、宝宝模式、上次打架的时刻、人机随从（宝宝在存档里，#1383）。 */
   private def carried(p: Player): Carried =
     // 下毒的人留在这张图：编号到了别的图（或重启后）不算数
     val statuses = p.statuses.all.map {
       case Timed(q: Status.Poisoned, until) => Timed(q.copy(by = None), until)
       case t                                 => t
     }
-    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial)
+    Carried(Nil, statuses, p.potions, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial, retainers(p, Place(w.mapId, p.cell)))
+
+  /** 换图跟着走的人机随从（#1709）：活着的，各自的存档（含它的宝宝）落到 to，交给新图的 Bots.rejoin 放回 */
+  private def retainers(p: Player, to: Place): List[Retainer] =
+    w.retinue.followersOf(p).toList.collect { case b: Bot if !b.dead => w.bots.retainer(b, snapshot(b).copy(place = to)) }.flatten
 
 object Roster:
   /** 刷回宝宝时离主人最远找多少格的空格（25×25 格）；再找不到就叠在主人脚下（#1402）。 */

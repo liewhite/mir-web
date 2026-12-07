@@ -17,14 +17,8 @@ final class Justice(w: World):
 
   def inSafeZone(a: Actor): Boolean = SafeZone.covers(w.mapId, a.cell)
 
-  /** 对象背后的玩家：玩家自己，或宝宝的主人（主人要在本图上）。 */
-  private[world] def ownerOf(a: Actor): Option[Player] = a match
-    case p: Player  => Some(p)
-    case m: Monster => m.master.flatMap(w.player)
-    case _: Npc     => None
-
-  /** 对象背后的真人（ownerOf 里不是人机的）：PK 只在真人之间算，打人机和它的宝宝、被它们打都是打怪（#1440）。 */
-  private[world] def personOf(a: Actor): Option[Person] = ownerOf(a).collect { case p: Person => p }
+  private def ownerOf(a: Actor): Option[Player]  = w.retinue.ownerOf(a)
+  private def personOf(a: Actor): Option[Person] = w.retinue.personOf(a)
 
   /**
    * 玩家 a 能不能打 b（玩家之间、玩家打宝宝，双方都在安全区外）：地形上的规则在 Look.duel、攻击模式在 Pk.allows，客户端同两条；
@@ -60,19 +54,20 @@ final class Justice(w: World):
     case _         => false
 
   /**
-   * 宝宝 pet 会不会去打 b（b 是别的玩家或别人的宝宝；原版 IsAttackTarget 有主人那一段）：两条任一条（#1542 用户 12-01 同意由四条减成两条）——
-   *  - 主人或同主人的宝宝（含它自己）Grudge.Ms 内挨过 b 那边（b 的主人或他的宝宝）的打（Actor.hitBy）；
-   *  - 主人正打着 b 或 b 的主人。
+   * 护主：随从 f（宝宝、有主人的人机，#1709）会不会去打 b（b 是别的玩家或别人的随从；原版 IsAttackTarget 有主人那一段）：
+   * 两条任一条（#1542 用户 12-01 同意由四条减成两条）——
+   *  - 背后的主人或他的随从（含 f 自己）Grudge.Ms 内挨过 b 那边（b 背后的主人或他的随从）的打（Actor.hitBy）；
+   *  - 背后的主人正打着 b 或 b 背后的主人。
    * 去掉的是「b 只把主人、宝宝选成目标还没打中就先动手」。
    * b 在安全区里不打；主人的攻击模式不让打的也不打（#1438，如主人和平模式时宝宝不碍人、编组模式不碍队友）。
    * b 是野怪、守卫的另归 Look.hostile / Hostility.guardVsPet 管。
    */
-  private[world] def petDefends(pet: Monster, b: Actor): Boolean =
+  private[world] def defends(f: Actor, b: Actor): Boolean =
     (for
-      master <- pet.master.flatMap(w.player)
+      master <- ownerOf(f) if f.master.isDefined
       rival  <- ownerOf(b) if rival.id != master.id
     yield
-      val ours    = master +: master.pets.toVector.flatMap(w.actor)
+      val ours    = master +: w.retinue.retinueOf(master)
       val wounded = ours.exists(_.recentHitter(w.now).flatMap(w.actor).flatMap(ownerOf).exists(_.id == rival.id))
       val hunted  = master.foe(w.now).exists(t => t == b.id || t == rival.id)
       !inSafeZone(b) && permits(master, b) && (wounded || hunted)
@@ -167,7 +162,7 @@ final class Justice(w: World):
   private def setPoints(p: Player, n: Int): Unit = p.pkPoints = math.max(0, n)
 
   /**
-   * 凶手是哪一类（死亡掉落表的一行）：打死 v 的最后一下的来源。宝宝按主人算（主人不在本图的宝宝算玩家的），
+   * 凶手是哪一类（死亡掉落表的一行）：打死 v 的最后一下的来源。随从（宝宝、有主人的人机）按背后的主人算（主人不在本图的宝宝算玩家的），
    * 是 v 自己或自己的宝宝、来源已不在图上、没有来源都算「自己」。
    */
   private def killerKind(v: Player, by: Option[Actor]): KillerKind = by match

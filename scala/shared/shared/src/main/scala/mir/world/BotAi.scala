@@ -69,11 +69,11 @@ object BotAi:
    * 隐身的照样算（人机是人，原版隐身只骗怪，#1561）。
    */
   private def valid(w: World, me: Player, t: Actor): Boolean =
-    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && w.justice.personOf(t).isDefined && w.isEnemy(me, t)
+    !t.dead && w.present(t) && !w.justice.inSafeZone(t) && w.retinue.personOf(t).isDefined && w.isEnemy(me, t)
 
-  /** 30 秒内打过 bodies 里谁（含他们的宝宝）的：人或宝宝 */
+  /** 30 秒内打过 bodies 里谁（含他们的随从）的：人或宝宝 */
   private def hitters(w: World, bodies: Vector[Player]): Vector[Actor] =
-    (bodies ++ bodies.flatMap(_.pets.flatMap(w.actor))).flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
+    (bodies ++ bodies.flatMap(w.retinue.retinueOf)).flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
 
   /**
    * 警戒中心：守着的地方（站点中心、试炼房的刷出点）；巡逻的跟着自己走，开打后定在开打那一刻站的地方
@@ -97,17 +97,17 @@ object BotAi:
     val guard   = order.watch.guard
     val chase   = order.watch.chase
     val help    = order.watch.help
-    val allies  = w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help => b: Player }.toVector
+    val allies  = w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help && b.allegiance == me.allegiance => b: Player }.toVector
     val hitters = BotAi.hitters(w, (me +: allies).distinctBy(_.id))
-    val grudge  = hitters.flatMap(w.justice.ownerOf).map(_.id).toSet
+    val grudge  = hitters.flatMap(w.retinue.ownerOf).map(_.id).toSet
     // 宝宝在追打范围里打我们的主人：不管主人站多远
-    val masters = hitters.collect { case m: Monster if at.chebyshev(m.cell) <= chase => m }.flatMap(w.justice.ownerOf).map(_.id).toSet
+    val masters = hitters.collect { case m: Monster if at.chebyshev(m.cell) <= chase => m }.flatMap(w.retinue.ownerOf).map(_.id).toSet
     def eligible(a: Actor): Boolean =
       val d = at.chebyshev(a.cell)
       def avenged = a match
         case q: Player => masters(q.id)
         case _         => false
-      valid(w, me, a) && (d <= guard || (d <= chase && w.justice.ownerOf(a).exists(o => grudge(o.id))) || avenged)
+      valid(w, me, a) && (d <= guard || (d <= chase && w.retinue.ownerOf(a).exists(o => grudge(o.id))) || avenged)
     val people = w.players.filter(eligible).toVector
     val pets   = hitters.collect { case m: Monster if eligible(m) => m }
     def set(a: Actor): Option[Actor] =
@@ -121,8 +121,8 @@ object BotAi:
           people.find(q => q.id != a.id && q.cell.chebyshev(me.cell) <= t.SwitchNear && lowHp(q) && !lowHp(a))
         ).flatten
         switchTo.fold(Some(a))(set)
-      case Some(a) => best(me, people).fold(Some(a))(set)
-      case None    => best(me, people).orElse(pets.headOption).flatMap(set)
+      case Some(a) => best(w, me, people).fold(Some(a))(set)
+      case None    => best(w, me, people).orElse(pets.headOption).flatMap(set)
     if picked.isEmpty then
       if mind.focus.isDefined then order match
         case BotOrder.Hold(post, _) if me.cell.chebyshev(post) > guard => recall(w, me, post)
@@ -136,17 +136,17 @@ object BotAi:
     w.freeCellNear(post, t.SpawnSpread).filter(allowed(w, _)).foreach { c =>
       w.out.sound(p.cell, Sounds.spaceOut)
       w.grid.teleportActor(p, c)
-      p.pets.flatMap(w.actor).foreach(pet => w.freeCellNear(c).foreach(w.grid.teleportActor(pet, _)))
+      w.retinue.gather(p, c)
       w.out.sound(c, Sounds.spaceIn)
     }
 
   private def lowHp(a: Actor)(using t: BotTactics): Boolean = a.hp * Percent.Whole < a.maxHp * t.SwitchLowHpPct
 
   /** 按 targetOrder 逐条比（BotTactics.preyRank），都一样按离我的距离 */
-  private def best(me: Player, people: Vector[Player])(using t: BotTactics): Option[Player] =
+  private def best(w: World, me: Player, people: Vector[Player])(using t: BotTactics): Option[Player] =
     import scala.math.Ordering.Implicits.seqOrdering
     val order = t.TargetOrder
-    def rank(q: Player): Vector[Boolean] = BotTactics.preyRank(order, lowHp(q), q.job, q.pets.nonEmpty)
+    def rank(q: Player): Vector[Boolean] = BotTactics.preyRank(order, lowHp(q), q.job, w.retinue.petsOf(q).nonEmpty)
     people.minByOption(q => (rank(q), me.cell.chebyshev(q.cell)))
 
   // ---------------- 喝药 ----------------

@@ -26,9 +26,9 @@ final class Hostility(w: World):
    * a 会不会打 b（自动找目标、范围攻击、挨打还手都按它，有方向）：都活着、不是同一个、a 的阵营见了 b 的阵营就打
    * （敌我表 Side.stance：野怪不打守卫，所以挨了守卫的打也不还手，同原版 AnimalObject.Struck → IsProperTarget），埋着的、石像打不到；
    * 表里「挨打才还手」的（守卫对玩家、人机），b Grudge.Ms 内打过 a 就是敌人（Actor.hitBy，原版 GuardUnit.IsProperTarget 认 LastHiter）；
-   * 守卫和宝宝之间另看 guardVsPet（#1216）；守卫砍红名在 Look.hostile；宝宝护主打别的玩家和他的宝宝看 Justice.petDefends（#1225）。
+   * 守卫和宝宝之间另看 guardVsPet（#1216）；守卫砍红名在 Look.hostile；宝宝护主打别的玩家和他的宝宝看 Justice.defends（#1225）。
    * 玩家之间不算敌人（自动还手、自动找怪不会去打人），PK 算在 harms 里。同一个人的（kin：主人和它的宝宝、兄弟宝宝）一律不是敌人；
-   * 队友之间看主人的攻击模式（#1438，宝宝护主 Justice.petDefends 里算）。
+   * 队友之间看主人的攻击模式（#1438，宝宝护主 Justice.defends 里算）。
    * 宝宝不打被定住（诱惑之光、困魔咒）的怪（#1385，原版 IsAttackTarget 宝宝分支 `if BaseObject.m_boHolySeize then Result:=False`），
    * 找目标、追旧目标、范围攻击都按这条，免得把正在诱惑的怪打醒。
    * 主人把宝宝设成休息（#1386，原版同一分支 `if m_Master.m_boSlaveRelax then Result:=False`）时宝宝谁都不打：
@@ -38,14 +38,13 @@ final class Hostility(w: World):
     alive(a, b) && !kin(a, b) && !petHolds(a, b) &&
       (Look.hostile(a.look, b.look, w.catalog.isGuard) || provoked(a, b) || guardVsPet(a, b) || petDefends(a, b))
 
-  /** a 是玩家的宝宝，而且主人让它休息、或 b 被定住了 */
-  private def petHolds(a: Actor, b: Actor): Boolean = a match
-    case pet: Monster if pet.master.isDefined => resting(pet) || b.statuses.has(StatusKind.Seized)
-    case _                                    => false
+  /** a 是随从（宝宝、有主人的人机，#1709），而且主人让它休息、或 b 被定住了 */
+  private def petHolds(a: Actor, b: Actor): Boolean =
+    a.master.isDefined && (resting(a) || b.statuses.has(StatusKind.Seized))
 
-  /** 主人把宝宝设成了休息（#1386）；主人不在本图算进攻 */
-  private[world] def resting(pet: Monster): Boolean =
-    pet.master.flatMap(w.player).exists(_.petMode == PetMode.Rest)
+  /** 主人把随从设成了休息（#1386）；主人不在本图算进攻 */
+  private[world] def resting(f: Actor): Boolean =
+    f.master.flatMap(w.player).exists(_.petMode == PetMode.Rest)
 
   /**
    * a 的攻击会不会伤到 b：敌人，加上 PK（#1225，Justice.duel：玩家打玩家、宝宝，双方都在安全区外、攻击模式允许）。
@@ -60,25 +59,24 @@ final class Hostility(w: World):
    */
   def allied(a: Actor, b: Actor): Boolean =
     (for
-      oa <- w.justice.ownerOf(a)
-      ob <- w.justice.ownerOf(b)
+      oa <- w.retinue.ownerOf(a)
+      ob <- w.retinue.ownerOf(b)
     yield oa.id == ob.id || w.company.mates(oa.charName).contains(ob.charName)).getOrElse(false)
 
-  /** 同一个人的：背后的玩家是同一个（主人和它的宝宝、同一主人的宝宝）。 */
+  /** 同一个人的：背后的玩家是同一个（主人和它的随从、同一主人的随从）。 */
   private def kin(a: Actor, b: Actor): Boolean =
     (for
-      oa <- w.justice.ownerOf(a)
-      ob <- w.justice.ownerOf(b)
+      oa <- w.retinue.ownerOf(a)
+      ob <- w.retinue.ownerOf(b)
     yield oa.id == ob.id).getOrElse(false)
 
   /** a 能不能亲手打选中的 b：harms，或者是玩家打守卫（Look.attackable）。所有攻击最终都过这一关（Vitals.strike）。 */
   def canAttack(a: Actor, b: Actor): Boolean =
     harms(a, b) || (alive(a, b) && Look.attackable(a.look, b.look, w.catalog.isGuard))
 
-  /** 宝宝护主（Justice.petDefends）：a 是玩家的宝宝 */
-  private def petDefends(a: Actor, b: Actor): Boolean = a match
-    case pet: Monster if pet.master.isDefined => w.justice.petDefends(pet, b)
-    case _                                    => false
+  /** 护主（Justice.defends）：a 是随从（宝宝、有主人的人机） */
+  private def petDefends(a: Actor, b: Actor): Boolean =
+    a.master.isDefined && w.justice.defends(a, b)
 
   private def alive(a: Actor, b: Actor): Boolean = !a.dead && !b.dead && a.id != b.id
 
@@ -101,19 +99,15 @@ final class Hostility(w: World):
   /**
    * 守卫和宝宝（#1216，阵营上宝宝跟玩家一边，这里按原版补上）：
    *  - 守卫打宝宝看守卫种类（GuardKind.huntsPet：卫士、带刀护卫见了就砍，弓箭守卫不打）；
-   *  - 宝宝打守卫：守卫正打着它主人或主人的任何一只宝宝（原版 IsAttackTarget：BaseObject.m_TargetCret = m_Master
+   *  - 随从（宝宝、有主人的人机，#1709）打守卫：守卫正打着它主人或主人的任何一个随从（原版 IsAttackTarget：BaseObject.m_TargetCret = m_Master
    *    或 m_TargetCret.m_Master = m_Master），所以挨砍的宝宝会还手，旁边的同主人宝宝也会围上去。
    */
   private def guardVsPet(a: Actor, b: Actor): Boolean = (a, b) match
     case (g: Monster, pet: Monster) if pet.master.isDefined =>
       g.defn.guard.exists(_.huntsPet(pet.defn.guardPrey, targetsMe = pet.target.contains(g.id)))
-    case (pet: Monster, g: Monster) if g.isGuard =>
-      pet.master.exists(owner => g.target.flatMap(w.actor).exists(t => t.id == owner || ownedBy(t, owner)))
+    case (f, g: Monster) if g.isGuard && f.master.isDefined =>
+      f.master.exists(owner => g.target.flatMap(w.actor).exists(t => t.id == owner || t.master.contains(owner)))
     case _ => false
-
-  private def ownedBy(a: Actor, owner: ActorId): Boolean = a match
-    case m: Monster => m.master.contains(owner)
-    case _          => false
 
   /**
    * 守卫不去找的野怪（GuardKind.huntsWild 按那种怪的「守卫主动打」：卫士、带刀护卫只找原版 Race ≥ 80 的，鸡鹿羊狼练功师不找；

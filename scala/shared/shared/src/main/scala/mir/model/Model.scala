@@ -1,6 +1,6 @@
 package mir.model
 
-import mir.core.EnumCodec
+import mir.core.{ActorId, EnumCodec}
 import zio.json.*
 
 /** 职业。code 是原版编号（数据表、存档里用）。 */
@@ -151,13 +151,24 @@ object PetMode:
 
 /**
  * 角色由谁操作（#1440）：真人玩家，或服务端 AI 操作的人机（穿整套装备的三职业人机组，规则见 mir.rules.BotSquads）。
- * 人机长得和玩家一样（人形、装备外观），阵营上算野怪：和玩家、玩家的宝宝互为敌人，不和野怪打；不算 PK、不存档。
+ * 也是「站哪一边」的两种（#1709）：没主人的人物按自己（真人一边、人机一边），有主人的（宝宝、雇来的人机）按主人那一边（Liege.camp）。
+ * 没主人的人机阵营上算野怪：和玩家、玩家的宝宝互为敌人，不和野怪打；不算 PK、不存档。
  */
 enum Pilot:
   case Person, Bot
 
 object Pilot:
   given JsonCodec[Pilot] = EnumCodec.byName(values, _.toString)
+
+/**
+ * 主人（#1709，原宝宝的 PetOwner 通用化）：宝宝（怪物身子）和有主人的人机（人形身子）都可以有。
+ * id 主人的对象编号，name 角色名（认主时记下，头顶「怪名(主人名)」用，#1409），camp 主人那一边（认主时主人站的那边：
+ * 真人的随从站真人一边，人机的随从站人机一边；主人自己也有主人时照他的主人）。
+ */
+final case class Liege(id: ActorId, name: String, camp: Pilot)
+
+object Liege:
+  given JsonCodec[Liege] = DeriveJsonCodec.gen
 
 /**
  * 攻击模式（#1438，用户 11-29 定照原版：原版 Ctrl+H 发 @AttackMode，ObjPlay.pas CmdChangeAttackMode 按 全体→和平→编组→行会→善恶 循环；

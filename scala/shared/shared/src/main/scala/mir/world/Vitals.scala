@@ -124,7 +124,7 @@ final class Vitals(w: World):
       target match
         case p: Player =>
           p.brawlAt = Some(w.now)
-          src.flatMap(w.justice.ownerOf).filter(_.id != p.id).foreach(_.brawlAt = Some(w.now))
+          src.flatMap(w.retinue.ownerOf).filter(_.id != p.id).foreach(_.brawlAt = Some(w.now))
         case _ => ()
 
   /**
@@ -143,7 +143,7 @@ final class Vitals(w: World):
    * 只有真人抢得到归属（人机和它的宝宝打的不算，#1542 把怪和人机两份合成这一份）。
    */
   private def stake(c: Claimable, by: Actor): Unit =
-    w.justice.personOf(by).foreach(o => c.claim = Some(Claim.struck(heldClaim(c).map(_._1), o.id, w.now)))
+    w.retinue.personOf(by).foreach(o => c.claim = Some(Claim.struck(heldClaim(c).map(_._1), o.id, w.now)))
 
   /** 魔法盾挡这一下，返回实际掉的血；挡满上限盾就破（去掉状态，旁人的光效随之消失）。 */
   private def shieldBlock(p: Player, s: Status.Shielded, incoming: Int): Int =
@@ -176,6 +176,9 @@ final class Vitals(w: World):
   /** 野怪、人机现在归谁（经验掉落给谁）：没人打或归属过期了是 None。 */
   private[world] def claimant(c: Claimable): Option[Player] = heldClaim(c).map(_._2)
 
+  /** 死了把经验、掉落给谁：归属者；有主人的（宝宝、有主人的人机，#1709）谁也不给 */
+  private[world] def spoilsTo(c: Claimable & Actor): Option[Player] = claimant(c).filter(_ => c.master.isEmpty)
+
   /** killer 是最后一下的来源（PK 算谁杀的）；怪的经验和掉落另按归属（Claim）给。 */
   private def kill(target: Actor, killer: Option[ActorId]): Unit =
     target.dead = true
@@ -187,28 +190,27 @@ final class Vitals(w: World):
       case m: Monster =>
         w.out.sound(m.cell, Sounds.monster(m.defn.appr, Sounds.MonsterCry.Die))
         m.removeAt = w.now + CorpseMs
-        val owner = heldClaim(m).map(_._2).filter(_ => m.master.isEmpty)
+        val owner = spoilsTo(m)
         if Watch(m.defn.name) && m.master.isEmpty then
-          val by = killer.flatMap(w.actor).flatMap(w.justice.ownerOf)
+          val by = killer.flatMap(w.actor).flatMap(w.retinue.ownerOf)
           w.out.chronicle(Chronicle.BossSlain(m.defn.name, m.cell, owner.map(_.charName), by.map(_.charName), m.spawn.flatMap(w.spawner.nextRefill)))
         owner.foreach { o =>
           killExp(o, Rates.killExp(m.defn.exp, m.expScale))
           dropLoot(m, o)
         }
         m.claim = None
-        m.master.flatMap(w.player).foreach { o =>
-          o.pets -= m.id
-          o match
-            case person: Person => w.justice.petDied(m, person, killer)
-            case _: Bot         => ()
+        w.retinue.release(m).foreach {
+          case person: Person => w.justice.petDied(m, person, killer)
+          case _: Bot         => ()
         }
         MonsterAi.onDeath(w, m)
       case p: Bot =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
         p.potions = Nil
-        w.bots.slain(p, killer.flatMap(w.actor).flatMap(w.justice.ownerOf).map(_.charName))
-        petsFollow(p)
+        w.bots.slain(p, killer.flatMap(w.actor).flatMap(w.retinue.ownerOf).map(_.charName))
+        w.retinue.release(p): Unit
+        w.retinue.mourn(p)
       case p: Person =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
@@ -216,23 +218,16 @@ final class Vitals(w: World):
         w.out.tell(p, ServerMsg.Died)
         w.out.notice(p, "你死了。点「回城复活」回到城里。", Tone.Bad)
         w.justice.died(p, killer)
-        petsFollow(p)
+        w.retinue.mourn(p)
       case _: Npc => ()
 
-  /**
-   * 主人（玩家、人机）死了，带着的宝宝（召唤的、诱惑来的）跟着死（用户 12-01 #1547 定）。原版 ObjBase.pas 宝宝每步检查主人：
-   * 主人死了 1 秒后宝宝血置 0（另有「主人死了宝宝叛变成野怪」的开关，默认关）；本服当场一起死。
-   * 没人杀它：不给经验、不掉东西、不算 PK，照宝宝正常死亡收尾（主人收到「你的宝宝 X 死了」，存档不再带）。
-   * 寄存着的诱惑宝宝（试炼房、卧龙山庄里，不在图上）不受影响。
-   */
-  private def petsFollow(p: Player): Unit =
-    p.pets.flatMap(w.actor).toList.collect { case m: Monster if !m.dead => m }.foreach(killWithoutReward)
-
-  /** 不给经验、不掉东西的死（自爆、跟着主人死）。 */
-  private[world] def killWithoutReward(m: Monster): Unit =
-    m.hp = 0
-    m.claim = None
-    kill(m, None)
+  /** 不给经验、不掉东西的死（自爆、跟着主人死 Retinue.mourn）。 */
+  private[world] def killWithoutReward(a: Actor): Unit =
+    a.hp = 0
+    a match
+      case c: Claimable => c.claim = None
+      case _            => ()
+    kill(a, None)
 
   /** 怪物原地复活（僵尸）。 */
   private[world] def reviveMonster(m: Monster): Unit =
@@ -441,8 +436,8 @@ final class Vitals(w: World):
    * 有变化才动：血按比例保留，走路出手节奏重定。属性重算（recalc，含换表后 World.retune）和宝宝跟主人进图时调。
    */
   private[world] def refreshPets(p: Player): Unit =
-    p.pets.flatMap(w.actor).foreach {
-      case m: Monster if !m.dead =>
+    w.retinue.petsOf(p).foreach {
+      case m if !m.dead =>
         val defn = w.catalog.monster(m.defn.name).getOrElse(m.defn)
         // 召唤的：现在的加成（品种查不到时保持原加成）；诱惑来的：None
         val now = m.summoning.map { was =>

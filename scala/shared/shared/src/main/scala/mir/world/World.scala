@@ -40,8 +40,13 @@ final case class Carried(
     /** 上次打架的时刻（随身仓库限制，#1487）：换图躲不掉 */
     brawlAt: Option[Millis] = None,
     /** 进试炼房的凭证（#1515）：从试炼使者那里带进试炼房；停服快照里的带着它，重启后重连回到房里接着打 */
-    trial: Option[TrialPass] = None
+    trial: Option[TrialPass] = None,
+    /** 跟着换图的人机随从（#1709）：新图上照原样放回主人身边（Bots.rejoin）；下线不带 */
+    retainers: List[Retainer] = Nil
 )
+
+/** 跟着主人换图的一个人机随从（#1709）：人机档表的哪一档、警戒圈、此刻的样子（装备、血蓝、技能、它的宝宝，落点是主人去的地方）。 */
+final case class Retainer(rank: String, watch: Watch, data: CharacterData)
 
 /**
  * 组队（#1220）在世界这边的样子：队伍本身跨地图、归服务端（mir.social.Social），世界只问「这个人和谁一队」来分打怪经验、判自己人（Hostility.allied）、攻击模式里的队友（编组模式不打队友，#1438）。
@@ -96,7 +101,7 @@ object World:
  * - 随机数和时钟从外面传入（测试可固定）；没人的图 tick 什么也不做。
  * - 这里只放对象表、时钟、定时器和每次推进的顺序；各管一摊的部分在各自的类里，只对 world 包开放：
  *   Mailbox（要发的消息）、Trades（玩家交易）、Placement（占位与移动：格子、朝向、动作只由它改）、Vitals（血蓝与生死：血量蓝量只由它改）、
- *   Conditions（身上状态、地上法术）、Hostility（敌我）、Justice（PK：灰名、PK 值、死了掉东西）、Roster（进出图）、Spawner（开图放 NPC 守卫、刷怪）、
+ *   Conditions（身上状态、地上法术）、Hostility（敌我）、Justice（PK：灰名、PK 值、死了掉东西）、Retinue（随从：主人是谁、跟着主人走，#1709）、Roster（进出图）、Spawner（开图放 NPC 守卫、刷怪）、
  *   Visibility（按视野算出每个玩家要收的消息）、Quarry（矿区的矿脉、挖矿）、Trials（试炼房里的这一场，#1515）。
  */
 final class World(
@@ -132,6 +137,7 @@ final class World(
   private[world] val conditions: Conditions     = Conditions(this)
   private[world] val hostility: Hostility       = Hostility(this)
   private[world] val justice: Justice           = Justice(this)
+  private[world] val retinue: Retinue           = Retinue(this)
   private[world] val roster: Roster             = Roster(this)
   private[world] val spawner: Spawner           = Spawner(this, start)
   private[world] val visibility: Visibility     = Visibility(this)

@@ -67,24 +67,13 @@ object MonsterAi:
               case _                                         => hunt(w, m, b)
 
   /**
-   * 宝宝离主人横或竖超过这么多格就瞬移回主人身后（ObjMon.pas MonsterObject.Run：
-   * abs(dx) > 20 or abs(dy) > 20 时 SpaceMove 到主人 GetBackPosition；monster-ai.tsv 的 petLeash）。
+   * 离主人太远就瞬移回去（拴绳和宝宝、人机随从共用，Retinue.leash），瞬移了就丢掉目标；返回是否瞬移了。
    * 主人换图、同图传送时宝宝跟着走在 Roster.transfer 里。
    */
-  def PetLeash: Int = ai(Ai.petLeash)
-
-  /** 离主人太远就瞬移回去，返回是否瞬移了（找不到空格就留原地，下回合再试）。 */
-  private def recall(w: World, m: Monster, master: Actor): Boolean =
-    m.cell.chebyshev(master.cell) > PetLeash && {
-      val to = w.freeCellNear(master.cell.step(master.dir.opposite))
-      to.foreach { c =>
-        w.out.sound(m.cell, Sounds.spaceOut)
-        w.grid.teleportActor(m, c)
-        m.target = None
-        w.out.sound(c, Sounds.spaceIn)
-      }
-      to.isDefined
-    }
+  private def recall(w: World, m: Monster): Boolean =
+    val moved = w.retinue.leash(m)
+    if moved then m.target = None
+    moved
 
   /**
    * 主人让宝宝休息时（#1386，ObjMon.pas TMonster.Run：m_boSlaveRelax 时不 SpaceMove、不 GotoTargetXY，
@@ -93,7 +82,7 @@ object MonsterAi:
   private def hunt(w: World, m: Monster, b: Behavior): Unit =
     val master = m.master.flatMap(w.actor)
     if w.hostility.resting(m) then m.target = None
-    else if !master.exists(recall(w, m, _)) then chase(w, m, b, master)
+    else if !(master.isDefined && recall(w, m)) then chase(w, m, b, master)
 
   private def chase(w: World, m: Monster, b: Behavior, master: Option[Actor]): Unit =
     val kept = m.target.flatMap(w.actor).filter { t =>
@@ -520,7 +509,7 @@ object MonsterAi:
     val mine = m.target.exists(alive)
     val masters = m.master.flatMap(w.player).exists { p =>
       p.foe(w.now).exists(alive) ||
-        p.recentHitter(w.now).flatMap(w.actor).flatMap(w.justice.personOf).exists(_.id != p.id)
+        p.recentHitter(w.now).flatMap(w.actor).flatMap(w.retinue.personOf).exists(_.id != p.id)
     }
     mine || masters
 

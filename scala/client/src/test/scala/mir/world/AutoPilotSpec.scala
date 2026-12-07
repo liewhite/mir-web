@@ -185,12 +185,12 @@ object AutoPilotSpec extends ZIOSpecDefault:
       test("道士自动召唤：勾了骷髅和神兽就各补到 2 只；不勾不召") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(17, 30), charm = true)
-        def count(n: MonsterName) = p.pets.flatMap(r.w.actor).count {
+        def count(n: MonsterName) = p.followers.flatMap(r.w.actor).count {
           case m: Monster => SpellRules.summonedAs(m.defn.name).contains(n)
           case _          => false
         }
         r.run(10_000)
-        val before = p.pets.size
+        val before = p.followers.size
         r.settings(_.copy(autoSummonSkeleton = true, autoSummonShinsu = true))
         r.run(30_000)
         assertTrue(before == 0, count(SpellRules.SkeletonPet) == SpellRules.SummonsEach, count(SpellRules.ShinsuPet) == SpellRules.SummonsEach)
@@ -225,7 +225,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val r = Rig()
         val p = r.join(Job.Taoist, List(2, 17), charm = true)
         r.castAt(17, p); r.run(3000)
-        val pet = p.pets.flatMap(r.w.actor).collectFirst { case m: Monster => m }.get
+        val pet = p.followers.flatMap(r.w.actor).collectFirst { case m: Monster => m }.get
         pet.hp = 1
         r.settings(_.copy(autoHeal = true, autoHealPets = true))
         r.run(1500)
@@ -236,7 +236,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val p = r.join(Job.Taoist, List(2, 17), charm = true)
         noRegen(p)
         r.castAt(17, p); r.run(3000)
-        val pet = p.pets.flatMap(r.w.actor).collectFirst { case m: Monster => m }.get
+        val pet = p.followers.flatMap(r.w.actor).collectFirst { case m: Monster => m }.get
         pet.hp = 1
         r.settings(_.copy(autoHeal = true))
         r.run(3000)
@@ -306,14 +306,14 @@ object AutoPilotSpec extends ZIOSpecDefault:
         def summons = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == SkillId(17); case _ => false }
         r.run(5000)
         val fighting   = r.ctl.intent == Intent.Fight(m.id)
-        val noneInHand = p.pets.isEmpty && strikes >= 3
+        val noneInHand = p.followers.isEmpty && strikes >= 3
         r.ctl.stick(Dir.Left, run = false)
         r.run(4000)
-        val noneWalking = p.pets.isEmpty && summons == 0 && p.cell.x <= 30 - 4000 / Pace.WalkMs + 1
+        val noneWalking = p.followers.isEmpty && summons == 0 && p.cell.x <= 30 - 4000 / Pace.WalkMs + 1
         r.ctl.stickReleased()
         val took = r.until(3000)(summons > 0)
-        r.until(10_000)(p.pets.flatMap(r.w.actor).count(!_.dead) == SpellRules.SummonsEach)
-        val alive = p.pets.flatMap(r.w.actor).count(!_.dead)
+        r.until(10_000)(p.followers.flatMap(r.w.actor).count(!_.dead) == SpellRules.SummonsEach)
+        val alive = p.followers.flatMap(r.w.actor).count(!_.dead)
         assertTrue(fighting, noneInHand, noneWalking, took <= Pace.WalkMs, took < AutoRules.ManualQuietMs, alive == SpellRules.SummonsEach)
       },
       test("自动治愈让着走路（#1609，以前道士边挨打边拉怪一半时间站着放治愈）：一直走着不放、步子不停，松开摇杆这一步走完马上治（#1610）") {
@@ -392,9 +392,9 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val p = r.join(Job.Taoist, List(17, 30), charm = true)
         r.settings(_.copy(autoSummonSkeleton = true, autoSummonShinsu = true, autoHunt = false))
         r.run(6000)
-        val full = p.pets.size
+        val full = p.followers.size
         // 宝宝被别的怪缠住、原地不动，人往下跑：很快就出了 14 格视野，但还在 20 格的飞回距离内
-        p.pets.flatMap(r.w.actor).zipWithIndex.foreach { (a, i) =>
+        p.followers.flatMap(r.w.actor).zipWithIndex.foreach { (a, i) =>
           r.w.grid.teleportActor(a, Cell(30 + 16, 28 + i))
           a.busyUntil = Millis(Long.MaxValue / 2)
         }

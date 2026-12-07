@@ -19,28 +19,33 @@ enum Look:
       weapon: Option[ItemName],
       dress: Option[ItemName],
       pk: PkStanding = PkStanding.Clean,
-      /** 谁在操控：真人或人机（#1440），阵营从它推（见 side） */
+      /** 谁在操控：真人或人机（#1440）；没主人时阵营从它推（见 allegiance） */
       pilot: Pilot = Pilot.Person,
       /** 画面放大（百分数，100 = 原大）：卧龙山庄越往里的人机越大（#1570）；只改画法，不改占格 */
       scale: Int = Look.FullScale,
       /** 行会名和头衔（#1603，原版名字下一行「行会名[头衔]」），没入会为空 */
       guild: Option[GuildTag] = None,
       /** 等级：锁定别的人物时信息卡标题写「名字  职业  N 级」（#1623）；升级后 look 变了，Visibility 照常推 LookChanged */
-      level: Int = 1
+      level: Int = 1,
+      /** 主人（#1709：有主人的人机，如雇佣兵）：站主人那一边、PK 算主人的；没主人为空 */
+      liege: Option[Liege] = None
   )
   /** 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人和实际攻防（野怪没有）；mood 是被定住/发狂（名字变色） */
   case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], mood: Mood = Mood.Calm)
   /** NPC：merchant 是 game.json merchants 里的下标（客户端据此取名字、外观、商品） */
   case Npc(merchant: MerchantRef)
 
-  /** 背后是谁在操控：人物自己的、宝宝主人的（真人或人机）；野怪、守卫、NPC 没有。 */
-  def controller: Option[Pilot] = this match
-    case h: Human   => Some(h.pilot)
+  /**
+   * 站哪一边（真人一边、人机一边；#1709 起和「谁在操控」分开）：有主人的（宝宝、有主人的人机）看主人那一边，
+   * 没主人的人物看自己由谁操控；野怪、守卫、NPC 没有。
+   */
+  def allegiance: Option[Pilot] = this match
+    case h: Human   => Some(h.liege.fold(h.pilot)(_.camp))
     case m: Monster => m.pet.map(_.pilot)
     case _: Npc     => None
 
-  /** 阵营（NPC 没有）：有人操控的按操控者（真人一边、人机一边，#1542），其余按怪；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
-  def side(isGuard: MonsterName => Boolean): Option[Side] = controller match
+  /** 阵营（NPC 没有）：站了边的按那一边（真人一边、人机一边，#1542、#1709），其余按怪；isGuard 认哪种怪是守卫（数据表 Catalog.isGuard）。 */
+  def side(isGuard: MonsterName => Boolean): Option[Side] = allegiance match
     case Some(Pilot.Person) => Some(Side.Players)
     case Some(Pilot.Bot)    => Some(Side.Bots)
     case None =>
@@ -50,10 +55,14 @@ enum Look:
         case _: Monster                         => Some(Side.Wild)
         case _                                  => None
 
-  /** 宝宝的主人（野怪、玩家、NPC 没有）。 */
-  def master: Option[ActorId] = this match
-    case m: Monster => m.pet.map(_.master)
-    case _          => None
+  /** 主人：宝宝的、有主人的人机的（#1709）；野怪、没主人的人物、NPC 没有。 */
+  def master: Option[ActorId] = backer.map(_._1)
+
+  /** 有主人的看主人（编号、角色名）：PK 时「打的是谁的人」按它认（Look.modeAllows） */
+  private[protocol] def backer: Option[(ActorId, String)] = this match
+    case h: Human   => h.liege.map(l => l.id -> l.name)
+    case m: Monster => m.pet.map(p => p.master -> p.masterName)
+    case _: Npc     => None
 
   /** 挡不挡玩家走路：人物穿怪（#1240），怪（含宝宝、守卫）不挡，玩家和 NPC 挡。服务端 Placement.walkableFor 同一条。 */
   def blocksPlayers: Boolean = this match
@@ -107,9 +116,9 @@ object Look:
    * 服务端 Justice.duel、客户端 GameClient.canAttack。
    */
   def duel(map: MapId, a: Look, aCell: Cell, b: Look, bCell: Cell): Boolean =
-    // 只在真人一边（玩家和宝宝）之间：人机（#1440）是怪，不走 PK
+    // 只在真人一边（玩家和他们的随从）之间，而且出手的是没主人的真人：人机（#1440）是怪，不走 PK；随从打人另看护主（Justice.defends）
     val kinds = a match
-      case _: Human => a.controller.contains(Pilot.Person) && b.controller.contains(Pilot.Person)
+      case h: Human => h.liege.isEmpty && a.allegiance.contains(Pilot.Person) && b.allegiance.contains(Pilot.Person)
       case _        => false
     kinds && !SafeZone.covers(map, aCell) && !SafeZone.covers(map, bCell)
 
@@ -125,12 +134,12 @@ object Look:
    * 服务端 SpellCtx.isFriend（含自己）和客户端锁定（不含自己）共用；死活、是不是自己由调用方看。
    */
   def ally(a: Look, b: Look, isGuard: MonsterName => Boolean): Boolean =
-    b.controller.isDefined && !hostile(a, b, isGuard)
+    b.allegiance.isDefined && !hostile(a, b, isGuard)
 
   /**
    * 玩家 me 的攻击模式让不让打 b（玩家或宝宝，#1438，规则在 Pk.allows）：服务端 Justice.permits 和客户端锁定共用，
    * 两边只各自提供队友名单（mate，按角色名）、本会和联盟行会的人（kin，按角色名，#1603）和按编号找人（lookOf：服务端找本图上的玩家，客户端找视野里的）。
-   * b 背后的人：玩家是他自己，宝宝是外观上的主人；红名看背后那人的外观，找不到（主人不在本图/视野）当不是红名。
+   * b 背后的人：没主人的玩家是他自己，宝宝、有主人的人机是外观上的主人（#1709）；红名看背后那人的外观，找不到（主人不在本图/视野）当不是红名。
    */
   def modeAllows(
       mode: AttackMode, meId: ActorId, me: Look, bId: ActorId, b: Look,
@@ -141,8 +150,8 @@ object Look:
       case _        => false
     def other(id: ActorId, name: String) = if id == meId then Rival.Myself else Rival.Other(mate(name), lookOf(id).exists(red), kin(name))
     val rival = b match
-      case h: Human   => other(bId, h.name)
-      case m: Monster => m.pet.fold(Rival.Other(mate = false, red = false))(p => other(p.master, p.masterName))
+      case h: Human   => h.backer.fold(other(bId, h.name))(other.tupled)
+      case m: Monster => m.backer.fold(Rival.Other(mate = false, red = false))(other.tupled)
       case _: Npc     => Rival.Other(mate = false, red = false)
     Pk.allows(mode, red(me), rival)
 

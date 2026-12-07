@@ -325,7 +325,7 @@ object WorldSpec extends ZIOSpecDefault:
         val g   = put(s.w, "卫士", Cell(30, 30))
         val pet = put(s.w, "蛤蟆", Cell(32, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         val hurt = s.run(10_000, Some(p))
         assertTrue(pet.dead, hurt == 0, !s.w.isEnemy(g, p))
       },
@@ -335,7 +335,7 @@ object WorldSpec extends ZIOSpecDefault:
         put(s.w, "卫士", Cell(30, 30))
         val hen   = put(s.w, "鸡", Cell(32, 30))
         hen.adopt(p)
-        p.pets += hen.id
+        p.followers += hen.id
         hen.statuses.put(Status.Seized, Millis(Long.MaxValue / 2)) // 鸡站着不走回主人身边
         s.run(10_000)
         assertTrue(hen.hp == hen.maxHp)
@@ -356,7 +356,7 @@ object WorldSpec extends ZIOSpecDefault:
         val g   = put(s.w, "弓箭守卫", Cell(30, 30))
         val pet = put(s.w, "蛤蟆", Cell(32, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         s.run(10_000)
         assertTrue(!pet.dead, pet.hp == pet.maxHp, !s.w.isEnemy(g, pet))
       },
@@ -370,10 +370,10 @@ object WorldSpec extends ZIOSpecDefault:
         val other = put(s.w, "骷髅", Cell(36, 33))
         Seq(a, b).foreach { m =>
           m.adopt(p)
-          p.pets += m.id
+          p.followers += m.id
         }
         other.adopt(q)
-        q.pets += other.id
+        q.followers += other.id
         g.target = Some(a.id)
         s.w.vitals.strike(Some(g), a, Blow(Defence.Pierce, 1)): Unit
         assertTrue(
@@ -391,7 +391,7 @@ object WorldSpec extends ZIOSpecDefault:
         val m   = put(s.w, "洞蛆", Cell(31, 30))
         val pet = put(s.w, "蛤蟆", Cell(33, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         m.target = Some(p.id)
         s.w.vitals.strike(Some(pet), m, Blow(Defence.Pierce, 1)): Unit
         assertTrue(!m.dead, m.target.contains(pet.id))
@@ -402,7 +402,7 @@ object WorldSpec extends ZIOSpecDefault:
         val m   = put(s.w, "掷斧骷髅", Cell(35, 30)) // 隔 5 格扔斧头，不用走动
         val pet = put(s.w, "蛤蟆", Cell(37, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         pet.statuses.put(Status.Seized, Millis(Long.MaxValue / 2)) // 宝宝站着不还手
         s.w.vitals.setMaxHp(pet, 1_000_000)
         m.target = Some(p.id)
@@ -433,7 +433,7 @@ object WorldSpec extends ZIOSpecDefault:
         val m   = put(s.w, "僵尸1", Cell(34, 30))
         val pet = put(s.w, "蛤蟆", Cell(36, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         pet.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
         s.w.vitals.setMaxHp(pet, 1_000_000)
         m.target = Some(p.id)
@@ -446,7 +446,7 @@ object WorldSpec extends ZIOSpecDefault:
         val m   = put(s.w, "洞蛆", Cell(40, 31))
         val pet = put(s.w, "蛤蟆", Cell(40, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         pet.target = Some(m.id)
         s.run(2500) // 刚刷出的怪最多 2 秒后才开始想
         assertTrue(pet.cell.chebyshev(p.cell) <= 2, !pet.target.contains(m.id))
@@ -458,7 +458,7 @@ object WorldSpec extends ZIOSpecDefault:
         val seized = put(s.w, "洞蛆", Cell(32, 30))
         val free   = put(s.w, "洞蛆", Cell(31, 34))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         s.w.vitals.setMaxHp(seized, 1_000_000)
         seized.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
         pet.target = Some(seized.id)
@@ -477,7 +477,7 @@ object WorldSpec extends ZIOSpecDefault:
         val pet = put(s.w, "蛤蟆", Cell(40, 30))
         val foe = put(s.w, "洞蛆", Cell(41, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         s.w.vitals.setMaxHp(pet, 1_000_000)
         s.w.vitals.setMaxHp(foe, 1_000_000)
         pet.target = Some(foe.id)
@@ -510,7 +510,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(10, 30))
         val pet = put(s.w, "蛤蟆", Cell(11, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         s.cmd(p, GameCmd.SetPetMode(PetMode.Rest))
         s.w.roster.transfer(p, Place(s.w.mapId, Cell(50, 50)))
         s.flush()
@@ -526,7 +526,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(10, 30))
         val pet = put(s.w, "蛤蟆", Cell(30, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         s.run(2500)
         assertTrue(pet.cell.chebyshev(p.cell) >= 12, pet.cell.chebyshev(p.cell) <= 20)
       },
@@ -535,7 +535,7 @@ object WorldSpec extends ZIOSpecDefault:
         val p   = join(s.w, "甲", Cell(10, 30))
         val pet = put(s.w, "蛤蟆", Cell(11, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         s.w.roster.transfer(p, Place(s.w.mapId, Cell(50, 50)))
         s.flush()
         assertTrue(p.cell.chebyshev(Cell(50, 50)) <= 1, pet.cell.chebyshev(p.cell) <= 2)
@@ -908,12 +908,12 @@ object WorldSpec extends ZIOSpecDefault:
         val pet  = put(s.w, "蛤蟆", Cell(31, 30))
         val row  = mir.rules.PetBody.of(pet.defn)
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         pet.hp = row.hp / 2
         val hp   = pet.hp
         val twin = put(s.w, "蛤蟆", Cell(32, 30))
         twin.adopt(p)
-        p.pets += twin.id
+        p.followers += twin.id
         // 身上被改过的身板（旧表收服的那种）：上限翻倍、血正好一半
         s.w.vitals.shape(twin, row.copy(hp = row.hp * 2, ac = Span(11, 12)), Some(2 * hp))
         s.w.handle(p.id, GameCmd.Teleport(TeleportRef("城市", "比奇省")))
@@ -921,7 +921,7 @@ object WorldSpec extends ZIOSpecDefault:
         val d   = s.departures.find(_.player == p.id).get
         val s2  = sim(testMap.copy(id = MapId("U")))
         val p2  = s2.w.player(s2.w.join(d.data.copy(place = Place(s2.w.mapId, Cell(30, 30))), d.carried)).get
-        val got = p2.pets.flatMap(s2.w.actor).collect { case m: Monster => m }.toList
+        val got = p2.followers.flatMap(s2.w.actor).collect { case m: Monster => m }.toList
         assertTrue(got.size == 2, got.forall(_.body == row), got.forall(_.hp == hp), hp > 0)
       },
       test("窄通道里宝宝多：上线时附近放不下的往远处放、再放不下叠在主人脚下，一只不丢并记日志（#1402）") {
@@ -934,7 +934,7 @@ object WorldSpec extends ZIOSpecDefault:
         val pets  = List.fill(30)(PetData(mir.rules.SpellRules.SkeletonPet, 400, body, 0))
         val d     = CharacterData.newbie(catalog, "甲", Job.Taoist, Sex.Male, UidSource.counter(7_000))
         val p     = w.player(w.join(d.copy(place = Place(w.mapId, Cell(30, 2)), pets = pets))).get
-        val got   = p.pets.toList.flatMap(w.actor)
+        val got   = p.followers.toList.flatMap(w.actor)
         val far   = got.count(_.cell.chebyshev(p.cell) > 3)
         val piled = w.flush().chronicle.collect { case e: Chronicle.PetStacked => e }
         assertTrue(

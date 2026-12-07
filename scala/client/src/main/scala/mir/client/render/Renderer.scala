@@ -391,7 +391,7 @@ final class Renderer(
           // 血条：野怪和人机（含人机的宝宝，#1445）红，玩家、宝宝、NPC 绿
           ctx.fillStyle = a.look match
             case Look.Monster(_, _, None, _) => "#e74c3c"
-            case l if l.controller.contains(Pilot.Bot) => "#e74c3c"
+            case l if l.allegiance.contains(Pilot.Bot) => "#e74c3c"
             case _                           => "#2ecc71"
           ctx.fillRect(x - 16, top - 62, math.round(32 * ratio).toDouble, 4)
     }

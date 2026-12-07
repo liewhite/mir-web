@@ -30,11 +30,16 @@ final class Bots(w: World):
   /** 人机在想什么（BotAi 用） */
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
-  /** 新开一组（组号接着本图已有的往下编），给每个职业一个人机位、马上在 at 附近刷出 */
-  private def form(rank: String, spoils: Spoils, order: BotOrder, jobs: List[Job], at: Cell, level: Option[Int] = None)(setup: Squad => Unit = _ => ()): Squad =
+  /** 新开一组（组号接着本图已有的往下编） */
+  private def newSquad(rank: String, spoils: Spoils, order: BotOrder): Squad =
     val q = Squad(squads.map(_.key).maxOption.fold(0)(_ + 1), rank, spoils, order)
-    setup(q)
     squads += q
+    q
+
+  /** 新开一组，给每个职业一个人机位、马上在 at 附近刷出 */
+  private def form(rank: String, spoils: Spoils, order: BotOrder, jobs: List[Job], at: Cell, level: Option[Int] = None)(setup: Squad => Unit = _ => ()): Squad =
+    val q = newSquad(rank, spoils, order)
+    setup(q)
     jobs.foreach { job =>
       val s = Seat(q, job, level)
       seats += s
@@ -175,11 +180,14 @@ final class Bots(w: World):
     squads.filterInPlace(q => seats.exists(_.squad eq q))
     refill()
 
+  /** 有主人的（#1709）先过拴绳（离主人太远瞬移回去，同宝宝；主人让休息时不拴），再照打法想事情 */
   private[world] def think(p: Bot): Unit =
     for
       seat <- byBot.get(p.id)
       mind <- minds.get(p.id)
-    do BotAi.think(w, p, mind, seat.squad, mates(seat.squad))
+    do
+      if p.master.isDefined && !p.dead && !w.hostility.resting(p) then w.retinue.leash(p): Unit
+      BotAi.think(w, p, mind, seat.squad, mates(seat.squad))
 
   /** 同组活着、在图上的人机（含自己） */
   private def mates(q: Squad): Vector[Bot] =
@@ -203,7 +211,7 @@ final class Bots(w: World):
   private[world] def slain(p: Bot, killer: Option[String]): Unit =
     byBot.get(p.id).foreach { seat =>
       val q     = seat.squad
-      val owner = w.vitals.claimant(p)
+      val owner = w.vitals.spoilsTo(p)
       // 照档表给经验、掉身上装备、掷人机爆率表，掉的东西归 o
       def spoil(o: Player): Vector[ItemInstance] =
         BotSquads.rank(q.rank).fold(Vector.empty[ItemInstance]) { rk =>
@@ -224,12 +232,50 @@ final class Bots(w: World):
     given Rng = w.rngOf
     w.vitals.spill(Tuning.current.botDrops.on(rk.key), p.cell, owner, identity)
 
-  /** 尸体清掉：人和它的宝宝离开本图 */
+  /** 尸体清掉：人和它的随从离开本图 */
   private def clear(p: Bot): Unit =
-    p.pets.flatMap(w.actor).foreach(w.remove)
+    w.retinue.depart(p)
     if w.present(p) then w.remove(p)
     byBot.remove(p.id): Unit
     minds.remove(p.id): Unit
+
+  // ---------------- 有主人的人机跟着换图（#1709） ----------------
+
+  /** 人机随从离开本图（主人换图、下线）：连它的随从一起收起，人机位、组撤掉（换图的由新图 rejoin 重开） */
+  private[world] def dismiss(b: Bot): Unit = drop(_.bot.exists(_ eq b))
+
+  /** 换图要带走的一个人机随从：档、警戒圈和它此刻的存档 data（不在人机位上的为 None） */
+  private[world] def retainer(b: Bot, data: CharacterData): Option[Retainer] =
+    byBot.get(b.id).map(s => Retainer(s.squad.rank, s.squad.order.watch, data))
+
+  /**
+   * 跟着主人换图来的人机随从放回本图（Roster.place 调）：照存档原样建出来（装备极品、血蓝、技能、它的宝宝都照旧），
+   * 档位带来的画面放大、走跑快慢、自带属性现查档表；认回主人，自己一组、守在主人身边（怎么跟、打谁是大脑的事，#1710）。
+   */
+  private[world] def rejoin(owner: Player, r: Retainer): Unit =
+    val d = r.data
+    val q = newSquad(r.rank, Spoils.Ranked, BotOrder.Hold(owner.cell, r.watch))
+    val s = Seat(q, d.job, Some(d.level))
+    seats += s
+    // 档位先挂上，进图重算属性时自带属性（bot-stats.tsv）才算得进去
+    val p = w.roster.place(d, Carried()) { (id, cell) =>
+      val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, w.now)
+      b.rank = Some(r.rank)
+      BotSquads.rank(r.rank).foreach { rk =>
+        b.gait = rk.gait.map(g => Gait(g.walkMs, g.runMs))
+        b.scale = rk.scalePct
+      }
+      b
+    }
+    w.retinue.bind(p, owner)
+    seat(s, p)
+
+  /** 人机坐上这个位，开始想事情 */
+  private def seat(s: Seat, p: Bot): Unit =
+    s.bot = Some(p)
+    s.corpseGoneAt = None
+    byBot(p.id) = s
+    minds(p.id) = BotMind(w.now)
 
   /**
    * 在 near 附近刷出这个位的人机：照档表那一档起名字、定等级、穿套装（每件照打怪爆装备掷极品，#1689）、带药符，学会技能，满血满蓝，画面放大和走跑快慢（#1570）。
@@ -265,10 +311,7 @@ final class Bots(w: World):
       w.enter(p)
       w.out.sound(p.cell, Sounds.spaceIn)
       escort(p)
-      s.bot = Some(p)
-      s.corpseGoneAt = None
-      byBot(p.id) = s
-      minds(p.id) = BotMind(w.now)
+      seat(s, p)
 
   /**
    * 道士人机开局就带满宝宝（用户 12-02 #1562）：会的每种召唤（骷髅/48 级起白虎、神兽）各召 SpellRules.SummonsEach 只，

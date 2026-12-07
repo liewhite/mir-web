@@ -200,7 +200,7 @@ object SpellSpec extends ZIOSpecDefault:
     test("召唤骷髅、神兽同种各最多 2 只（#1176、#1374），第 3 只召唤失败并提示") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17, 30), charm = true)
-      def count(n: MonsterName) = p.pets.flatMap(s.w.actor).count {
+      def count(n: MonsterName) = p.followers.flatMap(s.w.actor).count {
         case m: Monster => m.defn.name == n
         case _          => false
       }
@@ -215,13 +215,13 @@ object SpellSpec extends ZIOSpecDefault:
         count(SpellRules.SkeletonPet) == 2,
         count(SpellRules.ShinsuPet) == 2,
         s.notices.exists(_.contains("神兽最多 2 只")),
-        p.pets.size == 4
+        p.followers.size == 4
       )
     },
     test("诱惑之光最多 6 只（#1431）：满了再放直接提示、不扣蓝；下线存档带着宝宝，再上线在身边放回来，血和等级照旧") {
       val s = sim()
       val p = caster(s, Job.Wizard, List(20))
-      def mine = p.pets.flatMap(s.w.actor).collect { case m: Monster if !m.dead => m }.toList
+      def mine = p.followers.flatMap(s.w.actor).collect { case m: Monster if !m.dead => m }.toList
       var tries = 0
       while mine.size < SpellRules.TamedMax && tries < 200 do
         tries += 1
@@ -241,14 +241,14 @@ object SpellSpec extends ZIOSpecDefault:
       val s2     = sim(2)
       val id2    = s2.w.join(data)
       val p2     = s2.w.player(id2).get
-      val after  = p2.pets.flatMap(s2.w.actor).collect { case m: Monster => (m.defn.name, m.hp, m.petLevel) }.toList.sortBy(_.toString)
+      val after  = p2.followers.flatMap(s2.w.actor).collect { case m: Monster => (m.defn.name, m.hp, m.petLevel) }.toList.sortBy(_.toString)
       assertTrue(
         SpellRules.TamedMax == 6,
         before.size == 6,
         blocked,
         data.pets.size == 6,
         after == before,
-        p2.pets.flatMap(s2.w.actor).forall(a => a.cell.chebyshev(p2.cell) <= 3)
+        p2.followers.flatMap(s2.w.actor).forall(a => a.cell.chebyshev(p2.cell) <= 3)
       )
     },
     test("存档里诱惑宝宝超过 6 只（#1431）：上线只留最大血量最高的 6 只（同血按等级），召唤的不算，有提示") {
@@ -267,7 +267,7 @@ object SpellSpec extends ZIOSpecDefault:
       val p2 = s2.w.player(s2.w.join(data.copy(pets = pets))).get
       s2.me = Some(p2.id)
       s2.flush()
-      val onMap = p2.pets.flatMap(s2.w.actor).collect { case m: Monster => (m.defn.name.value, m.maxHp) }.toList
+      val onMap = p2.followers.flatMap(s2.w.actor).collect { case m: Monster => (m.defn.name.value, m.maxHp) }.toList
       assertTrue(
         dropped == 2,
         kept.filterNot(k => SpellRules.isSummoned(k.kind)).map(k => (k.body.hp, k.level)).sorted ==
@@ -282,14 +282,14 @@ object SpellSpec extends ZIOSpecDefault:
       val s47 = sim()
       val p47 = caster(s47, Job.Taoist, List(17), level = 47, charm = true)
       s47.cast(p47, 17, None, p47.cell); s47.run(3000)
-      val young = p47.pets.flatMap(s47.w.actor).collect { case m: Monster => m.defn.name }.toList
+      val young = p47.followers.flatMap(s47.w.actor).collect { case m: Monster => m.defn.name }.toList
 
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), level = 47, charm = true)
       s.cast(p, 17, None, p.cell); s.run(3000)
       p.level = 48
       (1 to 2).foreach { _ => s.cast(p, 17, None, p.cell); s.run(3000) }
-      val mine   = p.pets.flatMap(s.w.actor).collect { case m: Monster => m }.toList
+      val mine   = p.followers.flatMap(s.w.actor).collect { case m: Monster => m }.toList
       val tigers = mine.filter(_.defn.name == SpellRules.WhiteTigerPet)
       val tiger  = tigers.head
       val big    = catalog.monster(ShinsuWarrior).get
@@ -316,7 +316,7 @@ object SpellSpec extends ZIOSpecDefault:
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val m = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       val walk = m.walkInterval
       s.w.grid.teleportActor(p, Cell(p.cell.x + 12, p.cell.y))
       val from = m.cell.chebyshev(p.cell)
@@ -377,7 +377,7 @@ object SpellSpec extends ZIOSpecDefault:
         val p = caster(s, Job.Taoist, List(30), charm = true)
         p.stats = p.stats.copy(sc = Span(5, 20))
         s.cast(p, 30, None, p.cell); s.run(3000)
-        val m = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+        val m = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
         val small = (m.defn.name, m.behavior.strike, m.walkInterval)
         m.hp = m.maxHp / 2
         val foe = put(s, "蛤蟆", Cell(p.cell.x + 4, p.cell.y))
@@ -390,7 +390,7 @@ object SpellSpec extends ZIOSpecDefault:
         val seen = s.view.actors.get(m.id).map(_.look).collect { case l: Look.Monster => l.kind }
         val half = m.hp.toDouble / m.maxHp
         (1 to 3).foreach { _ => s.cast(p, 30, None, p.cell); s.run(1500) }
-        val shinsu = p.pets.flatMap(s.w.actor).count {
+        val shinsu = p.followers.flatMap(s.w.actor).count {
           case q: Monster => SpellRules.summonedAs(q.defn.name).contains(SpellRules.ShinsuPet)
           case _          => false
         }
@@ -412,7 +412,7 @@ object SpellSpec extends ZIOSpecDefault:
         val s = sim()
         val p = caster(s, Job.Taoist, List(30), charm = true)
         s.cast(p, 30, None, p.cell); s.run(3000)
-        val m = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+        val m = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
         s.w.grid.teleportActor(m, Cell(20, 20))
         def foe(c: Cell) =
           val f = put(s, "蛤蟆", c)
@@ -439,7 +439,7 @@ object SpellSpec extends ZIOSpecDefault:
           val s = sim()
           val p = caster(s, Job.Taoist, List(17), charm = true)
           s.cast(p, 17, None, p.cell); s.run(3000)
-          val pet = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+          val pet = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
           s.w.grid.teleportActor(pet, Cell(26, 30))
           freeze(pet)
           s.effectViews = Vector.empty
@@ -468,7 +468,7 @@ object SpellSpec extends ZIOSpecDefault:
         val p = caster(s, Job.Taoist, List(30), charm = true)
         p.stats = p.stats.copy(sc = Span(5, 20))
         s.cast(p, 30, None, p.cell); s.run(3000)
-        val m   = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+        val m   = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
         val foe = put(s, "蛤蟆", Cell(p.cell.x + 4, p.cell.y))
         freeze(foe)
         s.run(500)
@@ -538,7 +538,7 @@ object SpellSpec extends ZIOSpecDefault:
       s.w.vitals.recalc(p)
       val sc0 = p.stats.sc.hi
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val m = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       val first = m.body
       m.hp = m.maxHp / 2
       p.worn(EquipSlot.Weapon) = ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000)
@@ -563,7 +563,7 @@ object SpellSpec extends ZIOSpecDefault:
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m    = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val m    = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       val pace = m.walkInterval
       val i    = p.skills.indexWhere(_.id == SkillId(17))
       p.skills(i) = p.skills(i).copy(level = 1)
@@ -581,7 +581,7 @@ object SpellSpec extends ZIOSpecDefault:
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m      = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val m      = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       m.hp = m.maxHp / 2
       val before = m.body
       // 骷髅那一行的血底数改成 200%
@@ -611,7 +611,7 @@ object SpellSpec extends ZIOSpecDefault:
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m      = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val m      = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       m.hp = m.maxHp / 2
       val before = (m.body, m.hit, m.defn)
       val lines  = Builtin.files(MonsterTable.File).split("\n", -1)
@@ -640,7 +640,7 @@ object SpellSpec extends ZIOSpecDefault:
       val s   = sim()
       val p   = caster(s, Job.Wizard, List(20))
       val cat = put(s, "多钩猫", Cell(33, 30))
-      cat.adopt(p); p.pets += cat.id; cat.petLevel = 3
+      cat.adopt(p); p.followers += cat.id; cat.petLevel = 3
       MonsterAi.petPace(cat)
       cat.hp = cat.maxHp / 2
       val before = (cat.body, cat.hit, cat.defn)
@@ -677,7 +677,7 @@ object SpellSpec extends ZIOSpecDefault:
       val old  = PetBody(now.hp * 4, Span(now.dc.lo + 30, now.dc.hi + 30), Span(9, 9), Span(9, 9))
       val s2   = sim(2)
       val p2   = s2.w.player(s2.w.join(data.copy(pets = List(PetData(MonsterName("多钩猫"), now.hp * 2, old, 2))))).get
-      val m    = p2.pets.flatMap(s2.w.actor).collectFirst { case m: Monster => m }.get
+      val m    = p2.followers.flatMap(s2.w.actor).collectFirst { case m: Monster => m }.get
       assertTrue(
         m.body == now,
         math.abs(m.hp - now.hp / 2) <= 1,
@@ -690,9 +690,9 @@ object SpellSpec extends ZIOSpecDefault:
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val skel = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val skel = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       val cat  = put(s, "多钩猫", Cell(33, 30))
-      cat.adopt(p); p.pets += cat.id; cat.petLevel = 3
+      cat.adopt(p); p.followers += cat.id; cat.petLevel = 3
       MonsterAi.petPace(cat)
       def pace = (skel.walkInterval, skel.attackInterval, cat.walkInterval, cat.attackInterval)
       val before = pace
@@ -727,7 +727,7 @@ object SpellSpec extends ZIOSpecDefault:
       val p = caster(s, Job.Taoist, List(17), charm = true)
       val cat = put(s, "多钩猫", Cell(33, 30))
       cat.adopt(p)
-      p.pets += cat.id
+      p.followers += cat.id
       val before = cat.body
       p.worn(EquipSlot.Weapon) = ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000)
       s.w.vitals.recalc(p)
@@ -742,7 +742,7 @@ object SpellSpec extends ZIOSpecDefault:
       val s2   = sim(2)
       val id2  = s2.w.join(data.copy(worn = data.worn + (EquipSlot.Weapon -> ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000))))
       val p2   = s2.w.player(id2).get
-      val m    = p2.pets.flatMap(s2.w.actor).collectFirst { case m: Monster => m }.get
+      val m    = p2.followers.flatMap(s2.w.actor).collectFirst { case m: Monster => m }.get
       assertTrue(
         data.pets.size == 1,
         p2.stats.sc.hi > data.pets.head.summoning.get.scMax,
@@ -755,7 +755,7 @@ object SpellSpec extends ZIOSpecDefault:
       val p = caster(s, Job.Taoist, List(17), charm = true)
       p.stats = p.stats.copy(sc = Span(5, 20))
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m    = p.pets.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      val m    = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       val want = SpellRules.summonedBody(m.defn, 3, 20)
       val wild = put(s, "蛤蟆", Cell(p.cell.x + 6, p.cell.y))
       s.run(100)
@@ -908,7 +908,7 @@ object SpellSpec extends ZIOSpecDefault:
       val shown = s.view.actors.get(m.id).map(_.look)
       assertTrue(
         m.master.contains(p.id),
-        p.pets.contains(m.id),
+        p.followers.contains(m.id),
         m.spawn.isEmpty,
         shown.exists(_.master.contains(p.id)),
         s.notices.exists(_.contains("成了你的宝宝")),
@@ -935,7 +935,7 @@ object SpellSpec extends ZIOSpecDefault:
       val pets = List("变异骷髅", "神兽", "白虎").map(n => PetData(MonsterName(n), 100, body, 1, Some(mir.rules.Summoning(1, 10))))
       val q    = s.w.player(s.w.join(d.copy(place = Place(s.w.mapId, Cell(40, 30)), pets = pets))).get
       s.flush()
-      val theirs = q.pets.flatMap(s.w.actor).collect { case m: Monster => m }.toList
+      val theirs = q.followers.flatMap(s.w.actor).collect { case m: Monster => m }.toList
       (0 until 200).foreach { _ =>
         theirs.foreach { m =>
           p.mp = 100_000
@@ -945,8 +945,8 @@ object SpellSpec extends ZIOSpecDefault:
       }
       assertTrue(
         theirs.size == 3,
-        theirs.forall(m => m.master.contains(q.id) && !p.pets.contains(m.id)),
-        p.pets.isEmpty
+        theirs.forall(m => m.master.contains(q.id) && !p.followers.contains(m.id)),
+        p.followers.isEmpty
       )
     },
     test("困魔咒：目标周围比自己低的怪被定住、不动，四周 8 格光圈；挨打就醒") {
@@ -1011,7 +1011,7 @@ object SpellSpec extends ZIOSpecDefault:
       val pet = put(s, "蛤蟆", Cell(31, 30))
       pin(pet)
       pet.adopt(p)
-      p.pets += pet.id
+      p.followers += pet.id
       p.hp = 10
       pet.hp = 1
       s.cast(p, 29, None, p.cell)
@@ -1028,7 +1028,7 @@ object SpellSpec extends ZIOSpecDefault:
       pin(pet)
       pin(foe)
       pet.adopt(p)
-      p.pets += pet.id
+      p.followers += pet.id
       p.hp = 10
       pet.hp = 1
       s.cast(p, 2, Some(pet), pet.cell)
@@ -1208,7 +1208,7 @@ object SpellSpec extends ZIOSpecDefault:
         val p   = caster(s, Job.Wizard, List(21))
         val pet = put(s, "蛤蟆", Cell(31, 30))
         pet.adopt(p)
-        p.pets += pet.id
+        p.followers += pet.id
         val start = p.cell
         (1 to 10).foreach { _ =>
           if p.cell == start then

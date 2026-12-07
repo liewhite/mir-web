@@ -82,7 +82,7 @@ object PkSpec extends ZIOSpecDefault:
       s.w.grid.teleportActor(a, Cell(342, 266))
       val pet = put(s.w, "蛤蟆", Cell(343, 266))
       pet.adopt(a)
-      a.pets += pet.id
+      a.followers += pet.id
       s.w.grid.teleportActor(b, Cell(338, 266)) // 回到区内
       val petSafe = !s.w.harms(b, pet) && !s.w.canAttack(b, pet)
       s.w.grid.teleportActor(b, Cell(341, 266))
@@ -138,7 +138,7 @@ object PkSpec extends ZIOSpecDefault:
       val b   = join(s.w, "乙", Cell(34, 30))
       val pet = put(s.w, "蛤蟆", Cell(31, 30))
       pet.adopt(a)
-      a.pets += pet.id
+      a.followers += pet.id
       val calm = !s.w.isEnemy(pet, b)
       hit(s.w, b, a)
       val defends = s.w.isEnemy(pet, b)
@@ -156,7 +156,7 @@ object PkSpec extends ZIOSpecDefault:
       val pet2 = put(s.w, "蛤蟆", Cell(29, 30))
       List(pet1, pet2).foreach { m =>
         m.adopt(a)
-        a.pets += m.id
+        a.followers += m.id
       }
       // 丙按住攻击对着甲、还没打中：以前宝宝就先动手，现在不
       c.engaged = Some(Engaged(a.id, s.w.now))
@@ -174,7 +174,7 @@ object PkSpec extends ZIOSpecDefault:
       val near = join(s.w, "近", Cell(31, 30))
       val pet = put(s.w, "蛤蟆", Cell(30, 31))
       pet.adopt(a)
-      a.pets += pet.id
+      a.followers += pet.id
       PlayerOps.handle(s.w, a, GameCmd.Attack(Dir.Left, Some(far.id)))
       val forged = s.w.isEnemy(pet, far)
       s.run(1500)
@@ -244,7 +244,7 @@ object PkSpec extends ZIOSpecDefault:
         val a   = join(s.w, "甲", Cell(30, 30))
         val pet = put(s.w, "蛤蟆", Cell(31, 31))
         pet.adopt(a)
-        a.pets += pet.id
+        a.followers += pet.id
         val mob = put(s.w, "鸡", Cell(2, 5))
         val g   = put(s.w, "卫士", Cell(2, 8))
         val setups = List[(KillerKind, Option[ActorId])](
@@ -263,7 +263,7 @@ object PkSpec extends ZIOSpecDefault:
         val b    = stuffed(join(s.w, "乙", Cell(40, 40)))
         val own  = put(s.w, "蛤蟆", Cell(41, 41))
         own.adopt(b)
-        b.pets += own.id
+        b.followers += own.id
         s.w.vitals.damage(b, 1_000_000, Some(own.id))
         byPlayer :+ (KillerKind.Oneself -> b)
       def emptied(v: Player) = v.worn.isEmpty && (v.bag ++ v.belt).forall(_.isEmpty)
@@ -309,7 +309,7 @@ object PkSpec extends ZIOSpecDefault:
       def pet(owner: Player, at: Cell) =
         val m = put(s.w, "蛤蟆", at)
         m.adopt(owner)
-        owner.pets += m.id
+        owner.followers += m.id
         m
       val petA = pet(a, Cell(29, 29))
       val petB = pet(b, Cell(31, 29))
@@ -342,10 +342,10 @@ object PkSpec extends ZIOSpecDefault:
       val c    = join(s.w, "丙", Cell(40, 40)) // 离得远，半月砍不到
       val petA = put(s.w, "蛤蟆", Cell(29, 31))
       petA.adopt(a)
-      a.pets += petA.id
+      a.followers += petA.id
       val petB = put(s.w, "蛤蟆", Cell(30, 31))
       petB.adopt(b)
-      b.pets += petB.id
+      b.followers += petB.id
       val m = put(s.w, "鸡", Cell(31, 30))
       s.w.vitals.setMaxHp(m, 100_000)
       a.skills += LearnedSkill(Skill.WideHit.id, 3, 0, None)
@@ -433,7 +433,7 @@ object PkSpec extends ZIOSpecDefault:
       val d   = join(s.w, "丁", Cell(20, 20))
       val pet = put(s.w, "蛤蟆", Cell(21, 20))
       pet.adopt(a)
-      a.pets += pet.id
+      a.followers += pet.id
       hit(s.w, d, a)                          // 丁先打主人，宝宝才去打他
       d.statuses.remove(StatusKind.Brawler)   // 丁不算灰名，宝宝杀他算谋杀
       kill(s.w, pet, d)
@@ -457,7 +457,7 @@ object PkSpec extends ZIOSpecDefault:
         val m = put(s.w, name, at)
         m.adopt(a)
         m.petLevel = 2
-        a.pets += m.id
+        a.followers += m.id
         m
       val p1  = tame("蛤蟆", Cell(31, 30))
       val p2  = tame("蛤蟆", Cell(32, 30))
@@ -479,7 +479,7 @@ object PkSpec extends ZIOSpecDefault:
         byMate == Vector("你的宝宝 蛤蟆 被 你的另一只宝宝 鸡 打死了"),
         byOther == Vector("你的宝宝 鸡 被 玩家 乙 打死了"),
         bySelf == Vector("你的宝宝 鸡 被 你自己 打死了"),
-        a.pets.isEmpty
+        a.followers.isEmpty
       )
     },
     test("竞技地图里打人杀人都不算：不变灰、不涨 PK 值，被人杀了也不掉东西") {
