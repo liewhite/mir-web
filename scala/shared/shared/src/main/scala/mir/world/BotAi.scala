@@ -5,7 +5,7 @@ import mir.model.Job
 import mir.rules.{BotSquads, BotTactics, Rng, SafeZone, SpellRules}
 import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, MoveKind, Percent}
+import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, MoveKind, Percent, Tuning, WorldParams}
 import mir.world.skills.Amulets
 import mir.data.ItemKind
 import mir.rules.SkillCost
@@ -46,6 +46,16 @@ object BotAi:
   /** 人机能站的格子：不是传送点；town 为 false 时还要不在安全区（跟着主人的 town 为 true） */
   def allowed(w: World, c: Cell, town: Boolean = false): Boolean =
     (town || !SafeZone.covers(w.mapId, c)) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
+
+  /**
+   * 离 from near～far 格（切比雪夫距离）、能站、人机能去（安全区外、不是传送点）的随机一格，试 randomSpotTries 次
+   * （游荡的下一段 #1722、赏金猎人追上来的落点 #1723）
+   */
+  private[world] def ringSpot(w: World, from: Cell, near: Int, far: Int): Option[Cell] =
+    val rng  = w.rngOf
+    val span = far + far + 1
+    Iterator.fill(Tuning.current.world(WorldParams.randomSpotTries))(Cell(from.x + rng.random(span) - far, from.y + rng.random(span) - far))
+      .find(c => from.chebyshev(c) >= near && w.terrain.inside(c) && w.grid.canSettle(c) && allowed(w, c))
 
   /** 这个人机现在用的风格（档表「风格」那一列，现取） */
   private def tactics(p: Bot): BotTactics = p.rank.fold(BotTactics.standard)(BotSquads.tactics)

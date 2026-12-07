@@ -2,14 +2,13 @@ package mir.world
 
 import mir.core.*
 import mir.rules.{BotTactics, SpellRules}
-import mir.tuning.{Tuning, WorldParams}
 
 /**
  * 人机分两层（#1714，用户 12-07：「人机通用逻辑上加一个组的逻辑，这样分层，而不是混在一起」）：
  *  - 个人打法层（BotAi）：挑目标、出招、喝药、兜底和看门狗、走位，所有人机都一样，只看「我自己 + 组层告诉我的」，不认识组；
  *  - 组层（Crew）：只管同伴是谁、警戒多大、守点还是游走、没目标时去哪。刷出、补齐、换表重刷、死了给什么是 Bots 的事，也不在个人层。
  * 组层的实现：Band（一组几个人：跟着组里第一个人走，站点上的组、测试里放的组）、Solo（单人：试炼房对手）、
- * Escort（跟着主人的人机：雇佣兵、跟着主人换图来的人机随从，#1710）。要别的队形就加一种 Crew，不动 BotAi。
+ * Escort（跟着主人的人机：雇佣兵、跟着主人换图来的人机随从，#1710）、Pursue（追着一个人：赏金猎人，#1723）。要别的队形就加一种 Crew，不动 BotAi。
  * 打谁（挑目标策略 Targeting）和组层是两根独立的轴：策略看风格那一列的 targeting，组层看人机怎么来的。
  */
 trait Crew:
@@ -40,6 +39,9 @@ trait Crew:
 
   /** 没目标时干什么（可能推进组里的进度，如巡逻走到下一个点） */
   def errand(w: World, me: Player)(using BotTactics): Errand
+
+  /** 这组要追杀的人（#1723：赏金猎人是悬赏的目标，活着、在本图才算）；别的组层没有。追杀策略（Hunt）看它 */
+  def mark: Option[Player] = None
 
 /**
  * 警戒中心（BotAi.watch）：
@@ -152,12 +154,7 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
 
 object Formation:
   /** 游荡下一段去哪：离 from RoamMinDist～RoamMaxDist 格（切比雪夫距离）、能站、人机能去（安全区外、不是传送点）的随机一格，试 randomSpotTries 次 */
-  private[world] def roamPick(w: World, from: Cell)(using t: BotTactics): Option[Cell] =
-    val rng = w.rngOf
-    val far  = t.RoamMaxDist
-    val span = far + far + 1
-    Iterator.fill(Tuning.current.world(WorldParams.randomSpotTries))(Cell(from.x + rng.random(span) - far, from.y + rng.random(span) - far))
-      .find(c => from.chebyshev(c) >= t.RoamMinDist && w.terrain.inside(c) && w.grid.canSettle(c) && BotAi.allowed(w, c))
+  private[world] def roamPick(w: World, from: Cell)(using t: BotTactics): Option[Cell] = BotAi.ringSpot(w, from, t.RoamMinDist, t.RoamMaxDist)
 
 /**
  * 一组几个人（站点上的组等）：同伴是组里活着、在本图的人；组里第一个人领头（lead），其他人跟着他：
@@ -208,3 +205,29 @@ final class Escort(val watch: Watch, leader: () => Option[Player]) extends Crew:
 
   def errand(w: World, me: Player)(using t: BotTactics): Errand =
     leader().filter(m => me.cell.chebyshev(m.cell) > t.FollowNear).fold(Errand.Stay)(m => Errand.Goto(m.cell))
+
+/**
+ * 追着一个人的人机（赏金猎人，#1723）：同伴是追同一份悬赏的猎人（members，含自己），一起记仇、互相加血加防、躲近战时互为靠山；
+ * 没目标时走向要追的人（target：活着、在本图的），他在安全区里就走到离他最近、进得去的地方等（人机进不了安全区，找路走到最近处）；
+ * 要追的人不在本图（或死了）原地不动。警戒中心跟着自己走；追杀策略（Hunt）不看警戒圈。
+ */
+final class Pursue(target: () => Option[Player], members: () => Vector[Player]) extends Crew:
+  def watch: Watch = Pursue.NoWatch
+  def post: Post   = Post.Roving
+
+  override def mark: Option[Player] = target()
+
+  def allies(me: Player): Vector[Player] = members()
+
+  def cover(me: Player): Vector[Player] = members().filter(_.id != me.id)
+
+  def comrades(w: World, me: Player): Vector[Player] = members()
+
+  /** 放下目标不瞬移，照 errand 接着追 */
+  def disengage(w: World, me: Player)(using BotTactics): Unit = ()
+
+  def errand(w: World, me: Player)(using BotTactics): Errand = target().fold(Errand.Stay)(t => Errand.Goto(t.cell))
+
+object Pursue:
+  /** 追杀不用守点警戒，警戒圈不看 */
+  val NoWatch: Watch = Watch(0, help = 0)

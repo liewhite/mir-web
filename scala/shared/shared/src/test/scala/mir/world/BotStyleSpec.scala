@@ -144,7 +144,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         val rev = mir.rules.BotSquads.tactics("试炼赤月战士")
         assertTrue(
           // addStyle 每次加在标准右边
-          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵战士", "雇佣兵法师", "雇佣兵道士", "试炼道士", "强盗"),
+          s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵战士", "雇佣兵法师", "雇佣兵道士", "试炼道士", "强盗", "赏金猎人"),
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
           rev.moves(Job.Warrior) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev.ThinkMs == 500,
           rev.SwitchNear == std.SwitchNear,

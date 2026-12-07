@@ -33,6 +33,12 @@ final class Characters(db: Db):
     db.run(Db.query(_, "SELECT name FROM characters WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL ORDER BY name = ? DESC, id LIMIT 1",
       n, n)(_.getString(1))).headOption
 
+  /** 按名字（不分大小写，同 canonicalName）找没删的角色，给出真名字和等级：悬赏查目标用（#1723） */
+  def levelOf(name: String): Option[(String, Int)] =
+    val n = name.trim
+    db.run(Db.query(_, "SELECT name, json_extract(data, '$.level') FROM characters WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL ORDER BY name = ? DESC, id LIMIT 1",
+      n, n)(rs => rs.getString(1) -> rs.getInt(2))).headOption
+
   /** 建角色：名字合法、没人用、这个号还有空位。 */
   def create(account: AccountId, data: CharacterData): Either[String, StoredChar] =
     validName(data.name).flatMap { name =>

@@ -212,6 +212,9 @@ final class ClassicUi(
   def dealOpened(partner: String): Unit =
     itemMenu.close()
     bag.show()
+  /** 赏金使者的公告板（#1723）：弹框列出来，在 NPC 对话框下面 */
+  def bountyBoard(b: mir.protocol.BountyBoardView, now: mir.core.Millis): Unit =
+    itemMenu.show(ItemMenu(BountyInfo.boardLines(b, now), List(MenuAction("关闭", () => ())), Rect(safe.left, 0, 416, 176)))
   /** 查看别人装备（#1263）：打开「他的装备」窗口 */
   def inspected(view: InspectView): Unit =
     itemMenu.close()

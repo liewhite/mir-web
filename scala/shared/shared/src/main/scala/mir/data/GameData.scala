@@ -105,8 +105,8 @@ object GuardDef:
 /** 商人做什么：卖东西、仓库、武器升级、试炼房（#1515，本服加）、卧龙山庄门口（卧龙笔记，#1570，本服加）、雇佣兵（#1712，本服加）。 */
 enum MerchantService:
   /** Guild：行会管理员（#1603，建行会、申请行会战，原版 TGuildOfficial） */
-  /** Hire：雇佣兵头领（#1712，本服加） */
-  case Shop, Storage, WeaponUpgrade, Trial, Manor, Guild, Hire
+  /** Hire：雇佣兵头领（#1712，本服加）；Bounty：赏金使者（#1723，本服加，悬赏和公告板） */
+  case Shop, Storage, WeaponUpgrade, Trial, Manor, Guild, Hire, Bounty
 
 object MerchantService:
   given JsonCodec[MerchantService] = EnumCodec.byName(
@@ -119,6 +119,7 @@ object MerchantService:
       case Manor         => "manor"
       case Guild         => "guild"
       case Hire          => "hire"
+      case Bounty        => "bounty"
     }
   )
 

@@ -218,6 +218,7 @@ final class Vitals(w: World):
         w.out.tell(p, ServerMsg.Died)
         w.out.notice(p, "你死了。点「回城复活」回到城里。", Tone.Bad)
         w.justice.died(p, killer)
+        w.bots.felled(p, killer)
         w.retinue.mourn(p)
       case _: Npc => ()
 

@@ -17,6 +17,7 @@ final class Roster(w: World):
     val p = place(data, carried)(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now, account))
     p.guild = w.hall.badge(p.charName)
     w.trials.arrive(p)
+    w.bots.hunted(p)
     p.id
 
   /**
@@ -132,6 +133,7 @@ final class Roster(w: World):
    * 玩家下线：取出存档（带着活着的宝宝，#1383；雇佣兵只存契约，#1712），人和随从从图上消失。
    */
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
+    w.bots.flee(p)
     w.trials.left(p, TrialExit.Dropped)
     val data = snapshot(p)
     w.remove(p)
@@ -180,6 +182,7 @@ final class Roster(w: World):
       w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
       w.out.sound(p.cell, Sounds.spaceIn)
     else
+      w.bots.flee(p) // 追他的赏金猎人收起来，到了新图再追上去（#1723）
       w.trials.left(p, TrialExit.Moved)
       w.out.sound(p.cell, Sounds.spaceOut)
       w.out.depart(Departure(p.id, snapshot(p).copy(place = to), carried(p).copy(retainers = retainers(p, to))))

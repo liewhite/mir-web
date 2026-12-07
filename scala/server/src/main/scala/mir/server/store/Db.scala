@@ -5,7 +5,7 @@ import java.sql.{Connection, DriverManager, PreparedStatement, ResultSet}
 import scala.util.Using
 
 /**
- * SQLite 数据库：账号、角色、全服物品编号、留言板、停服快照、行会。一个文件 DATA_DIR/mir.db。
+ * SQLite 数据库：账号、角色、全服物品编号、留言板、停服快照、行会、悬赏登记。一个文件 DATA_DIR/mir.db。
  *
  * - 一条连接，所有访问串行（synchronized）：用的人少，游戏线程和 HTTP 线程偶尔才查一次，没必要上连接池。
  * - WAL 模式：服务端在跑时也能用命令行开号（另一个进程），互不锁死。
@@ -119,6 +119,14 @@ object Db:
     List(
       """CREATE TABLE guilds(
         |  name TEXT PRIMARY KEY COLLATE NOCASE,
+        |  data TEXT NOT NULL,
+        |  updated_at INTEGER NOT NULL
+        |)""".stripMargin
+    ),
+    // 悬赏登记（#1723）：整份一行（part = board），data 是 BountyState 的 JSON（还在追的悬赏、最近的结果）
+    List(
+      """CREATE TABLE bounty_board(
+        |  part TEXT PRIMARY KEY,
         |  data TEXT NOT NULL,
         |  updated_at INTEGER NOT NULL
         |)""".stripMargin

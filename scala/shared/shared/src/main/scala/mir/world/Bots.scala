@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
-import mir.rules.{BotSquads, BotTactics, HireRules, RandomUpgrade, Rng, SpellRules, TrialRules}
+import mir.rules.{BotSquads, BotTactics, BountyRules, HireRules, RandomUpgrade, Rng, SpellRules, TrialRules}
 import mir.tuning.{BotRank, BotSeat, Percent, Tuning}
 import mir.model.Skill
 
@@ -15,7 +15,8 @@ import scala.collection.mutable
  * 人机是 Player 的一种（Bot），放在对象表里和真人一样走、打、放技能；这里只管它们的生老病死和组。
  * 挨打的归属和怪共用 Vitals 的一份（Claimable，#1542）。
  * 两种来路：站点上的组（garrison：守点或沿路线巡逻，站哪由 Outposts 照人机站点表 bot-spots.tsv 定，#1570、#1626），死了过一阵整组补齐；
- * 试炼房的对手（challenge，#1515），死了不重刷；跟着主人的（enlist：雇佣兵 #1712、换图跟来的 rejoin），雇来的到期自己走。
+ * 试炼房的对手（challenge，#1515），死了不重刷；跟着主人的（enlist：雇佣兵 #1712、换图跟来的 rejoin），雇来的到期自己走；
+ * 赏金猎人（pursue，#1723）：本图在线的目标身上有悬赏就追上来，目标离开本图时收起来交回全服的悬赏登记（World.bounties），悬赏结束就走。
  * 攻沙巴克放的人机（#1441）12-03 #1626 随玩法删掉。
  */
 final class Bots(w: World):
@@ -232,6 +233,7 @@ final class Bots(w: World):
     }
     squads.filterInPlace(q => seats.exists(_.squad eq q))
     expire()
+    pursue()
     refill()
 
   /** 有主人的（#1709）先过拴绳（离主人太远瞬移回去，同宝宝；主人让休息时不拴），再照打法想事情 */
@@ -277,6 +279,7 @@ final class Bots(w: World):
         case Spoils.Ranked => owner.fold(Vector.empty[ItemInstance])(spoil)
       p.claim = None
       if q.hire.isDefined then p.master.flatMap(w.player).foreach(o => w.out.notice(o, s"你的雇佣兵${p.charName}死了", Tone.Bad))
+      q.chase.foreach(c => w.bounties.fell(c.id, w.now))
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       vacate(q)
       report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), killer, lost, refillAt(q)))
@@ -357,23 +360,119 @@ final class Bots(w: World):
    * 档位带来的画面放大、走跑快慢、自带属性现查档表；认回主人，自己一组、跟着主人（Escort，#1710；打谁看风格那一列的挑目标策略）。
    */
   private[world] def rejoin(owner: Player, r: Retainer): Unit =
-    val d = r.data
     val q = newSquad(r.rank, Spoils.Ranked, follow(owner.id, r.watch))
     q.hire = r.hire.map(Hire.resume(_, w.now))
+    w.retinue.bind(revive(q, r.rank, r.data), owner)
+
+  /**
+   * 照存档原样建出一个人机（装备极品、血蓝、技能、剩的药符、它的宝宝都照旧，落在 d.place），坐进 q 的一个新人机位：
+   * 跟着主人换图来的随从（rejoin）、收起来又追上来的赏金猎人（#1723）共用。档位带来的画面放大、走跑快慢、自带属性现查档表。
+   */
+  private def revive(q: Squad, rank: String, d: CharacterData): Bot =
     val s = Seat(q, fixed(d.job), Some(d.level))
     seats += s
     // 档位先挂上，进图重算属性时自带属性（bot-stats.tsv）才算得进去
     val p = w.roster.place(d, Carried()) { (id, cell) =>
       val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, w.now)
-      b.rank = Some(r.rank)
-      BotSquads.rank(r.rank).foreach { rk =>
+      b.rank = Some(rank)
+      BotSquads.rank(rank).foreach { rk =>
         b.gait = rk.gait.map(g => Gait(g.walkMs, g.runMs))
         b.scale = rk.scalePct
       }
       b
     }
-    w.retinue.bind(p, owner)
     seat(s, p)
+    p
+
+  // ---------------- 赏金猎人（#1723） ----------------
+
+  /** 悬赏的猎人几点追上来（悬赏 id → 时刻）：目标在本图、这份的猎人还没上图时定，目标离开本图就清掉 */
+  private val due = mutable.Map.empty[Long, Millis]
+
+  /** 追着 target（角色名）的组层：要追的人是本图活着的那个真人，同伴是这份悬赏的猎人 */
+  private def chase(target: String): Muster =
+    members => Pursue(() => w.players.find(p => p.charName == target && !p.dead && w.present(p)), members)
+
+  /**
+   * 每步：结束了的悬赏（目标被杀、到时间、作废）猎人走掉；本图在线的目标身上还没上图的悬赏，到时刻就追上来
+   * （进图、刚被悬赏后 bountyCatchUpMs；试炼房不跟）。没地方放（目标周围都是安全区等）就再等一轮。
+   */
+  private def pursue(): Unit =
+    squads.toVector.filter(_.chase.exists(c => !w.bounties.active(c.id))).foreach { q =>
+      mates(q).foreach(b => w.out.sound(b.cell, Sounds.spaceOut))
+      drop(_.squad eq q)
+    }
+    due.filterInPlace((id, _) => w.bounties.active(id))
+    if !BountyRules.barred(w.mapDef) then
+      for
+        p <- w.players.toVector if w.present(p)
+        b <- w.bounties.on(p.charName) if b.pack != Pack.Afield
+      do
+        val at = due.getOrElseUpdate(b.id, w.now + BountyRules.catchUpMs)
+        if w.now >= at then
+          due.remove(b.id)
+          arrival(p.cell) match
+            case None       => due(b.id) = w.now + BountyRules.catchUpMs
+            case Some(spot) => w.bounties.launch(b.id).foreach(dispatch(p, _, spot))
+
+  /**
+   * 猎人追上来放在哪：离目标 bountyArriveMin～bountyArriveMax 格、人机能去的一格；那一圈没有（目标深在城里）就一圈圈往外找（每圈远一倍），
+   * 出了图还没有为空。
+   */
+  private def arrival(from: Cell): Option[Cell] =
+    val edge = math.max(w.terrain.width, w.terrain.height)
+    @scala.annotation.tailrec def ring(near: Int, far: Int): Option[Cell] =
+      BotAi.ringSpot(w, from, near, far) match
+        case found @ Some(_)       => found
+        case None if far >= edge   => None
+        case None                  => ring(far, far + far)
+    ring(BountyRules.arriveMin, BountyRules.arriveMax)
+
+  /**
+   * 一份悬赏的猎人追上来放在 spot：刚下的单照现在的悬赏表那一档刷 alive 个（满血满药），收起来过的照原样放回（不回满）；
+   * 告诉目标。表里没这一档了就作废。
+   */
+  private def dispatch(p: Player, b: Bounty, spot: Cell): Unit =
+    BountyRules.open(b.tier).toOption.map(_.rank(b.job)) match
+      case None => w.bounties.void(b.id, w.now)
+      case Some(rank) =>
+        val crew     = chase(b.target)
+        val contract = Some(Chase(b.id, b.target))
+        val q = b.pack match
+          case Pack.Stowed(hunters) =>
+            val fresh = newSquad(rank, Spoils.Ranked, crew)
+            fresh.chase = contract
+            hunters.foreach(d => revive(fresh, rank, d.copy(place = Place(w.mapId, spot))))
+            fresh
+          case Pack.Fresh | Pack.Afield =>
+            form(rank, Spoils.Ranked, crew, List.fill(b.alive)(fixed(b.job)), spot)(_.chase = contract)
+        w.out.notice(p, s"${mates(q).size} 个赏金猎人追上来了（${b.employer}的悬赏，还剩 ${BountyRules.leftText(b.leftMs)}）", Tone.Bad)
+
+  /**
+   * 目标离开本图（换图、下线）：追他的猎人各自此刻的样子（血蓝、剩的药符、它的宝宝）收起来交回悬赏登记、从图上消失，
+   * 等他到了别的图再追上去；停表。人机不会被悬赏。
+   */
+  private[world] def flee(p: Player): Unit = p match
+    case _: Bot => ()
+    case _: Person =>
+      w.bounties.on(p.charName).foreach(b => due.remove(b.id))
+      squads.toVector.filter(_.chase.exists(_.target == p.charName)).foreach { q =>
+        val hunters = mates(q)
+        q.chase.foreach(c => w.bounties.stow(c.id, hunters.toList.map(w.roster.snapshot)))
+        hunters.foreach(b => w.out.sound(b.cell, Sounds.spaceOut))
+        drop(_.squad eq q)
+      }
+      w.bounties.depart(p.charName, w.now)
+
+  /** 目标进了本图（上线、换图）：开表（试炼房不计时）；猎人由 pursue 到点放出 */
+  private[world] def hunted(p: Person): Unit = w.bounties.arrive(p.charName, !BountyRules.barred(w.mapDef), w.now)
+
+  /** 真人死了：杀他的是追他的赏金猎人（它的宝宝算它）就告诉悬赏登记：他身上的悬赏全部结束（用户 12-07 定：被杀死一次） */
+  private[world] def felled(p: Person, killer: Option[ActorId]): Unit =
+    for
+      k <- killer.flatMap(w.actor).flatMap(w.retinue.ownerOf)
+      q <- squadOf(k) if q.chase.exists(_.target == p.charName)
+    do w.bounties.caught(p.charName, k.charName, w.now)
 
   /** 人机坐上这个位，开始想事情 */
   private def seat(s: Seat, p: Bot): Unit =
@@ -457,6 +556,11 @@ final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[wo
   private[world] var home: Cell = Cell(0, 0)
   /** 雇来的（#1712）：契约，到点自己走 */
   private[world] var hire: Option[Hire] = None
+  /** 赏金猎人（#1723）：追的哪一份悬赏、谁；悬赏结束就走 */
+  private[world] var chase: Option[Chase] = None
+
+/** 一组赏金猎人追的悬赏（#1723）：id 是全服悬赏登记里的那一份，target 目标的角色名 */
+final case class Chase(id: Long, target: String)
 
 /** 在场雇佣兵的契约（#1712）：endsAt 到点走（世界时钟）；存档、换图时换成剩多久（Hireling） */
 final case class Hire(ticket: Long, tier: GearTier, job: Job, endsAt: Millis):

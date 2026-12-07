@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.rules.BotTactics
-import mir.tuning.{BotAim, EscortPrey, Percent}
+import mir.tuning.{BotAim, EscortPrey, HuntPrey, Percent}
 
 /**
  * 人机挑目标的策略（#1710）：个人打法层（BotAi）每次想事情问它「这一下打谁」，出招、喝药、走位不管目标是怎么挑的。
@@ -27,6 +27,7 @@ object Targeting:
   def of(aim: BotAim): Targeting = aim match
     case BotAim.Sentry    => Sentry
     case BotAim.Bodyguard => Bodyguard
+    case BotAim.Hunt      => Hunt
 
   /** 能打的共同条件：活着、在本图、不在安全区、是我的敌人（隐身的照样算：人机是人，原版隐身只骗怪，#1561） */
   private[world] def fair(w: World, me: Player, t: Actor): Boolean =
@@ -151,3 +152,31 @@ object Bodyguard extends Targeting:
   private def free(w: World, me: Player, a: Actor): Boolean = a match
     case c: Claimable => w.vitals.claimant(c).forall(o => w.hostility.allied(me, o))
     case _            => true
+
+/**
+ * 追杀（#1723，赏金猎人用）：追着组层给的目标（Crew.mark，赏金猎人是悬赏的目标）打，先后按 huntOrder（用户 12-07 定：目标 → 打自己的 → 目标的随从）：
+ *  - 从前往后看，哪一类里有能打的就打那一类；正打着的还在这一类里就接着打，前面一类出现了能打的马上换过去（目标一出安全区就回头打他）；
+ *  - 能打 = 共同条件（Targeting.fair：活着、在本图、不在安全区、是敌人），不限距离（整张图追）；
+ *  - 目标的随从：他带着的宝宝、雇佣兵（连它们的宝宝），离自己近的先打；
+ *  - 都没有就没目标，照组层的差事走（追杀组层：走向目标，他在安全区里就走到离他最近的安全区外等）。
+ */
+object Hunt extends Targeting:
+
+  def foe(w: World, me: Player, a: Actor): Boolean = Targeting.fair(w, me, a)
+
+  def pick(w: World, me: Player, mind: BotMind, crew: Crew)(using t: BotTactics): Option[Actor] =
+    val mark = crew.mark
+    def near(as: Vector[Actor]): Vector[Actor] = as.sortBy(a => me.cell.chebyshev(a.cell))
+    def tier(p: HuntPrey): Vector[Actor] = (p match
+      case HuntPrey.Mark        => mark.toVector
+      case HuntPrey.OwnAttacker => me.recentHitter(w.now).flatMap(w.actor).toVector
+      case HuntPrey.MarkRetinue => near(mark.toVector.flatMap(w.retinue.retinueOf))
+    ).filter(foe(w, me, _))
+    val picked = t.HuntOrder.iterator.map(tier).find(_.nonEmpty).flatMap(found => found.find(a => mind.focus.contains(a.id)).orElse(found.headOption))
+    mind.ground = None
+    picked match
+      case Some(a) => lock(w, mind, a)
+      case None =>
+        if mind.focus.isDefined then crew.disengage(w, me)
+        mind.forget()
+        None

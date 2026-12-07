@@ -1,0 +1,5 @@
+# 悬赏的规矩（#1723，用户 12-07 #1721 定）：各档的价钱、时长、用哪档人机在 bounty.tsv。
+# 规矩在 mir/rules/BountyRules.scala、mir/social/BountyBoard.scala（全服的悬赏登记和公告板）、mir/world/Bots.scala（猎人追上来、换图跟着、离开）。
+# 键由代码认，不能增删、改名；改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启。上限改小了，已下的单不撤，只是不能再下。
+# 「说明」「备注」两列只给人看：备注写谁定的、哪天、哪个 issue（改值时把新决定补进去）。
+键	值	说明	备注

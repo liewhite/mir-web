@@ -461,3 +461,45 @@ enum SwordArt:
 object SwordArt:
   given JsonCodec[SwordArt] = EnumCodec.byName(values, _.toString)
 
+
+/**
+ * 一份悬赏怎么结束的（#1723，用户 12-07 定：三件事先到为准）：
+ * Caught 目标被猎人 by 杀了（这个目标身上的悬赏全部结束）；Routed 猎人全被打死；Expired 到时间（只算目标在线的时间）；
+ * Void 这一档悬赏表里没了（换表删了），作废。
+ */
+enum BountyOutcome:
+  case Caught(by: String)
+  case Routed
+  case Expired
+  case Void
+
+  /** 公告板、通知上的说法（主语是目标） */
+  def label: String = this match
+    case Caught(by) => s"被${by}杀了"
+    case Routed     => "把猎人都打死了"
+    case Expired    => "撑到了时间"
+    case Void       => "悬赏作废"
+
+object BountyOutcome:
+  given JsonCodec[BountyOutcome] = DeriveJsonCodec.gen
+
+/**
+ * 公告板上一份还在追的悬赏（#1723）：目标、雇主、档、职业、雇了几个、还活着几个；leftMs 是此刻还剩多久（只算目标在线的时间），
+ * running 是目标此刻在线、正在计时。
+ */
+final case class BountyOpen(target: String, employer: String, tier: GearTier, job: Job, count: Int, alive: Int, leftMs: Long, running: Boolean)
+
+object BountyOpen:
+  given JsonCodec[BountyOpen] = DeriveJsonCodec.gen
+
+/** 公告板上一份结束了的悬赏（#1723）：at 是结束的时刻（服务端时钟） */
+final case class BountyDone(target: String, employer: String, tier: GearTier, job: Job, count: Int, outcome: BountyOutcome, at: Millis)
+
+object BountyDone:
+  given JsonCodec[BountyDone] = DeriveJsonCodec.gen
+
+/** 赏金使者的公告板（#1723，用户 12-07 定公开、谁都能看）：还在追的（先下的在前），和最近结束的（新的在前） */
+final case class BountyBoardView(open: List[BountyOpen], done: List[BountyDone])
+
+object BountyBoardView:
+  given JsonCodec[BountyBoardView] = DeriveJsonCodec.gen

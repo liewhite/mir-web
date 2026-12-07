@@ -15,11 +15,22 @@ enum BotPrey(val label: String):
 /**
  * 人机挑目标的策略（bot-tactics.tsv 的 targeting，#1710）：每种怎么挑在 mir.world.Targeting。
  *  - Sentry 守点警戒：警戒圈里的真人都打、同伴挨打一起记仇（站点上的组、试炼房的对手，#1593）；
- *  - Bodyguard 护主：跟着主人，按 escortOrder 的先后挑（打主人的、打自己的、主人的目标、主人附近的怪），能打怪（雇佣兵，#1708）。
+ *  - Bodyguard 护主：跟着主人，按 escortOrder 的先后挑（打主人的、打自己的、主人的目标、主人附近的怪），能打怪（雇佣兵，#1708）；
+ *  - Hunt 追杀：追着组层给的目标打，按 huntOrder 的先后挑（目标、打自己的、目标的随从）（赏金猎人，#1723）。
  */
 enum BotAim(val label: String):
   case Sentry    extends BotAim("守点警戒")
   case Bodyguard extends BotAim("护主")
+  case Hunt      extends BotAim("追杀")
+
+/** 追杀挑目标先看的一类（bot-tactics.tsv 的 huntOrder，#1723）：先写的那类里有能打的就打那类 */
+enum HuntPrey(val label: String):
+  /** 要追杀的人（组层给的，赏金猎人是悬赏的目标） */
+  case Mark extends HuntPrey("目标")
+  /** Grudge.Ms 内最后打过自己的 */
+  case OwnAttacker extends HuntPrey("打自己的")
+  /** 目标带着的宝宝、雇佣兵（连它们的宝宝），离自己近的先打 */
+  case MarkRetinue extends HuntPrey("目标的随从")
 
 /** 护主挑目标先看的一类（bot-tactics.tsv 的 escortOrder，#1710；用户 12-07 定的仇恨顺序）：先写的那类里有能打的就打那类 */
 enum EscortPrey(val label: String):
@@ -172,6 +183,8 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val escortLeash = int("escortLeash", 1, 30)
   /** 跟着主人的人机没目标时离主人超过这么多格就走过去 */
   val followNear  = int("followNear", 1, 10)
+  /** 追杀（赏金猎人，#1723）挑目标的先后 */
+  val huntOrder   = choices("huntOrder", HuntPrey.values.toSeq, _.label, 1)
 
   // ---------- 出招先后（#1707）：从头试，第一招放出去就停；都放不了就「够得着砍、够不着走过去」 ----------
   // #1711 起一招可带条件：「雷电@怪」只在目标是怪时放

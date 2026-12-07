@@ -249,6 +249,9 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       if timer.isEmpty then timer = Some(dom.window.setInterval(() => tick(), TickMs))
     }
 
+  /** 本机的悬赏登记（#1723，同服务端：各图共用一份；目标只能是本机建的角色） */
+  private lazy val bounty = mir.social.BountyBoard(n => chars.map(_._2).find(_.name.equalsIgnoreCase(n.trim)).map(d => d.name -> d.level))
+
   /** 本机的试炼房登记（#1515，同服务端：各图共用一份） */
   private lazy val trialRooms = mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data))
 
@@ -261,7 +264,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
           assets.bytes(s"map/${defn.asset}.bin").flatMap { buf =>
             Terrain.parseBin(new Int8Array(buf).toArray) match
               case Left(e)  => Future.failed(Exception(e))
-              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock, desk = trialRooms, hall = society))
+              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock, desk = trialRooms, hall = society, bounties = bounty))
           }
     )
 
@@ -285,6 +288,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     // 行会（#1603，本机只有自己：能建会、看行会窗口）
     w.player(me).foreach(p => society.tick(clock).filter(_.to == p.charName).foreach(l => deliver(l.msg)))
     w.tick(clock)
+    bounty.tick(clock)
+    w.player(me).foreach(p => bounty.drain()._1.filter(_.to == p.charName).foreach(l => deliver(l.msg)))
     val out = w.flush()
     out.messages.get(me).foreach(_.foreach(deliver))
     buddy.filter(b => w.player(b).isDefined).foreach(b => out.messages.get(b).foreach(actBuddy(w, me, b, _)))

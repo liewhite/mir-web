@@ -64,6 +64,8 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def dressSwap: DressSwapTable              = this(DressSwapTable)
   def hire: HireTable                        = this(HireTable)
   def hireRules: HireParams.Values           = this(HireParams)
+  def bounty: BountyTable                    = this(BountyTable)
+  def bountyRules: BountyParams.Values       = this(BountyParams)
 
 object Tables:
   /**
@@ -76,7 +78,7 @@ object Tables:
     BotParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
     ManorParams, BotSpotTable, GuildParams, BotDropTable, BotStatTable, DressSwapTable,
-    HireTable, HireParams
+    HireTable, HireParams, BountyTable, BountyParams
   )
   require(Registry.map(_.File).distinct.size == Registry.size, "Tables.Registry 里有两张表同名")
 

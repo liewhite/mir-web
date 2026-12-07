@@ -25,6 +25,8 @@ trait UiEvents:
   def dealOpened(partner: String): Unit
   /** 服务端回了别的玩家的装备（#1263） */
   def inspected(view: InspectView): Unit
+  /** 服务端回了赏金使者的公告板（#1723）；now 是此刻的服务端时钟 */
+  def bountyBoard(board: mir.protocol.BountyBoardView, now: mir.core.Millis): Unit
   /** 行会发来等我回答的邀请、结盟提议（#1603） */
   def guildOffered(offer: GuildOffer): Unit
   def levelUp(level: Int): Unit
@@ -45,6 +47,7 @@ object UiEvents:
     def npcOpened(npc: ActorId, merchant: MerchantRef): Unit   = ()
     def dealOpened(partner: String): Unit                      = ()
     def inspected(view: InspectView): Unit                     = ()
+    def bountyBoard(board: mir.protocol.BountyBoardView, now: mir.core.Millis): Unit = ()
     def guildOffered(offer: GuildOffer): Unit                  = ()
     def levelUp(level: Int): Unit                              = ()
     def died(): Unit                                           = ()

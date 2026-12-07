@@ -5,7 +5,7 @@ import mir.data.Catalog
 import mir.protocol.*
 import mir.server.{Account, LinkId}
 import mir.server.store.{Backups, Characters, Freezer, Frozen, StoredChar}
-import mir.social.{Directory, Letter, Seen, Social}
+import mir.social.{BountyBoard, Directory, Letter, Seen, Social}
 import mir.server.admin.{AdminCmd, AdminReply}
 import mir.tuning.Tuning
 import mir.rules.TrialRules
@@ -73,6 +73,8 @@ final class GameServer(
     saveEveryMs: Long = 30_000L,
     idleTimeoutMs: Long = 30_000L,
     social: Social = Social(),
+    /** 全服的悬赏登记（#1723，和 Maps 里的世界共用同一个）：每步对时、到时间的结束，取出要发的通知和日志 */
+    bounty: BountyBoard = BountyBoard(_ => None),
     freezer: Freezer = Freezer.Off,
     /** 本服的版本（登录时发给页面比，#1289）；测试里没有 game.json 原文就用空数据 */
     release: Release = Release.of("")
@@ -168,6 +170,13 @@ final class GameServer(
       enter(o, d.data, d.carried)
     })
     guard("队友位置")(post(social.mateRadar(now, spot)))
+    // 悬赏（#1723）：到时间的结束，发出这一步世界那边下单、结束的通知（目标、雇主可能在别的图）
+    guard("悬赏") {
+      bounty.tick(now)
+      val (letters, log) = bounty.drain()
+      log.foreach(System.err.println)
+      post(letters)
+    }
     if now - lastSave >= saveEveryMs then
       lastSave = now
       online.values.foreach(o => snapshot(o).foreach(save(o.id, _)))

@@ -118,7 +118,9 @@ final class World(
     /** 试炼房的门房（#1515，服务端全服一份；测试和没有试炼房的场合不开） */
     private[world] val desk: TrialDesk = TrialDesk.Closed,
     /** 行会（#1603，服务端全服一份，就是 company 那个 Social；测试和本机单人可以不开） */
-    private[world] val hall: GuildHall = GuildHall.Closed
+    private[world] val hall: GuildHall = GuildHall.Closed,
+    /** 悬赏（#1723，服务端全服一份 mir.social.BountyBoard；测试和没给的场合不开） */
+    private[world] val bounties: BountyDesk = BountyDesk.Closed
 ):
   import World.*
   private[world] given Rng = rng

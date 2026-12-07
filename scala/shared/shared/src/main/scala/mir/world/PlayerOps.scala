@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules}
+import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, PotionRules, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -63,6 +63,8 @@ object PlayerOps:
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
     case GameCmd.Hire(npc, tier, job, gold)         => result(w, p, hire(w, p, npc, tier, job, Gold(gold)))
+    case GameCmd.Bounty(npc, target, tier, job, count, gold) => result(w, p, bounty(w, p, npc, target, tier, job, count, gold.toLong))
+    case GameCmd.ViewBounties(npc)                  => result(w, p, viewBounties(w, p, npc))
     case GameCmd.FoundGuild(npc, name)              => result(w, p, foundGuild(w, p, npc, name))
     case GameCmd.DeclareWar(npc, guild)             => result(w, p, declareWar(w, p, npc, guild))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
@@ -578,6 +580,29 @@ object PlayerOps:
       w.out.selfSound(who, Sounds.money)
       w.out.notice(who, s"花了 ${row.price.value} 金币雇了${b.charName}，跟你 ${HireRules.termText(row)}（只算你在线的时间）", Tone.Good)
       w.out.checkpoint(who)
+
+  /**
+   * 赏金使者：交金币悬赏 target，雇 count 个 tier 档、job 职业的赏金猎人追杀他（#1723，规则见 BountyRules）。seen 是玩家确认时看到的总价，
+   * 和此刻查表的不一样就拒绝；个数、金币不对不收钱。目标在不在、几级、上限由全服的悬赏登记查，登记上了才收钱。人机不悬赏。
+   */
+  def bounty(w: World, p: Player, npc: ActorId, target: String, tier: GearTier, job: Job, count: Int, seen: Long): Result =
+    for
+      who <- personal(p)
+      _   <- npcFor(w, p, npc, _ == MerchantService.Bounty)
+      row <- BountyRules.open(tier)
+      _   <- BountyRules.refusal(row, count, who.gold, seen).toLeft(())
+      b   <- w.bounties.place(who.charName, target.trim, tier, job, count, w.now)
+    yield
+      // 上面查过身上金币不少于总价，总价放得进 Int
+      val cost = Gold(BountyRules.price(row, count).toInt)
+      who.gold = who.gold - cost
+      w.out.selfSound(who, Sounds.money)
+      w.out.notice(who, s"花了 ${cost.value} 金币悬赏${b.target}：$count 个${BountyRules.nameOf(tier, job)}追杀他 ${BountyRules.termText(row)}（只算他在线的时间），结果会告诉你", Tone.Good)
+      w.out.checkpoint(who)
+
+  /** 赏金使者的公告板（#1723，谁都能看） */
+  def viewBounties(w: World, p: Player, npc: ActorId): Result =
+    npcFor(w, p, npc, _ == MerchantService.Bounty).map(_ => w.out.tell(p, ServerMsg.Bounties(w.bounties.board(w.now))))
 
   /**
    * 行会管理员建行会（#1603，原版 TGuildOfficial.ReQuestBuildGuild）：先看金币和包裹里的建会物品，再问行会那边能不能建（行会名、是不是已在行会里），

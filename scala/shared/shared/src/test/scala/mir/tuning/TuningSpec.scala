@@ -139,7 +139,7 @@ object TuningSpec extends ZIOSpecDefault:
               r.scalePct == 100 && r.outfit == g.label && r.jobs == List(j) && r.nameOf(j) == s"${g.label}${j.label}·1")
         }
       }
-      assertTrue(manorSame, trialSame, Tables.builtin.trials.offered.size == 5, t.rows.size == 40) // 12-03 #1627 星王长老并进庄主；12-04 #1658 试炼对手 5 档 × 3 职业；12-07 #1712 雇佣兵 6 档 × 3 职业；12-07 #1722 强盗 2 档（职业随机）
+      assertTrue(manorSame, trialSame, Tables.builtin.trials.offered.size == 5, t.rows.size == 58) // 12-03 #1627 星王长老并进庄主；12-04 #1658 试炼对手 5 档 × 3 职业；12-07 #1712 雇佣兵 6 档 × 3 职业；12-07 #1722 强盗 2 档（职业随机）；12-07 #1723 赏金猎人 6 档 × 3 职业
     },
     test("宝宝成长：和迁移前的 SpellRules.StandardGrowth（骷髅）、Rates.shinsuGrowth（神兽、白虎）一样") {
       val t        = Tables.builtin.pets
@@ -639,7 +639,8 @@ object TuningSpec extends ZIOSpecDefault:
         wrong.exists(_.contains("沃玛战士的「头盔」「龙之戒指」 穿不到这个位置")),
         high == List("bot-outfits.tsv：沃玛战士的「武器」「屠龙」 是赤月档，高过「档位上限」"),
         gone.toSet == Set("bot-ranks.tsv：长老的套装「终极」在 bot-outfits.tsv 里没有道士的", "bot-ranks.tsv：试炼终极道士的套装「终极」在 bot-outfits.tsv 里没有道士的",
-          "bot-ranks.tsv：雇佣终极道士的套装「终极」在 bot-outfits.tsv 里没有道士的", "bot-ranks.tsv：终极强盗的套装「终极」在 bot-outfits.tsv 里没有道士的")
+          "bot-ranks.tsv：雇佣终极道士的套装「终极」在 bot-outfits.tsv 里没有道士的", "bot-ranks.tsv：终极强盗的套装「终极」在 bot-outfits.tsv 里没有道士的",
+          "bot-ranks.tsv：赏金终极道士的套装「终极」在 bot-outfits.tsv 里没有道士的")
       )
     },
     test("人机档表（#1626）：名号重复、职业写错、走跑只写一个、掉率多于两位小数、超范围都整份不要；站点用了没等级的档、试炼对手写了等级也不要") {

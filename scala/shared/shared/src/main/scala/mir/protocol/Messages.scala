@@ -219,6 +219,13 @@ enum GameCmd:
    * 和服务端此刻查表的不一样（换了表）就拒绝。
    */
   case Hire(npc: ActorId, tier: GearTier, job: Job, gold: Int)
+  /**
+   * 赏金使者：交金币悬赏 target（角色名），雇 count 个 tier 档、job 职业的赏金猎人追杀他（#1723，规则见 mir.rules.BountyRules）。
+   * gold 是玩家确认时看到的总价，和服务端此刻查表的不一样（换了表）就拒绝。
+   */
+  case Bounty(npc: ActorId, target: String, tier: GearTier, job: Job, count: Int, gold: Int)
+  /** 赏金使者：看公告板（#1723），回 ServerMsg.Bounties */
+  case ViewBounties(npc: ActorId)
   /** 行会管理员：交建会的物品和金币建一个行会，自己当掌门人（#1603，原版 @@buildguildnow） */
   case FoundGuild(npc: ActorId, name: String)
   /** 行会管理员：掌门人交金币和另一个行会开行会战（#1603，原版 @@guildwar） */
@@ -428,6 +435,8 @@ enum ServerMsg:
   case NpcOpened(npc: ActorId, merchant: MerchantRef)
   /** 查看别人装备的结果（#1263，原版 SM_SENDUSERSTATE）：客户端据此打开「他的装备」窗口 */
   case Inspected(view: InspectView)
+  /** 赏金使者的公告板（#1723）：点「看公告板」时发，页面弹框列出来 */
+  case Bounties(board: BountyBoardView)
   /** 交易窗口的样子（#1222）：打开、任一边改了、确认了都发整份；关掉（成交、取消）为空 */
   case Deal(deal: Option[DealView])
 

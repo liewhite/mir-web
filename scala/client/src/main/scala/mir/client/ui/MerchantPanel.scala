@@ -6,7 +6,7 @@ import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{EquipSlot, GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
 import mir.tuning.UpgradeStat
-import mir.rules.{Charges, DressSwap, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
+import mir.rules.{BountyRules, Charges, DressSwap, Durability, GuildRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）、裁缝铺给衣服换性别（#1703）。 */
 enum MerchantMode:
@@ -72,6 +72,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case MerchantService.Guild =>
       s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
     case MerchantService.Hire => HireInfo.talk(d.name, t => s"$HireLink${t.ordinal}")
+    case MerchantService.Bounty => BountyInfo.talk(d.name, t => s"$BountyLink${t.ordinal}", BoardLink)
     case MerchantService.Trial =>
       // 只列 trial.tsv 开了的档（星王档没开，#1705）
       val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
@@ -170,6 +171,10 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       case None if cmd == "@manor" =>
         session.foreach(s => ui.send(GameCmd.EnterManor(s.npc)))
         close()
+      case None if cmd == BoardLink =>
+        session.foreach(s => ui.send(GameCmd.ViewBounties(s.npc)))
+      case None if cmd.startsWith(BountyLink) =>
+        cmd.stripPrefix(BountyLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(bounty(_, t)))
       case None if cmd.startsWith(HireLink) =>
         cmd.stripPrefix(HireLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(hire(_, t)))
       case None if cmd.startsWith(TrialLink) =>
@@ -220,6 +225,24 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     val (lines, price) = HireInfo(m.view.status.hirelings.size, m.stats.gold, tier)
     val go = price.toList.flatMap(g => Job.values.toList.map(j => MenuAction(s"雇${j.label}", () => ui.send(GameCmd.Hire(s.npc, tier, j, g.value)))))
     ui.itemMenu.show(ItemMenu(lines, go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
+  }
+
+  /**
+   * 赏金使者（#1723）：选了一档，先问目标的角色名，再弹确认框列这一档的说明和规矩、选职业，最后选个数（金币不够的不列）。
+   * 目标在不在、几级、身上满没满由服务端查。
+   */
+  private def bounty(s: Session, tier: GearTier): Unit =
+    ui.ask(s"悬赏（${tier.label}档猎人）：输入要追杀的角色名", "")(name => bountyJob(s, tier, name.trim))
+
+  private def bountyJob(s: Session, tier: GearTier, target: String): Unit =
+    val go = if BountyRules.open(tier).isRight then Job.values.toList.map(j => MenuAction(s"派${j.label}", () => bountyCount(s, tier, j, target))) else Nil
+    ui.itemMenu.show(ItemMenu(BountyInfo.tierLines(tier, target), go :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
+
+  private def bountyCount(s: Session, tier: GearTier, job: Job, target: String): Unit = ui.me.foreach { m =>
+    val gold = m.stats.gold
+    val go   = BountyInfo.counts(tier, gold).map((n, cost) => MenuAction(s"$n 个 ${TrialInfo.wan(cost)}", () => ui.send(GameCmd.Bounty(s.npc, target, tier, job, n, cost.toInt))))
+    val back = MenuAction("返回", () => bountyJob(s, tier, target))
+    ui.itemMenu.show(ItemMenu(BountyInfo.countLines(tier, job, target, gold), go ++ List(back, MenuAction("取消", () => ())), Rect(origin.x, origin.y, 416, 176)))
   }
 
   // ---------------- 物品列表（买、取） ----------------
@@ -382,6 +405,9 @@ object MerchantPanel:
   private val TrialLink = "@trial"
   /** 雇佣兵头领对话里各档的链接（#1712），后面接档位序号 */
   private val HireLink = "@hire"
+  /** 赏金使者对话里各档的链接（#1723），后面接档位序号；看公告板的链接 */
+  private val BountyLink = "@bounty"
+  private val BoardLink  = "@bountyboard"
   /** 裁缝铺换性别的链接（#1703） */
   private val SwapLink = "@dressswap"
   private val LinkRe = """<([^/>]+)/(@\w+)>""".r

@@ -44,7 +44,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     "groupMaxMembers" -> "11", "groupShareRange" -> "12", "groupExpBonus" -> "1.3 1.4 1.5 1.6 1.7 1.8 1.9 2 2.1 2.2",
     "friendsMax" -> "50", "whisperMaxChars" -> "100", "sayMaxChars" -> "100"
   )
-  private val Since1580 = Set("tamedPets", "randomMove", "drugs", "hirelings") // hirelings：#1712 新加，在 HireSpec
+  private val Since1580 = Set("tamedPets", "randomMove", "drugs", "hirelings", "hunters") // hirelings：#1712 新加，在 HireSpec；hunters：#1723 新加，在 BountySpec
   private val oldRoom = Map("entry" -> "11,22", "foeAt" -> "19,14", "leaveMs" -> "30000", "warnMs" -> "60000", "holdExtraMs" -> "30000",
     // #1593 加：对手人机警戒整间房（之前是见人就打、锁定不放）
     "foeGuard" -> "33")
