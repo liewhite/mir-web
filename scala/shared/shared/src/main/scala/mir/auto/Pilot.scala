@@ -42,6 +42,12 @@ enum Chore:
     case Barrage(t, _) => Some(t)
     case _             => None
 
+  /** 同样的打法换个目标（#1751 还手改打宝宝的主人）；捡东西、闲着不变 */
+  def aimAt(id: ActorId): Chore = this match
+    case Hunt(_)       => Hunt(id)
+    case Barrage(_, k) => Barrage(id, k)
+    case c             => c
+
 /** 发出去、等服务端回音的一条指令：回音是「不行」（Refused）时要停下的那几种。 */
 enum Echo:
   case Barrage(skill: Skill)
@@ -72,6 +78,8 @@ final case class Pilot(
     fleeNextAt: Millis = Millis.zero,
     /** 新挨的打是谁打的（看过就清掉，下次只认新挨的打） */
     hitBy: Option[ActorId] = None,
+    /** 因被打还手而在打的那个（#1751）：是人机的宝宝时，它主人一可打就改打主人；亲手出手、换图就清掉 */
+    retort: Option[ActorId] = None,
     /** 刚发了捡取的地上物品：等服务端回音期间不再去捡 */
     collecting: Map[GroundId, Millis] = Map.empty,
     /** 下一次闲着挑事做（找怪、找东西要寻路，不用每帧都找） */
@@ -83,13 +91,13 @@ final case class Pilot(
     unechoed: Set[Skill] = Set.empty
 ):
   /** 玩家亲手走动、亲手打：挂机手上的事放下，静下 ManualQuietMs 前不自动走动（自动技能不等，见 step） */
-  def handMoved(now: Millis): Pilot = copy(chore = Chore.Idle, manualUntil = now + Pilot.ManualQuietMs, awaiting = None)
+  def handMoved(now: Millis): Pilot = copy(chore = Chore.Idle, manualUntil = now + Pilot.ManualQuietMs, awaiting = None, retort = None)
 
   /** 挨了 by 的打 */
   def struck(by: ActorId): Pilot = copy(hitBy = Some(by))
 
   /** 换了图（含同图传送）、死了：手上的事都放下 */
-  def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, collecting = Map.empty, awaiting = None, castSent = None)
+  def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, retort = None, collecting = Map.empty, awaiting = None, castSent = None)
 
 /**
  * 一口救急药：什么时刻喝的、喝下去预计到多少血（当时的血 + 药量）。
@@ -174,7 +182,7 @@ object Pilot:
    */
   def castByHand(s: Sight, m: Pilot, skill: Skill, target: Option[ActorId]): Pilot =
     target.flatMap(actor(s, _)).filter(t => s.view.settings.sustainCast && AutoRules.Sustained(skill) && s.canAttack(t)) match
-      case Some(t) => m.copy(chore = Chore.Barrage(t.id, skill), barrageSkill = Some(skill), awaiting = Some(Echo.Barrage(skill) -> s.now))
+      case Some(t) => m.copy(chore = Chore.Barrage(t.id, skill), barrageSkill = Some(skill), awaiting = Some(Echo.Barrage(skill) -> s.now), retort = None)
       case None    => m
 
   /**
@@ -261,11 +269,13 @@ object Pilot:
 
   // ---------------- 手上的事 ----------------
 
-  private def chore(s: Sight, t: Turn): Turn = t.m.chore match
-    case Chore.Hunt(target)           => hunt(s, t, target)
-    case Chore.Barrage(target, skill) => barrage(s, t, target, skill)
-    case Chore.Fetch(item)            => fetch(s, t, item)
-    case Chore.Idle                   => idle(s, t)
+  private def chore(s: Sight, t0: Turn): Turn =
+    val t = toMaster(s, t0)
+    t.m.chore match
+      case Chore.Hunt(target)           => hunt(s, t, target)
+      case Chore.Barrage(target, skill) => barrage(s, t, target, skill)
+      case Chore.Fetch(item)            => fetch(s, t, item)
+      case Chore.Idle                   => idle(s, t)
 
   private def free(s: Sight, m: Pilot): Boolean = s.now >= m.manualUntil
 
@@ -316,10 +326,29 @@ object Pilot:
   private def walk(t: Turn, path: Option[List[Dir]]): Turn =
     path.flatMap(Stride.along).fold(t)(s => t.act(Order.Step(s)))
 
-  /** 最近打过自己、开着被打还手、还活着、离得够近（auto.tsv 的 fightBackRange）的敌人；看过就清掉，下次只认新挨的打。 */
+  /**
+   * 最近打过自己、开着被打还手、还活着、离得够近（auto.tsv 的 fightBackRange）的敌人；看过就清掉，下次只认新挨的打。
+   * 宝宝打我算它主人打我（#1751，用户 12-07：还手打强盗道士的宝宝很尴尬）：主人能还手（见 fightable）就打主人，不能才打宝宝。
+   * 玩家的宝宝、雇佣兵 PK 打人时主人不是敌人，照旧打打我的那个。
+   */
   private def takeHitter(s: Sight, t: Turn): (Turn, Option[ActorView]) =
-    val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(a => s.view.settings.autoFightBack && s.isEnemy(a) && s.me.cell.chebyshev(a.cell) <= AutoRules.FightBackRange)
-    (t.mind(_.copy(hitBy = None)), hitter)
+    val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(_ => s.view.settings.autoFightBack)
+      .flatMap(a => masterToHit(s, a).orElse(Some(a).filter(fightable(s))))
+    (t.mind(m => m.copy(hitBy = None, retort = hitter.map(_.id).orElse(m.retort))), hitter)
+
+  /** 还手够得着的：看得见的敌人（安全区停战的不算），在 fightBackRange 格内 */
+  private def fightable(s: Sight)(a: ActorView): Boolean =
+    s.isEnemy(a) && s.me.cell.chebyshev(a.cell) <= AutoRules.FightBackRange
+
+  /** a 的主人（人机的宝宝、有主人的人机），还手够得着时（#1751） */
+  private def masterToHit(s: Sight, a: ActorView): Option[ActorView] =
+    a.look.master.flatMap(actor(s, _)).filter(fightable(s))
+
+  /** 还手正打着宝宝，它主人此刻够得着了（走进视野、走近、出了安全区）就改打主人（#1751） */
+  private def toMaster(s: Sight, t: Turn): Turn =
+    t.m.chore.foe.filter(t.m.retort.contains).flatMap(actor(s, _)).flatMap(masterToHit(s, _)) match
+      case Some(o) => t.mind(m => m.copy(chore = m.chore.aimAt(o.id), retort = Some(o.id)))
+      case None    => t
 
   /**
    * 闲着时挑下一件事：先还手；然后默认附近能打的怪都打完才捡东西（用户 11-26 #1337）；

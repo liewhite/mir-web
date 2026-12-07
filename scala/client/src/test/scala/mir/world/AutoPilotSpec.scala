@@ -8,7 +8,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{AutoRules, Claim, Durability, Pace, Rng, SpellRules, SwordRules}
+import mir.rules.{AutoRules, Claim, Durability, Pace, Pk, Rng, SpellRules, SwordRules}
 import mir.model.Skill
 import zio.json.*
 import zio.test.*
@@ -525,6 +525,57 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r2.w.vitals.strike(Some(b), a, Blow(Defence.Pierce, 10)): Unit
         r2.run(1000)
         assertTrue(struckBack, a.settings.autoFightBack, r2.chore == Chore.Idle, b.hp == 100_000)
+      },
+      test("被人机的宝宝打，还手打它主人；主人在还手距离外先打宝宝，主人走近了改打主人；玩家的宝宝打我不还手（#1751）") {
+        // 钉住不动、打不死的人机道士（强盗那样没主人的人机）和认它做主人的骷髅
+        def bandit(r: Rig, at: Cell): (Bot, Monster) =
+          val d = CharacterData.newbie(catalog, "强盗", Job.Taoist, Sex.Male, UidSource.counter(616161)).copy(place = Place(r.w.mapId, at), level = 40)
+          val b = r.w.roster.place(d, Carried()) { (id, cell) =>
+            val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, r.w.now)
+            b.rank = Some("试炼祖玛")
+            b
+          }
+          b.stats = b.stats.copy(maxHp = 1_000_000)
+          b.hp = 1_000_000
+          b.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
+          b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+          b.lastRegen = Millis(Long.MaxValue / 2)
+          val skel = r.sturdy(Cell(31, 30))
+          r.w.retinue.bind(skel, b)
+          r.deliver()
+          (b, skel)
+        def bitten(r: Rig, by: Actor): Unit =
+          r.w.vitals.strike(Some(by), r.player, Blow(Defence.Pierce, 10)): Unit
+        // 主人 4 格外：直接打主人，骷髅不动
+        val r1        = Rig()
+        r1.join()
+        r1.settings(_.copy(autoPickup = false))
+        val (b1, s1)  = bandit(r1, Cell(34, 30))
+        bitten(r1, s1)
+        r1.run(3000)
+        val hitMaster = (r1.chore.foe.contains(b1.id), b1.hp < 1_000_000, s1.hp == 100_000)
+        // 主人 15 格外（够不着）：先打骷髅；主人走到 4 格内就改打主人
+        val r2        = Rig()
+        r2.join()
+        r2.settings(_.copy(autoPickup = false))
+        val (b2, s2)  = bandit(r2, Cell(45, 30))
+        bitten(r2, s2)
+        r2.run(1500)
+        val first     = (r2.chore.foe.contains(s2.id), s2.hp < 100_000)
+        r2.w.grid.teleportActor(b2, Cell(34, 30))
+        r2.run(3000)
+        val switched  = (r2.chore.foe.contains(b2.id), b2.hp < 1_000_000)
+        // 别的玩家的宝宝打我：主人不是敌人，宝宝也不是，不还手
+        val r3        = Rig()
+        r3.join()
+        r3.settings(_.copy(autoPickup = false))
+        val other     = r3.other("乙", Cell(34, 30))
+        val pet       = r3.sturdy(Cell(31, 30))
+        r3.w.retinue.bind(pet, other)
+        r3.deliver()
+        bitten(r3, pet)
+        r3.run(2000)
+        assertTrue(hitMaster == (true, true, true), first == (true, true), switched == (true, true), r3.chore == Chore.Idle, pet.hp == 100_000)
       },
       test("自动随机：附近没怪就用随机传送卷飞走，飞到有怪就停下打；不开自动打怪不飞（#1350）") {
         val r = Rig()
