@@ -6,11 +6,7 @@ import mir.model.GearTier
 type BountyTier = BotTerms
 
 /** 悬赏表 bounty.tsv（#1723）：纵轴装备档位，写了哪档就开哪档，至少写一档（读法同 hire.tsv，见 BotTermsSheet）。 */
-final case class BountyTable(rows: Map[GearTier, BountyTier]):
-  /** 这一档的数，没开的档为 None */
-  def get(t: GearTier): Option[BountyTier] = rows.get(t)
-  /** 开了的档，从低到高 */
-  def offered: List[(GearTier, BountyTier)] = BotTermsSheet.offered(rows)
+final case class BountyTable(rows: Map[GearTier, BountyTier]) extends BotTermsRows
 
 object BountyTable extends TableOf[BountyTable]:
   val File = "bounty.tsv"

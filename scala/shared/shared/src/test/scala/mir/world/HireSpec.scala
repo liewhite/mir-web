@@ -199,7 +199,7 @@ object HireSpec extends ZIOSpecDefault:
         gone,
         data.hires.size == 1 && data.hires.head.leftMs == wom.termMs - 20_000,
         back.size == 1,
-        back.head._2.endsAt == s.town.now + (wom.termMs - 20_000),
+        back.head._2.clock.left(s.town.now) == wom.termMs - 20_000,
         back.head._1.master.contains(q.id)
       )
     }),
@@ -216,7 +216,7 @@ object HireSpec extends ZIOSpecDefault:
       val w1   = s.where("甲")
       val p1   = s.me("甲")
       val got1 = w1.bots.hirelings(p1)
-      val (left1, hp1) = (got1.head._2.endsAt - w1.now, got1.head._1.hp)
+      val (left1, hp1) = (got1.head._2.clock.left(w1.now), got1.head._1.hp)
       w1.roster.transfer(p1, Place(ManorRules.map, ManorRules.entry))
       s.settle()
       val w2 = s.where("甲")
@@ -259,7 +259,7 @@ object HireSpec extends ZIOSpecDefault:
         p1.parkedHires.size == 1,
         waiting.size == 1 && waiting.head.endsAt.isEmpty && waiting.head.leftMs == wom.termMs - 1000,
         back.size == 1,
-        back.head._2.endsAt - s.town.now == wom.termMs - 1000,
+        back.head._2.clock.left(s.town.now) == wom.termMs - 1000,
         p2.parkedHires.isEmpty
       )
     },

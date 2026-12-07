@@ -85,6 +85,7 @@ object BotLayersSpec extends ZIOSpecDefault:
         def comrades(w: World, me: Player): Vector[Player]         = Vector(me)
         def disengage(w: World, me: Player)(using BotTactics): Unit = ()
         def errand(w: World, me: Player)(using BotTactics): Errand = Errand.Stay
+        def mark: Option[Player]                                   = None
       drive(w, b, crew, 3000)
       assertTrue(w.bots.squadOf(b).isEmpty, friend.hp > 10_000 || (friend.mendingLeft > 0), b.cell == Cell(52, 50))
     }

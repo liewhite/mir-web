@@ -1,6 +1,6 @@
 package mir.social
 
-import mir.core.{Cell, Millis}
+import mir.core.{Cell, Millis, OnlineClock}
 import mir.model.{GearTier, Job}
 import mir.protocol.{BountyBoardView, BountyDone, BountyOpen, BountyOutcome, ServerMsg, Tone}
 import mir.rules.BountyRules
@@ -122,7 +122,7 @@ final class BountyBoard(lookup: BountyLookup, ledger: BountyLedger = BountyLedge
 
   /** 到时间的结束（只算目标在线、在计时的时间） */
   def tick(now: Millis): Unit =
-    open.values.toVector.filter(b => running(b.target) && left(b, now) <= 0).foreach(finish(_, BountyOutcome.Expired, now))
+    open.values.toVector.filter(b => clockOf(b).over(now)).foreach(finish(_, BountyOutcome.Expired, now))
 
   /** 取走攒下的通知（发给在线的目标、雇主）和要写进服务端日志的行 */
   def drain(): (Vector[Letter], Vector[String]) =
@@ -135,15 +135,17 @@ final class BountyBoard(lookup: BountyLookup, ledger: BountyLedger = BountyLedge
 
   private def running(target: String): Boolean = clocks.get(target).exists(_.isDefined)
 
+  /** 一份的倒计时：存的是上次结算时还剩多久，走不走、从几时起走看目标（同一目标身上各份一起走、一起停，算法同雇佣兵的契约，OnlineClock） */
+  private def clockOf(b: Bounty): OnlineClock = OnlineClock(b.leftMs, clocks.get(b.target).flatten)
+
   /** 此刻还剩多久 */
-  private def left(b: Bounty, now: Millis): Long = b.leftMs - clocks.get(b.target).flatten.fold(0L)(since => now - since)
+  private def left(b: Bounty, now: Millis): Long = clockOf(b).left(now)
 
   /** 把目标身上各份从上次结算到 now 的在线时间扣掉，从 now 重新起算 */
   private def settle(target: String, now: Millis): Unit =
-    clocks.get(target).flatten.foreach { since =>
-      on(target).foreach(b => open(b.id) = b.copy(leftMs = b.leftMs - (now - since)))
+    if running(target) then
+      on(target).foreach(b => open(b.id) = b.copy(leftMs = left(b, now)))
       clocks(target) = Some(now)
-    }
 
   /** 告诉目标有人悬赏他 */
   private def announce(b: Bounty): Unit =

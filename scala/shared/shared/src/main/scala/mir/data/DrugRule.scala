@@ -14,11 +14,21 @@ enum DrugRule(val label: String):
   case Banned   extends DrugRule("不能用药")
   case NoInstant extends DrugRule("不能喝一次回满的药")
 
-  /** 回 hp 血、mp 蓝的慢回药许不许（换图时待回池里没回完的也照它，见 Refill.admitted） */
+  /** 回 hp 血、mp 蓝的慢回药许不许（只许魔法药的图上，带回血的药都不许） */
   def permits(hp: Int, mp: Int): Boolean = this match
     case Any | NoInstant => true
     case ManaOnly        => hp <= 0 && mp > 0
     case Banned          => false
+
+  /** 慢回的血许不许接着回（换图时待回池里没回完的血，Refill.admitted） */
+  def mendsHp: Boolean = this match
+    case Any | NoInstant   => true
+    case ManaOnly | Banned => false
+
+  /** 慢回的蓝许不许接着回（同上） */
+  def mendsMp: Boolean = this match
+    case Any | NoInstant | ManaOnly => true
+    case Banned                     => false
 
   /** 这瓶药许不许喝 */
   def permits(k: ItemKind.Potion): Boolean = this match

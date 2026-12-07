@@ -10,6 +10,7 @@ import mir.model.Skill
 import mir.protocol.GameCmd
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
+import mir.tuning.BotParams
 import zio.test.*
 
 /** 人机（#1440）：一组三人主动打人、只盯人不打宝宝、杀它给经验掉身上装备不算 PK、不补齐的组死了不重刷（大厅人机 #1536、攻沙巴克 #1626 删了；站点见 ManorSpec，试炼房见 TrialSpec）。 */
@@ -341,7 +342,7 @@ object BotSpec extends ZIOSpecDefault:
       val chased = focus(w, b).contains(p.id) && b.cell.chebyshev(post) > Guard
       w.grid.teleportActor(p, Cell(50 + testWatch.chase + 3, 50))
       run(w, 600)
-      assertTrue(chased, focus(w, b).isEmpty, b.cell.chebyshev(post) <= mir.rules.BotTactics.standard.SpawnSpread)
+      assertTrue(chased, focus(w, b).isEmpty, b.cell.chebyshev(post) <= mir.rules.BotTactics.standard(BotParams.spawnSpread))
     },
     test("宝宝在追打范围里打人机，主人躲多远都追（用户 12-03 #1593：不能躲在圈外放宝宝打）") {
       val w = world()

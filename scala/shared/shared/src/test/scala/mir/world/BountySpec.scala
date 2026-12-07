@@ -8,7 +8,7 @@ import mir.rules.{BountyRules, Rng, SafeZone, TrialRules}
 import mir.social.{BountyBoard, BountyLedger, BountyState}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BountyTable, Tuning}
+import mir.tuning.{BotParams, BountyTable, Tuning}
 import zio.test.*
 
 /**
@@ -96,7 +96,7 @@ object BountySpec extends ZIOSpecDefault:
       val c = npc.cell
       Iterator.from(10).map(d => Cell(c.x + d, c.y + d)).find(x => !SafeZone.covers(town.mapId, x)).get
 
-  private def hunters(w: World): Vector[Bot] = w.characters.collect { case b: Bot if !b.dead && w.bots.squadOf(b).exists(_.chase.isDefined) => b }
+  private def hunters(w: World): Vector[Bot] = w.characters.collect { case b: Bot if !b.dead && w.bots.squadOf(b).exists(q => q.origin match { case Origin.Hunter(_) => true; case _ => false }) => b }
   private def wom = BountyRules.open(GearTier.Woma).toOption.get
   /** 每档只追 1 分钟（#1733：按表里的 30 分钟逐 50 毫秒跑太慢） */
   private lazy val oneMinute: mir.tuning.Tables = ShortTerms(BountyTable.File, 1, catalog)
@@ -201,7 +201,7 @@ object BountySpec extends ZIOSpecDefault:
         hs.size == 2,
         hs.forall(h => h.job == Job.Taoist && h.charName == BountyRules.nameOf(GearTier.Woma, Job.Taoist) && h.master.isEmpty),
         hs.forall(h => !SafeZone.covers(s.town.mapId, h.cell)),
-        hs.forall(h => h.cell.chebyshev(b.cell) <= BountyRules.arriveMax + mir.rules.BotTactics.standard.SpawnSpread),
+        hs.forall(h => h.cell.chebyshev(b.cell) <= BountyRules.arriveMax + mir.rules.BotTactics.standard(BotParams.spawnSpread)),
         s.notices("乙").exists(_.contains("追上来了"))
       )
     },

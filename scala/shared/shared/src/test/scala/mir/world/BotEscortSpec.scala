@@ -64,7 +64,7 @@ object BotEscortSpec extends ZIOSpecDefault:
   private def pick(w: World, b: Bot): Option[ActorId] =
     given BotTactics = BotSquads.tactics(Rank)
     val crew = w.bots.squadOf(b).get.crew
-    Targeting.of(summon[BotTactics].Aim).pick(w, b, w.bots.minds(b.id), crew).map(_.id)
+    Targeting.of(summon[BotTactics](BotParams.targeting)).pick(w, b, w.bots.minds(b.id), crew).map(_.id)
 
   /** 表里现成的雇佣兵档（风格「护主」） */
   private val Hired = "雇佣沃玛战士"
@@ -72,7 +72,7 @@ object BotEscortSpec extends ZIOSpecDefault:
   /** 照 rank 那档的风格，b 这一下想挑谁 */
   private def pickAs(w: World, b: Bot, rank: String): Option[ActorId] =
     given t: BotTactics = BotSquads.tactics(rank)
-    Targeting.of(t.Aim).pick(w, b, w.bots.minds(b.id), w.bots.squadOf(b).get.crew).map(_.id)
+    Targeting.of(t(BotParams.targeting)).pick(w, b, w.bots.minds(b.id), w.bots.squadOf(b).get.crew).map(_.id)
 
   /** 不经 Bots、没主人的人机（强盗、猎人这类人身子的人机） */
   private def loneBot(w: World, at: Cell): Bot =
@@ -92,8 +92,8 @@ object BotEscortSpec extends ZIOSpecDefault:
 
   def spec = suite("人机挑目标策略：护主（#1710）")(
     test("档表选风格、风格列选策略：标准列是守点警戒，「护主」列是护主") {
-      val std = BotTactics.standard.Aim
-      val esc = Tuning.withTables(escortTables)(BotSquads.tactics(Rank).Aim)
+      val std = BotTactics.standard(BotParams.targeting)
+      val esc = Tuning.withTables(escortTables)(BotSquads.tactics(Rank)(BotParams.targeting))
       assertTrue(std == mir.tuning.BotAim.Sentry, esc == mir.tuning.BotAim.Bodyguard)
     },
     test("按顺序挑：主人附近的怪 → 主人的目标 → 打自己的 → 打主人的，前面一类出现了马上换（不等冷却）") {
@@ -129,7 +129,7 @@ object BotEscortSpec extends ZIOSpecDefault:
       val first = aim()
       b.hitBy = Some(Grudge(two.id, w.now))
       val held = aim()
-      w.bots.minds(b.id).focusSince = Millis(-t.SwitchCooldownMs) // 世界还在 0 时刻：锁定已过冷却
+      w.bots.minds(b.id).focusSince = Millis(-t(BotParams.switchCooldownMs)) // 世界还在 0 时刻：锁定已过冷却
       val after = aim()
       master.hitBy = Some(Grudge(mob.id, w.now))
       val urgent = aim()
@@ -160,7 +160,7 @@ object BotEscortSpec extends ZIOSpecDefault:
         def comrades(w: World, me: Player): Vector[Player]         = Vector(me)
         def disengage(w: World, me: Player)(using BotTactics): Unit = ()
         def errand(w: World, me: Player)(using BotTactics): Errand = Errand.Stay
-        override def mark: Option[Player]                          = marked
+        def mark: Option[Player]                                   = marked
       given BotTactics = BotTactics.standard
       val mind = BotMind(w.now)
       def aim() = Hunt.pick(w, hunter, mind, crew).map(_.id)
@@ -228,14 +228,14 @@ object BotEscortSpec extends ZIOSpecDefault:
         val w      = world()
         val master = join(w, "主人", Cell(50, 50))
         val b      = hire(w, master)
-        val leash  = BotSquads.tactics(Rank).EscortLeash
+        val leash  = BotSquads.tactics(Rank)(BotParams.escortLeash)
         val mob    = put(w, "半兽人", Cell(50 + leash + 6, 50))
         w.grid.teleportActor(b, Cell(50 + leash + 5, 50))
         mob.hitBy = None
         b.hitBy = Some(Grudge(mob.id, w.now))
         val far = pick(w, b)
         run(w, 4000)
-        assertTrue(far.isEmpty, b.cell.chebyshev(master.cell) <= BotSquads.tactics(Rank).FollowNear + 1)
+        assertTrue(far.isEmpty, b.cell.chebyshev(master.cell) <= BotSquads.tactics(Rank)(BotParams.followNear) + 1)
       }
     },
     test("真打起来：跟着主人把附近的怪打死，经验归主人") {

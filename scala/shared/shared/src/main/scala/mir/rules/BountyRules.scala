@@ -1,9 +1,7 @@
 package mir.rules
 
 import mir.core.*
-import mir.data.{MapDef, MapFlag}
-import mir.model.{GearTier, Job}
-import mir.tuning.{BountyParams, BountyTier, TrialRoomParams, Tuning}
+import mir.tuning.{BotTermsRows, BountyParams, BountyTier, TrialRoomParams, Tuning}
 
 /**
  * 赏金猎人（#1723，用户 12-07 #1721 定，原版没有）：在盟重找「赏金使者」，输入要追杀的角色名、挑一档（bounty.tsv 写了的档）、职业和个数，
@@ -15,16 +13,14 @@ import mir.tuning.{BountyParams, BountyTier, TrialRoomParams, Tuning}
  * - 猎人追上来：目标进一张图后 bountyCatchUpMs 刷在离他 bountyArriveMin～bountyArriveMax 格的安全区外；换图带着血蓝和剩的药符（不回满）。
  * - 猎人没有主人：杀了目标不给雇主记 PK；目标被它杀照「被人机杀」掉落；目标杀了猎人照档表给经验掉落（悬赏档写 0）。
  * - 公开：赏金使者那里的公告板谁都能看（目标、雇主、几个猎人、剩多久、最近的结果）。
+ * 开了哪些档、时长和名字给人看、试炼房进不进和雇佣兵共用（PaidBots，#1738）。
  * 全服的登记和公告板在 mir.social.BountyBoard，猎人在图上追、换图跟着在 mir.world.Bots。
  */
-object BountyRules:
+object BountyRules extends PaidBots("赏金猎人"):
+  protected def table: BotTermsRows = Tuning.current.bounty
+  protected def inTrial: Boolean    = Tuning.current.trialRoom(TrialRoomParams.hunters)
+
   private def rules = Tuning.current.bountyRules
-
-  /** 开了的档和各档的数，从低到高 */
-  def offered: List[(GearTier, BountyTier)] = Tuning.current.bounty.offered
-
-  /** 这一档的数，没开时给玩家看的理由 */
-  def open(t: GearTier): Either[String, BountyTier] = Tuning.current.bounty.get(t).toRight(s"${t.label}档的赏金猎人不雇")
 
   def maxOnTarget: Int = rules(BountyParams.bountyMaxOnTarget)
   def maxPerOrder: Int = rules(BountyParams.bountyMaxPerOrder)
@@ -45,15 +41,5 @@ object BountyRules:
     else if gold.value.toLong < price(row, count) then Some(s"雇 $count 个要 ${price(row, count)} 金币，你的不够")
     else None
 
-  /** 这张图猎人进不进：试炼房看 trial-room.tsv 的 hunters（不许就不跟、不计时） */
-  def barred(m: MapDef): Boolean = m.has(MapFlag.Trial) && !Tuning.current.trialRoom(TrialRoomParams.hunters)
-
-  /** 时长给人看：「30 分钟」 */
-  def termText(row: BountyTier): String = s"${row.termMs / 60_000} 分钟"
-
   /** 剩多久给人看（不足一分钟算一分钟）：「12 分钟」 */
   def leftText(leftMs: Long): String = s"${(math.max(0L, leftMs) + 59_999) / 60_000} 分钟"
-
-  /** 猎人的名字（这一档这个职业刷出来叫什么；表里没这档了写「档位职业」） */
-  def nameOf(tier: GearTier, job: Job): String =
-    open(tier).toOption.flatMap(row => BotSquads.rank(row.rank(job))).fold(s"${tier.label}${job.label}")(_.nameOf(job))

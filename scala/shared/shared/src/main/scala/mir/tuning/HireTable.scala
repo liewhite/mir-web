@@ -6,11 +6,7 @@ import mir.model.GearTier
 type HireTier = BotTerms
 
 /** 雇佣表 hire.tsv：纵轴装备档位，写了哪档就开哪档，至少写一档（读法同 bounty.tsv，见 BotTermsSheet）。 */
-final case class HireTable(rows: Map[GearTier, HireTier]):
-  /** 这一档的数，没开的档为 None */
-  def get(t: GearTier): Option[HireTier] = rows.get(t)
-  /** 开了的档，从低到高 */
-  def offered: List[(GearTier, HireTier)] = BotTermsSheet.offered(rows)
+final case class HireTable(rows: Map[GearTier, HireTier]) extends BotTermsRows
 
 object HireTable extends TableOf[HireTable]:
   val File = "hire.tsv"

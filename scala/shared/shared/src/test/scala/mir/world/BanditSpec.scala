@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{BotSquads, BotTactics, Rng, SafeZone}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotRankTable, BotSeat, BotSpot, BotSpotTable, Builtin, SpotBeat, Tables, Tuning}
+import mir.tuning.{BotParams, BotRankTable, BotSeat, BotSpot, BotSpotTable, Builtin, SpotBeat, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -75,8 +75,8 @@ object BanditSpec extends ZIOSpecDefault:
         badJobs("战士|战士").exists(_.contains("「战士|战士」里职业写重了")),
         badJobs("战士|剑客").exists(_.contains("不认识的职业「剑客」")),
         badJobs("战士|法师 法师").isEmpty,
-        { val s = BotTactics.standard; (s.RoamMinDist, s.RoamMaxDist, s.RoamGiveUpMs, s.LandingAway, s.RefillJitterPct) == (15, 40, 60_000L, 20, 0) },
-        BotTactics.of("强盗").RefillJitterPct == 30
+        { val s = BotTactics.standard; (s(BotParams.roamMinDist), s(BotParams.roamMaxDist), s(BotParams.roamGiveUpMs), s(BotParams.landingAway), s(BotParams.refillJitterPct)) == (15, 40, 60_000L, 20, 0) },
+        BotTactics.of("强盗")(BotParams.refillJitterPct) == 30
       )
     },
     test("整图随机落点：都在安全区外；死了照补齐分钟上下浮动重刷，重刷的离真人至少 landingAway 格；游荡不进安全区、满图走") {
@@ -86,7 +86,7 @@ object BanditSpec extends ZIOSpecDefault:
         val p     = join(w, safeCell)
         val t     = BotTactics.of(BotSquads.rank(Rank).get)
         val refillMs = BotSquads.rank(Rank).get.refillMs.get
-        val spread   = refillMs * t.RefillJitterPct / 100
+        val spread   = refillMs * t(BotParams.refillJitterPct) / 100
         // 游荡三分钟：每秒看一次
         val starts = first.map(b => b.id -> b.cell).toMap
         val seen   = scala.collection.mutable.Map.empty[ActorId, Set[Cell]].withDefaultValue(Set.empty)
@@ -117,11 +117,11 @@ object BanditSpec extends ZIOSpecDefault:
         assertTrue(
           first.size == 12, first.forall(b => !SafeZone.covers(town.id, b.cell)), first.map(_.job).toSet == Job.values.toSet,
           back.map(_.job).toSet == Job.values.toSet, back.map(_.job) != first.map(_.job),
-          t.RefillJitterPct > 0, inSafe == 0,
-          farthest.forall(_ >= t.RoamMinDist), seen.values.forall(_.size >= 60),
+          t(BotParams.refillJitterPct) > 0, inSafe == 0,
+          farthest.forall(_ >= t(BotParams.roamMinDist)), seen.values.forall(_.size >= 60),
           early == 0, middle > 0, middle < 12, back.size == 12,
           back.forall(b => !SafeZone.covers(town.id, b.cell)), landed.size == 12,
-          landed.values.forall(_.chebyshev(p.cell) >= t.LandingAway - 2)
+          landed.values.forall(_.chebyshev(p.cell) >= t(BotParams.landingAway) - 2)
         )
       }
     },
@@ -138,7 +138,7 @@ object BanditSpec extends ZIOSpecDefault:
           w.bots.disband(s"t$i")
           c
         }
-        assertTrue(cells.forall(_.chebyshev(p.cell) >= t.LandingAway), cells.distinct.size > 20)
+        assertTrue(cells.forall(_.chebyshev(p.cell) >= t(BotParams.landingAway)), cells.distinct.size > 20)
       }
     },
     test("见人就打、不打怪：游荡中警戒圈里有玩家就砍他，身边的怪不碰") {

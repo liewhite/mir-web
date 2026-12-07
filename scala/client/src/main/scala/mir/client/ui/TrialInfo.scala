@@ -4,7 +4,7 @@ import mir.core.{Gold, ItemUid}
 import mir.data.Catalog
 import mir.model.{GearTier, Job, Sex}
 import mir.rules.TrialRules
-import mir.tuning.{TrialRoomParams, TrialTier, Tuning}
+import mir.tuning.{BotParams, TrialRoomParams, TrialTier, Tuning}
 import mir.view.ViewState
 
 /**
@@ -107,5 +107,5 @@ object TrialInfo:
 
   /** 对手学会的技能等级（各职业对手那档的风格里的 skillLevel，#1707）：都一样写一个数，不一样按职业列 */
   private def skillText(t: mir.tuning.TrialTier): String =
-    val levels = Job.values.toList.map(j => j -> mir.rules.BotSquads.tactics(t.foe(j)).SkillLevel)
+    val levels = Job.values.toList.map(j => j -> mir.rules.BotSquads.tactics(t.foe(j))(BotParams.skillLevel))
     if levels.map(_._2).distinct.size == 1 then levels.head._2.toString else levels.map((j, n) => s"${j.label} $n").mkString("、")

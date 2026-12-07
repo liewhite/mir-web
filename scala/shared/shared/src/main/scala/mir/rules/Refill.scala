@@ -57,7 +57,7 @@ object Refill:
 
   /** 换到许喝药规矩是 rule 的图：不许喝的那一样药池作废（治疗量不是药，照留） */
   def admitted(p: Pools, rule: DrugRule): Pools =
-    Pools(if rule.permits(p.hp, 0) then p.hp else 0, if rule.permits(0, p.mp) then p.mp else 0, p.healing)
+    Pools(if rule.mendsHp then p.hp else 0, if rule.mendsMp then p.mp else 0, p.healing)
 
   /** 药池快回完了（不到一拍的量）：人机、自动喝药这时才续下一瓶，接得上又不白攒 */
   def runningLow(pool: Int, level: Int): Boolean = pool < drugPerTick(level)

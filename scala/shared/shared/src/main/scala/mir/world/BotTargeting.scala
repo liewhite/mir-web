@@ -2,11 +2,11 @@ package mir.world
 
 import mir.core.*
 import mir.rules.BotTactics
-import mir.tuning.{BotAim, EscortPrey, HuntPrey, Percent}
+import mir.tuning.{BotAim, BotParams, EscortPrey, HuntPrey, Percent}
 
 /**
  * 人机挑目标的策略（#1710）：个人打法层（BotAi）每次想事情问它「这一下打谁」，出招、喝药、走位不管目标是怎么挑的。
- * 用哪种看这档风格那一列的 targeting（bot-tactics.tsv，BotTactics.Aim），换表后下一次想事情就换。
+ * 用哪种看这档风格那一列的 targeting（bot-tactics.tsv，BotTactics(BotParams.targeting)），换表后下一次想事情就换。
  * 没目标时干什么（守点、巡逻、跟着主人、追人）是组层 Crew 的事。策略要组层给的东西（护主要主人、追杀要 Crew.mark、
  * 守点警戒要警戒圈），不是任意配都成立：哪种人机用哪种策略由引用人机档的表校验（BotTermsSheet.aimError，#1737）。
  */
@@ -93,8 +93,8 @@ object Sentry extends Targeting:
     def set(a: Actor): Option[Actor] = lock(w, mind, a)
     val picked = mind.focus.flatMap(w.actor).filter(eligible) match
       case Some(a: Person) =>
-        val switchTo = Option.when(w.now - mind.focusSince >= t.SwitchCooldownMs)(
-          people.find(q => q.id != a.id && q.cell.chebyshev(me.cell) <= t.SwitchNear && lowHp(q) && !lowHp(a))
+        val switchTo = Option.when(w.now - mind.focusSince >= t(BotParams.switchCooldownMs))(
+          people.find(q => q.id != a.id && q.cell.chebyshev(me.cell) <= t(BotParams.switchNear) && lowHp(q) && !lowHp(a))
         ).flatten
         switchTo.fold(Some(a))(set)
       case Some(a) => best(w, me, people).fold(Some(a))(set)
@@ -105,12 +105,12 @@ object Sentry extends Targeting:
     mind.ground = picked.map(_ => at)
     picked
 
-  private def lowHp(a: Actor)(using t: BotTactics): Boolean = a.hp * Percent.Whole < a.maxHp * t.SwitchLowHpPct
+  private def lowHp(a: Actor)(using t: BotTactics): Boolean = a.hp * Percent.Whole < a.maxHp * t(BotParams.switchLowHpPct)
 
   /** 按 targetOrder 逐条比（BotTactics.preyRank），都一样按离我的距离 */
   private def best(w: World, me: Player, people: Vector[Player])(using t: BotTactics): Option[Player] =
     import scala.math.Ordering.Implicits.seqOrdering
-    val order = t.TargetOrder
+    val order = t(BotParams.targetOrder)
     def rank(q: Player): Vector[Boolean] = BotTactics.preyRank(order, lowHp(q), q.job, w.retinue.petsOf(q).nonEmpty)
     people.minByOption(q => (rank(q), me.cell.chebyshev(q.cell)))
 
@@ -150,7 +150,7 @@ private[world] abstract class Tiered[P] extends Targeting:
   private def choose(w: World, mind: BotMind, order: Vector[P], pool: Pool[P])(using t: BotTactics): Option[(Actor, Int)] =
     val first   = order.iterator.zipWithIndex.map((p, i) => i -> pool.tier(p).filter(pool.ok)).find(_._2.nonEmpty)
     val held    = for a <- mind.focus.flatMap(w.actor) if pool.ok(a); k <- mind.focusTier yield (a, k)
-    val settled = w.now - mind.focusSince < t.SwitchCooldownMs
+    val settled = w.now - mind.focusSince < t(BotParams.switchCooldownMs)
     (first, held) match
       case (Some((i, found)), Some((a, _))) if found.exists(_.id == a.id) => Some((a, i))
       case (Some((i, _)), Some((a, k))) if k <= i && settled             => Some((a, k))
@@ -170,10 +170,10 @@ object Bodyguard extends Tiered[EscortPrey]:
 
   def foe(w: World, me: Player, a: Actor): Boolean = Targeting.fair(w, me, a)
 
-  protected def order(using t: BotTactics): Vector[EscortPrey] = t.EscortOrder
+  protected def order(using t: BotTactics): Vector[EscortPrey] = t(BotParams.escortOrder)
 
   protected def pool(w: World, me: Player, crew: Crew)(using t: BotTactics): Option[Pool[EscortPrey]] =
-    val leash = t.EscortLeash
+    val leash = t(BotParams.escortLeash)
     me.master.flatMap(w.player).filter(m => !m.dead && w.present(m) && me.cell.chebyshev(m.cell) <= leash).map { m =>
       def ok(a: Actor): Boolean = a.id != m.id && m.cell.chebyshev(a.cell) <= leash && foe(w, me, a)
       def tier(p: EscortPrey): Vector[Actor] = p match
@@ -203,7 +203,7 @@ object Hunt extends Tiered[HuntPrey]:
 
   def foe(w: World, me: Player, a: Actor): Boolean = Targeting.fair(w, me, a)
 
-  protected def order(using t: BotTactics): Vector[HuntPrey] = t.HuntOrder
+  protected def order(using t: BotTactics): Vector[HuntPrey] = t(BotParams.huntOrder)
 
   protected def pool(w: World, me: Player, crew: Crew)(using BotTactics): Option[Pool[HuntPrey]] =
     val mark = crew.mark

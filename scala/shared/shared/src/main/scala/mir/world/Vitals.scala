@@ -57,7 +57,7 @@ final class Vitals(w: World):
         val redPct   = target.statuses.find { case p: Status.Poisoned if p.poison == PoisonKind.Red => p.power }
         val poisoned = redPct.filter(_ => struck).fold(amount)(SpellRules.redPoisonDamage(amount, _))
         val dmg = target match
-          case p: Player => manaGuard(p, p.statuses.find { case s: Status.Shielded => s }.fold(poisoned)(shieldBlock(p, _, poisoned)))
+          case p: Player => Wards.foldLeft(poisoned)((left, ward) => ward(p, left))
           case _         => poisoned
         target.hp -= dmg
         val src = source.flatMap(w.actor)
@@ -147,6 +147,16 @@ final class Vitals(w: World):
    */
   private def stake(c: Claimable, by: Actor): Unit =
     w.retinue.personOf(by).foreach(o => c.claim = Some(Claim.struck(heldClaim(c).map(_._1), o.id, w.now)))
+
+  /**
+   * 玩家挨这一下时依次减伤的几步（每步拿上一步剩下的伤害，返回还要掉的血；先后有意义）：魔法盾先减，剩下的护身戒指拿蓝顶。
+   * 血掉到 0 之后的复活戒指（revive）是倒下前的最后一步，在 damage 里扣完血后判。加一种减伤装备就在这里插一步。
+   */
+  private val Wards: List[(Player, Int) => Int] = List(shield, manaGuard)
+
+  /** 魔法盾：身上有盾就挡一部分 */
+  private def shield(p: Player, incoming: Int): Int =
+    p.statuses.find { case s: Status.Shielded => s }.fold(incoming)(shieldBlock(p, _, incoming))
 
   /** 魔法盾挡这一下，返回实际掉的血；挡满上限盾就破（去掉状态，旁人的光效随之消失）。 */
   private def shieldBlock(p: Player, s: Status.Shielded, incoming: Int): Int =

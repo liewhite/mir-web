@@ -137,7 +137,7 @@ object BotPlay:
  * 人机打法参数表 bot-tactics.tsv（#1575，#1572 第 3 批）：键值表（读法见 KeyValueSchema），人机的反应快慢、换目标、
  * 喝药门槛、走位的距离、学会的技能等级、站点上叫帮手的范围。打法本身（先做什么后做什么）在 mir.world.BotAi，各档的等级、药量、掉率在 bot-ranks.tsv。
  * #1580 起也放挑目标的先后（targetOrder）和包裹里带的药、符、药粉是哪种物品（带几个在 bot-ranks.tsv）。
- * 规则代码经 mir.rules.BotTactics（BotTactics.of(档) / standard 取一列，再 `.k(BotParams.键)`）现查，换表后在场的人机下一次想事情就按新数
+ * 规则代码经 mir.rules.BotTactics（BotTactics.of(档) / standard 取一列，再 `t(BotParams.键)`）现查，换表后在场的人机下一次想事情就按新数
  * （技能等级只管换表后新刷出的人机）。
  * #1707 起是宽表（StyledKeySchema）：一种风格一列，「标准」列每格都写，别的风格空格子照标准；人机档表 bot-ranks.tsv「风格」选用哪一列。
  * 出招先后（warriorMoves 等）也在这里，每种风格可以不同。
@@ -146,29 +146,47 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   /** 标准风格的列名：人机档表「风格」空着就是它 */
   def Standard: String = baseColumn
 
+  /** 反应延迟：每次想下一步至少隔这么久（毫秒），再加 0～botThinkJitterMs−1 的随机 */
   val botThinkMs          = int("botThinkMs", 50, 10_000)
   val botThinkJitterMs    = int("botThinkJitterMs", 1, 10_000)
+  // 警戒范围各处不同（#1593，mir.world.Watch）：站点上的组在 bot-spots.tsv「范围」，试炼房在 trial-room.tsv
+  /** 换目标的冷却（毫秒）：锁定后这么久内不换（目标死了、离开、进安全区除外），防止玩家轮流上去拉仇恨遛它 */
   val switchCooldownMs = long("switchCooldownMs", 0, 600_000)
+  /** 身边这么近、血比例低于 switchLowHpPct 的另一个玩家，过了冷却可以改打他 */
   val switchNear       = int("switchNear", 0, 50)
   val switchLowHpPct   = int("switchLowHpPct", 0, 100)
+  /** 喝药：血低于这个百分比喝一瓶慢回的，低于 urgentHpPct 用急救药；蓝低于 manaPct 喝蓝。药喝完了也不逃，打到死（用户 12-01 #1519） */
   val potionHpPct      = int("potionHpPct", 0, 100)
   val urgentHpPct      = int("urgentHpPct", 0, 100)
   val manaPct          = int("manaPct", 0, 100)
+  /** 两次喝药至少隔多久（同玩家自动喝药） */
   val botPotionGapMs      = long("botPotionGapMs", 0, 60_000)
+  /** 没目标时离同组的人超过这么远就往回走 */
   val regroup          = int("regroup", 1, 50)
+  /** 没目标时回站点中心，离中心 homeLeash 格内闲逛 */
   val homeLeash        = int("homeLeash", 0, 50)
+  /** 没目标闲逛时每次想事情有这么多 % 的机会随便走一步 */
   val botWanderPct        = int("botWanderPct", 0, 100)
+  /** 人机学会的技能都是这一级（换表后新刷出的人机按新数） */
   val skillLevel       = int("skillLevel", 0, 3)
+  /** 战士身边能打到的敌人有这么多个起就开半月 */
   val wideHitFoes      = int("wideHitFoes", 1, 8)
+  /** 战士和目标隔这么多格（含两端）、在一条直线上时放野蛮冲撞 */
   val rushMinDist      = int("rushMinDist", 2, 20)
   val rushMaxDist      = int("rushMaxDist", 2, 20)
+  /** 巡逻时离领头的超过这么多格就先追上 */
   val marchKeepUp      = int("marchKeepUp", 1, 50)
+  /** 巡逻时走到路线上的点这么近就算到了，换下一个 */
   val waypointReach    = int("waypointReach", 0, 50)
+  /** 路被挡住走不动时转过去等这么久（毫秒）再想 */
   val stuckWaitMs      = int("stuckWaitMs", 0, 10_000)
+  /** 找路最多搜这么多格（防止大图上找路太费） */
   val botPathNodes        = int("botPathNodes", 100, 100_000)
+  /** 刷出时在刷点这么多格内找空地 */
   val spawnSpread      = int("spawnSpread", 0, 30)
   /** 站点上的人机：一个挨打（含它的宝宝），身边这么多格内的人机一起记仇（#1591 原为 manor.tsv 的 manorHelpRange，#1626 搬来） */
   val botHelpRange     = int("botHelpRange", 1, 50)
+  /** 挑目标的先后（对得上前一条的先挑，都一样按远近；#1580） */
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
   /** 有目标时多久没走动、没出手算发呆（毫秒）：打日志、强行走向目标（#1707 看门狗） */
   val botStallMs       = long("botStallMs", 1000, 600_000)
@@ -177,7 +195,9 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val sunMpPct         = int("sunMpPct", 0, 100)
 
   // ---------- 挑目标（#1710）：哪种策略；护主的先后和拴绳；跟着主人走多近 ----------
+  /** 挑目标的策略（#1710）：守点警戒、护主、追杀（#1723） */
   val targeting   = choice("targeting", BotAim.values.toSeq, _.label)
+  /** 护主先挑哪类（#1710） */
   val escortOrder = choices("escortOrder", EscortPrey.values.toSeq, _.label, 1)
   /** 护主：离主人超过这么多格就放下目标回去；主人这么多格内的才打 */
   val escortLeash = int("escortLeash", 1, 30)

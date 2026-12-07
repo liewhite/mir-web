@@ -1,7 +1,7 @@
 package mir.world
 
 import mir.rules.BotSquads
-import mir.tuning.{BotSpot, BotSpotTable, SpotBeat, Tuning}
+import mir.tuning.{BotParams, BotSpot, BotSpotTable, SpotBeat, Tuning}
 
 /**
  * 本图的人机站点（#1570 卧龙山庄起，#1626 起人机站点表 bot-spots.tsv 各图通用）：照表里本图的每个站点放几组（一组的人是 bot-ranks.tsv 里这档「一组」写的几个职业），
@@ -32,7 +32,7 @@ final class Outposts(w: World):
 object Outposts:
   /** 站点上的组怎么走：守着中心、沿「中心 → 路线 → 折回」来回走，或游荡（#1722）；警戒范围是站点的「范围」 */
   def orderOf(spot: BotSpot): BotOrder =
-    val watch = Watch(spot.range, BotSquads.tactics(spot.rank).HelpRange)
+    val watch = Watch(spot.range, BotSquads.tactics(spot.rank)(BotParams.botHelpRange))
     spot.beat match
       case SpotBeat.Hold(at)          => BotOrder.Hold(at, watch)
       case SpotBeat.Patrol(at, route) => BotOrder.Patrol(BotSpot.loop(at, route), watch)

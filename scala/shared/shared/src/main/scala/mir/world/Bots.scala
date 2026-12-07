@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
 import mir.rules.{BotSquads, BotTactics, BountyRules, HireRules, RandomUpgrade, Rng, SpellRules, TrialRules}
-import mir.tuning.{BotRank, BotSeat, Percent, Tuning}
+import mir.tuning.{BotParams, BotRank, BotSeat, Percent, Tuning}
 import mir.model.Skill
 
 import scala.collection.mutable
@@ -38,29 +38,30 @@ final class Bots(w: World):
   /** 人机在想什么（BotAi 用） */
   private[world] val minds = mutable.Map.empty[ActorId, BotMind]
 
-  /** 组层怎么搭：拿到「这组此刻活着、在本图的人」，给出 Band（一组几个人）、Solo（单人）、Escort（跟着主人）或 Pursue（追一个人，#1723） */
-  private type Muster = (() => Vector[Player]) => Crew
+  /**
+   * 这一来路用哪种组层（members：这组此刻活着、在本图的人）：站点上的和临时放的一组几个人（Band，跟着组里第一个人走）、
+   * 试炼房对手单人（Solo）、雇来的和跟来的跟着主人（Escort，#1710）、赏金猎人追着悬赏的目标（Pursue，#1723）。
+   */
+  private def crewOf(origin: Origin, members: () => Vector[Player]): Crew = origin match
+    case Origin.Station(_, order) => Band(order, members)
+    case Origin.Drill(order)      => Band(order, members)
+    case Origin.Foe(at)           => Solo(BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0)))
+    case Origin.Hired(_)          => Escort(Watch.Off, masterOf)
+    case Origin.Tagalong(watch)   => Escort(watch, masterOf)
+    case Origin.Hunter(chase)     => Pursue(() => w.players.find(p => p.charName == chase.target && !p.dead && w.present(p)), members)
 
-  /** 一组几个人，跟着组里第一个人走 */
-  private def band(order: BotOrder): Muster = Band(order, _)
-
-  /** 单人 */
-  private def solo(order: BotOrder): Muster = _ => Solo(order)
-
-  /** 跟着 owner 走（#1710）：主人此刻活着、在本图才算 */
-  private def follow(owner: ActorId, watch: Watch): Muster =
-    _ => Escort(watch, () => w.player(owner).filter(m => !m.dead && w.present(m)))
+  /** 跟着主人的人机的主人：此刻活着、在本图才算（#1710） */
+  private def masterOf(me: Player): Option[Player] = me.master.flatMap(w.player).filter(m => !m.dead && w.present(m))
 
   /** 新开一组（组号接着本图已有的往下编） */
-  private def newSquad(rank: String, spoils: Spoils, crew: Muster): Squad =
-    lazy val q: Squad = Squad(squads.map(_.key).maxOption.fold(0)(_ + 1), rank, spoils, crew(() => mates(q)))
+  private def newSquad(rank: String, origin: Origin): Squad =
+    lazy val q: Squad = Squad(squads.map(_.key).maxOption.fold(0)(_ + 1), rank, origin, crewOf(origin, () => mates(q)))
     squads += q
     q
 
   /** 新开一组，给每个职业一个人机位、马上在 at 附近刷出 */
-  private def form(rank: String, spoils: Spoils, crew: Muster, slots: List[BotSeat], at: Cell, level: Option[Int] = None, town: Boolean = false)(setup: Squad => Unit = _ => ()): Squad =
-    val q = newSquad(rank, spoils, crew)
-    setup(q)
+  private def form(rank: String, origin: Origin, slots: List[BotSeat], at: Cell, level: Option[Int] = None, town: Boolean = false): Squad =
+    val q = newSquad(rank, origin)
     slots.foreach { slot =>
       val s = Seat(q, slot, level)
       seats += s
@@ -79,17 +80,19 @@ final class Bots(w: World):
    * 测试和临时放人机用（站点上的组走 garrison）。
    */
   private[world] def muster(rank: String, at: Cell, watch: Watch, level: Option[Int] = None, jobs: Option[List[Job]] = None): Unit =
-    form(rank, Spoils.Ranked, band(BotOrder.Hold(at, watch)), jobs.fold(slotsOf(rank))(_.map(fixed)), at, level)(): Unit
+    form(rank, Origin.Drill(BotOrder.Hold(at, watch)), jobs.fold(slotsOf(rank))(_.map(fixed)), at, level): Unit
 
   /**
    * 试炼房（#1515）放对手：rank 档（trial.tsv 的「对手」）、job 职业、level 级（和挑战者同级，用户 12-01 #1519）的人机，刷在 at 附近、
    * 警戒 trial-room.tsv 的 foeGuard 格（整间房），房里就它一个、不用叫帮手；死了不重刷，挑战者赢了才照档表和人机爆率表给经验、掉东西（#1658）。
    */
   private[world] def challenge(rank: String, job: Job, level: Int, at: Cell): Unit =
-    form(rank, Spoils.Trial, solo(BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0))), List(fixed(job)), at, Some(level))(): Unit
+    form(rank, Origin.Foe(at), List(fixed(job)), at, Some(level)): Unit
 
   /** 试炼收场：对手人机连宝宝清掉 */
-  private[world] def dismissTrial(): Unit = drop(_.squad.spoils == Spoils.Trial)
+  private[world] def dismissTrial(): Unit = drop(_.squad.origin match
+    case Origin.Foe(_) => true
+    case _             => false)
 
   /** 这些人机位连人带宝宝清掉，空了的组一起去掉 */
   private def drop(gone: Seat => Boolean): Unit =
@@ -106,15 +109,14 @@ final class Bots(w: World):
    * 整图随机一时找不到落点：组和人机位先开着、当作刚缺人，到补齐时刻再找。
    */
   private[world] def garrison(tag: String, rank: String, anchor: Option[Cell], order: BotOrder): Unit =
-    val standing = Standing(tag, anchor)
+    val origin = Origin.Station(Standing(tag, anchor), order)
     landing(rank, anchor) match
       case Some(home) =>
-        val q = form(rank, Spoils.Ranked, band(order), slotsOf(rank), home)(_.standing = Some(standing))
+        val q = form(rank, origin, slotsOf(rank), home)
         q.home = home
         report(q)(Chronicle.GarrisonMustered(home, mates(q).map(_.charName)))
       case None =>
-        val q = newSquad(rank, Spoils.Ranked, band(order))
-        q.standing = Some(standing)
+        val q = newSquad(rank, origin)
         slotsOf(rank).foreach(slot => seats += Seat(q, slot, None))
         vacate(q)
 
@@ -124,7 +126,7 @@ final class Bots(w: World):
    */
   private def landing(rank: String, anchor: Option[Cell]): Option[Cell] =
     anchor.orElse {
-      val away = BotSquads.tactics(rank).LandingAway
+      val away = BotSquads.tactics(rank)(BotParams.landingAway)
       w.grid.randomSpotWhere(c => BotAi.allowed(w, c) && w.players.forall(_.cell.chebyshev(c) >= away)).toOption
     }
 
@@ -135,7 +137,7 @@ final class Bots(w: World):
       q.refillShiftMs = (for
         rk <- BotSquads.rank(q.rank)
         ms <- rk.refillMs
-        pct = BotTactics.of(rk).RefillJitterPct if pct > 0
+        pct = BotTactics.of(rk)(BotParams.refillJitterPct) if pct > 0
       yield ms * (w.rngOf.random(pct + pct + 1) - pct) / Percent.Whole).getOrElse(0L)
 
   /** 站点上的组（tag → 组），Outposts 换表时对着表增删 */
@@ -232,7 +234,7 @@ final class Bots(w: World):
       }
     }
     squads.filterInPlace(q => seats.exists(_.squad eq q))
-    expire()
+    lapse()
     pursue()
     refill()
 
@@ -274,12 +276,14 @@ final class Bots(w: World):
           w.vitals.killExp(o, rk.exp)
           w.vitals.shed(p, BotSquads.deathDrop(rk), Some(o.charName)) ++ extras(rk, p, o)
         }
-      val lost: Vector[ItemInstance] = q.spoils match
-        case Spoils.Trial  => w.trials.foeDown(spoil)
-        case Spoils.Ranked => owner.fold(Vector.empty[ItemInstance])(spoil)
+      val lost: Vector[ItemInstance] = q.origin match
+        case Origin.Foe(_) => w.trials.foeDown(spoil)
+        case _             => owner.fold(Vector.empty[ItemInstance])(spoil)
       p.claim = None
-      if q.hire.isDefined then p.master.flatMap(w.player).foreach(o => w.out.notice(o, s"你的雇佣兵${p.charName}死了", Tone.Bad))
-      q.chase.foreach(c => w.bounties.fell(c.id, p.charName, p.cell, killer, w.now))
+      q.origin match
+        case Origin.Hired(_)  => p.master.flatMap(w.player).foreach(o => w.out.notice(o, s"你的雇佣兵${p.charName}死了", Tone.Bad))
+        case Origin.Hunter(c) => w.bounties.fell(c.id, p.charName, p.cell, killer, w.now)
+        case _                => ()
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       vacate(q)
       report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), killer, lost, refillAt(q)))
@@ -306,10 +310,14 @@ final class Bots(w: World):
   /**
    * 给 owner 刷一个跟着他的人机（rank 档、job 职业、level 级，不给照档表）：在主人身边刷出、认他做主人，
    * 自己一组、跟着主人走（Escort；警戒 watch 只在这档风格用守点警戒时看）；死了不重刷。返回刷出的人机（档表没这档、定不出等级为空）。
-   * 可以刷在安全区里（主人在城里，同宝宝）。contract：雇来的契约（#1712，到点自己走），测试里放的为空。
+   * 可以刷在安全区里（主人在城里，同宝宝）。没有契约、不会自己走（测试里放的；雇佣兵走 hire）。
    */
-  private[world] def enlist(rank: String, job: Job, owner: Player, watch: Watch, level: Option[Int] = None, contract: Option[Hire] = None): Option[Bot] =
-    val q = form(rank, Spoils.Ranked, follow(owner.id, watch), List(fixed(job)), owner.cell, level, town = true)(_.hire = contract)
+  private[world] def enlist(rank: String, job: Job, owner: Player, watch: Watch, level: Option[Int] = None): Option[Bot] =
+    attend(rank, job, owner, Origin.Tagalong(watch), level)
+
+  /** 在主人身边刷一个跟着他的人机（自己一组，来路是雇来的或跟来的），认他做主人 */
+  private def attend(rank: String, job: Job, owner: Player, origin: Origin, level: Option[Int] = None): Option[Bot] =
+    val q = form(rank, origin, List(fixed(job)), owner.cell, level, town = true)
     mates(q).headOption.map { b =>
       w.retinue.bind(b, owner)
       b
@@ -317,15 +325,12 @@ final class Bots(w: World):
 
   // ---------------- 雇佣兵（#1712） ----------------
 
-  /** 雇佣兵不用守点警戒，警戒圈不看（护主策略看 bot-tactics.tsv 的 escortLeash） */
-  private val NoWatch = Watch(0, help = 0)
-
   /**
    * 给 owner 雇一个 tier 档、job 职业的雇佣兵（钱和名额 PlayerOps.hire 查过）：照雇佣表 hire.tsv 那一档引用的人机刷在主人身边，
    * 跟雇佣表的分钟数。返回刷出的人机（表里没这档、刷不出为空）。
    */
   private[world] def hire(owner: Player, tier: GearTier, job: Job): Option[Bot] =
-    HireRules.open(tier).toOption.flatMap(row => engage(owner, Hire(w.newUid().value, tier, job, w.now + row.termMs)))
+    HireRules.open(tier).toOption.flatMap(row => engage(owner, Hire(w.newUid().value, tier, job, OnlineClock.running(row.termMs, w.now))))
 
   /**
    * 存档里的契约放回身边（上线、从试炼房出来）：照现在的雇佣表刷一个新的（满血满药），接着算剩下的时长。
@@ -336,36 +341,54 @@ final class Bots(w: World):
       w.out.notice(owner, s"${h.tier.label}${h.job.label}雇佣兵现在不雇了，契约作废", Tone.System)
 
   private def engage(owner: Player, h: Hire): Option[Bot] =
-    HireRules.open(h.tier).toOption.flatMap(row => enlist(row.rank(h.job), h.job, owner, NoWatch, contract = Some(h)))
+    HireRules.open(h.tier).toOption.flatMap(row => attend(row.rank(h.job), h.job, owner, Origin.Hired(h)))
 
   /** p 雇着、此刻在本图跟着的雇佣兵（活着的）和各自的契约，按雇的先后 */
   private[world] def hirelings(p: Player): Vector[(Bot, Hire)] =
-    seats.toVector.flatMap(s => s.squad.hire.flatMap(h => s.bot.filter(b => !b.dead && b.master.contains(p.id)).map(_ -> h)))
-
-  /** 到期的雇佣兵告诉主人、自己走掉（连它的宝宝） */
-  private def expire(): Unit =
-    squads.toVector.filter(_.hire.exists(_.endsAt <= w.now)).foreach { q =>
-      mates(q).foreach { b =>
-        b.master.flatMap(w.player).foreach(o => w.out.notice(o, s"雇佣兵${b.charName}的雇佣期满，走了", Tone.System))
-        w.out.sound(b.cell, Sounds.spaceOut)
-      }
-      drop(_.squad eq q)
+    seats.toVector.flatMap { s =>
+      s.squad.origin match
+        case Origin.Hired(h) => s.bot.filter(b => !b.dead && b.master.contains(p.id)).map(_ -> h)
+        case _               => None
     }
+
+  /**
+   * 到了该走的时候就走（连它的宝宝）：雇佣兵契约到期（告诉主人）、赏金猎人追的悬赏结束了（目标被杀、到时间、作废）。
+   * 别的来路没有期限。
+   */
+  private def lapse(): Unit = squads.toVector.foreach { q =>
+    q.origin match
+      case Origin.Hired(h) if h.clock.over(w.now) =>
+        leave(q)(b => b.master.flatMap(w.player).foreach(o => w.out.notice(o, s"雇佣兵${b.charName}的雇佣期满，走了", Tone.System)))
+      case Origin.Hunter(c) if !w.bounties.active(c.id) => leave(q)(_ => ())
+      case _                                             => ()
+  }
+
+  /** 一组人机自己走掉（到期、收起）：每个活着的先 farewell（告诉谁一声），再放消失的声音，连宝宝清掉、组撤掉 */
+  private def leave(q: Squad)(farewell: Bot => Unit): Unit =
+    mates(q).foreach { b =>
+      farewell(b)
+      w.out.sound(b.cell, Sounds.spaceOut)
+    }
+    drop(_.squad eq q)
 
   /** 人机随从离开本图（主人换图、下线）：连它的随从一起收起，人机位、组撤掉（换图的由新图 rejoin 重开） */
   private[world] def dismiss(b: Bot): Unit = drop(_.bot.exists(_ eq b))
 
   /** 换图要带走的一个人机随从：档、警戒圈和它此刻的存档 data（不在人机位上的为 None） */
   private[world] def retainer(b: Bot, data: CharacterData): Option[Retainer] =
-    byBot.get(b.id).map(s => Retainer(s.squad.rank, s.squad.crew.watch, data, s.squad.hire.map(_.left(w.now))))
+    byBot.get(b.id).map { s =>
+      val hire = s.squad.origin match
+        case Origin.Hired(h) => Some(h.left(w.now))
+        case _               => None
+      Retainer(s.squad.rank, s.squad.crew.watch, data, hire)
+    }
 
   /**
    * 跟着主人换图来的人机随从放回本图（Roster.place 调）：照存档原样建出来（装备极品、血蓝、技能、它的宝宝都照旧），
    * 档位带来的画面放大、走跑快慢、自带属性现查档表；认回主人，自己一组、跟着主人（Escort，#1710；打谁看风格那一列的挑目标策略）。
    */
   private[world] def rejoin(owner: Player, r: Retainer): Unit =
-    val q = newSquad(r.rank, Spoils.Ranked, follow(owner.id, r.watch))
-    q.hire = r.hire.map(Hire.resume(_, w.now))
+    val q = newSquad(r.rank, r.hire.fold(Origin.Tagalong(r.watch))(h => Origin.Hired(Hire.resume(h, w.now))))
     w.retinue.bind(revive(q, r.rank, r.data), owner)
 
   /**
@@ -393,19 +416,11 @@ final class Bots(w: World):
   /** 悬赏的猎人几点追上来（悬赏 id → 时刻）：目标在本图、这份的猎人还没上图时定，目标离开本图就清掉 */
   private val due = mutable.Map.empty[Long, Millis]
 
-  /** 追着 target（角色名）的组层：要追的人是本图活着的那个真人，同伴是这份悬赏的猎人 */
-  private def chase(target: String): Muster =
-    members => Pursue(() => w.players.find(p => p.charName == target && !p.dead && w.present(p)), members)
-
   /**
-   * 每步：结束了的悬赏（目标被杀、到时间、作废）猎人走掉；本图在线的目标身上还没上图的悬赏，到时刻就追上来
+   * 每步（结束了的悬赏猎人已由 lapse 收走）：本图在线的目标身上还没上图的悬赏，到时刻就追上来
    * （进图、刚被悬赏后 bountyCatchUpMs；试炼房不跟）。没地方放（目标周围都是安全区等）就再等一轮。
    */
   private def pursue(): Unit =
-    squads.toVector.filter(_.chase.exists(c => !w.bounties.active(c.id))).foreach { q =>
-      mates(q).foreach(b => w.out.sound(b.cell, Sounds.spaceOut))
-      drop(_.squad eq q)
-    }
     due.filterInPlace((id, _) => w.bounties.active(id))
     if !BountyRules.barred(w.mapDef) then
       for
@@ -440,16 +455,14 @@ final class Bots(w: World):
     BountyRules.open(b.tier).toOption.map(_.rank(b.job)) match
       case None => w.bounties.void(b.id, w.now)
       case Some(rank) =>
-        val crew     = chase(b.target)
-        val contract = Some(Chase(b.id, b.target))
+        val origin = Origin.Hunter(Chase(b.id, b.target))
         val q = b.pack match
           case Pack.Stowed(hunters) =>
-            val fresh = newSquad(rank, Spoils.Ranked, crew)
-            fresh.chase = contract
+            val fresh = newSquad(rank, origin)
             hunters.foreach(d => revive(fresh, rank, d.copy(place = Place(w.mapId, spot))))
             fresh
           case Pack.Fresh | Pack.Afield =>
-            form(rank, Spoils.Ranked, crew, List.fill(b.alive)(fixed(b.job)), spot)(_.chase = contract)
+            form(rank, origin, List.fill(b.alive)(fixed(b.job)), spot)
         // 一个都没刷出来（档表里那档刷不出人等）：作废这份，不发通知（#1737：原来留着一份没人的悬赏，猎人永远不来、也永远不结束）
         if mates(q).isEmpty then
           drop(_.squad eq q)
@@ -464,11 +477,12 @@ final class Bots(w: World):
     case _: Bot => ()
     case _: Person =>
       w.bounties.on(p.charName).foreach(b => due.remove(b.id))
-      squads.toVector.filter(_.chase.exists(_.target == p.charName)).foreach { q =>
-        val hunters = mates(q)
-        q.chase.foreach(c => w.bounties.stow(c.id, hunters.toList.map(w.roster.snapshot)))
-        hunters.foreach(b => w.out.sound(b.cell, Sounds.spaceOut))
-        drop(_.squad eq q)
+      squads.toVector.foreach { q =>
+        q.origin match
+          case Origin.Hunter(c) if c.target == p.charName =>
+            w.bounties.stow(c.id, mates(q).toList.map(w.roster.snapshot))
+            leave(q)(_ => ())
+          case _ => ()
       }
       w.bounties.depart(p.charName, w.now)
 
@@ -479,8 +493,11 @@ final class Bots(w: World):
   private[world] def felled(p: Person, killer: Option[ActorId]): Unit =
     for
       k <- killer.flatMap(w.actor).flatMap(w.retinue.ownerOf)
-      q <- squadOf(k) if q.chase.exists(_.target == p.charName)
-    do w.bounties.caught(p.charName, k.charName, w.now)
+      q <- squadOf(k)
+    do
+      q.origin match
+        case Origin.Hunter(c) if c.target == p.charName => w.bounties.caught(p.charName, k.charName, w.now)
+        case _                                           => ()
 
   /** 人机坐上这个位，开始想事情 */
   private def seat(s: Seat, p: Bot): Unit =
@@ -504,7 +521,7 @@ final class Bots(w: World):
       s.job = s.slot.options match
         case List(j) => j
         case opts    => opts(rng.random(opts.size))
-      val cell = w.freeCellNear(near, tac.SpawnSpread).filter(BotAi.allowed(w, _, town)).getOrElse(near)
+      val cell = w.freeCellNear(near, tac(BotParams.spawnSpread)).filter(BotAi.allowed(w, _, town)).getOrElse(near)
       val sex  = Sex.fromOrdinal(rng.random(Sex.values.length))
       val hair = 1 + rng.random(2) // 发型 1、2 两种（人物发型素材）
       val p    = Bot(w.newActorId(), rk.nameOf(s.job), s.job, sex, hair, cell, Dir.fromCode(rng.random(Dir.values.length)), w.now)
@@ -520,7 +537,7 @@ final class Bots(w: World):
       BotSquads.supplies(rk, s.job).zipWithIndex.foreach { case ((name, count), i) =>
         if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
       }
-      p.skills ++= BotSquads.skills(s.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, tac.SkillLevel, 0, None))
+      p.skills ++= BotSquads.skills(s.job).filter(sk => w.catalog.skill(sk.id).isDefined).map(sk => LearnedSkill(sk.id, tac(BotParams.skillLevel), 0, None))
       p.longHitOn = true
       p.attackMode = AttackMode.All
       w.vitals.restore(p, Hp(Int.MaxValue), Mp(Int.MaxValue))
@@ -542,41 +559,54 @@ final class Bots(w: World):
       }
     }
 
-/** 人机死了给什么：Ranked 照人机档表那一档给归属者经验、身上每件按掉率掉地上，另掉的照 bot-drops.tsv（#1625）；Trial 是试炼房的对手（#1515），Trials 判赢了才照同样的表给挑战者（#1658）。 */
-enum Spoils:
-  case Ranked, Trial
+/**
+ * 一组人机怎么来的（#1738：原来由站点、雇佣、追杀三个可空字段拼出来，能拼出「既雇佣又追杀」）。用哪种组层（Bots.crewOf）、
+ * 死了给什么、补不补、到不到期都从它推：
+ *  - Station：站点上的组（#1570、#1626）：standing 认站点，order 是开组时的打法（换表改打法后以组层 Formation.order 为准）；死了的位到点整组补齐；
+ *  - Drill：测试和临时放的一组（Bots.muster），按 order 守点或巡逻，死了不补；
+ *  - Foe：试炼房的对手（#1515），守着 at；死了交给 Trials 判胜负，算赢才照档表和人机爆率表给挑战者（#1658）；
+ *  - Hired：雇佣兵（#1712），跟着主人，契约到期自己走；死了告诉主人；
+ *  - Tagalong：跟着主人、没有契约的人机（测试里放的、跟着主人换图来的），按 watch 警戒；
+ *  - Hunter：赏金猎人（#1723），追悬赏的目标，悬赏结束就走；死了报给悬赏登记。
+ * 除了试炼房的对手，死了都照人机档表那一档给归属者经验、身上每件按掉率掉地上，另掉的照 bot-drops.tsv（#1625）。
+ */
+enum Origin:
+  case Station(standing: Standing, order: BotOrder)
+  case Drill(order: BotOrder)
+  case Foe(at: Cell)
+  case Hired(contract: Hire)
+  case Tagalong(watch: Watch)
+  case Hunter(chase: Chase)
 
 /** 站点上的组（#1570）：tag 认这一组（Outposts 换表时按它增删），anchor 站点中心（补齐刷在这里；空 = 整图随机落点，每次重挑，#1722） */
 final case class Standing(tag: String, anchor: Option[Cell])
 
 /**
- * 一组人机的账（Bots 管：刷出、补齐、换表重刷、死了给什么）：rank 人机档表的哪一档（组里都是这一档），spoils 死了给什么；
- * crew 是给个人打法层看的组层（同伴、警戒、没目标时去哪，BotCrew.scala，#1714）；目标各自选（BotMind.focus）。
+ * 一组人机的账（Bots 管：刷出、补齐、换表重刷、死了给什么）：rank 人机档表的哪一档（组里都是这一档），origin 怎么来的；
+ * crew 是给个人打法层看的组层（同伴、警戒、没目标时去哪，BotCrew.scala，#1714；由 origin 定）；目标各自选（BotMind.focus）。
  */
-final class Squad(val key: Int, val rank: String, val spoils: Spoils, private[world] val crew: Crew):
-  /** 站点上、死了补齐的组；试炼房的对手为空 */
-  private[world] var standing: Option[Standing] = None
+final class Squad(val key: Int, val rank: String, val origin: Origin, private[world] val crew: Crew):
+  /** 站点上、死了补齐的组认哪个站点；别的来路为空 */
+  def standing: Option[Standing] = origin match
+    case Origin.Station(st, _) => Some(st)
+    case _                     => None
   /** 站点上的组从什么时候起缺人（死第一个人的时刻；补齐后清掉） */
   private[world] var vacantSince: Option[Millis] = None
   /** 这次补齐时刻的浮动（毫秒，可负；开始缺人时掷，#1722） */
   private[world] var refillShiftMs: Long = 0L
   /** 站点上的组上次刷在哪（写了中心的就是中心；boss 现状里报的站点位置） */
   private[world] var home: Cell = Cell(0, 0)
-  /** 雇来的（#1712）：契约，到点自己走 */
-  private[world] var hire: Option[Hire] = None
-  /** 赏金猎人（#1723）：追的哪一份悬赏、谁；悬赏结束就走 */
-  private[world] var chase: Option[Chase] = None
 
 /** 一组赏金猎人追的悬赏（#1723）：id 是全服悬赏登记里的那一份，target 目标的角色名 */
 final case class Chase(id: Long, target: String)
 
-/** 在场雇佣兵的契约（#1712）：endsAt 到点走（世界时钟）；存档、换图时换成剩多久（Hireling） */
-final case class Hire(ticket: Long, tier: GearTier, job: Job, endsAt: Millis):
-  def left(now: Millis): Hireling = Hireling(ticket, tier, job, math.max(0L, endsAt - now))
+/** 在场雇佣兵的契约（#1712）：clock 只算主人在线的时间（在场时一直走着）；存档、换图时换成剩多久（Hireling） */
+final case class Hire(ticket: Long, tier: GearTier, job: Job, clock: OnlineClock):
+  def left(now: Millis): Hireling = Hireling(ticket, tier, job, math.max(0L, clock.left(now)))
 
 object Hire:
   /** 从存档、换图带来的契约接着算 */
-  def resume(h: Hireling, now: Millis): Hire = Hire(h.ticket, h.tier, h.job, now + h.leftMs)
+  def resume(h: Hireling, now: Millis): Hire = Hire(h.ticket, h.tier, h.job, OnlineClock.running(h.leftMs, now))
 
 /** 一个人机此刻的心思：下次想事的时刻、上次喝药、正在打谁。 */
 final class BotMind(born: Millis):

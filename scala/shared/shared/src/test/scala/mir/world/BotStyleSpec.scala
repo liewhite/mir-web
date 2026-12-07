@@ -147,10 +147,10 @@ object BotStyleSpec extends ZIOSpecDefault:
           // addStyle 每次加在标准右边
           s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵战士", "雇佣兵法师", "雇佣兵道士", "试炼道士", "强盗", "赏金猎人"),
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
-          rev.moves(Job.Warrior) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev.ThinkMs == 500,
-          rev.SwitchNear == std.SwitchNear,
-          std.moves(Job.Warrior) == Vector(BotMove.FireSword, BotMove.Strike, BotMove.Rush).map(BotPlay.any),
-          mir.rules.BotSquads.tactics("试炼赤月法师").ThinkMs == std.ThinkMs
+          rev(BotParams.moves(Job.Warrior)) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev(BotParams.botThinkMs) == 500,
+          rev(BotParams.switchNear) == std(BotParams.switchNear),
+          std(BotParams.moves(Job.Warrior)) == Vector(BotMove.FireSword, BotMove.Strike, BotMove.Rush).map(BotPlay.any),
+          mir.rules.BotSquads.tactics("试炼赤月法师")(BotParams.botThinkMs) == std(BotParams.botThinkMs)
         )
       }
     },
@@ -229,7 +229,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         w.bots.muster("试炼赤月法师", Cell(56, 50), Watch(12, 15), Some(45))
         val b = bots(w).head
         run(w, 1_000)
-        val stallMs = BotTactics.standard.StallMs
+        val stallMs = BotTactics.standard(BotParams.botStallMs)
         // 冷却卡死：一直在施法距离内等着放招
         b.spellUntil = w.now + 600_000
         val from = b.cell.chebyshev(p.cell)

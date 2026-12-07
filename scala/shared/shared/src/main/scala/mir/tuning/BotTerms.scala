@@ -13,6 +13,14 @@ final case class BotTerms(price: Gold, termMs: Long, ranks: Map[Job, String]):
   /** 挑了 job 职业时用哪一档人机（解码时已保证三个职业都有） */
   def rank(job: Job): String = ranks(job)
 
+/** 按档位开的价目表（hire.tsv、bounty.tsv 解出来的样子）：写了哪档就开哪档 */
+trait BotTermsRows:
+  def rows: Map[GearTier, BotTerms]
+  /** 这一档的数，没开的档为 None */
+  def get(t: GearTier): Option[BotTerms] = rows.get(t)
+  /** 开了的档，从低到高 */
+  def offered: List[(GearTier, BotTerms)] = BotTermsSheet.offered(rows)
+
 /**
  * 「档位 × 价钱、分钟、战士、法师、道士」这种表的读法和跨表校验（hire.tsv、bounty.tsv 共用）：纵轴装备档位，写了哪档就开哪档，至少写一档。
  * 校验：各职业用的档在 bot-ranks.tsv 里有、写了等级（不随谁的等级）、「一组」只写这一个职业、风格那一列的挑目标是 aim。

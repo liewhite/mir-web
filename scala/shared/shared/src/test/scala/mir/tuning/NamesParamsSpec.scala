@@ -94,7 +94,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val bag  = items.zipWithIndex.map((d, i) => ItemInstance(ItemUid(i.toLong), d.name, d.dura, d.dura))
       val combos = for l <- List(true, false); j <- Job.values.toList; p <- List(true, false) yield (l, j, p)
       import scala.math.Ordering.Implicits.seqOrdering
-      val order = BotTactics.standard.TargetOrder
+      val order = BotTactics.standard(BotParams.targetOrder)
       // 新旧两种排序键对任意两人比出的先后一样
       val sameOrder = combos.forall(a => combos.forall { b =>
         val n = Ordering[Vector[Boolean]].compare(BotTactics.preyRank(order, a._1, a._2, a._3), BotTactics.preyRank(order, b._1, b._2, b._3)).sign
@@ -131,7 +131,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
         Drugs.at(trial), RandomMove.scrollRefusal(trial, false), SpellRules.tamedBan(trial),
         Forge.isJewel(Tuning.current.items.item(ItemName("力量戒指")).get), Repair.offered(shop),
         BotSquads.supplies(BotSquads.rank("护卫").get, Job.Warrior).head._1.value,
-        BotTactics.preyRank(BotTactics.standard.TargetOrder, true, Job.Warrior, false),
+        BotTactics.preyRank(BotTactics.standard(BotParams.targetOrder), true, Job.Warrior, false),
         Mining.kept.map(_.item.value), Bestiary.Shelves.last.monsters
       )
       val before = snapshot

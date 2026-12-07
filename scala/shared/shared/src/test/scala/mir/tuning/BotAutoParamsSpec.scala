@@ -70,13 +70,12 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     },
     test("规则读到的数和搬表前一样") {
       val t = BotTactics.standard
-      import t.*
       assertTrue(
-        (ThinkMs, ThinkJitterMs, SwitchCooldownMs, SwitchNear, SwitchLowHpPct) == (300, 100, 3000L, 2, 30),
-        (PotionHpPct, UrgentHpPct, ManaPct, PotionGapMs, Regroup, WanderPct) == (50, 20, 30, 1500L, 6, 5),
-        (WideHitFoes, RushMinDist, RushMaxDist, MarchKeepUp, WaypointReach, StuckWaitMs, PathNodes, SpawnSpread) ==
+        (t(BotParams.botThinkMs), t(BotParams.botThinkJitterMs), t(BotParams.switchCooldownMs), t(BotParams.switchNear), t(BotParams.switchLowHpPct)) == (300, 100, 3000L, 2, 30),
+        (t(BotParams.potionHpPct), t(BotParams.urgentHpPct), t(BotParams.manaPct), t(BotParams.botPotionGapMs), t(BotParams.regroup), t(BotParams.botWanderPct)) == (50, 20, 30, 1500L, 6, 5),
+        (t(BotParams.wideHitFoes), t(BotParams.rushMinDist), t(BotParams.rushMaxDist), t(BotParams.marchKeepUp), t(BotParams.waypointReach), t(BotParams.stuckWaitMs), t(BotParams.botPathNodes), t(BotParams.spawnSpread)) ==
           (2, 2, 3, 2, 2, 200, 2000, 6),
-        HomeLeash == 8, SkillLevel == 3,
+        t(BotParams.homeLeash) == 8, t(BotParams.skillLevel) == 3,
         (AutoRules.CastRetryMs, AutoRules.HealBelowPercent, AutoRules.ReHideAfterMs, AutoRules.HuntRadius, AutoRules.RandomQuietMs) ==
           (3000, 70, 5000, 8, 3000),
         (AutoRules.FleeGapMs, AutoRules.RandomRetryMs, AutoRules.BarrageRetryMs, AutoRules.PoisonRetryMs, AutoRules.PotionGapMs, AutoRules.RescueGapMs) ==
@@ -94,7 +93,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
         setKeys(BotParams.File, "switchNear" -> "3", "skillLevel" -> "2", "switchCooldownMs" -> "5000", "rushMaxDist" -> "4") ++
           Map(AutoParams.File -> setKeys(AutoParams.File, "huntRadius" -> "10", "healRetryExtraMs" -> "100", "randomRetryMs" -> "30000")(AutoParams.File))
       ).toOption.get
-      def snapshot = (BotTactics.standard.SwitchNear, BotTactics.standard.SkillLevel, BotTactics.standard.SwitchCooldownMs, BotTactics.standard.RushMaxDist,
+      def snapshot = (BotTactics.standard(BotParams.switchNear), BotTactics.standard(BotParams.skillLevel), BotTactics.standard(BotParams.switchCooldownMs), BotTactics.standard(BotParams.rushMaxDist),
         AutoRules.HuntRadius, AutoRules.HealRetryMs - SpellRules.HealingDelayMs, AutoRules.RandomRetryMs)
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)

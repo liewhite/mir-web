@@ -114,13 +114,13 @@ object BotKiteSpec extends ZIOSpecDefault:
         val manor = BotTactics.of("卧龙山庄")
         val trial = mir.rules.BotSquads.tactics("试炼赤月道士")
         assertTrue(
-          manor.moves(Job.Wizard) == Vector(BotMove.MagicShield, BotMove.Dodge, BotMove.IceStorm).map(BotPlay.any),
-          manor.moves(Job.Taoist).map(_.move).indexOf(BotMove.Dodge) == manor.moves(Job.Taoist).map(_.move).indexOf(BotMove.Poisoning) - 1,
-          manor.ShieldReflex, !BotTactics.standard.ShieldReflex,
-          trial.moves(Job.Taoist).map(_.move).contains(BotMove.Dodge),
-          !mir.rules.BotSquads.tactics("试炼赤月法师").moves(Job.Wizard).map(_.move).contains(BotMove.Dodge),
-          !BotTactics.standard.moves(Job.Wizard).map(_.move).contains(BotMove.Dodge),
-          !BotTactics.standard.moves(Job.Taoist).map(_.move).contains(BotMove.Dodge),
+          manor(BotParams.moves(Job.Wizard)) == Vector(BotMove.MagicShield, BotMove.Dodge, BotMove.IceStorm).map(BotPlay.any),
+          manor(BotParams.moves(Job.Taoist)).map(_.move).indexOf(BotMove.Dodge) == manor(BotParams.moves(Job.Taoist)).map(_.move).indexOf(BotMove.Poisoning) - 1,
+          manor(BotParams.shieldReflex), !BotTactics.standard(BotParams.shieldReflex),
+          trial(BotParams.moves(Job.Taoist)).map(_.move).contains(BotMove.Dodge),
+          !mir.rules.BotSquads.tactics("试炼赤月法师")(BotParams.moves(Job.Wizard)).map(_.move).contains(BotMove.Dodge),
+          !BotTactics.standard(BotParams.moves(Job.Wizard)).map(_.move).contains(BotMove.Dodge),
+          !BotTactics.standard(BotParams.moves(Job.Taoist)).map(_.move).contains(BotMove.Dodge),
           s.base(BotParams.coverJobs) == Vector(Job.Warrior), s.base(BotParams.dodgeFrom) == Vector(Job.Warrior),
           (s.base(BotParams.dodgeNear), s.base(BotParams.dodgeLine), s.base(BotParams.coverLeash)) == (2, 3, 5),
           (s.base(BotParams.dodgeHitMs), s.base(BotParams.dodgeGapMs)) == (5000L, 1000L)
