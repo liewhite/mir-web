@@ -228,6 +228,14 @@ enum GameCmd:
   case Bounty(npc: ActorId, target: String, tier: GearTier, job: Job, count: Int, gold: Int)
   /** 赏金使者：看公告板（#1723），回 ServerMsg.Bounties */
   case ViewBounties(npc: ActorId)
+  /** 交易所 NPC：看全服在卖的东西（#1776），回 ServerMsg.Exchange；下面三个做完也回一份新的 */
+  case ExchangeOpen(npc: ActorId)
+  /** 交易所：把包裹（或快捷栏）里一件的 count 个挂出去卖，标价 price 金币（总价，#1776，规则见 mir.rules.ExchangeRules） */
+  case ExchangeList(npc: ActorId, uid: ItemUid, count: Int, price: Int)
+  /** 交易所：买第 lot 单；price 是玩家确认时看到的标价，对不上就拒绝 */
+  case ExchangeBuy(npc: ActorId, lot: Long, price: Int)
+  /** 交易所：卖家撤回自己挂的第 lot 单（回包裹） */
+  case ExchangeWithdraw(npc: ActorId, lot: Long)
   /** 行会管理员：交建会的物品和金币建一个行会，自己当掌门人（#1603，原版 @@buildguildnow） */
   case FoundGuild(npc: ActorId, name: String)
   /** 行会管理员：掌门人交金币和另一个行会开行会战（#1603，原版 @@guildwar） */
@@ -449,6 +457,8 @@ enum ServerMsg:
   case Inspected(view: InspectView)
   /** 赏金使者的公告板（#1723）：点「看公告板」时发，页面弹框列出来 */
   case Bounties(board: BountyBoardView)
+  /** 交易所里在卖的东西（#1776）：打开、挂单、买、撤回后发，页面据此画列表 */
+  case Exchange(view: ExchangeView)
   /** 交易窗口的样子（#1222）：打开、任一边改了、确认了都发整份；关掉（成交、取消）为空 */
   case Deal(deal: Option[DealView])
   /** 我坐的德州扑克桌（#1774）：任何一处变了都发整份；离座为空 */

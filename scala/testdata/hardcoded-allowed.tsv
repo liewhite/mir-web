@@ -140,3 +140,4 @@ terrain/Terrain.scala	else Right(Grid(w, h, bytes.slice(8, 8 + w * h)))	地图�
 terrain/Terrain.scala	private def flag(c: Cell): Int = flags(c.y * width + c.x) & 0xff	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
 terrain/Terrain.scala	def flyable(c: Cell): Boolean  = inside(c) && (flag(c) & 2) == 0	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
 terrain/Terrain.scala	case Long     extends Reach(2)	刺杀隔一格打：最远到第 2 格（格子位置，和 Combat 的刺杀同一定义）
+rules/ExchangeRules.scala	private val Percent = 100L	百分数的单位（手续费的百分数在 exchange.tsv）

@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules}
+import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules, ExchangeRules}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -66,6 +66,10 @@ object PlayerOps:
     case GameCmd.Hire(npc, tier, job, minutes, gold) => result(w, p, hire(w, p, npc, tier, job, minutes, gold))
     case GameCmd.Bounty(npc, target, tier, job, count, gold) => result(w, p, bounty(w, p, npc, target, tier, job, count, gold.toLong))
     case GameCmd.ViewBounties(npc)                  => result(w, p, viewBounties(w, p, npc))
+    case GameCmd.ExchangeOpen(npc)                  => exchanging(w, p, npc)(_ => ok)
+    case GameCmd.ExchangeList(npc, uid, n, price)   => exchanging(w, p, npc)(consign(w, _, uid, n, price))
+    case GameCmd.ExchangeBuy(npc, lot, price)       => exchanging(w, p, npc)(buyLot(w, _, lot, price))
+    case GameCmd.ExchangeWithdraw(npc, lot)         => exchanging(w, p, npc)(withdrawLot(w, _, lot))
     case GameCmd.FoundGuild(npc, name)              => result(w, p, foundGuild(w, p, npc, name))
     case GameCmd.DeclareWar(npc, guild)             => result(w, p, declareWar(w, p, npc, guild))
     case GameCmd.DealTry(partner)       => w.trades.request(p, partner)
@@ -636,6 +640,67 @@ object PlayerOps:
   /** 赏金使者的公告板（#1723，谁都能看） */
   def viewBounties(w: World, p: Player, npc: ActorId): Result =
     npcFor(w, p, npc, _ == MerchantService.Bounty).map(_ => w.out.tell(p, ServerMsg.Bounties(w.bounties.board(w.now))))
+
+  // ---------------- 交易所（#1776，规则见 ExchangeRules） ----------------
+
+  /**
+   * 在交易所 NPC 那里做一件事（看、挂、买、撤回）：先查 NPC 和是不是真人，做完（成不成都）回一份最新的在卖列表，
+   * 好让页面上已经卖掉、撤回的单子马上消失。
+   */
+  private def exchanging(w: World, p: Player, npc: ActorId)(op: Person => Result): Unit =
+    val r = for
+      who <- personal(p)
+      _   <- npcFor(w, p, npc, _ == MerchantService.Exchange)
+    yield who
+    r match
+      case Left(why) => w.out.refuse(p, why)
+      case Right(who) =>
+        result(w, who, op(who))
+        w.out.tell(who, ServerMsg.Exchange(w.exchange.view(who.charName)))
+
+  /** 挂单：包裹（或快捷栏）里一件的 count 个，标价 price；挂上就从包裹拿走 */
+  private def consign(w: World, p: Person, uid: ItemUid, count: Int, price: Int): Result =
+    for
+      (_, it) <- carriedOrWhy(p, uid)
+      _       <- ExchangeRules.refusal(price, count, it.count, w.exchange.listedBy(p.charName)).toLeft(())
+      taken   <- takeOwned(w, p, uid, Some(count))
+      lot     <- w.exchange.list(p.charName, taken, price, ExchangeRules.feePct, w.now, w.now + ExchangeRules.lotMs).left.map { why =>
+                   addToBag(w, p, taken): Unit // 刚拿出来的放回原处（它腾出的格子还空着）
+                   why
+                 }
+    yield
+      w.out.notice(p, s"交易所：挂出 ${label(taken)}，标价 $price 金币；卖出后扣 ${ExchangeRules.fee(price, lot.feePct)} 手续费，你得 ${ExchangeRules.net(price, lot.feePct)}；${ExchangeRules.lotText}没人买退回你的仓库", Tone.Item)
+      w.out.checkpoint(p)
+
+  /** 买一单：钱够、包裹放得下、不是自己挂的；seen 是玩家确认时看到的标价 */
+  private def buyLot(w: World, p: Person, id: Long, seen: Int): Result =
+    for
+      lot  <- w.exchange.lot(id).toRight("这一单已经卖掉或撤回了")
+      _    <- Either.cond(lot.seller != p.charName, (), "这是你自己挂的，要拿回来请用「撤回」")
+      _    <- Either.cond(lot.price == seen, (), "标价变了，请重新确认")
+      _    <- ExchangeRules.short(p.gold, lot.price).toLeft(())
+      d    <- defOf(w, lot.item)
+      _    <- fits(p, d)
+      sold <- w.exchange.sell(id, p.charName, w.now).toRight("这一单已经卖掉或撤回了")
+    yield
+      p.gold = p.gold - Gold(sold.price)
+      addToBag(w, p, sold.item): Unit
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"交易所：花 ${sold.price} 金币买到 ${label(sold.item)}（卖家 ${sold.seller}）", Tone.Good)
+      w.out.checkpoint(p)
+
+  /** 卖家撤回自己挂的一单，回包裹（放不下不撤） */
+  private def withdrawLot(w: World, p: Person, id: Long): Result =
+    for
+      lot  <- w.exchange.lot(id).toRight("这一单已经卖掉或撤回了")
+      _    <- Either.cond(lot.seller == p.charName, (), "这不是你挂的")
+      d    <- defOf(w, lot.item)
+      _    <- fits(p, d)
+      back <- w.exchange.withdraw(id, w.now).toRight("这一单已经卖掉或撤回了")
+    yield
+      addToBag(w, p, back.item): Unit
+      w.out.notice(p, s"交易所：撤回 ${label(back.item)}", Tone.Item)
+      w.out.checkpoint(p)
 
   /**
    * 行会管理员建行会（#1603，原版 TGuildOfficial.ReQuestBuildGuild）：先看金币和包裹里的建会物品，再问行会那边能不能建（行会名、是不是已在行会里），

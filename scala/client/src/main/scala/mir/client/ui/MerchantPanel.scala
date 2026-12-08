@@ -4,13 +4,16 @@ import mir.client.input.Pt
 import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{EquipSlot, GearTier, ItemInstance, ItemPlace, Job, RepairKind}
-import mir.protocol.{GameCmd, StorageAccess, Tone}
+import mir.protocol.{ExchangeView, GameCmd, LotView, StorageAccess, Tone}
 import mir.tuning.UpgradeStat
-import mir.rules.{Barter, BountyRules, Charges, DressSwap, Durability, GuildRules, HireRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
+import mir.rules.{Barter, BountyRules, ExchangeRules, Charges, DressSwap, Durability, GuildRules, HireRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
 
-/** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）、裁缝铺给衣服换性别（#1703）。 */
+/**
+ * 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）、裁缝铺给衣服换性别（#1703）；
+ * 交易所（#1776）的购买（Market）、我的挂单（MyLots）、挂单出售（Consign）。
+ */
 enum MerchantMode:
-  case Talk, Buy, Sell, Store, GetBack, Swap
+  case Talk, Buy, Sell, Store, GetBack, Swap, Market, MyLots, Consign
   case Fix(kind: RepairKind)
 
 /**
@@ -20,6 +23,8 @@ enum MerchantMode:
  * 修理（#1411，原版 dmRepair）同样用这个框：放进去显示修理费，点确定修；身上穿着的也能放。
  * 手机在包裹或装备里点物品选「修理」。强化武器（#1661）直接强化手上拿的武器：先选属性，再看确认框。
  * 裁缝铺换性别（#1703）也用这个框：放进衣服显示价钱，点确定换；手机在包裹里点衣服选「换成…」。
+ * 交易所（#1776）：购买、我的挂单用物品列表（对话框里是分类、搜索、排序的链接，在页面上筛），挂单出售用出售框（手机在包裹里点物品选「挂到交易所」），
+ * 再问个数、总价，弹确认框；买、撤回也先弹确认框。在卖的列表由服务端发（ExchangeView），打开这几页、做完一件事都会收到新的。
  */
 final class MerchantPanel(ui: ClassicUi) extends Window:
   import MerchantPanel.*
@@ -33,6 +38,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   /** 出售/保管框里放着的物品（只是界面状态，物品还在包裹里） */
   private var sellSpot  = Option.empty[Hand]
   private var links     = List.empty[(Rect, String)]
+  /** 交易所：服务端最近发来的在卖列表（没收到为空）、购买页的筛选 */
+  private var market    = Option.empty[ExchangeView]
+  private var filter    = LotFilter()
 
   def isOpen: Boolean = session.isDefined
 
@@ -47,6 +55,12 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     mode = MerchantMode.Talk
     list.reset()
     sellSpot = None
+    market = None
+    if d.service == MerchantService.Exchange then ui.send(GameCmd.ExchangeOpen(npc))
+
+  /** 服务端发来交易所的在卖列表（#1776） */
+  def exchangeArrived(v: ExchangeView): Unit =
+    if session.exists(_.defn.service == MerchantService.Exchange) then market = Some(v)
 
   def close(): Unit =
     session = None
@@ -80,6 +94,12 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case MerchantService.Hire => HireInfo.talk(d.name, t => s"$HireLink${t.ordinal}")
     case MerchantService.Bounty => BountyInfo.talk(d.name, t => s"$BountyLink${t.ordinal}", BoardLink)
     case MerchantService.Poker  => PokerInfo.talk(d.name, i => s"$PokerLink$i")
+    case MerchantService.Exchange =>
+      mode match
+        case MerchantMode.Market  => ExchangeInfo.browse(d.name, market, filter, shownLots.size)
+        case MerchantMode.MyLots  => ExchangeInfo.mine(d.name, market, ui.me.fold("")(_.name))
+        case MerchantMode.Consign => ExchangeInfo.sell(d.name, ui.touch)
+        case _                    => ExchangeInfo.talk(d.name, market)
     case MerchantService.Trial =>
       // 只列 trial.tsv 开了的档（星王档没开，#1705）
       val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
@@ -139,7 +159,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
           val x1     = sx + (if before.nonEmpty then g.textW(before, sx, ly, "#fff", bold = true) else 0)
           val label  = mt.group(1)
           val cmd    = mt.group(2)
-          val w      = g.textW(label, x1, ly, if modeOf(cmd).contains(mode) then "#f00" else "#ff0", bold = true)
+          val w      = g.textW(label, x1, ly, if lit(cmd) then "#f00" else "#ff0", bold = true)
           g.rect(x1, ly + 13, w, 1, "#ff0")
           links = (Rect(x1, ly, w, 14), cmd) :: links
           (x1 + w, mt.end)
@@ -150,8 +170,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       links.foreach((r, cmd) => ui.hit(r)(runLink(cmd)))
       ui.button(Button(Rect(o.x + 399, o.y + 1, 16, 23), () => close(), img = Some(64)))
       mode match
-        case MerchantMode.Buy | MerchantMode.GetBack => drawMenu(m, s)
-        case MerchantMode.Sell | MerchantMode.Store | MerchantMode.Fix(_) | MerchantMode.Swap => drawSell(m, s, o)
+        case MerchantMode.Buy | MerchantMode.GetBack | MerchantMode.Market | MerchantMode.MyLots => drawMenu(m, s)
+        case MerchantMode.Sell | MerchantMode.Store | MerchantMode.Fix(_) | MerchantMode.Swap | MerchantMode.Consign => drawSell(m, s, o)
         case MerchantMode.Talk                       => ()
   }
 
@@ -163,7 +183,14 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case "@repair"   => Some(MerchantMode.Fix(RepairKind.Normal))
     case "@s_repair" => Some(MerchantMode.Fix(RepairKind.Special))
     case SwapLink    => Some(MerchantMode.Swap)
+    case ExchangeInfo.BuyLink  => Some(MerchantMode.Market)
+    case ExchangeInfo.MineLink => Some(MerchantMode.MyLots)
+    case ExchangeInfo.SellLink => Some(MerchantMode.Consign)
     case _           => None
+
+  /** 对话里的链接画成红字（选中）：当前这一页，交易所购买页里选着的分类 */
+  private def lit(cmd: String): Boolean =
+    modeOf(cmd).contains(mode) || (mode == MerchantMode.Market && ExchangeInfo.shelfOf(cmd).contains(filter.shelf))
 
   /** 修理入口的链接命令（原版脚本标签 @repair / @s_repair） */
   private def linkOf(k: RepairKind): String = k match
@@ -174,6 +201,14 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     sellSpot = None
     list.reset()
     modeOf(cmd) match
+      case None if ExchangeInfo.shelfOf(cmd).isDefined => ExchangeInfo.shelfOf(cmd).foreach(sh => filter = filter.copy(shelf = sh))
+      case None if cmd == ExchangeInfo.FindLink =>
+        ui.ask("搜索物品名（留空看全部）", filter.query) { q =>
+          filter = filter.copy(query = q.trim)
+          list.reset()
+        }
+      case None if cmd == ExchangeInfo.ClearLink => filter = filter.copy(query = "")
+      case None if cmd == ExchangeInfo.SortLink  => filter = filter.copy(sort = filter.sort.next)
       case None if cmd == "@forge" => session.foreach(forgeHand)
       case None if cmd == "@buildguild" =>
         session.foreach(s => ui.ask("建立行会：输入行会名（建好不能改）", "")(n => ui.send(GameCmd.FoundGuild(s.npc, n))))
@@ -200,12 +235,15 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       case None => close()
       case Some(md) =>
         mode = md
+        // 交易所的购买、我的挂单：每次进来取一份最新的
+        if md == MerchantMode.Market || md == MerchantMode.MyLots then session.foreach(s => ui.send(GameCmd.ExchangeOpen(s.npc)))
         if ui.touch then
           md match
             case MerchantMode.Sell  => ui.message("点包裹里的物品，选「卖出」")
             case MerchantMode.Store => ui.message("点包裹里的物品，选「保管」")
             case MerchantMode.Fix(k) => ui.message(s"点包裹里或身上的装备，选「${k.label}」")
             case MerchantMode.Swap  => ui.message("点包裹里的衣服，选「换成…」（身上穿着的先脱下来）")
+            case MerchantMode.Consign => ui.message("点包裹里的物品，选「挂到交易所」")
             case _                  => ()
 
   /** 强化手上的武器（#1661，用户 12-04 20:44 定不用另选）：没拿武器就提示 */
@@ -298,6 +336,10 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 
   private def rows(m: Me, s: Session): Vector[MenuRow] = mode match
     case MerchantMode.GetBack => StorageWindow.rows(catalog, m, withdraw(s, _))
+    case MerchantMode.Market  => shownLots.toVector.flatMap(l => lotRow(m, s, l, if l.seller == m.name then "（我的）" else l.seller))
+    case MerchantMode.MyLots  =>
+      val now = ui.client.serverNow
+      market.toVector.flatMap(_.lots).filter(_.seller == m.name).flatMap(l => lotRow(m, s, l, ExchangeInfo.leftText(l, now)))
     case _ =>
       s.defn.goods.toVector.flatMap { gd =>
         catalog.item(gd.name).map { d =>
@@ -326,17 +368,70 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
         ui.itemMenu.close()
         ui.quantity.show(QuantityAsk(s"购买 ${d.name.value}", most, n => Some(s"共 ${Purchase.cost(d, n)} 金币"), send, start = Some(1), maxLabel = "最多"))
 
+  // ---------------- 交易所（#1776） ----------------
+
+  /** 购买页筛出来的（按筛选排好） */
+  private def shownLots: List[LotView] = market.fold(Nil)(v => filter(catalog, v.lots))
+
+  /** 列表一行：名字（一叠带个数、装备带极品）、标价、第二列；自己挂的点了是撤回，别人的是购买 */
+  private def lotRow(m: Me, s: Session, l: LotView, col2: String): Option[MenuRow] =
+    catalog.item(l.item.name).map { d =>
+      val act =
+        if l.seller == m.name then MenuAction("撤回", () => withdrawLot(s, l))
+        else MenuAction(s"购买 ${ExchangeInfo.money(l.price.toLong)} 金币", () => buyLot(s, l))
+      MenuRow(ExchangeRules.label(l.item), ExchangeInfo.money(l.price.toLong), col2, d, Some(l.item), act)
+    }
+
+  private def dialogRect: Rect = Rect(origin.x, origin.y, 416, 176)
+
+  /** 买一单：弹确认框（物品说明、卖家、标价），钱不够只有「取消」 */
+  private def buyLot(s: Session, l: LotView): Unit = ui.me.foreach { m =>
+    catalog.item(l.item.name).foreach { d =>
+      val lines = ExchangeInfo.buyLines(Describe.itemLines(catalog, d, Some(l.item), m.job, m.stats, None), l, m.stats.gold)
+      val go    = Option.when(m.stats.gold.value >= l.price)(MenuAction("确定购买", () => ui.send(GameCmd.ExchangeBuy(s.npc, l.id, l.price))))
+      ui.itemMenu.show(ItemMenu(lines, go.toList :+ MenuAction("取消", () => ()), dialogRect))
+    }
+  }
+
+  /** 撤回自己挂的一单（回包裹）：先确认 */
+  private def withdrawLot(s: Session, l: LotView): Unit =
+    val lines = List(Line(s"撤回 ${ExchangeRules.label(l.item)}", Tint.Title), Line("东西回到你的包裹（包裹满了撤不回）", Tint.Plain))
+    ui.itemMenu.show(ItemMenu(lines, List(MenuAction("确定撤回", () => ui.send(GameCmd.ExchangeWithdraw(s.npc, l.id))), MenuAction("取消", () => ())), dialogRect))
+
+  /** 挂单：一叠先问几个，再问总价，最后弹确认框（标价、手续费、实得、多久退回） */
+  private def consign(s: Session, it: ItemInstance): Unit =
+    if ui.deal.offers(it.uid) then ui.message("交易栏里的东西先拿回来再挂", Tone.Bad)
+    else ui.askCount(it, s"挂卖 ${RandomUpgrade.shownName(it)}", _ => None, n => askPrice(s, it, n))
+
+  private def askPrice(s: Session, it: ItemInstance, n: Int): Unit =
+    ui.ask(s"挂卖 ${ExchangeRules.label(it.copy(count = n))}：输入总价（金币，可写 12万）", "") { raw =>
+      ui.me.foreach { m =>
+        val listed = market.fold(0)(_.lots.count(_.seller == m.name))
+        ExchangeInfo.parsePrice(raw) match
+          case None => ui.message("价钱要写数字，比如 50000 或 5万", Tone.Bad)
+          case Some(price) =>
+            ExchangeRules.refusal(price, n, it.count, listed) match
+              case Some(why) => ui.message(why, Tone.Bad)
+              case None =>
+                val go = MenuAction("确定挂卖", () => ui.send(GameCmd.ExchangeList(s.npc, it.uid, n, price)))
+                ui.itemMenu.show(ItemMenu(ExchangeInfo.listLines(it, n, price), List(go, MenuAction("取消", () => ())), dialogRect))
+      }
+    }
+
   private def drawMenu(m: Me, s: Session): Unit =
-    val heads =
-      if mode == MerchantMode.GetBack then ListHeads("保管物品", "持久", None)
-      else ListHeads("物品列表", "价格", Some("持久"))
-    list.draw(m, listOrigin, heads, rows(m, s), keepOpen = mode != MerchantMode.GetBack, () => mode = MerchantMode.Talk)
+    val heads = mode match
+      case MerchantMode.GetBack => ListHeads("保管物品", "持久", None)
+      case MerchantMode.Market  => ListHeads(market.fold("在卖的")(_ => s"在卖的（${shownLots.size}）"), "价格", Some("卖家"))
+      case MerchantMode.MyLots  => ListHeads("我的挂单", "价格", Some("剩余"))
+      case _                    => ListHeads("物品列表", "价格", Some("持久"))
+    val keep = mode == MerchantMode.Buy
+    list.draw(m, listOrigin, heads, rows(m, s), keepOpen = keep, () => mode = MerchantMode.Talk)
 
   /** 电脑上鼠标停在物品列表某行：说明。 */
   override def hover(m: Me, p: Pt): Option[List[Line]] =
     for
       s <- session
-      if mode == MerchantMode.Buy || mode == MerchantMode.GetBack
+      if mode == MerchantMode.Buy || mode == MerchantMode.GetBack || mode == MerchantMode.Market || mode == MerchantMode.MyLots
       lines <- list.hover(m, p, listOrigin, rows(m, s))
     yield lines
 
@@ -351,6 +446,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       case MerchantMode.Store  => "放入要保管的物品"
       case MerchantMode.Fix(k) => s"放入要${k.label}的物品"
       case MerchantMode.Swap   => "放入要换性别的衣服"
+      case MerchantMode.Consign => "放入要挂卖的物品"
       case _                   => "放入要出售的物品"
     g.text(title, x + 12, y + 30)
     val spot = Rect(x + 27, y + 67, 61, 52)
@@ -360,7 +456,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       catalog.item(it.name).foreach { d =>
         g.item(d.look, it.count, spot)
         mode match
-          case MerchantMode.Store  => ()
+          case MerchantMode.Store | MerchantMode.Consign => ()
           case MerchantMode.Fix(k) =>
             quote(s, k, it).fold(_ => g.text("修不了", x + 30, y + 128, "#f66"), c => g.text(s"$c 金币", x + 30, y + 128, "#ff0"))
           case MerchantMode.Swap =>
@@ -392,6 +488,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     mode match
       case MerchantMode.Fix(k) => ui.me.flatMap(m => Hand.at(m.view, h.from)).filter(_.uid == h.item.uid).foreach(repair(s, k, _))
       case MerchantMode.Swap   => ui.me.flatMap(m => Hand.at(m.view, h.from)).filter(_.uid == h.item.uid).foreach(swap(s, _))
+      case MerchantMode.Consign => ui.me.flatMap(m => Hand.at(m.view, h.from)).filter(_.uid == h.item.uid).foreach(consign(s, _))
       case _                   => sellOrStore(s, h.item)
   }
 
@@ -405,6 +502,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
         case MerchantMode.Fix(k) => repairAction(s, k, it)
         case MerchantMode.Swap  =>
           List(MenuAction(DressSwap.quote(it).fold(_ => "换性别", q => s"换成${q.to.value} ${TrialInfo.wan(q.gold.value.toLong)}金币"), () => swap(s, it)))
+        case MerchantMode.Consign => List(MenuAction("挂到交易所", () => consign(s, it)))
         case _                  => Nil
     }
 

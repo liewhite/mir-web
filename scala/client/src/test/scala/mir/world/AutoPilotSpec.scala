@@ -68,7 +68,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
     val sent    = scala.collection.mutable.ArrayBuffer.empty[ClientCmd]
     client.map = Some(md)
     client.ui = new UiEvents:
-      export UiEvents.Ignore.{link, loggedIn, charList, entered, chat, whisper, announce, npcOpened, dealOpened, pokerOpened, inspected, bountyBoard, guildOffered, levelUp, died, kicked}
+      export UiEvents.Ignore.{link, loggedIn, charList, entered, chat, whisper, announce, npcOpened, dealOpened, pokerOpened, inspected, bountyBoard, exchange, guildOffered, levelUp, died, kicked}
       def notice(text: String, tone: Tone): Unit = notices += text
     client.connect(new Transport:
       def send(cmd: ClientCmd): Unit =

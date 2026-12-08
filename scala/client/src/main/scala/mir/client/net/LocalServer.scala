@@ -74,7 +74,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val hiring = if hireKit then hireKitOf(tailored) else tailored
       val dragon = if dragonKit then dragonKitOf(hiring) else hiring
       val carded = if pokerOn then pokerOf(dragon) else dragon
-      val data   = startAt.fold(carded)(p => carded.copy(place = p))
+      val market = if exchangeKit then exchangeKitOf(carded) else carded
+      val data   = startAt.fold(market)(p => market.copy(place = p))
       chars :+= CharSummary(id, name, job, sex, data.level) -> data
       deliver(ServerMsg.CharList(chars.map(_._1).toList))
     case SessionCmd.DeleteChar(id) =>
@@ -224,6 +225,23 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     d.copy(gold = Gold(200_000_000), place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down))))
 
   /**
+   * 地址带 &exchangekit（#1776，本机看交易所用）：新建的角色生在盟重交易所身边，1000 万金币，包裹里放一把带极品的炼狱、一叠强效金创药好挂卖；
+   * 交易所里先有几单路人挂的。
+   */
+  private def exchangeKit: Boolean = dom.window.location.search.contains("exchangekit")
+
+  private def exchangeKitOf(d: CharacterData): CharacterData =
+    val npc  = catalog.data.merchants.find(m => m.service == mir.data.MerchantService.Exchange && m.map.value == "3")
+    val sword = catalog.item(ItemName("炼狱")).map(it => mir.model.ItemInstance.fresh(uids.next(), it).copy(bonus = Some(mir.model.ItemBonus(dc = 2, luck = 1))))
+    val pots  = catalog.item(ItemName("强效金创药")).map(it => mir.model.ItemInstance.fresh(uids.next(), it).copy(count = 50))
+    val free  = d.bag.indices.filter(d.bag(_).isEmpty)
+    d.copy(
+      gold = Gold(10_000_000),
+      bag = free.zip(sword.toList ++ pots.toList).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
+      place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
+    )
+
+  /**
    * 地址带 &dragonkit（#1759，本机看火龙神殿用）：新建的角色 55 级、生在盟重火龙将军身边，包裹里放 7 颗龙魂（换龙炎之刃）和火龙神掉的三灵器各一件，金币够进一次神殿。
    */
   private def dragonKit: Boolean = dom.window.location.search.contains("dragonkit")
@@ -283,6 +301,18 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     }
 
   /** 本机的悬赏登记（#1723，同服务端：各图共用一份；目标只能是本机建的角色） */
+  /** 本机的交易所（#1776，同服务端：各图共用一份；本机只有自己，挂了只能自己撤回）；带 &exchangekit 时先放几单「路人」挂的，好看购买页 */
+  private lazy val exchange =
+    val b = mir.social.ExchangeBoard()
+    if exchangeKit then
+      val until = Millis(clock.value + mir.rules.ExchangeRules.lotMs)
+      List(("路人甲", "炼狱", 1, 800_000), ("路人乙", "金创药(中量)", 30, 9_000), ("路人甲", "骑士手镯", 1, 1_200_000), ("路人丙", "魔法药(中量)", 20, 6_000),
+        ("路人乙", "祝福油", 3, 300_000), ("路人丙", "裁决之杖", 1, 5_000_000), ("路人甲", "雷电术", 1, 50_000), ("路人丙", "黑铁头盔", 1, 2_000_000))
+        .foreach { (who, n, count, price) =>
+          catalog.item(ItemName(n)).foreach(d => b.list(who, mir.rules.Charges.fresh(uids.next(), d).copy(count = count), price, mir.rules.ExchangeRules.feePct, clock, until))
+        }
+    b
+
   private lazy val bounty = mir.social.BountyBoard(n => chars.map(_._2).find(_.name.equalsIgnoreCase(n.trim)).map(d => d.name -> d.level))
 
   /** 本机的试炼房登记（#1515，同服务端：各图共用一份） */
@@ -297,7 +327,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
           assets.bytes(s"map/${defn.asset}.bin").flatMap { buf =>
             Terrain.parseBin(new Int8Array(buf).toArray) match
               case Left(e)  => Future.failed(Exception(e))
-              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock, desk = trialRooms, hall = society, bounties = bounty))
+              case Right(t) => Future.successful(World(catalog, defn, t, rng, uids, clock, desk = trialRooms, hall = society, bounties = bounty, exchange = exchange))
           }
     )
 
@@ -360,6 +390,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     w.player(me).foreach(p => society.tick(clock).filter(_.to == p.charName).foreach(l => deliver(l.msg)))
     w.tick(clock)
     bounty.tick(clock)
+    exchange.tick(clock)
     w.player(me).foreach(p => bounty.drain()._1.filter(_.to == p.charName).foreach(l => deliver(l.msg)))
     val out = w.flush()
     out.messages.get(me).foreach(_.foreach(deliver))

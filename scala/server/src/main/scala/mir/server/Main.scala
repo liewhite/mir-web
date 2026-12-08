@@ -22,6 +22,7 @@ final class Store(val db: Db):
   val frozen   = Snapshots(db)
   val guilds   = GuildStore(db)
   val bounties = BountyStore(db)
+  val exchange = ExchangeStore(db)
 
 object Store:
   def open(cfg: ServerConfig): ZIO[Scope, Throwable, Store] =
@@ -64,9 +65,10 @@ object Boot:
       social   = mir.social.Social(store.guilds, store.guilds.all())
       rooms    = mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data))
       bounty   = mir.social.BountyBoard(store.chars.levelOf, store.bounties, store.bounties.load())
-      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, rooms, social, bounty)
+      exchange = mir.social.ExchangeBoard(store.exchange, store.exchange.all())
+      maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, rooms, social, bounty, exchange)
       game     = GameServer(catalog, maps, store.chars, store.uids, Some(Backups(store.db, cfg.backupDir)), clock,
-                   idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social, bounty = bounty,
+                   idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social, bounty = bounty, exchange = exchange,
                    freezer = store.frozen,
                    release = mir.protocol.Release.of(json))
       stopGame <- ZIO.acquireRelease(ZIO.succeed(GameServer.run(game)))(stop => ZIO.attemptBlocking(stop()).orDie)

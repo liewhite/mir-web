@@ -223,6 +223,8 @@ final class ClassicUi(
   /** 赏金使者的公告板（#1723）：弹框列出来，在 NPC 对话框下面 */
   def bountyBoard(b: mir.protocol.BountyBoardView, now: mir.core.Millis): Unit =
     itemMenu.show(ItemMenu(BountyInfo.boardLines(b, now), List(MenuAction("关闭", () => ())), Rect(safe.left, 0, 416, 176)))
+  /** 交易所的在卖列表（#1776）：交给开着的商人对话框 */
+  def exchange(v: mir.protocol.ExchangeView): Unit = merchant.exchangeArrived(v)
   /** 查看别人装备（#1263）：打开「他的装备」窗口 */
   def inspected(view: InspectView): Unit =
     itemMenu.close()

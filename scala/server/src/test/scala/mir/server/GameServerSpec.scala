@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.server.admin.{AdminCmd, AdminReply}
 import mir.server.game.{BossReport, ChronicleLog, Farewell, GameServer, Link, LinkEvent, LoadLog, Maps, NetLog}
 import mir.server.store.{Db, Freezer, Frozen, Snapshots}
-import mir.social.Social
+import mir.social.{ExchangeBoard, ExchangeEntry, Social}
 import mir.rules.PetBody
 import mir.world.{BossAlive, BossSpot, GarrisonMember, GarrisonSpot, Carried, CharacterData, Place, Chronicle, DeathVerdict, Loot, PetData, Slayer}
 import zio.test.*
@@ -36,16 +36,18 @@ object GameServerSpec extends ZIOSpecDefault:
     def close(why: Farewell): Unit = farewell = Some(why)
 
   /** 一套假时钟的游戏服务端 + 一个已有角色的账号。 */
-  private final class Fixture(dbFile: Path = Files.createTempDirectory("mir-game-test").resolve("mir.db"), freezer: Freezer = Freezer.Off):
+  private final class Fixture(dbFile: Path = Files.createTempDirectory("mir-game-test").resolve("mir.db"), freezer: Freezer = Freezer.Off, withExchange: Boolean = false):
     var now   = Millis(1_000_000L)
     val store = Store(Db.open(dbFile))
     val acc   = store.accounts.find("alice").getOrElse(store.accounts.add("alice", "secret1").fold(e => throw AssertionError(e.toString), identity))
     val char  = store.chars.list(acc.id).headOption.getOrElse(
       store.chars.create(acc.id, CharacterData.newbie(catalog, "阿狸", Job.Warrior, Sex.Male, store.uids)).fold(e => throw AssertionError(e), identity))
     val social = Social()
-    val maps  = Maps(catalog, assets, store.uids, () => now, social, mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data)))
+    /** 交易所（#1776）：要测的接上库（同服务端），别的用空的 */
+    val exchange = if withExchange then ExchangeBoard(store.exchange, store.exchange.all()) else ExchangeBoard()
+    val maps  = Maps(catalog, assets, store.uids, () => now, social, mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data)), exchange = exchange)
     val game  = GameServer(catalog, maps, store.chars, store.uids, None, () => now,
-      social = social, freezer = freezer)
+      social = social, exchange = exchange, freezer = freezer)
     def advance(ms: Long): Unit = { now = now + ms; game.step() }
     def connect(n: Long): FakeLink =
       val l = FakeLink(LinkId(n), acc)
@@ -189,6 +191,37 @@ object GameServerSpec extends ZIOSpecDefault:
         grouped.toSet == Set("阿狸", "阿乙"), waiting == (2, grouped),
         back == (2, grouped, true, false, false),
         stillThere == 2, gone == 1
+      )
+    },
+    test("交易所（#1776）：各城交易所站的格子在真地图上能走；挂单当场存进 mir.db（重开库读得回来），挂着东西的角色不能删") {
+      val file = Files.createTempDirectory("mir-exchange-test").resolve("mir.db")
+      val f    = Fixture(file, withExchange = true)
+      val npcs = catalog.data.merchants.filter(_.service == mir.data.MerchantService.Exchange)
+      val walk = npcs.forall(m => f.maps.terrain(m.map).exists(_.walkable(m.at)))
+      val at   = npcs.find(_.map == MapId("3")).get.at
+      val sword = ItemInstance.fresh(f.store.uids.next(), catalog.item(ItemName("炼狱")).get)
+      val data  = CharacterData.newbie(catalog, "摆摊", Job.Warrior, Sex.Male, f.store.uids)
+      val sc = f.store.chars.create(f.acc.id, data.copy(place = Place(MapId("3"), at.step(Dir.Down)),
+        bag = Vector(Some(sword)) ++ Vector.fill(data.bag.size - 1)(None))).toOption.get
+      val a = f.connect(1)
+      f.say(a, SessionCmd.EnterGame(sc.id))
+      val npc = f.maps.opened(MapId("3")).get.occupant(at).get.id
+      f.say(a, GameCmd.ExchangeList(npc, sword.uid, 1, 123_456))
+      f.advance(50)
+      val shown = a.got.collect { case ServerMsg.Exchange(v) => v }.lastOption.toList.flatMap(_.lots).map(l => (l.seller, l.price))
+      f.game.post(LinkEvent.Closed(a))
+      f.advance(50)
+      val b = f.connect(2)
+      f.say(b, SessionCmd.DeleteChar(sc.id))
+      val refused = b.got.collect { case ServerMsg.Refused(why, _) => why }.exists(_.contains("交易所"))
+      val reread  = Store(Db.open(file)).exchange.all()
+      val saved   = f.store.chars.get(sc.id).get.data
+      assertTrue(
+        npcs.size == 6, walk,
+        shown == List(("摆摊", 123_456)),
+        refused, f.store.chars.get(sc.id).isDefined,
+        reread.collect { case ExchangeEntry.Listed(l) => (l.seller, l.item.uid, l.price) } == List(("摆摊", sword.uid, 123_456)),
+        !saved.bag.flatten.exists(_.uid == sword.uid)
       )
     },
     test("交易成交：不等 30 秒定时存档，双方存档里就是交易后的样子") {

@@ -601,3 +601,21 @@ final case class BountyBoardView(open: List[BountyOpen], done: List[BountyDone])
 
 object BountyBoardView:
   given JsonCodec[BountyBoardView] = DeriveJsonCodec.gen
+
+/**
+ * 交易所里挂着的一单（#1776）：id 认这一单；seller 卖家（角色名）；item 原样那件（极品、强化、持久、一叠几个都在里面）；
+ * price 标价（金币总价，买家照它付）；feePct 挂单时的手续费百分数（成交从卖家所得里扣）；until 到这时还没人买就下架退回卖家仓库（服务端时钟）。
+ */
+final case class LotView(id: Long, seller: String, item: ItemInstance, price: Int, feePct: Int, until: Millis)
+
+object LotView:
+  given JsonCodec[LotView] = DeriveJsonCodec.gen
+
+/**
+ * 交易所 NPC 那里看到的样子（#1776）：全服所有在卖的（先挂的在前，搜索、分类、排序由页面做），
+ * owed 是自己在交易所待领的金币（卖出了、但身上金币放不下，花掉一些后自动到账）。
+ */
+final case class ExchangeView(lots: List[LotView], owed: Long)
+
+object ExchangeView:
+  given JsonCodec[ExchangeView] = DeriveJsonCodec.gen

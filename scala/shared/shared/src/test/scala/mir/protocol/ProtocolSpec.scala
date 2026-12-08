@@ -71,6 +71,10 @@ object ProtocolSpec extends ZIOSpecDefault:
     GameCmd.Hire(ActorId(6), GearTier.Star, Job.Taoist, 10_080, 10_080_000_000L),
     GameCmd.Bounty(ActorId(6), "乙", GearTier.Zuma, Job.Wizard, 2, 20_000_000),
     GameCmd.ViewBounties(ActorId(6)),
+    GameCmd.ExchangeOpen(ActorId(6)),
+    GameCmd.ExchangeList(ActorId(6), ItemUid(46L), 3, 120_000),
+    GameCmd.ExchangeBuy(ActorId(6), 7L, 120_000),
+    GameCmd.ExchangeWithdraw(ActorId(6), 7L),
     GameCmd.FoundGuild(ActorId(6), "天下"),
     GameCmd.DeclareWar(ActorId(6), "霸业"),
     GameCmd.SetSkillKey(SkillId(2), Some(3)),
@@ -195,6 +199,10 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.GuildOffered(GuildOffer.Join("天下", "小明")),
     ServerMsg.Chat("小明", "集合", ChatKind.Guild),
     ServerMsg.Inspected(InspectView("小红", Sex.Female, 1, mir.rules.PkStanding.Clean, Map.empty, Some(GuildTag("天下", "行会成员")))),
+    ServerMsg.Exchange(ExchangeView(List(
+      LotView(7L, "甲", ItemInstance(ItemUid(46L), ItemName("炼狱"), 28_000, 28_000, 1, Some(ItemBonus(dc = 2))), 500_000, 5, Millis(172_800_000L)),
+      LotView(8L, "乙", ItemInstance(ItemUid(47L), ItemName("金创药(中量)"), 1, 1, 20, None), 2_000, 5, Millis(172_800_000L))
+    ), 950_000L)),
     ServerMsg.Bounties(BountyBoardView(
       List(BountyOpen("乙", "甲", GearTier.Woma, Job.Warrior, 3, 2, 600_000L, running = true)),
       List(

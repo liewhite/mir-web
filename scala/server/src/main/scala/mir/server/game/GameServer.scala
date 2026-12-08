@@ -5,7 +5,7 @@ import mir.data.Catalog
 import mir.protocol.*
 import mir.server.{Account, LinkId}
 import mir.server.store.{Backups, Characters, Freezer, Frozen, StoredChar}
-import mir.social.{BountyBoard, Directory, Letter, Seen, Social}
+import mir.social.{BountyBoard, Directory, ExchangeBoard, Letter, Seen, Social}
 import mir.server.admin.{AdminCmd, AdminReply}
 import mir.tuning.Tuning
 import mir.rules.TrialRules
@@ -75,6 +75,8 @@ final class GameServer(
     social: Social = Social(),
     /** 全服的悬赏登记（#1723，和 Maps 里的世界共用同一个）：每步对时、到时间的结束，取出要发的通知和日志 */
     bounty: BountyBoard = BountyBoard(_ => None),
+    /** 全服的交易所（#1776，和 Maps 里的世界共用同一个）：每步把到期的单子改成退回卖家仓库，取出日志；删角色前问它 */
+    exchange: ExchangeBoard = ExchangeBoard(),
     freezer: Freezer = Freezer.Off,
     /** 本服的版本（登录时发给页面比，#1289）；测试里没有 game.json 原文就用空数据 */
     release: Release = Release.of("")
@@ -176,6 +178,11 @@ final class GameServer(
       val (letters, log) = bounty.drain()
       log.foreach(System.err.println)
       post(letters)
+    }
+    // 交易所（#1776）：到期没人买的退回卖家仓库（他在线时由他所在的图放进去），挂单、成交的日志
+    guard("交易所") {
+      exchange.tick(now)
+      exchange.drain().foreach(System.err.println)
     }
     if now - lastSave >= saveEveryMs then
       lastSave = now
@@ -344,7 +351,10 @@ final class GameServer(
         if online.contains(id) then refuse("角色在线，不能删除")
         else
           // 行会掌门人不让删，成员先从行会里去掉（#1603）
-          chars.get(id).filter(_.account == account.id).map(sc => social.forget(sc.data.name)) match
+          // 交易所里还有他挂的、欠他的（#1776）：上线领走、撤回再删，免得东西和钱跟着角色没了
+          chars.get(id).filter(_.account == account.id).map(sc =>
+            if exchange.holds(sc.data.name) then Left("交易所里还有这个角色挂着的东西或待领的钱，先上线撤回、领走再删")
+            else social.forget(sc.data.name)) match
             case None              => refuse("没有这个角色")
             case Some(Left(why))   => refuse(why)
             case Some(Right(news)) =>

@@ -125,7 +125,9 @@ final class World(
     /** 悬赏（#1723，服务端全服一份 mir.social.BountyBoard；测试和没给的场合不开） */
     private[world] val bounties: BountyDesk = BountyDesk.Closed,
     /** 德州扑克洗牌用的随机数（#1774）：服务端给安全随机数（别人猜不出下一副牌），测试和本机单人默认同 rng */
-    cards: Option[Rng] = None
+    cards: Option[Rng] = None,
+    /** 交易所（#1776，服务端全服一份 mir.social.ExchangeBoard；测试和没给的场合不开） */
+    private[world] val exchange: ExchangeDesk = ExchangeDesk.Closed
 ):
   import World.*
   private[world] given Rng = rng
@@ -274,6 +276,7 @@ final class World(
       ground.values.toVector.foreach(g => if clock - g.droppedAt > ItemKeepMs then ground.remove(g.id): Unit)
       trades.settle()
       casino.run()
+      Consignments.deliver(this)
 
   /** 真人的行会头衔照行会那边对一遍（#1603：入会、被踢、改头衔后头顶跟着变，变了由视野发出去） */
   private[world] def refreshGuilds(): Unit =

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.Catalog
 import mir.rules.Rng
 import mir.terrain.Terrain
-import mir.world.{BountyDesk, Company, GuildHall, TrialDesk, UidSource, World}
+import mir.world.{BountyDesk, Company, ExchangeDesk, GuildHall, TrialDesk, UidSource, World}
 
 import java.nio.file.{Files, Path}
 import scala.collection.mutable
@@ -14,9 +14,9 @@ import scala.collection.mutable
  * 开过的图一直留着（怪物、地上的东西都在，没人时世界自己不动）。只在游戏线程里用。
  * company 是全服的社交（mir.social.Social，和 GameServer 用同一个），世界经它查队友分经验；
  * desk 是全服的试炼房登记（#1515，各图共用一份：试炼使者在盟重挑空房，试炼房里记谁在用）；hall 是全服的行会（#1603，就是 company 那个 Social）；
- * bounties 是全服的悬赏登记（#1723，mir.social.BountyBoard，和 GameServer 用同一个）。
+ * bounties 是全服的悬赏登记（#1723，mir.social.BountyBoard，和 GameServer 用同一个）；exchange 是全服的交易所（#1776，mir.social.ExchangeBoard，同样共用）。
  */
-final class Maps(catalog: Catalog, assetsDir: Path, uids: UidSource, clock: () => Millis, company: Company = Company.Alone, desk: TrialDesk = TrialDesk.Closed, hall: GuildHall = GuildHall.Closed, bounties: BountyDesk = BountyDesk.Closed):
+final class Maps(catalog: Catalog, assetsDir: Path, uids: UidSource, clock: () => Millis, company: Company = Company.Alone, desk: TrialDesk = TrialDesk.Closed, hall: GuildHall = GuildHall.Closed, bounties: BountyDesk = BountyDesk.Closed, exchange: ExchangeDesk = ExchangeDesk.Closed):
   private val worlds = mutable.LinkedHashMap.empty[MapId, World]
 
   def loaded: Iterable[World] = worlds.values
@@ -30,7 +30,7 @@ final class Maps(catalog: Catalog, assetsDir: Path, uids: UidSource, clock: () =
         defn    <- catalog.map(id).toRight(s"数据表里没有地图 ${id.value}")
         terrain <- readTerrain(defn)
       yield
-        val w = World(catalog, defn, terrain, Rng.fromScala(new scala.util.Random()), uids, clock(), company, desk, hall, bounties, Some(Maps.cards))
+        val w = World(catalog, defn, terrain, Rng.fromScala(new scala.util.Random()), uids, clock(), company, desk, hall, bounties, Some(Maps.cards), exchange)
         worlds(id) = w
         w
     }
