@@ -1060,7 +1060,8 @@ object SpellSpec extends ZIOSpecDefault:
       s.run(3000)
       assertTrue(petAfter > 1, selfAfterPet == 10, p.hp > 10)
     },
-    test("治愈术不是一下回满：800 毫秒后落到身上，每 200 毫秒（40 级）回 5 点，回完正好是治疗量") {
+    test("治愈术不是一下回满：800 毫秒后落到身上，每 200 毫秒（40 级）回 healPerTick 点，回完正好是治疗量") {
+      val per   = mir.rules.Refill.healingPerTick
       val s     = sim()
       val p     = caster(s, Job.Taoist, List(2))
       noRegen(p)
@@ -1079,7 +1080,7 @@ object SpellSpec extends ZIOSpecDefault:
       assertTrue(
         total < SpellRules.HealingPoolCap,
         atCast == 10, beforeLand == 10,
-        firstTick == 15, twoMore == 25,
+        firstTick == 10 + per, twoMore == 10 + 3 * per,
         p.hp == 10 + total, (p.mendingLeft == 0)
       )
     },

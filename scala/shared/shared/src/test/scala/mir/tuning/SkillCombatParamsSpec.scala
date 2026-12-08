@@ -33,7 +33,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "fireWallBase" -> 10, "fireWallTickMs" -> 3000, "shieldBase" -> 15, "defenceUpBase" -> 60, "defenceUpScLoMul" -> 10,
     "defenceUpLevelDiv" -> 7, "invisibleBase" -> 30, "invisibleScMul" -> 3, "holyCurtainBase" -> 40, "holyCurtainScMul" -> 3,
     "showHpSecsBase" -> 30, "showHpSecsScMul" -> 2,
-    "healScMul" -> 2, "healDelayMs" -> 800, "healPoolCap" -> 300, "healPerTick" -> 5, "healTickBaseMs" -> 600,
+    "healScMul" -> 2, "healDelayMs" -> 800, "healPoolCap" -> 300, "healPerTick" -> 10, "healTickBaseMs" -> 600,
     "healTickPerLevelMs" -> 10, "healTickMaxCutMs" -> 400,
     "poisonTickMs" -> 2000, "poisonSecsScMul" -> 2, "poisonRollDiv" -> 2, "greenPoisonSecsBase" -> 40, "redPoisonSecsBase" -> 30,
     "redPoisonBasePct" -> 10, "redPoisonPerLevelPct" -> 5,
