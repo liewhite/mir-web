@@ -13,8 +13,8 @@ object SkillRegistrySpec extends ZIOSpecDefault:
 
   /** 数据表里有、还没做的技能（编号 名字）。做了一个就从这里删掉。 */
   private val NotYetDone: List[String] =
-    // 官服新技能（#1763 登记进技能表）：道士 #1766 做（战士两个 #1764、法师三个 #1765 做了）
-    List("48 气功波", "50 无极真气", "57 噬血术")
+    // 官服新技能（#1763 登记进技能表）都做了：战士 #1764、法师 #1765、道士 #1766
+    Nil
 
   def spec = suite("SkillRegistry")(
     test("数据表里每个技能都做了（没做的列在 NotYetDone）") {

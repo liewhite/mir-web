@@ -166,6 +166,53 @@ object Taoist:
         charmFly(center, 1540, 10, 60)
       })
 
+  /**
+   * 气功波（#1766，照 GxxM2 服务端 SKILL_48 → MagPushArround）：和抗拒火环同一个推法（不推同级，boQigongPushSameLevel 默认关），不耗护身符。
+   * 起手特效照 GxxM2 客户端 EffectBase Effect 36 = magic2 190（素材里有 6 帧）。
+   */
+  object EnergyWave extends SkillHandler:
+    override val castFx = Some(CastFx("magic2", 190, 6, 60))
+    def cast(c: SpellCtx)(using Rng): Effect =
+      Wizard.pushAround(c)
+      Effect.Cast
+
+  /**
+   * 无极真气（#1766，照 GxxM2 服务端 SKILL_50 → AbilityUp(…, 2)）：只给自己加道术上限，不耗护身符；
+   * 加多少、多久见 SpellRules.ultEnhancerAmount / ultEnhancerMs，冷却在技能表的间隔。
+   * 起手特效 Effect 35 = magic2 160，15 帧（GxxM2 Actor.pas 35 号 m_nSpellFrame 15）。
+   */
+  object UltEnhancer extends SkillHandler:
+    override val castFx = Some(CastFx("magic2", 160, 15, 60))
+    def cast(c: SpellCtx)(using Rng): Effect =
+      c.w.conditions.ultEnhance(c.p, c.lv)
+      Effect.Cast
+
+  /**
+   * 噬血术（#1766，照 GxxM2 服务端 MagAbsorbBlood）：用 1 张护身符打一个目标，bloodBiteDelayMs 后打中（魔法，判魔法躲避、扣魔防）；
+   * 打中了（没被躲开）就在 bloodBiteHealMs 时给自己回 威力 × bloodBiteHealPct%（扣魔防之前），一下回上。
+   * 特效照 GxxM2 客户端：起手 magic2 1040（Effect 48），打中目标 1060 起 20 帧 × 50 毫秒，自己身上吸血光 1090 起 10 帧（RM_10205）。
+   */
+  object BloodBite extends SkillHandler:
+    override val castFx = Some(CastFx("magic2", 1040, 7, 60))
+    def cast(c: SpellCtx)(using Rng): Effect =
+      import c.*
+      run(enemy.flatMap { t =>
+        charm.map { a =>
+          consume(a)
+          val power = SpellRules.bloodBiteDamage(d, lv, sc, luck)
+          val hitMs = SpellRules.BloodBiteDelayMs
+          w.afterOn(t, hitMs) { t =>
+            sound(t.cell, SpellPhase.Burst)
+            c.fx("magic2", 1060, 20, 50, Anchor.OnActor(t.id))
+            strikeMagic(t, power) match
+              case StrikeResult.Ignored | StrikeResult.Dodged => ()
+              case _ =>
+                w.afterOn(p, math.max(0, SpellRules.BloodBiteSuckMs - hitMs))(p => c.fx("magic2", 1090, 10, 50, Anchor.OnActor(p.id)))
+                w.afterOn(p, math.max(0, SpellRules.BloodBiteHealMs - hitMs))(w.vitals.heal(_, SpellRules.bloodBiteHeal(power)): Unit)
+          }
+        }
+      })
+
   /** 心灵启示：看穿目标的血量（ShowHp）；20 帧、帧时减半（HumActor.pas）。 */
   object ShowHp extends SkillHandler:
     override val castFx = Some(CastFx("magic", 3960, 20, 30))

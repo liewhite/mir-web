@@ -67,4 +67,4 @@ object SpellVsTable extends TableOf[SpellVsTable]:
   /** 打中时走 SpellCtx.hitMagic、认这张表的技能 */
   val Aware: Set[mir.model.Skill] =
     import mir.model.Skill.*
-    Set(FireBall, GreatFireBall, Thunder, HellFire, Lightning, FireBang, IceStorm, ThunderStorm, SoulFireBall, FrostPalm, HeavenFire, MeteorRain)
+    Set(FireBall, GreatFireBall, Thunder, HellFire, Lightning, FireBang, IceStorm, ThunderStorm, SoulFireBall, FrostPalm, HeavenFire, MeteorRain, BloodBite)

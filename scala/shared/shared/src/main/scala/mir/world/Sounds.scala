@@ -66,7 +66,17 @@ object Sounds:
     // 流星火雨起手、飞行同一个声音，落下另一个（GxxM2 Actor.pas SetMagicSound 58：M58-0 / M58-3，#1765）
     case (s, SpellPhase.Burst) if s == mir.model.Skill.MeteorRain.id => meteorFall
     case (s, _) if s == mir.model.Skill.MeteorRain.id                => meteorCast
-    case _ => 10000 + skill.value * 10 + phase.k
+    case _ => 10000 + soundOf.getOrElse(skill, skill.value) * 10 + phase.k
+
+  /**
+   * 声音按别的编号放的技能（GxxM2 Actor.pas SetMagicSound：57 噬血术用 48、48 气功波用 37、50 无极真气用 36，#1766）；
+   * 素材里只有 10360、10370、10480、10482，其余段没有就不响
+   */
+  private val soundOf: Map[mir.core.SkillId, Int] = Map(
+    mir.model.Skill.BloodBite.id   -> 48,
+    mir.model.Skill.EnergyWave.id  -> 37,
+    mir.model.Skill.UltEnhancer.id -> 36
+  )
 
   /** 流星火雨（不在 sound.lst 里，build_sounds.py 放在这两个号，#1763） */
   val meteorCast = 10580

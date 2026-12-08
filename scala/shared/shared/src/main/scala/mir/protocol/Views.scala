@@ -448,6 +448,8 @@ final case class SelfStatus(
     paralyzedUntil: Option[Millis] = None,
     acUpUntil: Option[Millis] = None,
     macUpUntil: Option[Millis] = None,
+    /** 无极真气加的道术几点到期（#1766，挂机自动无极真气照它补） */
+    scUpUntil: Option[Millis] = None,
     /** 上次打架的时刻（随身仓库还要等多久由 mir.rules.PocketStorage 算，#1487） */
     brawlAt: Option[Millis] = None,
     /**

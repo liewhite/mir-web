@@ -92,6 +92,8 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   /** 加上神圣战甲术 / 幽灵盾之后的防御、魔防 */
   private[world] def buffedAc(base: Span): Span  = raised(base, statuses.find { case Status.ArmorUp(n) => n })
   private[world] def buffedMac(base: Span): Span = raised(base, statuses.find { case Status.MagicArmorUp(n) => n })
+  /** 加上无极真气之后的道术 */
+  private[world] def buffedSc(base: Span): Span  = raised(base, statuses.find { case Status.ScUp(n) => n })
 
 /**
  * 会被人抢归属的：野怪和人机（经验、掉落给谁，规则 Claim；挂当和计算都在 Vitals，#1542 合成一份）。

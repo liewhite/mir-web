@@ -145,6 +145,14 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val heavenFireDrainPct   = int("heavenFireDrainPct", 0, 1_000)
   val meteorRadius         = int("meteorRadius", 0, 10)
   val meteorHitsMs         = intSeq("meteorHitsMs", 0, 10_000, 1)
+  // 无极真气、噬血术（#1766；气功波和抗拒火环共用 repel*）
+  val ultEnhancerPct       = perLevel("ultEnhancerPct", 0, 1_000)
+  val ultEnhancerMs        = perLevel("ultEnhancerMs", 0, 600_000)
+  val bloodBiteScMul       = int("bloodBiteScMul", 0, 100)
+  val bloodBiteDelayMs     = int("bloodBiteDelayMs", 0, 10_000)
+  val bloodBiteSuckMs      = int("bloodBiteSuckMs", 0, 10_000)
+  val bloodBiteHealMs      = int("bloodBiteHealMs", 0, 10_000)
+  val bloodBiteHealPct     = int("bloodBiteHealPct", 0, 1_000)
   val trainRoll           = int("trainRoll", 1, 1_000)
   /** 本服改过（#1584 从 rates.tsv 搬来）：技能每级要的熟练度除以这个数（向上取整、至少 1） */
   val skillTrain          = int("skillTrain", 1, 10_000)

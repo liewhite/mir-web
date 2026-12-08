@@ -15,14 +15,19 @@ final class Conditions(w: World):
 
   // ---------------- 身上的限时状态 ----------------
 
-  /** 到期的状态去掉；战甲、幽灵盾到期要重算属性并提示。 */
+  /** 加属性的状态到期时的提示（到期要重算属性） */
+  private val buffEnds: List[(StatusKind, String)] =
+    List(StatusKind.ArmorUp -> "防御力回复正常", StatusKind.MagicArmorUp -> "魔法防御力回复正常", StatusKind.ScUp -> "道术回复正常")
+
+  /** 到期的状态去掉；战甲、幽灵盾、无极真气到期要重算属性（宝宝跟着变回）并提示。 */
   private[world] def expire(a: Actor): Unit =
     val ended = a.statuses.expire(w.now).map(_.status.kind)
     a match
-      case p: Player if ended.exists(k => k == StatusKind.ArmorUp || k == StatusKind.MagicArmorUp) =>
-        w.vitals.recalc(p)
-        if ended.contains(StatusKind.ArmorUp) then w.out.notice(p, "防御力回复正常", Tone.System)
-        if ended.contains(StatusKind.MagicArmorUp) then w.out.notice(p, "魔法防御力回复正常", Tone.System)
+      case p: Player =>
+        val notes = buffEnds.collect { case (k, say) if ended.contains(k) => say }
+        if notes.nonEmpty then
+          w.vitals.recalc(p)
+          notes.foreach(w.out.notice(p, _, Tone.System))
       case _ => ()
 
   /** 给对象上一个持续 ms 毫秒的状态（同种覆盖）。 */
@@ -83,6 +88,20 @@ final class Conditions(w: World):
         w.vitals.recalc(p)
         w.out.notice(p, s"${if magic then "魔法防御" else "防御"}上限 +$amount，$secs 秒", Tone.Good)
       case _ => ()
+
+  /**
+   * 无极真气（#1766）：按没加真气时的道术掷加多少（GxxM2 AbilityUp 先减掉身上那份再算），道术上限 +那么多；
+   * 还在生效时再放整个换成新的。重算属性，召唤的宝宝跟着变（Vitals.refreshPets）。
+   */
+  private[world] def ultEnhance(p: Player, level: Int)(using mir.rules.Rng): Unit =
+    if p.statuses.has(StatusKind.ScUp) then
+      p.statuses.remove(StatusKind.ScUp)
+      w.vitals.recalc(p)
+    val amount = SpellRules.ultEnhancerAmount(level, p.stats.sc)
+    val ms     = SpellRules.ultEnhancerMs(level)
+    addStatus(p, Status.ScUp(amount), ms.toLong)
+    w.vitals.recalc(p)
+    w.out.notice(p, s"道术上限 +$amount，${ms / 1000} 秒", Tone.Good)
 
   /** 怪物被定住 / 发狂。 */
   private[world] def seize(m: Monster, secs: Int): Unit =

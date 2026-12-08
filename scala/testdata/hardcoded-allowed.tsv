@@ -108,7 +108,10 @@ world/Sounds.scala	case Struck extends MonsterCry(4)	原版音效编号（素材
 world/Sounds.scala	case Die    extends MonsterCry(5)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
 world/Sounds.scala	def monster(appr: Int, cry: MonsterCry): Int = 200 + appr * 10 + cry.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
 world/Sounds.scala	case Burst extends SpellPhase(2)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
-world/Sounds.scala	case _ => 10000 + skill.value * 10 + phase.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	mir.model.Skill.BloodBite.id   -> 48,	原版音效编号（噬血术借 48 号的声音，GxxM2 Actor.pas SetMagicSound 57，#1766）
+world/Sounds.scala	mir.model.Skill.EnergyWave.id  -> 37,	原版音效编号（气功波借 37 号的声音，GxxM2 Actor.pas SetMagicSound 48，#1766）
+world/Sounds.scala	mir.model.Skill.UltEnhancer.id -> 36	原版音效编号（无极真气借 36 号的声音，GxxM2 Actor.pas SetMagicSound 50，#1766）
+world/Sounds.scala	case _ => 10000 + soundOf.getOrElse(skill, skill.value) * 10 + phase.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
 world/Sounds.scala	val sunSwordMan   = 10560	原版音效编号（逐日剑法出招男声，GxxM2 Actor.pas M56-0，build_sounds.py 放的号，#1764）
 world/Sounds.scala	val sunSwordWoman = 10563	原版音效编号（逐日剑法出招女声，GxxM2 Actor.pas M56-3，build_sounds.py 放的号，#1764）
 world/Sounds.scala	val lionRoar = 10430	原版音效编号（狮子吼，GxxM2 Actor.pas SetMagicSound 41，#1764）

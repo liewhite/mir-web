@@ -76,6 +76,9 @@ enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy)
   case FrostPalm      extends Skill(44, SkillUse.Spell)  // 寒冰掌（#1765）
   case HeavenFire     extends Skill(45, SkillUse.Spell)  // 灭天火（#1765）
   case MeteorRain     extends Skill(58, SkillUse.Spell)  // 流星火雨（#1765）
+  case EnergyWave     extends Skill(48, SkillUse.Spell)  // 气功波（#1766）
+  case UltEnhancer    extends Skill(50, SkillUse.Spell)  // 无极真气（#1766，只加自己，同魔法盾不看目标）
+  case BloodBite      extends Skill(57, SkillUse.Spell)  // 噬血术（#1766）
 
   /** 数据表里的编号 */
   def id: SkillId = SkillId(code)
@@ -87,7 +90,7 @@ enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy)
    * 免得挂机反复发注定被拒的自动技能、白占出手卡住走路（#1511）。SkillSpec 核对和服务端一致。
    */
   def reagent: Option[Reagent] = this match
-    case SoulFireBall | SoulShield | HolyArmor | HolyCurtain | SummonSkeleton | SummonShinsu | Invisible | GroupInvisible =>
+    case SoulFireBall | SoulShield | HolyArmor | HolyCurtain | SummonSkeleton | SummonShinsu | Invisible | GroupInvisible | BloodBite =>
       Some(Reagent.Amulet)
     case Poisoning => Some(Reagent.Powder)
     case _         => None

@@ -511,6 +511,7 @@ object Pilot:
     AutoCast(Skill.MagicShield, _.autoMagicShield, () => CastRetryMs)(keepUp(_.shieldUntil)),
     AutoCast(Skill.HolyArmor, _.autoHolyArmor, () => CastRetryMs)(keepUp(_.acUpUntil)),
     AutoCast(Skill.SoulShield, _.autoSoulShield, () => CastRetryMs)(keepUp(_.macUpUntil)),
+    AutoCast(Skill.UltEnhancer, _.autoUltEnhancer, () => CastRetryMs)(keepUp(_.scUpUntil)),
     AutoCast(Skill.Poisoning, _.autoPoison, () => AutoRules.PoisonRetryMs)(unpoisonedFoe),
     AutoCast(Skill.SummonSkeleton, _.autoSummonSkeleton, () => CastRetryMs)(shortOf(SpellRules.SkeletonPet)),
     AutoCast(Skill.SummonShinsu, _.autoSummonShinsu, () => CastRetryMs)(shortOf(SpellRules.ShinsuPet)),

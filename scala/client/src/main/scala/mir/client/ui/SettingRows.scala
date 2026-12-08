@@ -145,6 +145,7 @@ object SettingRow:
       GameToggle("治疗宝宝（自动治愈术也治自己和队友的宝宝；关着只治自己和队友，手动放不受影响）", _.autoHealPets, (s, v) => s.copy(autoHealPets = v)),
       GameToggle("自动神圣战甲术（加防御没了就补，身边的队友、宝宝一起加；要学会、带护身符）", _.autoHolyArmor, (s, v) => s.copy(autoHolyArmor = v)),
       GameToggle("自动幽灵盾（加魔防没了就补，身边的队友、宝宝一起加；要学会、带护身符）", _.autoSoulShield, (s, v) => s.copy(autoSoulShield = v)),
+      GameToggle("自动无极真气（加道术没了就补，冷却好了才放得出；召唤的宝宝跟着变强；要学会）", _.autoUltEnhancer, (s, v) => s.copy(autoUltEnhancer = v)),
       GameToggle(
         s"自动隐身术（安全区外隐身没了就补；打怪、放技能会现身，停手 ${AutoRules.ReHideAfterMs / 1000} 秒后再隐；要学会、带护身符）",
         _.autoInvisible, (s, v) => s.copy(autoInvisible = v)),

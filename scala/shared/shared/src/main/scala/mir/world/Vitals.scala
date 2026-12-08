@@ -469,7 +469,7 @@ final class Vitals(w: World):
     }
     def lv(s: Skill): Option[Int] = p.skill(s.id).map(_.level)
     val base = Rules.computeStats(p.job, p.level, effects, PassiveSkills(lv(Skill.OneSword), lv(Skill.SpiritSword), lv(Skill.PowerHit)), p.innate)
-    p.stats = base.copy(ac = p.buffedAc(base.ac), mac = p.buffedMac(base.mac))
+    p.stats = base.copy(ac = p.buffedAc(base.ac), mac = p.buffedMac(base.mac), sc = p.buffedSc(base.sc))
     p.hp = math.min(p.hp, p.stats.maxHp)
     p.mp = math.min(p.mp, p.stats.maxMp)
     refreshPets(p)

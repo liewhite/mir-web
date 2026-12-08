@@ -134,6 +134,11 @@ object SkillInfo:
     private def vsSay(dmg: Versus => String): List[Line] =
       vsGroups.map((p, vs) => say(s"打${vs.map(SkillInfo.versusName).mkString("、")} ×${StatGrowth.ratio(p * 10)}：${dmg(vs.head)}"))
     private def scDmg(l: Int)          = span(r => SpellRules.scDamage(d, l, sc, rangeLuck)(using r))
+    private def biteDmg(l: Int)        = span(r => SpellRules.bloodBiteDamage(d, l, sc, rangeLuck)(using r))
+    private def biteVs(l: Int)(vs: Versus) = span(r => SpellRules.versus(d, vs, SpellRules.bloodBiteDamage(d, l, sc, rangeLuck)(using r)))
+    private def biteHeal(l: Int)       = span(r => SpellRules.bloodBiteHeal(SpellRules.bloodBiteDamage(d, l, sc, rangeLuck)(using r)))
+    /** 无极真气加多少道术（按界面上现在的道术算；真气正开着时它是加过的，会偏大） */
+    private def ultUp(l: Int)          = span(r => SpellRules.ultEnhancerAmount(l, sc)(using r))
     private def heal(l: Int)           = span(r => SpellRules.heal(d, l, sc, rangeLuck)(using r))
     private def poisonSecs(l: Int, k: PoisonKind)  = span(r => SpellRules.poisonDose(d, l, sc, k)(using r).secs)
     private def poisonPower(l: Int, k: PoisonKind) = span(r => SpellRules.poisonDose(d, l, sc, k)(using r).power)
@@ -203,7 +208,9 @@ object SkillInfo:
       case Skill.FireBall | Skill.GreatFireBall | Skill.HellFire | Skill.FireBang | Skill.IceStorm | Skill.Lightning | Skill.Thunder |
           Skill.ThunderStorm | Skill.FrostPalm | Skill.HeavenFire | Skill.MeteorRain => Some(l => s"威力 ${mcDmg(l)}${vsBrief(mcVs(l))}")
       case Skill.FireWall => Some(l => s"每跳 ${mcDmg(l)}，烧 ${span(r => SpellRules.fireWallSecs(d, l, mc)(using r))} 秒")
-      case Skill.Repel  => Some(l => s"推开低 1 级的 ${repelOdds(l, 1)}")
+      case Skill.Repel | Skill.EnergyWave => Some(l => s"推开低 1 级的 ${repelOdds(l, 1)}")
+      case Skill.UltEnhancer => Some(l => s"道术上限 +${ultUp(l)}，${sec(SpellRules.ultEnhancerMs(l))}")
+      case Skill.BloodBite => Some(l => s"威力 ${biteDmg(l)}${vsBrief(biteVs(l))}，吸血 ${biteHeal(l)}")
       case Skill.SpaceMove => Some(l => s"成功 ${chance(r => SpellRules.spaceMoveWorks(l)(using r))}")
       case Skill.MagicShield => Some(l => s"挡 ${SpellRules.shield(l).absorbPct}%，共 ${SpellRules.shield(l).cap} 点，${span(r => SpellRules.shieldSecs(d, l, mc)(using r))} 秒")
       case Skill.Tame => Some(l => s"收服 ${tamePct(l, "收服")}")
@@ -267,7 +274,22 @@ object SkillInfo:
           say(s"威力 ${mcDmg(l)}$armor"),
           note("威力在放的那一下定好")
         )
-      case Skill.Repel =>
+      case Skill.UltEnhancer =>
+        List(
+          say("只给自己加道术上限，不耗护身符"),
+          say(s"加多少：道术 ${range(sc.lo, sc.hi)} 里随机一个数的 ${SpellRules.ultEnhancerPct(l)}%，你是 +${ultUp(l)}"),
+          say(s"持续 ${sec(SpellRules.ultEnhancerMs(l))}"),
+          say("召唤的骷髅、神兽跟着你的道术上限变强，到期变回"),
+          note("正开着时这里的道术是加过的；再放一次按没加时的道术重算"),
+          note("诱惑来的宝宝不受道术影响")
+        )
+      case Skill.BloodBite =>
+        List(say(s"用 1 张护身符，打一个目标，最远 $R 格"), say(s"威力 ${biteDmg(l)}$armor")) ++ vsSay(biteVs(l)) ++ List(
+          say(s"打中了给自己回血：威力的 ${SpellRules.BloodBiteHealPct}%（按扣魔防前的威力），你是 ${biteHeal(l)}"),
+          note(s"威力 = 技能基础 + 道术 ${range(sc.lo, sc.hi)} ×${SpellRules.BloodBiteScMul}"),
+          note("被魔法躲避躲开就不回血；一下回上，不算治疗量")
+        )
+      case Skill.Repel | Skill.EnergyWave =>
         val cells = Odds.of()(r => SpellRules.repelPush(L, L - 1, l)(using r)).toList.flatMap(_.keys.flatten)
         List(
           Some(say("把身边一圈比你等级低的敌人往外推")),

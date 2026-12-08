@@ -162,12 +162,16 @@ object Wizard:
   object Repel extends SkillHandler:
     override val castFx = fx(900)
     def cast(c: SpellCtx)(using Rng): Effect =
-      import c.*
-      enemiesAround(p.cell, 1).filterNot(Shove.anchored(w, _)).foreach { a =>
-        SpellRules.repelPush(p.level, levelOf(a), lv).foreach(n => w.grid.pushBack(a, p.cell.dirTo(a.cell), n): Unit)
-      }
-      c.fx("magic", 900, 6, 80, Anchor.OnActor(p.id))
+      pushAround(c)
+      c.fx("magic", 900, 6, 80, Anchor.OnActor(c.p.id))
       Effect.Cast
+
+  /** 推开身边一圈比自己等级低的（MagPushArround，抗拒火环和道士的气功波共用，#1766）；钉在原地的跳过。 */
+  private[skills] def pushAround(c: SpellCtx)(using Rng): Unit =
+    import c.*
+    enemiesAround(p.cell, 1).filterNot(Shove.anchored(w, _)).foreach { a =>
+      SpellRules.repelPush(p.level, levelOf(a), lv).foreach(n => w.grid.pushBack(a, p.cell.dirTo(a.cell), n): Unit)
+    }
 
   /**
    * 瞬息移动：成功时传到当前地图的随机位置。

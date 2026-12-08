@@ -84,6 +84,9 @@ object SkillHandlers:
     case Skill.FrostPalm      => Wizard.FrostPalm
     case Skill.HeavenFire     => Wizard.HeavenFire
     case Skill.MeteorRain     => Wizard.MeteorRain
+    case Skill.EnergyWave     => Taoist.EnergyWave
+    case Skill.UltEnhancer    => Taoist.UltEnhancer
+    case Skill.BloodBite      => Taoist.BloodBite
 
 /**
  * 放一次技能的现场：谁放的、哪个技能、目标，加上各技能共用的小工具（选目标、判距离、护身符、特效）。

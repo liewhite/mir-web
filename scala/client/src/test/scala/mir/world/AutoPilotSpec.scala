@@ -259,6 +259,22 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.run(4000)
         assertTrue(!before, p.statuses.has(StatusKind.ArmorUp), p.statuses.has(StatusKind.MagicArmorUp))
       },
+      test("自动无极真气（#1766）：勾了就放，不要护身符；到期后等冷却好了再补，不勾不放") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(50))
+        r.run(3000)
+        val before = p.statuses.has(StatusKind.ScUp)
+        r.settings(_.copy(autoUltEnhancer = true))
+        r.run(2000)
+        val first = p.statuses.until(StatusKind.ScUp)
+        // 3 级持续 9 秒、冷却 20 秒：到期后要等到冷却好了才补上第二次
+        r.run(SpellRules.ultEnhancerMs(3) + 1000)
+        val lapsed = !p.statuses.has(StatusKind.ScUp)
+        // 第一次放后 20 秒冷却好了马上补（这时已过了约 11 秒，再走 10 秒落在第二次的 9 秒里）
+        r.run(10_000)
+        val again = p.statuses.until(StatusKind.ScUp)
+        assertTrue(!before, first.isDefined, lapsed, again.exists(a => first.exists(a > _)))
+      },
       test("自动隐身：勾了就隐身；出手现身后停手 5 秒内不补，过了再补") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(18), charm = true)

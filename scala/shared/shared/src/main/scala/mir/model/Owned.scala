@@ -214,6 +214,8 @@ final case class CharSettings(
     autoHolyArmor: Boolean = false,
     /** 道士（#1307）：幽灵盾效果没了就自动补 */
     autoSoulShield: Boolean = false,
+    /** 道士（#1766）：无极真气效果没了就自动补（冷却好了才放得出） */
+    autoUltEnhancer: Boolean = false,
     /** 道士（#1307）：安全区外隐身没了就自动补（出手后等一会儿） */
     autoInvisible: Boolean = false,
     /** 道士（#1308）：打怪时目标缺绿毒或红毒就自动放施毒术补上 */
