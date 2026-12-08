@@ -5,7 +5,7 @@ import mir.poker.{Card, Move}
 import mir.protocol.{GameCmd, PokerChoice, PokerSeatState, PokerSeatView, PokerView, Tone}
 
 /**
- * 德州扑克的牌桌（#1774，本服加，原版没有界面，自己画）：坐下后盖在画面中间，手机按触屏倍数放大。
+ * 德州扑克的牌桌（#1774，本服加，原版没有界面，自己画）：坐下后盖在画面中间，放到屏幕放得下的最大。
  * 一切以服务端发来的牌桌（view.poker）为准：座位、筹码、押注、公共牌、底池、轮到谁和倒计时、摊牌亮出的牌和输赢。
  *
  * - 自己固定在下面正中，别的座位按座位号绕桌一圈；庄家座位旁一个「D」，轮到谁说话谁的框变黄、下面一条倒计时。
@@ -52,9 +52,8 @@ final class PokerWindow(ui: ClassicUi) extends Window:
   // ---------------- 牌桌 ----------------
 
   private def drawTable(t: PokerView): Unit =
-    // 手机上能放多大放多大（牌和键才点得准），电脑按触屏倍数（1 倍）
-    val fit = math.min((ui.W - 8) / W, (ui.H - 8) / H)
-    val s   = math.min(fit, if ui.touch then fit else ui.ctlScale)
+    // 手机、电脑都放到屏幕放得下的最大（用户 12-08 16:25「牌桌画面占比大一些」；之前电脑按 1 倍，只占屏幕一半多）
+    val s = math.min((ui.W - Margin) / W, (ui.H - Margin) / H)
     val o = Pt(math.round((ui.W - W * s) / 2).toDouble, math.max(0.0, math.round((ui.H - H * s) / 2).toDouble))
     def toUi(r: Rect) = Rect(o.x + r.x * s, o.y + r.y * s, r.w * s, r.h * s)
     ui.area(toUi(Rect(0, 0, W, H)))
@@ -237,6 +236,8 @@ object PokerWindow:
   /** 牌桌的界面像素大小（手机按触屏倍数放大，放不下就缩） */
   val W = 640.0
   val H = 352.0
+  /** 放大后四周至少留这么多界面像素 */
+  private val Margin = 4.0
   private val Center = Pt(320, 170)
   private val BoxW   = 116.0
   private val BoxH   = 40.0
