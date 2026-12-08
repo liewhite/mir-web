@@ -137,6 +137,8 @@ sealed abstract class Player(
   private[world] var powerHitCount = 0
   private[world] var powerHitPoint = 0
   private[world] var fireReady     = false
+  /** 逐日剑法蓄好了（#1764）：下一刀朝面向打一条直线 */
+  private[world] var sunReady      = false
   private[world] var longHitOn     = true
   private[world] var wideHitOn     = false
   /** 施毒术上次下的毒：下次换另一种（#1202，红绿交替）；不存档 */

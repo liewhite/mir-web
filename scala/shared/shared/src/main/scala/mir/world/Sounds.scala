@@ -16,6 +16,9 @@ object Sounds:
   val wideHit      = 133
   val fireHitReady = 136
   val fireHit      = 137
+  /** 逐日剑法出招（GxxM2 Actor.pas M56-0 / M56-3，男/女；不在 sound.lst 里，build_sounds.py 放在这两个号，#1763） */
+  val sunSwordMan   = 10560
+  val sunSwordWoman = 10563
   val manStruck    = 138
   val womStruck    = 139
   val manDie       = 144
@@ -57,4 +60,10 @@ object Sounds:
     case Fly   extends SpellPhase(1)
     case Burst extends SpellPhase(2)
 
-  def magic(skill: mir.core.SkillId, phase: SpellPhase): Int = 10000 + skill.value * 10 + phase.k
+  def magic(skill: mir.core.SkillId, phase: SpellPhase): Int = (skill, phase) match
+    // 狮子吼起手是 10430（GxxM2 Actor.pas SetMagicSound 41；10410 是别的声音，#1764）
+    case (s, SpellPhase.Start) if s == mir.model.Skill.LionRoar.id => lionRoar
+    case _ => 10000 + skill.value * 10 + phase.k
+
+  /** 狮子吼的吼声 */
+  val lionRoar = 10430

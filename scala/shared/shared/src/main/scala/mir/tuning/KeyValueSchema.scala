@@ -6,7 +6,7 @@ import scala.collection.mutable.ListBuffer
  * 按键读的表的通用读法（#1573）：一行一个参数，「键」列认是哪个参数，另加说明、备注列。两种：
  *  - 键值表 KeyValueSchema：只有一列「值」（如 rates.tsv）；
  *  - 宽表 StyledKeySchema（#1707）：一种变体一列（如人机打法表 bot-tactics.tsv 一种风格一列），第一列是基准，其余列的空格子照基准。
- * 一张表是一个 object 继承它，在对象体里用 int / ints / intSeq / long / flag / decimal / decimals / cell / cells / word / names / choice / choices / tokens
+ * 一张表是一个 object 继承它，在对象体里用 int / ints / intSeq / perLevel / long / flag / decimal / decimals / cell / cells / word / names / choice / choices / tokens
  * （#1577 起值不只是数：小数、坐标、名字、名单、代码枚举之一；#1580 加一个名字、一串整数、一串枚举）逐个声明键的名字、类型和允许范围，
  * 几个键合起来才有意义的约束用 constraint / ascending 声明（#1584）。
  * 读的时候列名不对、键重复、不认识的键、缺键、值不合法一次列全；都对再查约束，约束也一次列全。
@@ -58,6 +58,17 @@ abstract class KeySchema(val file: String) extends TableDef:
     declare(name)((row, col) =>
       listOf(row, col, min)(raw => Sheet.int(Sheet.Row(row.line, Map(col -> raw)), file, col, lo, hi).map(_.toInt))
         .flatMap(noDup(row, col, _))
+    )
+
+  /**
+   * 技能每一级一个整数（空格分开，从 0 级写到最高级，正好 Skill.MaxLevel + 1 个，可以重复），每个在 [lo, hi]：
+   * 原版按等级查数组的数，如狮子吼各级吓住几秒、多大范围（#1764）
+   */
+  protected final def perLevel(name: String, lo: Int, hi: Int): Key[Vector[Int]] =
+    val levels = mir.model.Skill.MaxLevel + 1
+    declare(name)((row, col) =>
+      listOf(row, col, levels)(raw => Sheet.int(Sheet.Row(row.line, Map(col -> raw)), file, col, lo, hi).map(_.toInt))
+        .filterOrElse(_.size == levels, s"$file 第 ${row.line} 行「${col}」：要从 0 级写到 ${levels - 1} 级，正好 $levels 个（空格分开）")
     )
 
   /** 长整数键（毫秒等），范围 [lo, hi] */

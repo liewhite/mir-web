@@ -79,6 +79,8 @@ object SkillHandlers:
     case Skill.WideHit        => Warrior.WideHit
     case Skill.FireSword      => Warrior.FireSword
     case Skill.Rush           => Warrior.Rush
+    case Skill.SunSword       => Warrior.SunSword
+    case Skill.LionRoar       => Warrior.LionRoar
 
 /**
  * 放一次技能的现场：谁放的、哪个技能、目标，加上各技能共用的小工具（选目标、判距离、护身符、特效）。

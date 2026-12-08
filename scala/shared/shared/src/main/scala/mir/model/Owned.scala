@@ -194,6 +194,8 @@ final case class CharSettings(
     sustainCast: Boolean = false,
     /** 战士：烈火好了就自动开 */
     autoFireSword: Boolean = true,
+    /** 战士：逐日剑法冷却好了就自动蓄上，锁定的目标进了面前一条线就打出去（#1764，照自动烈火） */
+    autoSunSword: Boolean = true,
     /** 战士：半月关着时，身边有 2 只以上怪就这一刀自动用半月弯刀（#1273） */
     smartWideHit: Boolean = true,
     /** 战士：自动站到隔一格的位置用刺杀 */

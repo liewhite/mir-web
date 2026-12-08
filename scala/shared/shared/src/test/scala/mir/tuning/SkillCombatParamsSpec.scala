@@ -54,10 +54,13 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1582 搬进来的：法术伤害落地时刻（每格 80、瞬发 100、爆开 200）、火墙时长里魔法随机值除以几（原写法 >> 1）
     "flyMsPerCell" -> 80, "strikeDelayMs" -> 100, "burstDelayMs" -> 200, "fireWallMcDiv" -> 2,
     // #1584 从 rates.tsv 搬来（数没变）
-    "skillTrain" -> 100
+    "skillTrain" -> 100,
+    // #1764 新加：逐日剑法、狮子吼（GxxM2 默认值、官服资料，来历见表的备注）
+    "sunSwordReach" -> 4, "sunSwordBasePct" -> 40, "sunSwordPerLevelPct" -> 40, "sunSwordFalloffDiv" -> 8, "sunSwordCooldownMs" -> 15_000,
+    "lionRoarLevelGap" -> 0, "lionRoarPlayers" -> 1, "lionRoarPets" -> 0
   )
-  /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)） */
-  private val oldSkillLists = Map("wideHitTurns" -> "1 2 6 7 3 5 4")
+  /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)）；狮子吼各级范围、时长（#1764） */
+  private val oldSkillLists = Map("wideHitTurns" -> "1 2 6 7 3 5 4", "lionRoarRadius" -> "2 2 3 5", "lionRoarMs" -> "3000 4000 5000 6000")
   private val oldCombat = Map(
     "baseHit" -> 5, "warriorAgility" -> 15, "wizardAgility" -> 15, "taoistAgility" -> 18, "hitIntervalBaseMs" -> 900,
     "hitIntervalStepMs" -> 60, "hitIntervalMinMs" -> 300, "hitSpeedMaxLevel" -> 15, "hitSpeedDiv" -> 2, "luckOddsBase" -> 10,

@@ -317,7 +317,7 @@ final class Renderer(
     if front then put(weapon, None)
     if !wingsBehind then putWings()
     // 剑术刀光：和身子同一帧
-    Frames.swordLightFrame(a.action, a.dir, now).flatMap(sprites.sprite("magic", _))
+    Frames.swordLightFrame(a.action, a.dir, now).flatMap(sprites.sprite(_, _))
       .foreach(sp => lighter(blit(sp, dx + sp.ox, dy + sp.oy)))
     body
 

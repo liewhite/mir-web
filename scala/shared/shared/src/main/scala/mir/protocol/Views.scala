@@ -473,8 +473,8 @@ final case class HirelingView(name: String, job: Job, hp: Int, maxHp: Int, endsA
 object HirelingView:
   given JsonCodec[HirelingView] = DeriveJsonCodec.gen
 
-/** 战士剑术状态：刺杀、半月开关，烈火是否蓄好。 */
-final case class SwordState(longHitOn: Boolean, wideHitOn: Boolean, fireReady: Boolean)
+/** 战士剑术状态：刺杀、半月开关，烈火、逐日（#1764）是否蓄好。 */
+final case class SwordState(longHitOn: Boolean, wideHitOn: Boolean, fireReady: Boolean, sunReady: Boolean = false)
 
 object SwordState:
   given JsonCodec[SwordState] = DeriveJsonCodec.gen

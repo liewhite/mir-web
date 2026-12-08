@@ -294,6 +294,23 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val casts = r.sent.count { case GameCmd.Cast(id, _, _, true) => id == SkillId(26); case _ => false }
         assertTrue(p.settings.autoFireSword, idleReady, hurt, p.fireReady, casts == 2)
       },
+      test("逐日冷却好了自动蓄上（#1764）：挂机打怪时目标在面前一条线上几格外就出逐日，不用走到身边；关了开关不蓄") {
+        val r = Rig()
+        val p = r.join(Job.Warrior, List(56), level = 50)
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val m = r.sturdy(Cell(34, 30))
+        r.until(4000)(m.hp < 100_000)
+        val gap = p.cell.chebyshev(m.cell)
+        val r2 = Rig()
+        val q  = r2.join(Job.Warrior, List(56), level = 50)
+        r2.settings(_.copy(autoSunSword = false))
+        // 开关传到页面前那一帧可能已经蓄上了：等页面收到再清掉重来
+        r2.run(200)
+        q.sunReady = false
+        q.cooldown.clear()
+        r2.run(2000)
+        assertTrue(m.hp < 100_000, gap >= 2, !p.sunReady, p.settings.autoSunSword, !q.sunReady)
+      },
       test("自动技能让着亲手操作（#1609）：按住攻击打怪、推摇杆走时宝宝不满也不补召唤，刀和步不停；松手后这一步走完马上补，不等 1 秒（#1610）") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(17), charm = true)

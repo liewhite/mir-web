@@ -88,21 +88,24 @@ object Frames:
     a.hit.flatMap(swordLight).fold(HA.heavyHit)(_ => HA.hit)
 
   /**
-   * 剑术刀光在 magic 库的起始帧（原版 MagicEff.pas HitEffectBase[m_nHitEffectNumber-1]）。
+   * 剑术刀光的图库和起始帧（原版 MagicEff.pas HitEffectBase[m_nHitEffectNumber-1]）。
    * 烈火原版 m_nHitEffectNumber=4 → 下标 3 = 3480（火焰爆发）；源码注释把 3480 标成 Prepared、3390 标成 Trigger 是反的，
    * 3390 是蓄火时剑上的小火团，原版只在注释掉的代码里用（#1361）。
+   * 逐日剑法（#1764）在 magic6 库：GxxM2 客户端 MagicImageOffset.pas HitEffectBase[0, 13] = 512（注释：原来 510，为了帧数一致改 512），
+   * 人物动作同普通一刀（Actor.pas SM_SWORDHIT 用 ActHit）。
    */
-  def swordLight(style: HitStyle): Option[Int] = style match
-    case HitStyle.Power  => Some(800)
-    case HitStyle.Long   => Some(1410)
-    case HitStyle.Wide   => Some(1700)
-    case HitStyle.Fire   => Some(3480)
+  def swordLight(style: HitStyle): Option[(String, Int)] = style match
+    case HitStyle.Power  => Some("magic" -> 800)
+    case HitStyle.Long   => Some("magic" -> 1410)
+    case HitStyle.Wide   => Some("magic" -> 1700)
+    case HitStyle.Fire   => Some("magic" -> 3480)
+    case HitStyle.Sun    => Some("magic6" -> 512)
     case HitStyle.Normal => None
 
-  /** 当前该画的刀光帧：起始帧 + 方向×10 + 身子动作的同一帧序号（原版 HumActor.pas `idx + m_btDir*10 + (m_nCurrentFrame-m_nStartFrame)`）。 */
-  def swordLightFrame(a: ActionView, dir: Dir, now: Millis): Option[Int] =
+  /** 当前该画的刀光（图库、帧）：起始帧 + 方向×10 + 身子动作的同一帧序号（原版 HumActor.pas `idx + m_btDir*10 + (m_nCurrentFrame-m_nStartFrame)`）。 */
+  def swordLightFrame(a: ActionView, dir: Dir, now: Millis): Option[(String, Int)] =
     if a.kind != ActKind.Heavy || finished(a, now) then None
-    else a.hit.flatMap(swordLight).map(base => base + dir.code * 10 + frameOf(HA.hit, a, now, loop = false))
+    else a.hit.flatMap(swordLight).map((lib, base) => lib -> (base + dir.code * 10 + frameOf(HA.hit, a, now, loop = false)))
 
   /** 怪物当前帧（相对该怪的起始帧），画法差别按外观查 MonsterLook（和服务端共用）。石像状态（祖玛雕像没醒时）停在 ActDeath 第一帧。 */
   def monster(t: MonsterActionTable, style: MonsterLook, a: ActionView, dir: Dir, now: Millis, dead: Boolean, cover: Cover): Int =

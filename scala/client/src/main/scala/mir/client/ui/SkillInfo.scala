@@ -223,6 +223,8 @@ object SkillInfo:
       case Skill.Rush => Some(l => s"冲 ${SpellRules.rushSteps(l)} 格，撞 ${span(r => SpellRules.rushImpact(l, 0)(using r))}")
       case Skill.WideHit => Some(l => s"旁边每个 ${widePct(l)}（${melee(SwordRules.widePower(_, l))}）")
       case Skill.FireSword => Some(l => s"威力 ×${SwordRules.firePower(100, l) / 100.0}，你是 ${melee(SwordRules.firePower(_, l))}")
+      case Skill.SunSword  => Some(l => s"贴身 ×${SwordRules.sunPower(100, l, 1) / 100.0}，第 ${SwordRules.SunReach} 格 ×${SwordRules.sunPower(100, l, SwordRules.SunReach) / 100.0}")
+      case Skill.LionRoar  => Some(l => s"周围 ${SpellRules.lionRoarRadius(l)} 格，吓住 ${sec(SpellRules.lionRoarMs(l))}")
       case Skill.LongHit => Some(l => s"隔一格 ${pct(SwordRules.longPower(100, l) / 100.0)}")
 
     def effect(skill: Skill, l: Int): List[Line] = skill match
@@ -400,6 +402,25 @@ object SkillInfo:
           say(s"放后下一刀砍敌人时威力 ×${SwordRules.firePower(100, l) / 100.0}"),
           say(s"你是 ${melee(SwordRules.firePower(_, l))}，再减防御"),
           say("这一刀必中，不看准确和对方敏捷")
+        )
+      case Skill.SunSword =>
+        val far = SwordRules.SunReach
+        List(
+          say(s"放后下一刀朝面向打一条直线，贴身到第 $far 格的敌人每个挨一下"),
+          say(s"攻击的目标在面前 $far 格直线内就能出招，不用走到身边"),
+          say(s"贴身那格威力 ×${SwordRules.sunPower(100, l, 1) / 100.0}（和同级烈火一样），你是 ${melee(SwordRules.sunPower(_, l, 1))}"),
+          say(s"越远越弱：第 $far 格 ×${SwordRules.sunPower(100, l, far) / 100.0}，你是 ${melee(SwordRules.sunPower(_, l, far))}，都再减防御"),
+          say("必中，不看准确和对方敏捷"),
+          note("和烈火都蓄着时先出逐日")
+        )
+      case Skill.LionRoar =>
+        val gap = SpellRules.LionRoarLevelGap
+        val who = List("怪") ++ Option.when(SpellRules.LionRoarPlayers)("别的玩家（照 PK 规则）") ++ Option.when(SpellRules.LionRoarPets)("宝宝")
+        List(
+          say(s"吓住自己周围 ${SpellRules.lionRoarRadius(l)} 格内的${who.mkString("、")}，${sec(SpellRules.lionRoarMs(l))}不能动"),
+          say(if gap == 0 then "只吓得住等级不比你高的" else s"只吓得住等级比你低 $gap 级以上的"),
+          say("被吓住的挨一下打就醒"),
+          note("毒物躲避能躲开；有些怪不怕麻痹")
         )
       case Skill.Rush =>
         def push(below: Int) = chance(r => SpellRules.rushPushes(L, L - below, l)(using r))

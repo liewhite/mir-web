@@ -8,7 +8,7 @@ enum SkillUse:
   case Passive
   /** 开关：放一下开、再放一下关，开关本身不耗魔法（半月弯刀） */
   case Toggle
-  /** 蓄力：不进施法动作，下一刀生效；蓄好后要等一阵才能再蓄（烈火剑法）。冷却按技能查 skills.tsv（mir.rules.SkillCost.cooldownMs） */
+  /** 蓄力：不进施法动作，下一刀生效；蓄好后要等一阵才能再蓄（烈火剑法、逐日剑法）。冷却按技能查 skills.tsv（mir.rules.SkillCost.cooldownMs） */
   case Charge
   /** 人物自己做一个动作（野蛮冲撞），放一次要等一阵。冷却按技能查 skills.tsv（mir.rules.SkillCost.cooldownMs） */
   case Act
@@ -70,6 +70,9 @@ enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy)
   case MagicShield    extends Skill(31, SkillUse.Spell)  // 魔法盾
   case TurnUndead     extends Skill(32, SkillUse.Spell)  // 圣言术
   case IceStorm       extends Skill(33, SkillUse.Spell)  // 冰咆哮
+  // 官服新技能（#1763 登记，编号照中文私服引擎 GxxM2）
+  case LionRoar       extends Skill(41, SkillUse.Spell)  // 狮子吼（#1764）
+  case SunSword       extends Skill(56, SkillUse.Charge) // 逐日剑法（#1764）
 
   /** 数据表里的编号 */
   def id: SkillId = SkillId(code)

@@ -24,5 +24,6 @@ object SkillCost:
   /** 蓄力、动作类技能各自的冷却（skills.tsv，每次现查）；别的技能没有自己的冷却 */
   private def ownCooldownMs(s: Skill): Option[Int] = s match
     case Skill.FireSword => Some(SwordRules.FireCooldownMs)
+    case Skill.SunSword  => Some(SwordRules.SunCooldownMs)
     case Skill.Rush      => Some(SpellRules.RushCooldownMs)
     case _               => None

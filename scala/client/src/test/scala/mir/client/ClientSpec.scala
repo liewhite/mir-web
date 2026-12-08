@@ -137,8 +137,11 @@ object ClientSpec extends ZIOSpecDefault:
       val at   = Millis(255) // 6 帧摊 510ms，第 3 帧
       assertTrue(
         Frames.human(fire, Dir.Right, at, dead = false) == 200 + 2 * 8 + 3,
-        Frames.swordLightFrame(fire, Dir.Right, at).contains(3480 + 2 * 10 + 3),
-        Frames.swordLightFrame(heavy(HitStyle.Wide), Dir.Up, Millis(0)).contains(1700),
+        Frames.swordLightFrame(fire, Dir.Right, at) == Some("magic" -> (3480 + 2 * 10 + 3)),
+        Frames.swordLightFrame(heavy(HitStyle.Wide), Dir.Up, Millis(0)) == Some("magic" -> 1700),
+        // 逐日剑法（#1764）：magic6 512 起每方向 10 帧，身子同普通一刀
+        Frames.swordLightFrame(heavy(HitStyle.Sun), Dir.Right, at) == Some("magic6" -> (512 + 2 * 10 + 3)),
+        Frames.human(heavy(HitStyle.Sun), Dir.Right, at, dead = false) == 200 + 2 * 8 + 3,
         Frames.human(heavy(HitStyle.Power), Dir.Up, Millis(0), dead = false) == 200,
         Frames.swordLightFrame(fire, Dir.Right, Millis(510)).isEmpty,
         Frames.human(dig, Dir.Up, Millis(0), dead = false) == 264,

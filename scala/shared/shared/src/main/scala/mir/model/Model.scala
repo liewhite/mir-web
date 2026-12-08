@@ -68,6 +68,8 @@ object ActKind:
 /** 普通攻击的种类，决定人物动作和刀光：普通、攻杀、刺杀、半月、烈火。 */
 enum HitStyle:
   case Normal, Power, Long, Wide, Fire
+  /** 逐日剑法（#1764）：朝面向打一条直线 */
+  case Sun
 
 object HitStyle:
   given JsonCodec[HitStyle] = EnumCodec.byName(values, _.toString)

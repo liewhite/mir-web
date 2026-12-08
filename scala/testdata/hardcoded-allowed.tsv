@@ -108,7 +108,10 @@ world/Sounds.scala	case Struck extends MonsterCry(4)	原版音效编号（素材
 world/Sounds.scala	case Die    extends MonsterCry(5)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
 world/Sounds.scala	def monster(appr: Int, cry: MonsterCry): Int = 200 + appr * 10 + cry.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
 world/Sounds.scala	case Burst extends SpellPhase(2)	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
-world/Sounds.scala	def magic(skill: mir.core.SkillId, phase: SpellPhase): Int = 10000 + skill.value * 10 + phase.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	case _ => 10000 + skill.value * 10 + phase.k	原版音效编号（素材里的声音文件号，Sound/SoundUtil.pas、Actor.pas SetSound）
+world/Sounds.scala	val sunSwordMan   = 10560	原版音效编号（逐日剑法出招男声，GxxM2 Actor.pas M56-0，build_sounds.py 放的号，#1764）
+world/Sounds.scala	val sunSwordWoman = 10563	原版音效编号（逐日剑法出招女声，GxxM2 Actor.pas M56-3，build_sounds.py 放的号，#1764）
+world/Sounds.scala	val lionRoar = 10430	原版音效编号（狮子吼，GxxM2 Actor.pas SetMagicSound 41，#1764）
 auto/Pilot.scala	re:\* 100 <	百分数的单位（门槛本身在设置和 auto.tsv）
 data/MonsterLook.scala	*	怪物外观（Appr）→ 素材图库、帧偏移的对照（原版客户端 Actor.pas GetOffset 等，整份是素材编号）
 data/Behavior.scala	val BigHeartSpike: GroundFx = GroundFx("mon14", 410, 6, 120)	赤月恶魔地钉特效的图库帧号、帧数、帧间隔（素材画面，原版 ClMain.pas DrawEffectHum）
@@ -131,5 +134,4 @@ terrain/Terrain.scala	if bytes.length < 8 + w * h then Left(s"地图文件太短
 terrain/Terrain.scala	else Right(Grid(w, h, bytes.slice(8, 8 + w * h)))	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
 terrain/Terrain.scala	private def flag(c: Cell): Int = flags(c.y * width + c.x) & 0xff	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
 terrain/Terrain.scala	def flyable(c: Cell): Boolean  = inside(c) && (flag(c) & 2) == 0	地图文件格式（M176 文件头 8 字节、宽高两字节、格子标志位），数据格式本身
-terrain/Terrain.scala	case 2 => reach == Reach.Long && inLine(from, target) && ground(from.step(from.dirTo(target)))	刺杀隔一格打：目标在第 2 格（格子位置，和 Combat 的刺杀同一定义）
-terrain/Terrain.scala	Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), c => math.max(0, c.chebyshev(target) - 2), maxNodes)	刺杀隔一格打：目标在第 2 格（格子位置，和 Combat 的刺杀同一定义）
+terrain/Terrain.scala	case Long     extends Reach(2)	刺杀隔一格打：最远到第 2 格（格子位置，和 Combat 的刺杀同一定义）

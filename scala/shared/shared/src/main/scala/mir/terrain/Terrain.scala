@@ -113,14 +113,24 @@ object Path:
       case None    => acc
     go(n, Nil)
 
-/** 近身出刀能打多远：只打贴身的，或开着刺杀剑术时贴身和隔一格直线都行（#1264）。 */
-enum Reach:
-  case Adjacent
-  case Long
+/**
+ * 近身出刀能打多远（cells：八方向直线上最远第几格）：只打贴身的；开着刺杀剑术时贴身和隔一格直线都行（#1264）；
+ * 逐日剑法蓄好了时一条直线到第 n 格（#1764）。
+ */
+enum Reach(val cells: Int):
+  case Adjacent extends Reach(1)
+  case Long     extends Reach(2)
+  /** 逐日剑法蓄好了：贴身到第 n 格的直线（原版客户端 TargetInSkillSWordAttackRange） */
+  case Line(n: Int) extends Reach(n)
 
 object Reach:
-  /** 刺杀剑术学了且开着才算 Long（原版客户端 g_boCanLongHit + TargetInSwordLongAttackRange）。 */
-  def of(longHitOn: Boolean, knowsLongHit: Boolean): Reach = if longHitOn && knowsLongHit then Long else Adjacent
+  /**
+   * 刺杀剑术学了且开着才算 Long（原版客户端 g_boCanLongHit + TargetInSwordLongAttackRange）；
+   * 逐日剑法蓄好了（sunReach 是它打多远）且比刺杀远时是 Line。
+   */
+  def of(longHitOn: Boolean, knowsLongHit: Boolean, sunReach: Option[Int] = None): Reach =
+    val sword = if longHitOn && knowsLongHit then Long else Adjacent
+    sunReach.filter(_ > sword.cells).fold(sword)(Line(_))
 
 /**
  * 近身打一个目标时的站位（服务端「按住攻击」和客户端攻击键共用，#1264）：
@@ -128,14 +138,15 @@ object Reach:
  */
 object MeleeReach:
   /**
-   * 站在 from 能不能出刀打到 target。隔一格要在八方向直线上，且中间那格是能走的地面——
-   * 中间站着人或怪也行（这一刀前面那格也挨打），隔着墙不捅（原版刺杀不看墙，这里自动站位不站墙后）。
+   * 站在 from 能不能出刀打到 target。隔开的要在八方向直线上、不超过 reach.cells 格，且中间的格子是能走的地面——
+   * 中间站着人或怪也行（这一刀前面那格也挨打），隔着墙不捅（原版刺杀、逐日不看墙，这里自动站位不站墙后）。
    */
   def canStrike(reach: Reach, from: Cell, target: Cell, ground: Cell => Boolean): Boolean =
-    from.chebyshev(target) match
-      case 1 => true
-      case 2 => reach == Reach.Long && inLine(from, target) && ground(from.step(from.dirTo(target)))
-      case _ => false
+    val d = from.chebyshev(target)
+    d == 1 || (d > 1 && d <= reach.cells && inLine(from, target) && {
+      val dir = from.dirTo(target)
+      (1 until d).forall(i => ground(from.step(dir, i)))
+    })
 
   /**
    * 真能走到出刀的位置打到 target（不像 path 那样到不了就退而走近）：站的地方就能出刀，或在 maxNodes 格内搜得到一条
@@ -146,16 +157,16 @@ object MeleeReach:
       Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), _.chebyshev(target), maxNodes).isDefined
 
   /**
-   * 去打 target 的路：Adjacent 同 Path.find(adjacent = true)；Long 走到最近的「贴身或隔一格直线」的格子，
+   * 去打 target 的路：Adjacent 同 Path.find(adjacent = true)；Long、Line 走到最近的「能出刀」（canStrike）的格子，
    * 那些格子都到不了时退回 Path.find 走近。canEnter 是能走进的格子，ground 是地形能走。
    */
   def path(reach: Reach, canEnter: Cell => Boolean, ground: Cell => Boolean, from: Cell, target: Cell, maxNodes: Int): Option[List[Dir]] =
     def close = Path.find(canEnter, from, target, maxNodes, adjacent = true)
     reach match
       case Reach.Adjacent => close
-      case Reach.Long =>
-        // 终点都在目标 2 格以内，离目标的距离减 2 不会高估步数
-        Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), c => math.max(0, c.chebyshev(target) - 2), maxNodes)
+      case _ =>
+        // 终点都在目标 reach.cells 格以内，离目标的距离减它不会高估步数
+        Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), c => math.max(0, c.chebyshev(target) - reach.cells), maxNodes)
           .filter(_.nonEmpty)
           .orElse(close)
 

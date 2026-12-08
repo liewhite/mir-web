@@ -3,8 +3,8 @@ package mir.auto
 import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
-import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind}
-import mir.rules.{Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Refill, Room, SpellRules}
+import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind, SwordState}
+import mir.rules.{Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Refill, Room, SpellRules, SwordRules}
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
@@ -146,7 +146,7 @@ object Pilot:
       val t0 = Turn(
         castEcho(s, m.copy(collecting = m.collecting.filter((_, at) => s.now - at < EchoMs), awaiting = m.awaiting.filter((_, at) => s.now - at < EchoMs)))
       )
-      val t1 = fireUp(s, flee(s, potions(s, t0)))
+      val t1 = chargeUp(s, flee(s, potions(s, t0)))
       // 占动作的自动技能让着亲手操作（#1609）：动作空出来的这一帧玩家要用（hand 不是 Free）就给玩家，
       // 玩家没要用就马上放，不等静下 ManualQuietMs（#1610）；喝药、开烈火、血少随机（捏张卷一下，不站桩）照旧
       val t2 = if s.ready && !t1.acted && hand == Hand.Free then autoCast(s, t1) else t1
@@ -186,24 +186,42 @@ object Pilot:
       case None    => m
 
   /**
-   * 亲手或自动普通攻击前要不要先开烈火（战士设置「烈火冷却好了自动开」）：学会了、没开着、不在冷却。
-   * 开烈火不占动作，和这一刀一起发。
+   * 一个蓄力技能的「冷却好了自动开」：哪个设置开关管它、服务端发来的剑术状态里怎么看它已经蓄好。
+   * 烈火剑法（#1514）、逐日剑法（#1764，用户 12-08 要照自动烈火加）。
    */
-  def fireFirst(s: Sight): Option[Order] =
-    val fire = Skill.FireSword
-    Option.when(
-      s.view.settings.autoFireSword && !s.view.sword.fireReady && knows(s, fire) && !s.view.cooldowns.get(fire.id).exists(_ > s.now)
-    )(Order.Cast(fire, None, s.me.cell, quiet = true))
+  private final case class AutoCharge(skill: Skill, on: CharSettings => Boolean, ready: SwordState => Boolean)
+
+  private val autoCharges: List[AutoCharge] = List(
+    AutoCharge(Skill.SunSword, _.autoSunSword, _.sunReady),
+    AutoCharge(Skill.FireSword, _.autoFireSword, _.fireReady)
+  )
 
   /**
-   * 「烈火冷却好了自动开」：冷却一好就开，不管在打怪还是闲着（用户 12-01 #1514 定）。
-   * 开着的烈火要贴身那一刀才打出去，隔一格出刺杀时一直留着、冷却照走，贴身用掉后马上又开上（攒双烈火，照原版冷却从开的那一刻算）。
+   * 亲手或自动普通攻击前要先开的蓄力技能（战士设置「烈火/逐日冷却好了自动开」）：学会了、没开着、不在冷却。
+   * 开蓄力不占动作，和这一刀一起发。
+   */
+  def chargeFirst(s: Sight): List[Order] =
+    autoCharges
+      .filter(c => c.on(s.view.settings) && !c.ready(s.view.sword) && knows(s, c.skill) && !s.view.cooldowns.get(c.skill.id).exists(_ > s.now))
+      .map(c => Order.Cast(c.skill, None, s.me.cell, quiet = true))
+
+  /**
+   * 「烈火（逐日）冷却好了自动开」：冷却一好就开，不管在打怪还是闲着（用户 12-01 #1514 定）。
+   * 开着的烈火要贴身那一刀才打出去，隔一格出刺杀时一直留着、冷却照走，贴身用掉后马上又开上（攒双烈火，照原版冷却从开的那一刻算）；
+   * 开着的逐日在锁定的目标进了面前一条线里就打出去（见 meleeReach）。
    * 不占动作，但要等上一刀做完（出刀中服务端不收施法）；发出后 EchoMs 内等服务端回状态，不重复发。
    */
-  private def fireUp(s: Sight, t: Turn): Turn =
-    fireFirst(s).filter(_ => s.ready && t.m.tried.get(Skill.FireSword).forall(s.now - _ >= EchoMs)).fold(t) { o =>
-      t.say(o).mind(m => m.copy(tried = m.tried.updated(Skill.FireSword, s.now)))
-    }
+  private def chargeUp(s: Sight, t: Turn): Turn =
+    if !s.ready then t
+    else
+      chargeFirst(s).collect { case o @ Order.Cast(k, _, _, _) if t.m.tried.get(k).forall(s.now - _ >= EchoMs) => k -> o }
+        .foldLeft(t) { case (acc, (k, o)) => acc.say(o).mind(m => m.copy(tried = m.tried.updated(k, s.now))) }
+
+  /**
+   * 近身出刀能打多远（挂机和亲手攻击共用）：刺杀学了且开着是贴身或隔一格直线；逐日剑法蓄好了是面前一条线（SwordRules.SunReach 格，#1764）。
+   */
+  def meleeReach(view: ViewState): Reach =
+    Reach.of(view.sword.longHitOn, view.skills.exists(_.id == Skill.LongHit.id), Option.when(view.sword.sunReady)(SwordRules.SunReach))
 
   // ---------------- 喝药、血少随机 ----------------
 
@@ -285,9 +303,9 @@ object Pilot:
     actor(s, id).filter(s.canAttack) match
       case None => idleNow(t)
       case Some(a) =>
-        // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走（#1264）
+        // 贴身，或开着刺杀时隔一格直线、蓄着逐日时一条线上，就地出刀；都不是才走（#1264、#1764）
         val r = reach(s)
-        if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(fireFirst(s).toList :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
+        if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(chargeFirst(s) :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
         else if free(s, t.m) then walk(t, MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes))
         else t
 
@@ -569,7 +587,7 @@ object Pilot:
 
   private def knows(s: Sight, k: Skill): Boolean = s.view.skills.exists(_.id == k.id)
 
-  private def reach(s: Sight): Reach = Reach.of(s.view.sword.longHitOn, knows(s, Skill.LongHit))
+  private def reach(s: Sight): Reach = meleeReach(s.view)
 
   /** 快捷栏、包裹里的物品和它的种类 */
   private def carried(s: Sight): Vector[(ItemUid, ItemDef, ItemKind)] =

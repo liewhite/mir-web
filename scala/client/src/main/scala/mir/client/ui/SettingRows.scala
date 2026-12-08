@@ -127,6 +127,9 @@ object SettingRow:
     SettingTab.Warrior -> List(
       GameToggle("烈火冷却好了自动开（学会烈火剑法才生效）", _.autoFireSword, (s, v) => s.copy(autoFireSword = v)),
       GameToggle(
+        s"逐日冷却好了自动蓄上，攻击的目标在面前 ${SwordRules.SunReach} 格直线内就打出去（学会逐日剑法才生效）",
+        _.autoSunSword, (s, v) => s.copy(autoSunSword = v)),
+      GameToggle(
         s"身边有 ${SwordRules.SmartWideHitMin} 只以上怪就自动用半月（学会半月弯刀才生效，1 只时普通砍不耗蓝；正前方没怪时照常刺杀）",
         _.smartWideHit, (s, v) => s.copy(smartWideHit = v))
     ),

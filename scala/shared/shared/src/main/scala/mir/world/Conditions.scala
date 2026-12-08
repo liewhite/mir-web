@@ -44,13 +44,23 @@ final class Conditions(w: World):
     w.actor(by).foreach(w.vitals.assailed(a, _))
     landed
 
-  /** 麻痹（原版 STONE 状态）：这段时间不能动；不会把还没到期的缩短。被毒物躲避躲开返回 false。 */
-  private[world] def paralyze(a: Actor, ms: Long): Boolean =
+  /**
+   * 麻痹（原版 STONE 状态）：这段时间不能动；不会把还没到期的缩短。被毒物躲避躲开返回 false。
+   * breaksOnHit：挨打就醒（狮子吼，见 jolt）；身上已经有挨打不醒的麻痹时仍算挨打不醒。
+   */
+  private[world] def paralyze(a: Actor, ms: Long, breaksOnHit: Boolean = false): Boolean =
     val landed = !warded(a, Ward.Paralysis) && !evaded(a)
     if landed then
-      a.statuses.extend(Status.Paralyzed, w.now + ms)
+      val fragile = breaksOnHit && a.statuses.find { case Status.Paralyzed(b) => b }.forall(identity)
+      a.statuses.extend(Status.Paralyzed(fragile), w.now + ms)
       a.statuses.until(StatusKind.Paralyzed).foreach(u => if a.busyUntil < u then a.busyUntil = u)
     landed
+
+  /** 挨了一下打：狮子吼吓住的（挨打就醒的麻痹）当场醒来（GxxM2 收到 RM_STRUCK 时 m_boFastParalysis → 麻痹时间置 1，#1764） */
+  private[world] def jolt(a: Actor): Unit =
+    if a.statuses.find { case Status.Paralyzed(true) => () }.isDefined then
+      a.statuses.remove(StatusKind.Paralyzed)
+      if a.busyUntil > w.now then a.busyUntil = w.now
 
   /** 怪物表「免疫」列写了的怪上不了这种（#1759 火龙神）；不掀毒物躲避的骰子 */
   private def warded(a: Actor, ward: Ward): Boolean = a match

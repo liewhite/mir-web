@@ -38,8 +38,11 @@ enum Status(val kind: StatusKind):
   case Shielded(level: Int, absorbed: Int = 0) extends Status(StatusKind.Shield)
   /** 隐身：看不穿隐身的怪看不见 */
   case Invisible extends Status(StatusKind.Invisible)
-  /** 麻痹（原版 STONE 状态）：不能动 */
-  case Paralyzed extends Status(StatusKind.Paralyzed)
+  /**
+   * 麻痹（原版 STONE 状态）：不能动。breaksOnHit：挨一下打就醒（狮子吼，GxxM2 m_boFastParalysis，#1764）；
+   * 默认 false：#1764 之前的存档、停服快照里没有这个字段，那时只有麻痹戒指、怪的麻痹，都不会被打醒
+   */
+  case Paralyzed(breaksOnHit: Boolean = false) extends Status(StatusKind.Paralyzed)
   /** 神圣战甲术：防御上限 + amount */
   case ArmorUp(amount: Int) extends Status(StatusKind.ArmorUp)
   /** 幽灵盾：魔防上限 + amount */

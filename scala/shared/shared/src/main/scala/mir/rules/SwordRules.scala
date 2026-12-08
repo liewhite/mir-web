@@ -59,3 +59,19 @@ object SwordRules:
 
   /** 烈火剑法放完后多久才能再蓄力（毫秒）。 */
   def FireCooldownMs: Int = k(K.fireCooldownMs)
+
+  // ---------------- 逐日剑法（#1764，照 GxxM2 服务端 SkillSWordAttack 与官服资料，数在 skills.tsv sunSword*） ----------------
+
+  /** 逐日剑法朝面向打一条直线，最远到第几格 */
+  def SunReach: Int = k(K.sunSwordReach)
+
+  /** 逐日剑法放完（蓄力那一刻起）多久才能再蓄（毫秒） */
+  def SunCooldownMs: Int = k(K.sunSwordCooldownMs)
+
+  /**
+   * 逐日剑法打到第 n 格（1 = 贴身）那下的威力：第一格 = 这一刀 × (1 + (40 + 等级×40)%)（和烈火同一个式子），
+   * 往后每远一格少第一格的 1/sunSwordFalloffDiv，不小于 0。
+   */
+  def sunPower(power: Int, level: Int, n: Int): Int =
+    val first = power + round(power / Percent.Whole.toDouble * (k(K.sunSwordBasePct) + level * k(K.sunSwordPerLevelPct)))
+    math.max(0, round(first * (1 - (n - 1) / k(K.sunSwordFalloffDiv).toDouble)))

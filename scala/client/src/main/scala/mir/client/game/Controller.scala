@@ -329,7 +329,7 @@ final class Controller(client: GameClient):
           // 贴身，或开着刺杀时隔一格直线，就地出刀；都不是才走到最近能出刀的格子（#1264）
           case Some(a) if MeleeReach.canStrike(reach, me.cell, a.cell, ground) =>
             if client.canAct(me, now) then
-              Pilot.fireFirst(ClientSight(client, me, now)).foreach(perform)
+              Pilot.chargeFirst(ClientSight(client, me, now)).foreach(perform)
               client.attack(me.cell.dirTo(a.cell), Some(t))
               // 服务端「按住攻击」关着时只打一下
               if !client.view.settings.stickyAttack then intent = Intent.Idle
@@ -370,9 +370,8 @@ final class Controller(client: GameClient):
     case Order.Collect(items)               => client.send(GameCmd.PickUpOnly(items))
     case Order.Warn(text)                   => client.ui.notice(text, Tone.Bad)
 
-  /** 自己近身能打多远：刺杀学了且开着就是贴身或隔一格直线。 */
-  private def reach: Reach =
-    Reach.of(client.view.sword.longHitOn, client.view.skills.exists(_.id == Skill.LongHit.id))
+  /** 自己近身能打多远：刺杀学了且开着就是贴身或隔一格直线，蓄着逐日是面前一条线（和挂机同一处）。 */
+  private def reach: Reach = Pilot.meleeReach(client.view)
 
   /** 地形能走（刺杀隔的那格不能是墙） */
   private def ground: Cell => Boolean = c => client.map.exists(_.terrain.walkable(c))

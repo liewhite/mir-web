@@ -124,6 +124,18 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val fireBasePct         = int("fireBasePct", 0, 1_000)
   val firePerLevelPct     = int("firePerLevelPct", 0, 1_000)
   val fireCooldownMs      = int("fireCooldownMs", 0, 600_000)
+  // 逐日剑法（#1764）
+  val sunSwordReach       = int("sunSwordReach", 1, 10)
+  val sunSwordBasePct     = int("sunSwordBasePct", 0, 1_000)
+  val sunSwordPerLevelPct = int("sunSwordPerLevelPct", 0, 1_000)
+  val sunSwordFalloffDiv  = int("sunSwordFalloffDiv", 1, 100)
+  val sunSwordCooldownMs  = int("sunSwordCooldownMs", 0, 600_000)
+  // 狮子吼（#1764）
+  val lionRoarRadius      = perLevel("lionRoarRadius", 0, 10)
+  val lionRoarMs          = perLevel("lionRoarMs", 0, 60_000)
+  val lionRoarLevelGap    = int("lionRoarLevelGap", 0, 100)
+  val lionRoarPlayers     = flag("lionRoarPlayers")
+  val lionRoarPets        = flag("lionRoarPets")
   val trainRoll           = int("trainRoll", 1, 1_000)
   /** 本服改过（#1584 从 rates.tsv 搬来）：技能每级要的熟练度除以这个数（向上取整、至少 1） */
   val skillTrain          = int("skillTrain", 1, 10_000)

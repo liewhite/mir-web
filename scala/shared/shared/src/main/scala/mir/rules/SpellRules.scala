@@ -241,6 +241,24 @@ object SpellRules:
       1 + math.max(0, level - 1) + rng.random(k(K.repelExtraRoll))
     }
 
+  // ---------------- 狮子吼（#1764，GxxM2 服务端 MagGroupMb，数在 skills.tsv lionRoar*） ----------------
+
+  /** 狮子吼吓住自己周围几格内的（方框） */
+  def lionRoarRadius(level: Int): Int = k(K.lionRoarRadius)(level)
+
+  /** 狮子吼吓住多少毫秒 */
+  def lionRoarMs(level: Int): Int = k(K.lionRoarMs)(level)
+
+  /** 狮子吼吓得住这个等级的对象：不高于 自己等级 − lionRoarLevelGap（不看几率，毒物躲避、怪物免疫另判） */
+  def lionRoarCows(casterLevel: Int, targetLevel: Int): Boolean = targetLevel <= casterLevel - LionRoarLevelGap
+
+  /** 狮子吼要对方至少低几级（0 = 同级也吓住） */
+  def LionRoarLevelGap: Int = k(K.lionRoarLevelGap)
+
+  /** 狮子吼吓不吓别的玩家、吓不吓宝宝（开关） */
+  def LionRoarPlayers: Boolean = k(K.lionRoarPlayers)
+  def LionRoarPets: Boolean    = k(K.lionRoarPets)
+
   // ---------------- 野蛮冲撞 ----------------
 
   /** 野蛮冲撞多久能放一次（DoMotaeboTick 的 3 秒） */

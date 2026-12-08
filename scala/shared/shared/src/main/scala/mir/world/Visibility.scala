@@ -68,7 +68,7 @@ final class Visibility(w: World):
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList, skills = p.skills.toList,
       cooldowns = p.cooldown.toMap,
       status = selfStatus(p),
-      sword = SwordState(p.longHitOn, p.wideHitOn, p.fireReady),
+      sword = SwordState(p.longHitOn, p.wideHitOn, p.fireReady, p.sunReady),
       petMode = p.petMode,
       attackMode = p.attackMode,
       settings = p.settings

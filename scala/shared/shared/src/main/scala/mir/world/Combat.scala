@@ -69,7 +69,8 @@ object Combat:
     w.quarry.dig(p, dir)
 
   /**
-   * 这一刀用哪种剑术。贴身（正前方有能打的）照原版 AttackTarget：烈火 > 攻杀 > 半月 > 刺杀。
+   * 这一刀用哪种剑术。逐日剑法蓄好了、面前一条线上（sunLine）有能打的就出逐日，比烈火先（官服资料「会优先释放逐日剑法」，#1764）。
+   * 贴身（正前方有能打的）照原版 AttackTarget：烈火 > 攻杀 > 半月 > 刺杀。
    * 正前方没能打的（锁定隔一格的怪按刺杀距离出刀，#1444）照原版对空挥刀：烈火、攻杀不出（留给下一刀），
    * 半月只在它砍得到的格子里有能打的才出，否则按刺杀出（#1514）。
    */
@@ -77,7 +78,8 @@ object Combat:
     val engaged  = target.exists(w.canAttack(p, _))
     val wideCan  = p.knows(Skill.WideHit) && p.mp >= SwordRules.WideHitMp
     def flanked  = wideReach(w, p, dir).exists(w.canAttack(p, _))
-    if engaged && p.fireReady then HitStyle.Fire
+    if p.sunReady && sunLine(w, p, dir).nonEmpty then HitStyle.Sun
+    else if engaged && p.fireReady then HitStyle.Fire
     else if engaged && p.powerHitReady && p.knows(Skill.PowerHit) then HitStyle.Power
     else if wideCan && (if engaged then p.wideHitOn || smartWide(w, p, dir) else p.wideHitOn && flanked) then HitStyle.Wide
     else if p.longHitOn && p.knows(Skill.LongHit) then HitStyle.Long
@@ -92,6 +94,7 @@ object Combat:
       case HitStyle.Power  => Some(if p.sex == Sex.Female then Sounds.yedoWoman else Sounds.yedoMan)
       case HitStyle.Wide   => Some(Sounds.wideHit)
       case HitStyle.Fire   => Some(Sounds.fireHit)
+      case HitStyle.Sun    => Some(if p.sex == Sex.Female then Sounds.sunSwordWoman else Sounds.sunSwordMan)
       case HitStyle.Long   => Option.when(target.isDefined)(Sounds.longHit)
       case HitStyle.Normal => None
     styleSound.foreach(w.out.sound(p.cell, _))
@@ -108,6 +111,16 @@ object Combat:
         case m: Monster => m.master.isEmpty && m.cover == Cover.Open && w.isEnemy(p, m)
         case _          => false
       } >= SwordRules.SmartWideHitMin
+
+  /**
+   * 朝 dir 出一招逐日剑法打得到的：面前第 1 到 SwordRules.SunReach 格上的，和第几格。贴身那格和普通一刀一样认能打的（canAttack，
+   * 亲手打守卫也算），后面几格和刺杀、半月波及的一样只打 harms 的。不看墙（GxxM2 SkillSWordAttack 沿方向取格子、不判地形）。
+   */
+  private[world] def sunLine(w: World, p: Player, dir: Dir): Vector[(Actor, Int)] =
+    (1 to SwordRules.SunReach).toVector.flatMap { n =>
+      val ok: Actor => Boolean = if n == 1 then w.canAttack(p, _) else w.harms(p, _)
+      w.occupants(p.cell.step(dir, n)).filter(ok).map(_ -> n)
+    }
 
   /** 朝 dir 砍一刀半月砍得到的格子上站着的（人机、智能半月判断开不开都数这个，和实际砍到的格子一致，#1586） */
   private[world] def wideReach(w: World, p: Player, dir: Dir): Iterator[Actor] =
@@ -132,9 +145,12 @@ object Combat:
         p.fireReady = false
         if target.isDefined then train(w, p, Skill.FireSword.id, 1)
       case HitStyle.Wide => w.vitals.spendMp(p, SwordRules.WideHitMp)
+      case HitStyle.Sun  => p.sunReady = false
       case _             => ()
     val aim = Some(p.stats.hit)
-    target.foreach { t =>
+    // 逐日打一条线，下面对正前方那一下不再打（贴身那格在线上已经打了）
+    val struckSun = Option.when(style == HitStyle.Sun)(sunHit(w, p, dir, power))
+    target.filter(_ => struckSun.isEmpty).foreach { t =>
       physicalHit(w, p, t, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)) match
         // 麻痹戒指（#1570，原版 AttackSuccess）：砍中主目标、砍出伤害才判
         case StrikeResult.Wounded(_) if !t.dead && Paralysis.wears(p.worn.values, w.catalog.item) && Paralysis.strikes =>
@@ -169,9 +185,20 @@ object Combat:
     }
     p.worn.get(EquipSlot.Weapon).foreach { wpn =>
       val strength = wpn.bonus.fold(0)(_.strength)
-      val wear     = if target.isDefined && Durability.weaponWears(strength) then Durability.WeaponWearPerHit else 0
+      val wear     = if struckSun.getOrElse(target.isDefined) && Durability.weaponWears(strength) then Durability.WeaponWearPerHit else 0
       if wear > 0 then p.worn(EquipSlot.Weapon) = wpn.copy(dura = math.max(0, wpn.dura - wear))
     }
+
+  /**
+   * 逐日剑法出招（#1764，GxxM2 SkillSWordAttack）：面前一条线上每个能打的挨一下，威力按第几格打折（SwordRules.sunPower），扣防御。
+   * 本服和烈火一样必中（用户 11-30 #1473 定烈火必中；GxxM2 这几下走 DirectAttack 也不判准确）。打到了就涨一点熟练度。返回打没打到。
+   */
+  private def sunHit(w: World, p: Player, dir: Dir, power: Int): Boolean =
+    val lv   = p.skillLevel(Skill.SunSword)
+    val line = sunLine(w, p, dir)
+    line.foreach((t, n) => physicalHit(w, p, t, SwordRules.sunPower(power, lv, n), ignoreArmor = false, aim = None): Unit)
+    if line.nonEmpty then train(w, p, Skill.SunSword.id, 1)
+    line.nonEmpty
 
   // ---------------- 技能 ----------------
 
