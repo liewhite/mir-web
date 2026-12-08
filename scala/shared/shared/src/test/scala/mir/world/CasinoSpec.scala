@@ -73,7 +73,7 @@ object CasinoSpec extends ZIOSpecDefault:
       val bad    = Tables.load(f.updated(PokerParams.File, f(PokerParams.File).replace("pokerMinPlayers\t3\t", "pokerMinPlayers\t6\t"))
         .updated(PokerTable.File, f(PokerTable.File).replace("\t6\t2\t", "\t4\t2\t")), catalog)
       assertTrue(
-        tables.map(m => (m.map, m.name, m.at)) == List((Mengzhong, "拉斯维加斯", Cell(344, 341))),
+        tables.map(m => (m.map, m.name, m.at)) == List((Mengzhong, "拉斯维加斯", Cell(339, 341))),
         tables.forall(m => (-mir.rules.Pace.NpcRange to mir.rules.Pace.NpcRange).exists(dx => (-mir.rules.Pace.NpcRange to mir.rules.Pace.NpcRange).exists(dy => SafeZone.covers(m.map, Cell(m.x + dx, m.y + dy))))),
         Tuning.current.pokerRules(PokerParams.pokerMinPlayers) == 3,
         bad.left.exists(_.exists(_.contains("开局最少人数")))

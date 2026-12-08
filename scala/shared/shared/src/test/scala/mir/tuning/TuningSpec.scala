@@ -751,7 +751,7 @@ object TuningSpec extends ZIOSpecDefault:
           "4" -> SafeArea.Around(List(mir.core.Cell(240, 200))), "5" -> SafeArea.Around(List(mir.core.Cell(141, 337))),
           "11" -> SafeArea.Around(List(mir.core.Cell(178, 326))), "6" -> SafeArea.Around(List(mir.core.Cell(124, 156)))
         ),
-        t.trialExitMap == mir.core.MapId("3"), t.trialExitAt == mir.core.Cell(338, 340),
+        t.trialExitMap == mir.core.MapId("3"), t.trialExitAt == mir.core.Cell(333, 340),
         !t.shelf("沃玛寺庙").contains(mir.core.MapId("1")), t.shelf("圣域") == List(mir.core.MapId("SY01")),
         Tuning.withTables(moved)(
           mir.rules.SafeZone.covers(mir.core.MapId("0137"), mir.core.Cell(5, 5)) && mir.rules.TrialRules.ExitAt == mir.core.Cell(350, 340)

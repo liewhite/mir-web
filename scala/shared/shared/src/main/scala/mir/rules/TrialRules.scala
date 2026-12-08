@@ -93,7 +93,7 @@ object TrialRules:
   /** 对手人机警戒离刷出点这么多格内的人（现在整间房），挨打记仇的追到再远一个施法距离（#1593，mir.world.Watch） */
   def FoeGuard: Int = k(TrialRoomParams.foeGuard)
 
-  /** 结束后送回哪儿：地图表 tables/maps.tsv 的「试炼出口」（#1544；现在是盟重试炼使者（338,341）正上方、安全区里） */
+  /** 结束后送回哪儿：地图表 tables/maps.tsv 的「试炼出口」（#1544；现在是盟重试炼使者（333,341）正上方、安全区里） */
   def ExitMap: MapId = mir.tuning.Tuning.current.maps.trialExitMap
   def ExitAt: Cell   = mir.tuning.Tuning.current.maps.trialExitAt
 
