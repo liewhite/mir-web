@@ -206,6 +206,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       case ServerMsg.Bounties(b)            => ui.bountyBoard(b, serverNow)
       case ServerMsg.GuildOffered(o)        => ui.guildOffered(o)
       case ServerMsg.Deal(Some(d)) if before.deal.isEmpty => ui.dealOpened(d.partner)
+      case ServerMsg.Poker(Some(_)) if before.poker.isEmpty => ui.pokerOpened()
       case ServerMsg.Kicked(why)            =>
         playing = None
         ui.kicked(why)

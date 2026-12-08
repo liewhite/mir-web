@@ -79,6 +79,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
     case MerchantService.Hire => HireInfo.talk(d.name, t => s"$HireLink${t.ordinal}")
     case MerchantService.Bounty => BountyInfo.talk(d.name, t => s"$BountyLink${t.ordinal}", BoardLink)
+    case MerchantService.Poker  => PokerInfo.talk(d.name, i => s"$PokerLink$i")
     case MerchantService.Trial =>
       // 只列 trial.tsv 开了的档（星王档没开，#1705）
       val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
@@ -192,6 +193,8 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
         do ui.send(GameCmd.Barter(s.npc, o.give, o.get))
       case None if cmd.startsWith(HireLink) =>
         cmd.stripPrefix(HireLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(hire(_, t)))
+      case None if cmd.startsWith(PokerLink) =>
+        cmd.stripPrefix(PokerLink).toIntOption.flatMap(PokerInfo.stakes.lift).foreach(st => session.foreach(poker(_, st)))
       case None if cmd.startsWith(TrialLink) =>
         cmd.stripPrefix(TrialLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(trial(_, t)))
       case None => close()
@@ -273,6 +276,20 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     val go   = BountyInfo.counts(tier, gold).map((n, cost) => MenuAction(s"$n 个 ${TrialInfo.wan(cost)}", () => ui.send(GameCmd.Bounty(s.npc, target, tier, job, n, cost.toInt))))
     val back = MenuAction("返回", () => bountyJob(s, tier, target))
     ui.itemMenu.show(ItemMenu(BountyInfo.countLines(tier, job, target, gold), go ++ List(back, MenuAction("取消", () => ())), Rect(origin.x, origin.y, 416, 176)))
+  }
+
+  /**
+   * 赌桌（#1774）：选了一档，弹框写盲注、带入范围和规矩，下面几个键选带入多少（最少、一半、最多，都不超过身上的金币）和「自己填」；
+   * 钱不够最少带入只有「取消」。
+   */
+  private def poker(s: Session, st: mir.tuning.PokerStake): Unit = ui.me.foreach { m =>
+    val (lines, amounts) = PokerInfo.buyIns(st, m.stats.gold)
+    val sit  = (n: Long) => ui.send(GameCmd.PokerSit(s.npc, st.name, n))
+    val go   = amounts.map(n => MenuAction(s"带入 ${PokerInfo.money(n)}", () => sit(n)))
+    val own  = Option.when(amounts.nonEmpty)(MenuAction("自己填", () =>
+      ui.ask(s"${st.name}带入多少金币（${st.minBuyIn} 到 ${st.maxBuyIn}）", amounts.last.toString)(t => t.trim.replace(",", "").toLongOption.fold(ui.message("要填一个数", Tone.Bad))(sit))
+    ))
+    ui.itemMenu.show(ItemMenu(lines, go ++ own.toList :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }
 
   // ---------------- 物品列表（买、取） ----------------
@@ -436,6 +453,8 @@ object MerchantPanel:
   /** 雇佣兵头领对话里各档的链接（#1712），后面接档位序号 */
   private val HireLink = "@hire"
   private val BarterLink = "@barter"
+  /** 赌桌对话里各档桌子的链接（#1774），后面接 poker.tsv 里第几档 */
+  private val PokerLink = "@poker"
   /** 赏金使者对话里各档的链接（#1723），后面接档位序号；看公告板的链接 */
   private val BountyLink = "@bounty"
   private val BoardLink  = "@bountyboard"

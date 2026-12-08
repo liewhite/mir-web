@@ -30,7 +30,7 @@ final class Maps(catalog: Catalog, assetsDir: Path, uids: UidSource, clock: () =
         defn    <- catalog.map(id).toRight(s"数据表里没有地图 ${id.value}")
         terrain <- readTerrain(defn)
       yield
-        val w = World(catalog, defn, terrain, Rng.fromScala(new scala.util.Random()), uids, clock(), company, desk, hall, bounties)
+        val w = World(catalog, defn, terrain, Rng.fromScala(new scala.util.Random()), uids, clock(), company, desk, hall, bounties, Some(Maps.cards))
         worlds(id) = w
         w
     }
@@ -45,3 +45,7 @@ final class Maps(catalog: Catalog, assetsDir: Path, uids: UidSource, clock: () =
       bytes   <- Either.cond(Files.isRegularFile(file), Files.readAllBytes(file), s"缺少地图文件 $file")
       terrain <- Terrain.parseBin(bytes).left.map(e => s"地图文件 $file 解析失败：$e")
     yield terrain
+
+object Maps:
+  /** 德州扑克洗牌（#1774）：安全随机数，别人从发出来的牌推不出下一副 */
+  private val cards: Rng = Rng.fromScala(new scala.util.Random(new java.security.SecureRandom()))

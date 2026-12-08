@@ -23,6 +23,8 @@ trait UiEvents:
   def npcOpened(npc: ActorId, merchant: MerchantRef): Unit
   /** 交易窗口打开了（#1222） */
   def dealOpened(partner: String): Unit
+  /** 刚在德州扑克桌入座（#1774） */
+  def pokerOpened(): Unit
   /** 服务端回了别的玩家的装备（#1263） */
   def inspected(view: InspectView): Unit
   /** 服务端回了赏金使者的公告板（#1723）；now 是此刻的服务端时钟 */
@@ -46,6 +48,7 @@ object UiEvents:
     def announce(text: String): Unit                           = ()
     def npcOpened(npc: ActorId, merchant: MerchantRef): Unit   = ()
     def dealOpened(partner: String): Unit                      = ()
+    def pokerOpened(): Unit                                    = ()
     def inspected(view: InspectView): Unit                     = ()
     def bountyBoard(board: mir.protocol.BountyBoardView, now: mir.core.Millis): Unit = ()
     def guildOffered(offer: GuildOffer): Unit                  = ()

@@ -106,7 +106,8 @@ object GuardDef:
 enum MerchantService:
   /** Guild：行会管理员（#1603，建行会、申请行会战，原版 TGuildOfficial） */
   /** Hire：雇佣兵头领（#1712，本服加）；Bounty：赏金使者（#1723，本服加，悬赏和公告板） */
-  case Shop, Storage, WeaponUpgrade, Trial, Manor, Guild, Hire, Bounty
+  /** Poker：赌桌（#1774，本服加，德州扑克） */
+  case Shop, Storage, WeaponUpgrade, Trial, Manor, Guild, Hire, Bounty, Poker
 
 object MerchantService:
   given JsonCodec[MerchantService] = EnumCodec.byName(
@@ -120,6 +121,7 @@ object MerchantService:
       case Guild         => "guild"
       case Hire          => "hire"
       case Bounty        => "bounty"
+      case Poker         => "poker"
     }
   )
 

@@ -127,6 +127,7 @@ final class ClassicUi(
   val group    = GroupWindow(this)
   val friends  = FriendWindow(this)
   val deal     = DealWindow(this)
+  val poker    = PokerWindow(this)
   val guild    = GuildWindow(this)
   val guildEdit = GuildEditWindow(this)
   val inputDlg = InputDialog(this)
@@ -135,7 +136,7 @@ final class ClassicUi(
    * 全部窗口，从下到上：绘制顺序、点击叠放（后画的盖住先画的）、悬停说明、全部关闭都按它。
    * 新加窗口只要写一个 Window 实现、在这里排好位置。
    */
-  val windows: List[Window] = List(worldMap, merchant, storage, bag, inspect, state, settings, teleport, bestiary, group, friends, guild, deal, guildEdit, keyDlg, quantity, itemMenu, inputDlg)
+  val windows: List[Window] = List(worldMap, merchant, storage, bag, inspect, state, settings, teleport, bestiary, group, friends, guild, deal, poker, guildEdit, keyDlg, quantity, itemMenu, inputDlg)
 
   def options: ViewOptions = client.options
 
@@ -213,6 +214,12 @@ final class ClassicUi(
   def dealOpened(partner: String): Unit =
     itemMenu.close()
     bag.show()
+  /** 刚在德州扑克桌入座（#1774）：收起商人对话、包裹，摊开牌桌 */
+  def pokerOpened(): Unit =
+    merchant.close()
+    bag.close()
+    itemMenu.close()
+    poker.opened()
   /** 赏金使者的公告板（#1723）：弹框列出来，在 NPC 对话框下面 */
   def bountyBoard(b: mir.protocol.BountyBoardView, now: mir.core.Millis): Unit =
     itemMenu.show(ItemMenu(BountyInfo.boardLines(b, now), List(MenuAction("关闭", () => ())), Rect(safe.left, 0, 416, 176)))

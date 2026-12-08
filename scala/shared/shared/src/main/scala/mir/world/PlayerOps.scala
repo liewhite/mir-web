@@ -74,6 +74,10 @@ object PlayerOps:
     case GameCmd.DealGold(amount)       => w.trades.gold(p, amount)
     case GameCmd.DealConfirm            => w.trades.confirm(p)
     case GameCmd.DealCancel             => w.trades.cancel(p)
+    case GameCmd.PokerSit(npc, stake, buyIn) => result(w, p, npcFor(w, p, npc, _ == MerchantService.Poker).flatMap(n => w.casino.sit(p, n, stake, buyIn)))
+    case GameCmd.PokerTopUp(amount)     => result(w, p, w.casino.topUp(p, amount))
+    case GameCmd.PokerAct(hand, move)   => result(w, p, w.casino.act(p, hand, move))
+    case GameCmd.PokerLeave             => result(w, p, w.casino.leave(p))
     case GameCmd.SetSkillKey(skill, key) => result(w, p, setSkillKey(p, skill, key))
     case GameCmd.UpdateSettings(s) =>
       def pct(v: Int) = v.max(0).min(100)
@@ -435,7 +439,7 @@ object PlayerOps:
 
   // ---------------- NPC ----------------
 
-  private def npcFor(w: World, p: Player, id: ActorId, service: MerchantService => Boolean): Either[String, Npc] =
+  private[world] def npcFor(w: World, p: Player, id: ActorId, service: MerchantService => Boolean): Either[String, Npc] =
     for
       n <- w.actor(id).collect { case n: Npc => n }.toRight("找不到这个 NPC")
       _ <- Either.cond(!p.dead, (), "你已经死了")

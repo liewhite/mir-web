@@ -406,6 +406,74 @@ final case class DealView(partner: String, mine: DealOffer, theirs: DealOffer)
 object DealView:
   given JsonCodec[DealView] = DeriveJsonCodec.gen
 
+/** 德州扑克（#1774）座位上的人这一手的状态：等下一手（牌局中途入座、旁观）、在打、弃牌了、全下了 */
+enum PokerSeatState(val label: String):
+  case Waiting extends PokerSeatState("等下一手")
+  case Playing extends PokerSeatState("")
+  case Folded  extends PokerSeatState("弃牌")
+  case AllIn   extends PokerSeatState("全下")
+
+object PokerSeatState:
+  given JsonCodec[PokerSeatState] = EnumCodec.byName(values, _.toString)
+
+/**
+ * 牌桌上一个座位（#1774）：座位号、名字、桌上筹码、这一轮押了多少、状态、看得到的底牌（自己的一直看得到；别人的只在摊牌时亮出来，
+ * 亮到下一手发牌）、上一个动作、上一手赢了多少（下一手发牌前一直显示）。
+ */
+final case class PokerSeatView(
+    seat: Int,
+    name: String,
+    stack: Long,
+    bet: Long,
+    state: PokerSeatState,
+    cards: List[mir.poker.Card] = Nil,
+    last: Option[mir.poker.Move] = None,
+    won: Long = 0,
+    /** 赢的牌型（摊牌赢了的，「一对 K」） */
+    hand: Option[String] = None
+)
+
+object PokerSeatView:
+  given JsonCodec[PokerSeatView] = DeriveJsonCodec.gen
+
+/** 轮到自己时能做什么（#1774）：跟注补多少（0 = 能过牌）、能不能加注、加到多少之间（这一轮自己总共押到多少） */
+final case class PokerChoice(call: Long, canRaise: Boolean, minRaiseTo: Long, maxRaiseTo: Long):
+  def canCheck: Boolean = call == 0
+
+object PokerChoice:
+  given JsonCodec[PokerChoice] = DeriveJsonCodec.gen
+
+/**
+ * 我坐的这张德州扑克桌（#1774）：任何一处变了都发整份，离座为空。
+ * stake 桌名（poker.tsv），盲注、带入上下限、座位数；you 我的座位号；hand 这一手的编号（发动作时带上，免得点到上一手）；
+ * button 庄家座位；board 公共牌；pot 底池（含这一轮押的）；toAct 轮到谁、deadline 他最晚什么时候说话（服务端时钟）；
+ * choice 轮到我时能做什么；nextAt 下一手最早什么时候发（等人或两手之间；人不够为空）；minPlayers 几人开局。
+ */
+final case class PokerView(
+    stake: String,
+    smallBlind: Long,
+    bigBlind: Long,
+    minBuyIn: Long,
+    maxBuyIn: Long,
+    seats: Int,
+    minPlayers: Int,
+    you: Int,
+    sitters: List[PokerSeatView],
+    hand: Long,
+    playing: Boolean,
+    button: Option[Int],
+    board: List[mir.poker.Card],
+    pot: Long,
+    toAct: Option[Int],
+    deadline: Option[Millis],
+    choice: Option[PokerChoice],
+    nextAt: Option[Millis]
+):
+  def me: Option[PokerSeatView] = sitters.find(_.seat == you)
+
+object PokerView:
+  given JsonCodec[PokerView] = DeriveJsonCodec.gen
+
 /** 一句私聊是别人发给我的，还是我发出去的（服务端确认送到后回给发的人）。 */
 enum WhisperWay:
   case Received, Sent

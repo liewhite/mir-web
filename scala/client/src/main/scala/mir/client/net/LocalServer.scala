@@ -73,7 +73,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val tailored = if tailor then tailorOf(guilded) else guilded
       val hiring = if hireKit then hireKitOf(tailored) else tailored
       val dragon = if dragonKit then dragonKitOf(hiring) else hiring
-      val data   = startAt.fold(dragon)(p => dragon.copy(place = p))
+      val carded = if pokerOn then pokerOf(dragon) else dragon
+      val data   = startAt.fold(carded)(p => carded.copy(place = p))
       chars :+= CharSummary(id, name, job, sex, data.level) -> data
       deliver(ServerMsg.CharList(chars.map(_._1).toList))
     case SessionCmd.DeleteChar(id) =>
@@ -265,6 +266,16 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     world(data.place.map).recoverWith(_ => world(CharacterData.start.map)).foreach { w =>
       val place = if w.mapId == data.place.map then data.place else CharacterData.start
       here = Some(w -> w.join(data.copy(place = place), carried))
+      if pokerOn then
+        val npc = catalog.data.merchants.filter(m => m.service == mir.data.MerchantService.Poker && m.map == w.mapId).flatMap(m => w.occupant(m.at).map(m.at -> _.id)).headOption
+        npc.foreach { (at, nid) =>
+          gamblers = PokerFriends.zipWithIndex.map { (name, i) =>
+            val d  = CharacterData.newbie(catalog, name, mir.model.Job.values(i % 3), mir.model.Sex.Female, uids)
+            val id = w.join(d.copy(gold = Gold(1_000_000), place = Place(w.mapId, at.step(mir.core.Dir.Left).step(mir.core.Dir.Down))))
+            w.handle(id, GameCmd.PokerSit(nid, mir.tuning.Tuning.current.poker.stakes.head.name, mir.tuning.Tuning.current.poker.stakes.head.maxBuyIn))
+            id
+          }.toList
+        }
       if buddyOn then
         buddy = Some(w.join(CharacterData.newbie(catalog, BuddyName, mir.model.Job.Taoist, mir.model.Sex.Female, uids).copy(place = Place(w.mapId, place.cell))))
       society.online(data.name, data.social).foreach(l => deliver(l.msg))
@@ -306,6 +317,44 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     case _ => ()
   }
 
+  /**
+   * 地址带 &poker（#1774，本机看德州扑克牌桌用）：新角色生在第一个赌桌旁、带 100 万金币；进图时旁边放两个本地角色先在第一档入座，
+   * 你入座就凑够 3 人开局。她们轮到时想一下（1.5 秒）再按固定的路子打：能过牌就过牌，跟注不超过一个大盲的 4 倍就跟、偶尔加注，不然弃牌。换图就没了。
+   */
+  private def pokerOn: Boolean = dom.window.location.search.contains("poker")
+  private var gamblers     = List.empty[ActorId]
+  private val PokerFriends = Vector("牌友小红", "牌友小兰")
+  /** 轮到牌友说话：她看到的牌桌、到什么时候出手 */
+  private var thinking     = Map.empty[ActorId, (mir.protocol.PokerView, Double)]
+
+  private def pokerOf(d: CharacterData): CharacterData =
+    val npc = catalog.data.merchants.find(_.service == mir.data.MerchantService.Poker)
+    d.copy(gold = Gold(1_000_000), place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down))))
+
+  private def actGambler(w: World, b: ActorId, msgs: Vector[ServerMsg]): Unit = msgs.foreach {
+    case ServerMsg.Poker(t) =>
+      t.filter(_.choice.isDefined) match
+        case None    => thinking -= b
+        case Some(v) => if !thinking.get(b).exists(_._1.hand == v.hand) || thinking.get(b).exists(_._1.choice != v.choice) then thinking += b -> (v, dom.window.performance.now() + 1500)
+    case _ => ()
+  }
+
+  /** 到点的牌友出手：能过牌就过牌，跟注不超过 4 个大盲就跟（偶尔加注），不然多半弃牌 */
+  private def gamble(w: World): Unit =
+    val now = dom.window.performance.now()
+    thinking.filter(_._2._2 <= now).foreach { case (b, (t, _)) =>
+      thinking -= b
+      t.choice.foreach { c =>
+        val r = scala.util.Random.nextInt(10)
+        val move =
+          if c.canRaise && r == 0 then mir.poker.Move.Raise(c.minRaiseTo)
+          else if c.canCheck then mir.poker.Move.Check
+          else if c.call <= t.bigBlind * 4 || r < 3 then mir.poker.Move.Call
+          else mir.poker.Move.Fold
+        w.handle(b, GameCmd.PokerAct(t.hand, move))
+      }
+    }
+
   private def tick(): Unit = here.foreach { (w, me) =>
     // 行会（#1603，本机只有自己：能建会、看行会窗口）
     w.player(me).foreach(p => society.tick(clock).filter(_.to == p.charName).foreach(l => deliver(l.msg)))
@@ -315,6 +364,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     val out = w.flush()
     out.messages.get(me).foreach(_.foreach(deliver))
     buddy.filter(b => w.player(b).isDefined).foreach(b => out.messages.get(b).foreach(actBuddy(w, me, b, _)))
+    gamblers.filter(b => w.player(b).isDefined).foreach(b => out.messages.get(b).foreach(actGambler(w, b, _)))
+    if gamblers.nonEmpty then gamble(w)
     out.departures.find(_.player == me).foreach { d =>
       here = None
       enter(d.data, d.carried)

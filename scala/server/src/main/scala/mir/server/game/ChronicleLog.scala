@@ -31,6 +31,12 @@ object ChronicleLog:
       val who  = account(victim).fold(victim)(a => s"$victim（账号 $a）")
       val drop = if lost.isEmpty then "" else s"，掉了：${lost.map(RandomUpgrade.shownName).mkString("、")}"
       s"玩家死亡：$who $level 级 ${mapName(catalog, map)} ${cell(at)}，被${slayer(by)}杀死，${judged(verdict)}，死时 PK 值 $pk$drop"
+    case Chronicle.PokerHand(npc, stake, hand, net, board, events) =>
+      val who  = (n: String) => account(n).fold(n)(a => s"$n（账号 $a）")
+      val nets = net.map((n, d) => s"${who(n)} ${if d > 0 then s"+$d" else d.toString}").mkString("，")
+      s"德州扑克：${mapName(catalog, map)} ${npc} ${stake} 第 $hand 手，$nets；公共牌 ${if board.isEmpty then "（没发）" else board}${if events.isEmpty then "" else events.mkString("；经过：", "，", "")}"
+    case Chronicle.PokerOverflow(name, lost) =>
+      s"德州扑克：${account(name).fold(name)(a => s"$name（账号 $a）")} 离桌时金币超过上限，多出的 $lost 没了"
     case Chronicle.PetStacked(master, pet, at) =>
       s"宝宝放不下：${master} 的宝宝「${pet.value}」在 ${mapName(catalog, map)} ${cell(at)} 周围 ${mir.world.Roster.PetSearchRadius} 格内没有空格，叠在主人脚下"
     case Chronicle.GarrisonSlain(name, at, owner, killer, lost, refill) =>

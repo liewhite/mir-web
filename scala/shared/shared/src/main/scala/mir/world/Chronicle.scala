@@ -37,6 +37,13 @@ enum Chronicle:
    */
   case PetStacked(master: String, pet: MonsterName, at: Cell)
   /**
+   * 德州扑克打完一手（#1774）：哪个赌桌 NPC、哪一档、第几手，各人净输赢（名字 → 筹码，输为负），公共牌，这一手的经过（入座离座、超时）。
+   * 查账、查「我的金币怎么少了」用（journalctl -u mir176 | grep 德州扑克）。
+   */
+  case PokerHand(npc: String, stake: String, hand: Long, net: List[(String, Long)], board: String, events: List[String])
+  /** 离开牌桌时金币加上筹码超过身上金币上限，多出来的没了（#1774；入座时已挡住金币太多的人，正常不会有） */
+  case PokerOverflow(name: String, lost: Long)
+  /**
    * 人机站点上 bot-ranks.tsv「boss报告」档的人机死了（#1620，如卧龙庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人）；
    * lost 掉在地上的（身上装备和火龙珠）；refillAt 这组最早几点补齐（从组里死第一个人起算；到点时这组还在打人、或图上没人就往后推；表里没这档了为空）。
    */

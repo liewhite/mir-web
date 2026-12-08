@@ -87,6 +87,36 @@ final class Gfx(val ctx: dom.CanvasRenderingContext2D, sprites: SpriteStore):
     ctx.fillStyle = color
     ctx.fill()
 
+  /** 椭圆（实心，可描边）：德州扑克的牌桌（#1774） */
+  def ellipse(cx: Double, cy: Double, rx: Double, ry: Double, fill: String, stroke: Option[String] = None, lineWidth: Double = 1.5): Unit =
+    ctx.beginPath()
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, math.Pi * 2)
+    ctx.fillStyle = fill
+    ctx.fill()
+    stroke.foreach { s =>
+      ctx.strokeStyle = s
+      ctx.lineWidth = lineWidth
+      ctx.stroke()
+    }
+
+  /** 圆角矩形（实心，可描边）：扑克牌、座位框（#1774） */
+  def roundRect(r: Rect, radius: Double, fill: String, stroke: Option[String] = None, lineWidth: Double = 1): Unit =
+    val k = radius.min(r.w / 2).min(r.h / 2)
+    ctx.beginPath()
+    ctx.moveTo(r.x + k, r.y)
+    ctx.arcTo(r.x + r.w, r.y, r.x + r.w, r.y + r.h, k)
+    ctx.arcTo(r.x + r.w, r.y + r.h, r.x, r.y + r.h, k)
+    ctx.arcTo(r.x, r.y + r.h, r.x, r.y, k)
+    ctx.arcTo(r.x, r.y, r.x + r.w, r.y, k)
+    ctx.closePath()
+    ctx.fillStyle = fill
+    ctx.fill()
+    stroke.foreach { s =>
+      ctx.strokeStyle = s
+      ctx.lineWidth = lineWidth
+      ctx.stroke()
+    }
+
   /** 描边矩形（自己画的按钮、面板）。 */
   def frame(r: Rect, fill: String, stroke: String): Unit =
     ctx.fillStyle = fill

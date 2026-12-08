@@ -19,7 +19,7 @@ object DressSwap:
   /** 会换的 NPC：收购种类全在 economy.tsv 的 dressSwapShopModes 里的商店（各城服装店、布衣店） */
   def offeredBy(m: MerchantDef): Boolean = m.service match
     case MerchantService.Shop => m.itemModes.nonEmpty && m.itemModes.forall(Tuning.current.economy(K.dressSwapShopModes).contains)
-    case MerchantService.WeaponUpgrade | MerchantService.Storage | MerchantService.Trial | MerchantService.Manor | MerchantService.Guild | MerchantService.Hire | MerchantService.Bounty => false
+    case MerchantService.WeaponUpgrade | MerchantService.Storage | MerchantService.Trial | MerchantService.Manor | MerchantService.Guild | MerchantService.Hire | MerchantService.Bounty | MerchantService.Poker => false
 
   /** 这件能不能换、换成什么、多少钱；不能换的给原因 */
   def quote(it: ItemInstance): Either[String, Quote] =

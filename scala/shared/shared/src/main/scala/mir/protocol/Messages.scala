@@ -246,6 +246,16 @@ enum GameCmd:
   case DealConfirm
   case DealCancel
 
+  // ---- 德州扑克（#1774，本服加；规矩见 mir.poker 和 mir.world.Casino） ----
+  /** 在赌桌 NPC 那里入座 stake 这一档（poker.tsv 的桌名），从包里拿 buyIn 金币换成筹码 */
+  case PokerSit(npc: ActorId, stake: String, buyIn: Long)
+  /** 两手之间（或等下一手时）从包里补 amount 金币的筹码，补完不超过带入上限 */
+  case PokerTopUp(amount: Long)
+  /** 轮到自己时的动作；hand 是看到的那一手的编号，和桌上的对不上（已经超时、换了一手）就不算 */
+  case PokerAct(hand: Long, move: mir.poker.Move)
+  /** 离座：在打的这一手当场弃牌，桌上的筹码换回金币 */
+  case PokerLeave
+
   // ---- 其他 ----
   /** 设技能快捷键：key 1-8 对应 F1-F8，空为取消 */
   case SetSkillKey(skill: SkillId, key: Option[Int])
@@ -441,6 +451,8 @@ enum ServerMsg:
   case Bounties(board: BountyBoardView)
   /** 交易窗口的样子（#1222）：打开、任一边改了、确认了都发整份；关掉（成交、取消）为空 */
   case Deal(deal: Option[DealView])
+  /** 我坐的德州扑克桌（#1774）：任何一处变了都发整份；离座为空 */
+  case Poker(table: Option[PokerView])
 
   // ---- 聊天、社交 ----
   case Chat(from: String, text: String, kind: ChatKind)

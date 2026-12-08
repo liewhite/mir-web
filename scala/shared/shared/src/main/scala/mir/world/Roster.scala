@@ -139,6 +139,7 @@ final class Roster(w: World):
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
     w.bots.flee(p)
     w.trials.left(p, TrialExit.Dropped)
+    w.casino.left(p) // 牌桌上的筹码先换回金币（#1774）
     val data = snapshot(p)
     w.remove(p)
     w.retinue.depart(p)
@@ -150,13 +151,20 @@ final class Roster(w: World):
 
   private[world] def snapshot(p: Player): CharacterData =
     CharacterData(
-      name = p.charName, job = p.job, sex = p.sex, hair = p.hair, level = p.level, exp = p.exp, gold = p.gold,
+      name = p.charName, job = p.job, sex = p.sex, hair = p.hair, level = p.level, exp = p.exp, gold = withChips(p),
       hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir,
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
       social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p), trial = p.trial,
       hires = w.bots.hirelings(p).map(_._2.left(w.now)).toList ++ p.parkedHires
     )
+
+  /**
+   * 存档里的金币：身上的加上牌桌上记账的筹码（#1774，见 Casino：服务端崩溃时拿回上一手结束时的筹码；人机不会入座）。
+   * 入座时已挡住加起来超过金币上限的情况。
+   */
+  private def withChips(p: Player): Gold =
+    Gold((p.gold.value.toLong + w.casino.banked(p)).min(mir.rules.TradeRules.GoldMax).toInt)
 
   /**
    * 活着的召唤宝宝各占哪个召唤名额（SpellRules.summonedAs：白虎算骷髅、大神兽算神兽），一只一项。
@@ -177,6 +185,7 @@ final class Roster(w: World):
    */
   private[world] def transfer(p: Player, to: Place): Unit =
     p.engaged = None
+    w.casino.left(p) // 传走就离开牌桌，筹码换回金币（#1774）
     if to.map == w.mapId then
       val c = w.freeCellNear(to.cell).getOrElse(p.cell)
       w.grid.teleportActor(p, c)
