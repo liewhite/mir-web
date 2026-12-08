@@ -36,10 +36,16 @@ enum Strike:
    */
   case Area(range: Int, venom: Option[Venom], mark: Option[GroundFx] = None)
   /**
-   * 远程魔法：只打目标一个（扣魔防），目标脚下放 mark 特效。火龙守护兽喷火（#1759：原版服务端没有它的出招逻辑，
+   * 远程魔法：打目标（扣魔防），splash 格 > 0 时目标身边这么多格内的敌人一起挨（溅射），威力 = 攻击 × power（表里写百分数）；
+   * 出手动作放完时 mark 特效罩到目标身上。外观带 MonsterLook.bolt 的（火龙神）改画成喷火球：转身、身上喷火、火球飞过去、炸开。火龙守护兽喷火（#1759：原版服务端没有它的出招逻辑，
    * 照官服攻略「轮流喷火」本服加；客户端画法照原版 TDragonStatue）。
    */
-  case Bolt(range: Int, mark: Option[GroundFx])
+  case Bolt(range: Int, mark: Option[GroundFx], splash: Int, power: Double)
+  /**
+   * 两种出手按几率挑（#1759 火龙神：平时喷火球打一个人，偶尔全屏，照官服；用户 12-08 14:32 定加）：每次能出手时 1/rareOneIn 用 rare，其余用 usual。
+   * 两种都不能再是 Mix。
+   */
+  case Mix(usual: Strike, rare: Strike, rareOneIn: Int)
   /** 贴身自爆（爆裂蜘蛛 ExplosionSpider），活 60 秒也会自爆 */
   case Explode
   /**

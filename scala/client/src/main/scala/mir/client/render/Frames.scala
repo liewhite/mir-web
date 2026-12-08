@@ -122,8 +122,9 @@ object Frames:
           if t.walk.frames > 0 then once(t.walk, a, dir, now) else pick(t.stand, dir.code, 0)
         case ActKind.Backstep =>
           if t.walk.frames > 0 then backstep(t.walk, a, dir, now) else pick(t.stand, dir.code, 0)
-        case ActKind.Attack | ActKind.Heavy | ActKind.Spell =>
+        case ActKind.Attack | ActKind.Heavy =>
           once(style.attackAction(t), a, dir, now)
+        case ActKind.Spell => once(style.castAction(t), a, dir, now)
         case ActKind.Struck => if t.struck.frames > 0 then once(t.struck, a, dir, now) else stand
         case ActKind.DigUp =>
           if style.herb then pick(t.walk, 0, frameOf(t.walk, a, now, loop = false))

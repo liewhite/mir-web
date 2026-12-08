@@ -87,8 +87,37 @@ object MonsterTable extends TableOf[MonsterTable]:
   private val Secs    = IntIn(1, 600)
   private val EverySecs = "每(\\d+)秒".r
 
-  /** 「出招」格子；远程飞出去的东西照外观的画法（MonsterLook.missile） */
-  private def strike(cell: String, look: MonsterLook): Option[Strike] = words(cell) match
+  private val RareWord  = "偶尔1/(\\d+)".r
+  private val SplashWord = "溅(\\d+)".r
+  private val PowerWord  = "威力(\\d+)%".r
+  private val OneIn      = IntIn(2, 1000)
+  private val Splash     = IntIn(1, 10)
+  private val PowerPct   = IntIn(1, 1000)
+  private val FullPower  = 100
+
+  /**
+   * 「出招」格子；远程飞出去的东西照外观的画法（MonsterLook.missile）。
+   * 「甲 偶尔1/N 乙」= 平时甲、每次出手 1/N 用乙（#1759 火龙神），甲乙都是单一出招。
+   */
+  private def strike(cell: String, look: MonsterLook): Option[Strike] =
+    val ws = words(cell)
+    ws.indexWhere(RareWord.matches) match
+      case -1 => single(ws, look)
+      case i =>
+        ws(i) match
+          case RareWord(OneIn(n)) => for u <- single(ws.take(i), look); r <- single(ws.drop(i + 1), look) yield Strike.Mix(u, r, n)
+          case _                  => None
+
+  /** 「远程魔法 格数」后面的选项：溅N（目标身边 N 格一起挨）、威力N%（攻击 × N%）、特效名，各最多一个 */
+  private def bolt(n: Int, opts: List[String]): Option[Strike] =
+    val splash = opts.collect { case SplashWord(Splash(s)) => s }
+    val power  = opts.collect { case PowerWord(PowerPct(p)) => p }
+    val marks  = opts.flatMap(Behavior.Marks.get)
+    Option.when(splash.size <= 1 && power.size <= 1 && marks.size <= 1 && splash.size + power.size + marks.size == opts.size)(
+      Strike.Bolt(n, marks.headOption, splash.headOption.getOrElse(0), power.headOption.getOrElse(FullPower) / FullPower.toDouble)
+    )
+
+  private def single(ws: List[String], look: MonsterLook): Option[Strike] = ws match
     case List("近战")                 => Some(Strike.Melee)
     case List("分摊", Percent(p))     => Some(Strike.Split(p / 100.0))
     case List("魔法")                 => Some(Strike.Magic)
@@ -102,8 +131,7 @@ object MonsterTable extends TableOf[MonsterTable]:
     case "范围" :: Cells(n) :: opts if opts.distinct == opts && opts.forall(o => VenomWords.contains(o) || Behavior.Marks.contains(o)) &&
         opts.count(VenomWords.contains) <= 1 && opts.count(Behavior.Marks.contains) <= 1 =>
       Some(Strike.Area(n, venom = opts.collectFirst(VenomWords), mark = opts.collectFirst(Behavior.Marks)))
-    case List("远程魔法", Cells(n))       => Some(Strike.Bolt(n, None))
-    case List("远程魔法", Cells(n), mark) => Behavior.Marks.get(mark).map(m => Strike.Bolt(n, Some(m)))
+    case "远程魔法" :: Cells(n) :: opts => bolt(n, opts)
     case List("自爆")                 => Some(Strike.Explode)
     case List("守卫砍")               => Some(Strike.Warp)
     case List("放怪", child)          => Some(Strike.Spawn(MonsterName(child), below = false))
@@ -115,7 +143,7 @@ object MonsterTable extends TableOf[MonsterTable]:
   private def StrikeHelp =
     val marks = Behavior.Marks.keys.toList.sorted.mkString("|")
     s"近战、分摊 物理百分比、魔法、喷气、喷吐、喷吐带毒、不出手、远程 格数、远程带毒 格数、电光、范围 格数 [带毒|红毒] [$marks]、" +
-      s"远程魔法 格数 [$marks]、自爆、守卫砍、放怪 怪名、放怪脚下 怪名"
+      s"远程魔法 格数 [溅N] [威力N%] [$marks]、自爆、守卫砍、放怪 怪名、放怪脚下 怪名；两种出手写成「甲 偶尔1/N 乙」"
 
   /** 「免疫」格子：空着或中毒、麻痹（空格分开、不重复） */
   private def wards(cell: String): Option[Set[Ward]] =

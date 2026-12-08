@@ -19,6 +19,20 @@ final case class GroundFx(lib: String, start: Int, frames: Int, frameTime: Int, 
 final case class RainFx(lib: String, starts: Vector[Int], frames: Int, frameTime: Int, least: Int, most: Int, spread: Int, maxDelayMs: Int)
 
 /**
+ * 喷火球的画法（远程魔法 Strike.Bolt 用这套画，#1759 火龙神，照 LOMCN Crystal 客户端 EvilMir、原版 TFireDragon 的 81–83 号动作）：
+ * 身子放 ActCritical（只有 3 个姿势：poses 把「目标在哪个方向」换成用哪个姿势的方向）、身上叠 castFx（姿势方向 × 10）；动作放到第 launchFrame 帧喷出火球（原版 Run 里 = 4）；
+ * 火球 missile 从自己飞向目标（16 方向，dir16Lo～dir16Hi 以外的贴到边上：只画了朝左下这半边）；到了在目标身上炸开 impact。
+ */
+final case class BoltLook(poses: Map[Dir, Dir], castFx: AttackFx, launchFrame: Int, missile: MissileFx, missileFrameMs: Int, dir16Lo: Int, dir16Hi: Int, impact: GroundFx):
+  /** 摆 pose 姿势时身上那套特效的起始帧（方向间隔 10） */
+  def castFrame(pose: Dir): Int = castFx.base + pose.code * 10
+  /** 打 to 方向的目标时摆哪个姿势 */
+  def pose(to: Dir): Dir = poses.getOrElse(to, to)
+  /** 火球从 from 飞向 to 用的起始帧 */
+  def missileFrame(from: Cell, to: Cell): Int =
+    missile.base + missile.stride * math.min(dir16Hi, math.max(dir16Lo, from.dir16(to)))
+
+/**
  * 攻击时身上的特效（原版 TGasKuDeGi.LoadSurface 等）：图库、起始帧（方向间隔 10）；
  * dir16：按 16 方向朝目标；extra：比攻击动作多放几帧；frames：固定帧数（不跟攻击动作走）；
  * atFrame：攻击动作放到第几帧（从 0 数）才出现（原版 RunFrameAction）；frameTime：特效自己的每帧毫秒（不跟攻击动作走）。
@@ -66,12 +80,16 @@ final case class MonsterLook(
      */
     ownFrames: Option[MonsterActionTable] = None,
     /** 出手时在目标周围落的一阵特效（火龙神的火雷，#1759） */
-    rain: Option[RainFx] = None
+    rain: Option[RainFx] = None,
+    /** 远程魔法画成喷火球（火龙神，#1759） */
+    bolt: Option[BoltLook] = None
 ):
   /** 攻击时放的那套帧 */
   def attackAction(t: MonsterActionTable): ActionInfo = attackAnim match
     case AttackAnim.Normal   => t.attack
     case AttackAnim.Critical => t.critical
+  /** 施法（ActKind.Spell，喷火球）放的那套帧：有喷火球画法的放 ActCritical，否则同攻击 */
+  def castAction(t: MonsterActionTable): ActionInfo = if bolt.isDefined then t.critical else attackAction(t)
 
 object MonsterLook:
   private val Plain = MonsterLook()
@@ -104,8 +122,17 @@ object MonsterLook:
     // 火龙神（TFireDragon race 83，#1759，AxeMon.pas CalcActorFrame/LoadSurface）：只有一个朝向；站着 0–9；出手 SM_HIT 身子 40–59、
     // 身上叠 Dragon 60–79 的火圈，都是 20 帧、每帧 150ms；挨打原版放 0–9 每帧 300ms（3 秒），本服只放前两帧（挨打硬直跟动作时长走，3 秒会被打得出不了手）
     83 -> MonsterLook(fixedDir = true, attackFx = Some(AttackFx(DragonLib, 60, frames = Some(20), frameTime = Some(150))),
-      rain = Some(RainFx(DragonLib, Vector(230, 240, 250, 260, 270), 5, 80, 8, 15, 7, 1000)), ownFrames = Some(MonsterActionTable(
-      stand = ActionInfo(0, 10, 0, 300, 0), walk = ActionInfo(0, 0, 0, 0, 0), attack = ActionInfo(40, 20, 0, 150, 0), critical = ActionInfo(40, 20, 0, 150, 0),
+      rain = Some(RainFx(DragonLib, Vector(230, 240, 250, 260, 270), 5, 80, 8, 15, 7, 1000)),
+      // 喷火球（Crystal EvilMir：SetDirection 目标在右、右下 → 姿势 0，左、左上 → 姿势 2，其余 → 姿势 1；身子 Dragon 10/20/30 起各 6 帧，
+      // 身上叠 90/100/110 起 10 帧；火球 60 + 16 方向 × 10、方向夹在 7～12（130–189）；炸开 Dragon 200 起 20 帧 600ms）
+      bolt = Some(BoltLook(
+        poses = Map(Dir.DownRight -> Dir.Up, Dir.Right -> Dir.Up, Dir.Left -> Dir.Right, Dir.UpLeft -> Dir.Right,
+          Dir.Up -> Dir.UpRight, Dir.UpRight -> Dir.UpRight, Dir.Down -> Dir.UpRight, Dir.DownLeft -> Dir.UpRight),
+        castFx = AttackFx(DragonLib, 90, frames = Some(10), frameTime = Some(150)), launchFrame = 4,
+        missile = MissileFx(DragonLib, 60, 10, 10), missileFrameMs = 50, dir16Lo = 7, dir16Hi = 12,
+        impact = GroundFx(DragonLib, 200, 20, 30, blend = true))),
+      ownFrames = Some(MonsterActionTable(
+      stand = ActionInfo(0, 10, 0, 300, 0), walk = ActionInfo(0, 0, 0, 0, 0), attack = ActionInfo(40, 20, 0, 150, 0), critical = ActionInfo(10, 6, 4, 150, 0),
       struck = ActionInfo(0, 2, 8, 150, 0), die = ActionInfo(30, 6, 4, 150, 0), death = ActionInfo(0, 0, 0, 0, 0)))),
     // 火龙守护兽（TDragonStatue race 84–89，#1759）：不转身，站着只有一帧；出手 SM_LIGHTING 身子放外观起 10 帧（只有头几帧有图）、每帧 100ms，
     // 身上叠喷火雕像：race 84–86 是 Dragon 310 起、87–89 是 330 起，各 10 帧

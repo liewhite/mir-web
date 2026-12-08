@@ -94,9 +94,7 @@ object MonsterAi:
       if seeks && (kept.isEmpty || searchDue(w, m, b.retarget)) then
         m.lastSearch = w.now
         val range = if m.isGuard then ai(Ai.guardSearch) else if master.isDefined then ai(Ai.petSearch) else b.strike match
-          case Strike.Area(r, _, _) => r
-          case Strike.Bolt(r, _)    => r
-          case _                    => ai(Ai.monsterSearch)
+          case s => reach(s).getOrElse(ai(Ai.monsterSearch))
         w.hostility.nearestEnemy(m, range)
       else None
     val target = found.orElse(kept)
@@ -210,9 +208,16 @@ object MonsterAi:
   private def magical(w: World, m: Monster, t: Actor, pw: Int, checkHit: Boolean = false): StrikeResult =
     w.vitals.strike(Some(m), t, Blow(Defence.MagicArmor, pw, accuracy = Option.when(checkHit)(m.hit)))
 
-  /** 攻击动作：按动作表放动画，播声音和特效。返回动画时长。 */
+  /** 找目标的范围由出招定的（范围、远程魔法，两种出手取远的）；其余照 monster-ai.tsv 的 monsterSearch */
+  private def reach(s: Strike): Option[Int] = s match
+    case Strike.Area(r, _, _)    => Some(r)
+    case Strike.Bolt(r, _, _, _) => Some(r)
+    case Strike.Mix(u, r, _)     => (reach(u) ++ reach(r)).maxOption
+    case _                       => None
+
+  /** 攻击动作：按动作表放动画，播声音和特效。返回动画时长。只有一个朝向的怪摆回正向（火龙神喷火球时转过身）。 */
   private def swing(w: World, m: Monster, t: Option[Actor]): Int =
-    if !m.style.fixedDir then t.foreach(t => w.grid.face(m, m.cell.dirTo(t.cell)))
+    if !m.style.fixedDir then t.foreach(t => w.grid.face(m, m.cell.dirTo(t.cell))) else w.grid.face(m, Dir.Up)
     val info = w.actTable(m).map(m.style.attackAction)
     val anim = info.fold(ActionFallbackMs)(i => i.frames * i.frameTime)
     w.grid.setAction(m, ActKind.Attack, anim)
@@ -237,17 +242,22 @@ object MonsterAi:
 
   private def ready(w: World, m: Monster): Boolean = w.now - m.lastAttack >= m.attackInterval
 
-  /** 能打就打（含冷却中原地等）；返回 false 表示够不着，要走近。 */
-  private def attack(w: World, m: Monster, b: Behavior, t: Actor): Boolean =
+  /** 能打就打（含冷却中原地等）；返回 false 表示够不着，要走近。两种出手的（Strike.Mix）能出手时按几率挑一种。 */
+  private def attack(w: World, m: Monster, b: Behavior, t: Actor): Boolean = b.strike match
+    case Strike.Mix(usual, rare, oneIn) =>
+      strikeWith(w, m, if ready(w, m) && w.rngOf.random(oneIn) == 0 then rare else usual, t)
+    case s => strikeWith(w, m, s, t)
+
+  private def strikeWith(w: World, m: Monster, strike: Strike, t: Actor): Boolean =
     val rng = w.rngOf
     val d   = m.cell.chebyshev(t.cell)
-    b.strike match
+    strike match
       case Strike.Melee | Strike.Magic | Strike.Split(_) | Strike.Gas | Strike.Explode =>
         if d > 1 then false
         else
           if !m.style.fixedDir then w.grid.face(m, m.cell.dirTo(t.cell))
           if ready(w, m) then
-            b.strike match
+            strike match
               case Strike.Explode => explode(w, m)
               case s =>
                 swing(w, m, Some(t))
@@ -317,17 +327,20 @@ object MonsterAi:
             }
           }
         true // 不动的怪：够不着就等人走近
-      case Strike.Bolt(range, mark) =>
+      case Strike.Bolt(range, mark, splash, scale) =>
         if d >= range then false
         else
           if ready(w, m) then
-            // 出手动作放完，魔法落到目标身上（罩在身上的特效跟着人走），再过 magicShotDelayMs 扣血
-            val anim = swing(w, m, Some(t))
-            val pw   = power(w, m)
-            w.afterOn(t, anim.toLong) { t =>
-              mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnActor(t.id), blend = f.blend))
-              w.afterOn(t, ai(Ai.magicShotDelayMs).toLong)(magical(w, m, _, pw): Unit)
-            }
+            val pw = math.round(power(w, m) * scale).toInt
+            m.style.bolt match
+              case Some(look) => fireball(w, m, t, look, pw, splash)
+              case None =>
+                // 出手动作放完，魔法落到目标身上（罩在身上的特效跟着人走），再过 magicShotDelayMs 扣血
+                val anim = swing(w, m, Some(t))
+                w.afterOn(t, anim.toLong) { t =>
+                  mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnActor(t.id), blend = f.blend))
+                  w.afterOn(t, ai(Ai.magicShotDelayMs).toLong)(t => splashed(w, m, t, splash).foreach(magical(w, m, _, pw): Unit))
+                }
           true
       case Strike.Warp =>
         if ready(w, m) then
@@ -335,6 +348,7 @@ object MonsterAi:
           physical(w, m, t, power(w, m)): Unit
         true
       case Strike.Spawn(_, _) => true
+      case Strike.Mix(usual, _, _) => strikeWith(w, m, usual, t) // 表里不许套两层，走不到
 
   /** 出手时在目标周围随机几格落一阵特效（只是画面，火龙神的火雷，#1759）：个数、位置、种类、推迟都随机 */
   private def rain(w: World, m: Monster, at: Cell, r: mir.data.RainFx): Unit =
@@ -359,6 +373,40 @@ object MonsterAi:
           a match
             case p: Player => w.out.notice(p, "你中了红毒（挨打加深）", mir.protocol.Tone.Bad)
             case _         => ()
+
+  /** 目标和它身边 splash 格内同样是敌人的（溅射），目标在最前 */
+  private def splashed(w: World, m: Monster, t: Actor, splash: Int): List[Actor] =
+    t :: (if splash <= 0 then Nil else w.actorsNow.filter(a => a.id != t.id && !a.dead && w.isEnemy(m, a) && a.cell.chebyshev(t.cell) <= splash).toList)
+
+  /**
+   * 喷火球（#1759 火龙神，画法 MonsterLook.bolt）：转成对着目标的姿势、身上喷火，动作放到 launchFrame 帧火球飞出去，
+   * 飞到时在目标身上炸开、目标和身边 splash 格内的敌人挨魔法（飞的时长同「远程」出招：每格 missileDelayPerCellMs + missileDelayBaseMs）。
+   */
+  private def fireball(w: World, m: Monster, t: Actor, look: mir.data.BoltLook, pw: Int, splash: Int): Unit =
+    val pose = look.pose(m.cell.dirTo(t.cell))
+    w.grid.face(m, pose)
+    val info = w.actTable(m).map(m.style.castAction)
+    val ft   = info.fold(MonsterAi.ActionFallbackMs)(_.frameTime)
+    val anim = info.fold(ActionFallbackMs)(i => i.frames * i.frameTime)
+    w.grid.setAction(m, ActKind.Spell, anim)
+    m.busyUntil = w.now + anim
+    m.lastAttack = w.now
+    w.out.sound(m.cell, Sounds.monster(m.defn.appr, MonsterCry.Attack))
+    val c = look.castFx
+    w.out.effect(c.lib, look.castFrame(pose), c.frames.getOrElse(info.fold(1)(_.frames)), c.frameTime.getOrElse(ft), Anchor.OnActor(m.id))
+    w.afterOn(m, look.launchFrame.toLong * ft) { m =>
+      w.actor(t.id).filter(!_.dead).foreach { t =>
+        val delay = m.cell.chebyshev(t.cell) * ai(Ai.missileDelayPerCellMs) + ai(Ai.missileDelayBaseMs)
+        val f     = look.missile
+        w.out.effect(f.lib, look.missileFrame(m.cell, t.cell), f.frames, look.missileFrameMs, Anchor.OnActor(t.id),
+          from = Some(m.cell), blend = true, duration = Some(delay))
+        w.afterOn(t, delay.toLong) { t =>
+          val i = look.impact
+          w.out.effect(i.lib, i.start, i.frames, i.frameTime, Anchor.OnActor(t.id), blend = i.blend)
+          splashed(w, m, t, splash).foreach(magical(w, m, _, pw): Unit)
+        }
+      }
+    }
 
   /** 毒气：判命中的魔法一下，打到身上有 1/20 麻痹。 */
   private def gas(w: World, m: Monster, t: Actor, pw: Int): Unit =

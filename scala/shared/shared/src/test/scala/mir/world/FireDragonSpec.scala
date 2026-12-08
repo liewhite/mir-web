@@ -51,12 +51,18 @@ object FireDragonSpec extends ZIOSpecDefault:
    * 内置表去掉神殿的刷怪点（测试自己放怪，免得开图刷出来的蝙蝠、火龙神搅局），monster-ai.tsv 再改几个键（如红毒必中）。
    * 神殿的爆率行随刷怪点一起去掉（爆率表要和刷怪表对得上）。
    */
-  private def tables(ai: (String, String)*): Tables =
+  private def tables(ai: (String, String)*): Tables = tablesWith(None, ai*)
+
+  /** 同 tables，另把火龙神的「出招」格换成 strike（分开测两种出手） */
+  private def tablesWith(strike: Option[String], ai: (String, String)*): Tables =
     val text = ai.foldLeft(Builtin.files("monster-ai.tsv")) { case (t, (k, v)) =>
       t.split("\n").map(l => if l.startsWith(s"$k\t") then (k :: v :: l.split("\t").toList.drop(2)).mkString("\t") else l).mkString("\n")
     }
     def drop(f: String) = Builtin.files(f).split("\n", -1).filterNot(l => l.startsWith("D2083\t") || l.contains("\tD2083\t")).mkString("\n")
+    val mons = strike.fold(Builtin.files("monsters.tsv"))(s =>
+      Builtin.files("monsters.tsv").split("\n", -1).map(l => if l.startsWith("火龙神\t") then l.replace("\t远程魔法 16 溅2 威力120% 偶尔1/8 范围 16 红毒\t", s"\t$s\t") else l).mkString("\n"))
     val files = Builtin.files.updated("monster-ai.tsv", text).updated("spawns.tsv", drop("spawns.tsv")).updated("drops.tsv", drop("drops.tsv"))
+      .updated("monsters.tsv", mons)
     Tables.decode(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
   /** 神殿里没有刷怪点的表 */
@@ -73,9 +79,9 @@ object FireDragonSpec extends ZIOSpecDefault:
         catalog.data.merchants.exists(m => m.name == "火龙将军" && m.map == town && m.service == MerchantService.Manor),
         venue.npc == "火龙将军", venue.map == temple, ManorRules.venueOf("卧龙笔记").map(_.name).contains("卧龙山庄"),
         ManorRules.venueOn(temple).map(_.name).contains("火龙神殿"),
-        dragon.behavior.strike == Strike.Area(16, Some(Venom.Red), None),
+        dragon.behavior.strike == Strike.Mix(Strike.Bolt(16, None, 2, 1.2), Strike.Area(16, Some(Venom.Red), None), 8),
         dragon.wards == Set(Ward.Poison, Ward.Paralysis), statue.wards.isEmpty,
-        statue.behavior.strike == Strike.Bolt(10, Behavior.Marks.get("龙火")),
+        statue.behavior.strike == Strike.Bolt(10, Behavior.Marks.get("龙火"), 0, 1.0),
         dragon.lib == "dragon", statue.lib == "dragon", dragon.offset == 0, statue.offset == 300,
         catalog.monster(MonsterName("火龙守护兽1")).exists(m => m.offset == 320 && m.display == MonsterName("火龙守护兽")),
         MonsterLook.of(dragon).fixedDir, catalog.actions(dragon).exists(t => t.attack == ActionInfo(40, 20, 0, 150, 0)),
@@ -131,8 +137,22 @@ object FireDragonSpec extends ZIOSpecDefault:
         w.conditions.poison(bat, PoisonKind.Green, 10_000, 5, p.id), w.conditions.paralyze(bat, 5_000)
       )
     } },
-    test("火龙神：16 格内的人都挨火、上红毒；火龙守护兽只打一个") {
-      Tuning.withTables(tables("areaRedPoisonOdds" -> "1")) {
+    test("火龙神喷火球：打最近的人和他身边 2 格的人，远一点的不挨；转身成喷火的姿势") {
+      Tuning.withTables(tablesWith(Some("远程魔法 16 溅2 威力120%"))) {
+        val w      = open(temple)
+        val dragon = put(w, "火龙神", Cell(82, 44))
+        val a      = join(w, "甲", Cell(80, 50))
+        val n      = join(w, "挨着的", Cell(81, 51))
+        val b      = join(w, "乙", Cell(75, 55))
+        val (hit, poses) = (0 until 120).foldLeft((Set.empty[ActorId], Set.empty[(ActKind, Dir)])) { case ((h, ps), _) =>
+          w.tick(w.now + 50)
+          (h ++ w.flush().messages.values.flatten.collect { case ServerMsg.Damage(id, d, _) if d > 0 => id }, ps + (dragon.action.kind -> dragon.dir))
+        }
+        assertTrue(hit(a.id), hit(n.id), !hit(b.id), poses.contains(ActKind.Spell -> Dir.UpRight))
+      }
+    },
+    test("火龙神全屏：16 格内的人都挨火、上红毒；火龙守护兽只打一个") {
+      Tuning.withTables(tablesWith(Some("范围 16 红毒"), "areaRedPoisonOdds" -> "1")) {
         val w      = open(temple)
         val dragon = put(w, "火龙神", Cell(82, 44))
         val a      = join(w, "甲", Cell(80, 50))
