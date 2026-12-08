@@ -28,7 +28,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
 
   /** 搬表前 SpellRules、SwordRules、Skill、Rules、Recovery、Refill、Durability、Combat 里写死的数（键 → 值） */
   private val oldSkills = Map(
-    "castRange" -> 8, "spellIntervalMs" -> 800, "spellIntervalMinMs" -> 600, "power13FixedDiv" -> 3, "blastRadius" -> 1, "thunderStormRadius" -> 2,
+    "castRange" -> 8, "spellIntervalMs" -> 800, "spellIntervalMinMs" -> 600, "skillCutStepPct" -> 5, "skillCutMaxPct" -> 40, "power13FixedDiv" -> 3, "blastRadius" -> 1, "thunderStormRadius" -> 2,
     "hellFireLength" -> 5, "lightningLength" -> 8, "groupRadius" -> 1, "defenceRadius" -> 3,
     "fireWallBase" -> 10, "fireWallTickMs" -> 3000, "shieldBase" -> 15, "defenceUpBase" -> 60, "defenceUpScLoMul" -> 10,
     "defenceUpLevelDiv" -> 7, "invisibleBase" -> 30, "invisibleScMul" -> 3, "holyCurtainBase" -> 40, "holyCurtainScMul" -> 3,
@@ -133,7 +133,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
         if v == 0 then d.spell else v
       def oldRegenMon(hp: Int)          = Recovery.Tick(6000, hp / 75 + 1, 0)
       assertTrue(
-        (-200 to 200).forall(x => Rules.hitInterval(x, Job.Taoist) == oldInterval(x) && Rules.hitSpeedLevel(x, Job.Taoist) == oldSpeed(x)),
+        (-200 to 200).forall(x => Rules.hitInterval(x, Job.Taoist) == oldInterval(x) && Rules.hitSpeedLevel(x) == oldSpeed(x)),
         (0 to 20_000).forall(p => levels.forall(l => SwordRules.firePower(p, l) == oldFire(p, l))),
         (0 to 20_000).forall(p => levels.forall(l => SwordRules.longPower(p, l) == oldLong(p, l) && SwordRules.widePower(p, l) == oldWide(p, l))),
         levels.forall(l => SwordRules.oneSwordHit(l) == round(3.0 * l) && SwordRules.spiritSwordHit(l) == round(8.0 / 3 * l)),

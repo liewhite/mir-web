@@ -97,7 +97,7 @@ object WarriorNewSkillsSpec extends ZIOSpecDefault:
           !paralyzed(far),
           s.effects.contains("magic2" -> 710),
           100_000 - p.mp == SkillCost.mana(d, Skill.MaxLevel),
-          p.cooldown.get(Skill.LionRoar.id).exists(_ >= s.w.now + 9000)
+          p.cooldown.get(Skill.LionRoar.id).contains(s.w.now + SkillCost.cooldownMs(Skill.LionRoar, d, p.stats.skillCutPct).get)
         )
       },
       test("等级比自己高的怪吓不住") {

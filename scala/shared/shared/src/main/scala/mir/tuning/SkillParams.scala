@@ -11,6 +11,8 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val spellIntervalMs    = int("spellIntervalMs", 100, 10_000)
   val spellIntervalMinMs = int("spellIntervalMinMs", 100, 10_000)
   ascending(spellIntervalMinMs, spellIntervalMs)
+  val skillCutStepPct    = int("skillCutStepPct", 0, 100)
+  val skillCutMaxPct     = int("skillCutMaxPct", 0, 90)
   val power13FixedDiv    = int("power13FixedDiv", 1, 100)
   val blastRadius        = int("blastRadius", 0, 10)
   val thunderStormRadius = int("thunderStormRadius", 0, 10)

@@ -92,17 +92,19 @@ object TableTidySpec extends ZIOSpecDefault:
         defs.filter(_._1.use == SkillUse.Spell).forall((s, d) => SkillCost.cooldownMs(s, d, 0) == Option.when(d.delay > 0)(math.max(Pace.SpellIntervalMs, d.delay)))
       )
     },
-    test("攻速缩短魔法冷却（#1668）：减去 spellCutMs，不低于 spellIntervalMinMs；烈火、冲撞不受影响") {
+    test("攻速缩短魔法冷却（#1668、#1809）：按百分比缩短，不低于 spellIntervalMinMs；长冷却、战士的烈火冲撞逐日同样按比例缩") {
       val defs = Skill.values.toList.flatMap(s => catalog.skill(s.id).map(s -> _)).toMap
-      def cd(s: Skill, cut: Int) = SkillCost.cooldownMs(s, defs(s), cut)
+      def cd(s: Skill, cutPct: Int) = SkillCost.cooldownMs(s, defs(s), cutPct)
       assertTrue(
-        cd(Skill.FireBall, 80) == Some(720),   // 数据表 600，先抬到 800 再减
-        cd(Skill.Repel, 80) == Some(720),      // 数据表 300
-        cd(Skill.Thunder, 80) == Some(920),    // 数据表 1000
-        cd(Skill.FireWall, 400) == Some(800),  // 数据表 1200
-        cd(Skill.Thunder, 400) == Some(600), cd(Skill.FireBall, 400) == Some(600),
-        cd(Skill.MagicShield, 80).isEmpty,
-        cd(Skill.FireSword, 400) == Some(10_000)
+        cd(Skill.FireBall, 10) == Some(720),   // 数据表 600，先抬到 800 再缩 10%
+        cd(Skill.Repel, 10) == Some(720),      // 数据表 300
+        cd(Skill.Thunder, 10) == Some(900),    // 数据表 1000
+        cd(Skill.FireWall, 40) == Some(720),   // 数据表 1200
+        cd(Skill.UltEnhancer, 0) == Some(20_000), cd(Skill.UltEnhancer, 15) == Some(17_000), cd(Skill.UltEnhancer, 40) == Some(12_000),
+        cd(Skill.Thunder, 40) == Some(600), cd(Skill.FireBall, 40) == Some(600),
+        cd(Skill.MagicShield, 40).isEmpty,
+        cd(Skill.FireSword, 0) == Some(10_000), cd(Skill.FireSword, 15) == Some(8500), cd(Skill.FireSword, 40) == Some(6000),
+        cd(Skill.Rush, 15) == Some(2550), cd(Skill.SunSword, 40) == Some(4800)
       )
     }
   )

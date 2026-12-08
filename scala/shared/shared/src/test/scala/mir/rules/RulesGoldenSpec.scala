@@ -93,7 +93,8 @@ object RulesGoldenSpec extends ZIOSpecDefault:
 
   /** 算对照值时的职业倍率（只有战士的攻防魔防和攻速；本服现在的在 jobs.tsv） */
   private def goldenJob(j: Job): mir.tuning.JobBonus = j match
-    case Job.Warrior => mir.tuning.JobBonus(math.round(golden.rates.warriorBody * 100).toInt, 100, golden.rates.warriorHitSpeed)
+    case Job.Warrior => mir.tuning.JobBonus(math.round(golden.rates.warriorBody * 100).toInt, 100,
+      Some(Rules.HitIntervalBaseMs - golden.rates.warriorHitSpeed * Rules.HitIntervalStepMs)) // 当时白送的档折成基础间隔（#1809）
     case _           => mir.tuning.JobBonus.Plain
 
   def spec = suite("规则与冻结的对照值一致")(

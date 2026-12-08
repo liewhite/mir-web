@@ -32,7 +32,7 @@ object Rates:
   def maxDropsPerKill: Int = t(G.maxDropsPerKill)
   /** 诱惑之光收服概率倍数，最高 100%（表 rates.tsv） */
   def tame: Int = t(G.tame)
-  /** 职业加成（攻防魔防、攻击技能、白送攻速档；表 jobs.tsv，数值和谁哪天定的写在表里） */
+  /** 职业加成（攻防魔防、攻击技能、普攻基础间隔；表 jobs.tsv，数值和谁哪天定的写在表里） */
   def jobBonus(job: Job): mir.tuning.JobBonus = mir.tuning.Tuning.current.jobs(job)
   // 召唤宝宝的成长（骷髅、神兽、白虎各一份）在表 pets.tsv，见 SpellRules.growthOf
   /** 技能每级要的熟练度除以这个数（向上取整、至少 1；表 skills.tsv，#1584 从 rates.tsv 搬过去） */
@@ -45,9 +45,6 @@ object Rates:
 
   /** 砍一刀（基本剑术、精神力战法）或放一次魔法涨几点熟练度：1 + 随机 trainRoll（表 skills.tsv，原版 Random(3) + 1）。 */
   def trainGain(using rng: Rng): Int = 1 + rng.random(mir.tuning.Tuning.current.skills(mir.tuning.SkillParams.trainRoll))
-
-  /** 职业白送的攻速档（表 jobs.tsv）。 */
-  def jobHitSpeed(job: Job): Int = jobBonus(job).hitSpeed
 
   /** 打死一只怪给的经验：数据表经验 × 复活折扣（复活一次减半），取整后乘经验倍数。 */
   def killExp(baseExp: Int, scale: Double): Exp = Exp(math.floor(baseExp * scale).toLong * exp)

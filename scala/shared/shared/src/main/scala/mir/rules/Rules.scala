@@ -70,8 +70,8 @@ final case class Stats(
     agility: Int,
     /** 两次普通攻击的最短间隔（毫秒） */
     hitInterval: Int,
-    /** 攻速让施法间隔和魔法冷却缩短的毫秒数：攻速档 × 职业的「施法提速」（#1668；不封顶，封底在 SpellRules） */
-    spellCutMs: Int,
+    /** 攻速让技能冷却和施法间隔缩短的百分比：攻速档 × skills.tsv skillCutStepPct，封顶 skillCutMaxPct，三职业一样（#1668、#1809；封底在 SpellRules） */
+    skillCutPct: Int,
     luck: Int,
     magicAvoid: Int,
     poisonAvoid: Int,
@@ -79,7 +79,7 @@ final case class Stats(
     mpRegen: Int
 ):
   /** 放完一个魔法到能放下一个（毫秒，#1668） */
-  def spellInterval: Int = SpellRules.spellInterval(spellCutMs)
+  def spellInterval: Int = SpellRules.spellInterval(skillCutPct)
 
 object Stats:
   given JsonCodec[Stats] = DeriveJsonCodec.gen
@@ -119,8 +119,8 @@ object Rules:
   /**
    * 汇总：等级属性 + 装备 + 被动技能，最后乘职业加成（职业加成表 jobs.tsv 的攻击防御魔防百分比，Rates.jobBonus）。
    * 准确、各职业敏捷的底数在 combat.tsv（原版准确 5、敏捷 15、道士 +3，PlayObject.RecalcHitSpeed）。
-   * 攻速：装备攻速合计 x，x>0 取 x/2，否则 (x-1)/2（向零取整），再加职业白送的档（同一张表），上限 15；
-   * 攻击间隔 = 900 - 攻速×60，至少 300。
+   * 攻速：装备攻速合计 x，x>0 取 x/2，否则 (x-1)/2（向零取整），上限 15；
+   * 攻击间隔 = 职业的普攻基础间隔（jobs.tsv，空着 900）- 攻速×60，至少 300；技能冷却每档 −5%（skills.tsv，#1809）。
    */
   def computeStats(job: Job, level: Int, equips: Iterable[ItemEffects], passive: PassiveSkills): Stats =
     computeStats(job, level, equips, passive, Rates.jobBonus(job))
@@ -138,7 +138,7 @@ object Rules:
     val base = levelAbility(job, level)
     val start = Stats(
       maxHp = base.maxHp, maxMp = base.maxMp, ac = base.ac, mac = base.mac, dc = base.dc, mc = base.mc, sc = base.sc,
-      hit = c(CombatParams.baseHit), agility = baseAgility(job), hitInterval = HitIntervalBaseMs, spellCutMs = 0, luck = 0, magicAvoid = 0,
+      hit = c(CombatParams.baseHit), agility = baseAgility(job), hitInterval = HitIntervalBaseMs, skillCutPct = 0, luck = 0, magicAvoid = 0,
       poisonAvoid = 0, hpRegen = 0, mpRegen = 0
     )
     val worn = equips.foldLeft(start) { (s, e) =>
@@ -154,10 +154,10 @@ object Rules:
       passive.oneSword.fold(0)(SwordRules.oneSwordHit) +
         passive.spiritSword.fold(0)(SwordRules.spiritSwordHit) +
         passive.powerHit.fold(0)(SwordRules.powerHitHit)
-    val speed = speedLevel(equips.iterator.map(_.attackSpeed).sum, bonus.hitSpeed)
+    val speed = hitSpeedLevel(equips.iterator.map(_.attackSpeed).sum)
     worn.copy(
       dc = bonus.body(worn.dc), ac = bonus.body(worn.ac), mac = bonus.body(worn.mac),
-      hit = worn.hit + passiveHit, hitInterval = intervalOf(speed), spellCutMs = math.max(0, speed) * bonus.spellStepMs
+      hit = worn.hit + passiveHit, hitInterval = intervalOf(speed, baseHitInterval(bonus)), skillCutPct = SpellRules.skillCutPct(speed)
     )
 
   /** 各职业敏捷的底数（combat.tsv） */
@@ -177,20 +177,19 @@ object Rules:
   def LuckOddsBase: Int      = c(CombatParams.luckOddsBase)
 
   /**
-   * 全身装备攻速合计 + 职业 → 攻速档：合计 ÷ 2 向下取整（原版 PlayObject.RecalcHitSpeed 写成 x>0 取 x/2、否则 (x-1)/2，结果相同；2 在 combat.tsv hitSpeedDiv），
-   * 加上职业白送的档（本服战士，#1349），上限 15。
+   * 全身装备攻速合计 → 攻速档：合计 ÷ 2 向下取整（原版 PlayObject.RecalcHitSpeed 写成 x>0 取 x/2、否则 (x-1)/2，结果相同；2 在 combat.tsv hitSpeedDiv），上限 15。
+   * 只算装备：本服战士的普攻提速 #1809 起是基础间隔本身短（jobs.tsv「普攻间隔」），不算档。
    */
-  def hitSpeedLevel(speedSum: Int, job: Job): Int = speedLevel(speedSum, Rates.jobHitSpeed(job))
+  def hitSpeedLevel(speedSum: Int): Int = math.min(HitSpeedMaxLevel, Math.floorDiv(speedSum, c(CombatParams.hitSpeedDiv)))
+
+  /** 这个职业不穿攻速装时的普攻间隔：jobs.tsv「普攻间隔」，空着照 combat.tsv hitIntervalBaseMs */
+  def baseHitInterval(job: Job): Int = baseHitInterval(Rates.jobBonus(job))
+  private def baseHitInterval(bonus: mir.tuning.JobBonus): Int = bonus.hitIntervalMs.getOrElse(HitIntervalBaseMs)
 
   /** 全身装备攻速合计 + 职业 → 两次普通攻击的最短间隔（毫秒）。 */
-  def hitInterval(speedSum: Int, job: Job): Int = intervalOf(hitSpeedLevel(speedSum, job))
+  def hitInterval(speedSum: Int, job: Job): Int = intervalOf(hitSpeedLevel(speedSum), baseHitInterval(job))
 
-  /** 装备攻速合计 + 白送的档 → 攻速档 */
-  private def speedLevel(speedSum: Int, extra: Int): Int =
-    val worn = Math.floorDiv(speedSum, c(CombatParams.hitSpeedDiv))
-    math.min(HitSpeedMaxLevel, worn + extra)
-
-  private def intervalOf(level: Int): Int = math.max(HitIntervalMinMs, HitIntervalBaseMs - level * HitIntervalStepMs)
+  private def intervalOf(level: Int, baseMs: Int): Int = math.max(HitIntervalMinMs, baseMs - level * HitIntervalStepMs)
 
   /**
    * 幸运/诅咒触发的机会是「N 次里 1 次」，N = 10 - min(9, |幸运|)（10 在 combat.tsv luckOddsBase）；幸运为 0 时不触发（None）。

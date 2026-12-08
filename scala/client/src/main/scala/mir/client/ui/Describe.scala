@@ -38,10 +38,11 @@ object Describe:
   private def poisonAvoidRule: String =
     s"被上毒（施毒术、怪吐毒）或麻痹的概率 = ${Rules.PoisonAvoidKeepPct}% 的「全身毒物躲避」次方，躲开就不中毒/不麻痹（伤害照吃）"
 
-  /** 攻速让哪些职业放魔法变快（jobs.tsv「施法提速」，#1668），如「；法师、道士放魔法间隔 −40 毫秒」 */
+  /** 攻速让技能冷却变快（skills.tsv skillCutStepPct、skillCutMaxPct，#1668、#1809），如「，技能冷却和施法间隔 −5%（合计最多 −40%）」 */
   private def castSpeedNote: String =
-    Job.values.toList.map(j => j -> Rates.jobBonus(j).spellStepMs).filter(_._2 > 0).groupBy(_._2).toList.sortBy(-_._1)
-      .map((ms, js) => s"；${js.map(_._1.label).mkString("、")}放魔法间隔和魔法冷却 −$ms 毫秒").mkString
+    if SpellRules.SkillCutStepPct > 0 then
+      s"，技能冷却和施法间隔 −${SpellRules.SkillCutStepPct}%（合计最多 −${SpellRules.SkillCutMaxPct}%）"
+    else ""
 
   /** 一件装备的效果，逐项写成说明：加多少，以及这一项在规则里怎么起作用。 */
   def effectLines(e: ItemEffects): List[Line] =
@@ -317,14 +318,14 @@ object Describe:
         s"敏捷 ${s.agility}：被打中率 =（对方准确+1）÷ ${s.agility}，附近怪（准确约 $monsterHit）打中你 ${pct(Rules.hitChance(monsterHit, s.agility))}"
       )),
       Some(Line(
-        s"攻击间隔 ${s.hitInterval} 毫秒：基础 ${Rules.HitIntervalBaseMs}，全身攻速每 ${Rules.HitSpeedDiv} 点 −${Rules.HitIntervalStepMs}，最快 ${Rules.HitIntervalMinMs}"
+        s"攻击间隔 ${s.hitInterval} 毫秒：基础 ${Rules.baseHitInterval(job)}，全身攻速每 ${Rules.HitSpeedDiv} 点 −${Rules.HitIntervalStepMs}，最快 ${Rules.HitIntervalMinMs}"
       )),
-      Option.when(bonus.hitSpeed > 0)(Line(
-        s"本服${job.label}加成：白送 ${bonus.hitSpeed} 档攻速（不穿攻速装 ${Rules.HitIntervalBaseMs} → ${Rules.hitInterval(0, job)} 毫秒一刀），和装备攻速叠加，上面已算进去",
+      Option.when(Rules.baseHitInterval(job) < Rules.HitIntervalBaseMs)(Line(
+        s"本服${job.label}加成：不穿攻速装 ${Rules.baseHitInterval(job)} 毫秒一刀（原版 ${Rules.HitIntervalBaseMs}），上面已算进去",
         Tint.Good
       )),
-      Option.when(bonus.spellStepMs > 0)(Line(
-        s"施法间隔 ${s.spellInterval} 毫秒：基础 ${SpellRules.SpellIntervalMs}，本服${job.label}全身攻速每 ${Rules.HitSpeedDiv} 点 −${bonus.spellStepMs}，最快 ${SpellRules.SpellIntervalMinMs}，各魔法的冷却也少这么多（同样最快 ${SpellRules.SpellIntervalMinMs}）"
+      Option.when(SpellRules.SkillCutStepPct > 0)(Line(
+        s"技能冷却 −${s.skillCutPct}%：装备攻速每档（全身攻速每 ${Rules.HitSpeedDiv} 点）−${SpellRules.SkillCutStepPct}%，合计最多 −${SpellRules.SkillCutMaxPct}%；各技能的冷却和施法间隔（现在 ${s.spellInterval} 毫秒，基础 ${SpellRules.SpellIntervalMs}）都缩这么多，最快 ${SpellRules.SpellIntervalMinMs} 毫秒"
       )),
       Option.when(s.magicAvoid != 0)(Line(
         s"魔法躲避 ${s.magicAvoid}：被魔法打中的概率 ${pct(Rules.magicHitChance(s.magicAvoid))}（${Rules.MagicAvoidKeepPct}% 的 ${s.magicAvoid} 次方），其余整下躲开",

@@ -400,13 +400,13 @@ object TuningSpec extends ZIOSpecDefault:
         t.specials("地狱雷光") == List(Versus.Common -> 10, Versus.Animal -> 10, Versus.Human -> 10)
       )
     },
-    test("职业加成：战士攻防魔防 180%、白送 3 档攻速，法师攻击技能 150%，法师道士攻速每档施法快 40 毫秒（#1668）") {
+    test("职业加成：战士攻防魔防 180%、普攻基础间隔 720 毫秒，法师攻击技能 150%（#1809 去掉施法提速列）") {
       import mir.model.Job
       val t = Tables.builtin.jobs
       assertTrue(
-        t(Job.Warrior) == JobBonus(bodyPct = 180, spellPct = 100, hitSpeed = 3),
-        t(Job.Wizard) == JobBonus(bodyPct = 100, spellPct = 150, hitSpeed = 0, spellStepMs = 40),
-        t(Job.Taoist) == JobBonus(bodyPct = 100, spellPct = 100, hitSpeed = 0, spellStepMs = 40)
+        t(Job.Warrior) == JobBonus(bodyPct = 180, spellPct = 100, hitIntervalMs = Some(720)),
+        t(Job.Wizard) == JobBonus(bodyPct = 100, spellPct = 150, hitIntervalMs = None),
+        t(Job.Taoist) == JobBonus(bodyPct = 100, spellPct = 100, hitIntervalMs = None)
       )
     },
     test("怪物表的 boss 和名单：合并前的 25 个 boss 加原精英里的 12 种、后加的魔龙树妖、不能诱惑、boss报告，没写的是普通（#1536、#1548、#1565）") {
@@ -525,8 +525,8 @@ object TuningSpec extends ZIOSpecDefault:
       assertTrue(
         jobs(_ + "刺客\t120\t\t\t\n").exists(_.contains("不认识的职业「刺客」")),
         jobs(_ + "道士\t\t\t20\t\n").exists(_.contains("职业 道士 写了 2 行")),
-        jobs(t => t.split("\n").filterNot(_.startsWith("道士\t")).mkString("\n") + "\n道士\t\t\t20\t\n").exists(_.contains("超出允许范围 0～15")),
-        jobs(_.replace("\t攻速档\t", "\t攻速\t")).exists(_.contains("列名要是"))
+        jobs(t => t.split("\n").filterNot(_.startsWith("道士\t")).mkString("\n") + "\n道士\t\t\t20\t\n").exists(_.contains("超出允许范围 100～10000")),
+        jobs(_.replace("\t普攻间隔\t", "\t攻速档\t")).exists(_.contains("列名要是"))
       )
     },
     test("说明行、空行、Windows 换行不影响") {
@@ -808,7 +808,7 @@ object TuningSpec extends ZIOSpecDefault:
     test("技能伤害比例表只收认它的技能，战士的攻击技能格要留空（#1452 审查）") {
       val fireWall = Tables.load(spellVs(_ + "火墙\t\t200\t\t\t\n"), catalog).left.getOrElse(Nil)
       val blank    = Tables.load(spellVs(_ + "雷电数\t\t\t\t\t\n"), catalog).left.getOrElse(Nil)
-      val warrior  = errs(good.updated(JobTable.File, good(JobTable.File).replace("战士\t180\t\t3", "战士\t180\t120\t3")))
+      val warrior  = errs(good.updated(JobTable.File, good(JobTable.File).replace("战士\t180\t\t720", "战士\t180\t120\t720")))
       assertTrue(
         fireWall.exists(_.contains("「火墙」不认这张表")),
         blank.exists(_.contains("没有技能「雷电数」")),

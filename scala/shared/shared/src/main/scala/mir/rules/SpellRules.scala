@@ -45,8 +45,16 @@ object SpellRules:
   def SpellIntervalMs: Int = k(K.spellIntervalMs)
   /** 攻速把施法间隔、魔法冷却缩到最短多少（#1668） */
   def SpellIntervalMinMs: Int = k(K.spellIntervalMinMs)
-  /** 攻速缩短 cutMs 后的施法间隔：不低于 SpellIntervalMinMs（#1668） */
-  def spellInterval(cutMs: Int): Int = math.max(SpellIntervalMinMs, SpellIntervalMs - cutMs)
+  /** 攻速每档把技能冷却、施法间隔缩短百分之几，三职业一样（#1809） */
+  def SkillCutStepPct: Int = k(K.skillCutStepPct)
+  /** 攻速最多把技能冷却、施法间隔缩短百分之几（#1809） */
+  def SkillCutMaxPct: Int = k(K.skillCutMaxPct)
+  /** speed 档攻速把技能冷却缩短百分之几：负档不变慢，封顶 SkillCutMaxPct */
+  def skillCutPct(speed: Int): Int = math.min(SkillCutMaxPct, math.max(0, speed) * SkillCutStepPct)
+  /** 一段施法间隔或技能冷却 ms 被攻速缩短 cutPct% 后：不低于 SpellIntervalMinMs（#1668，#1809 改按百分比） */
+  def spellCut(ms: Int, cutPct: Int): Int = math.max(SpellIntervalMinMs, Percent.of(ms, Percent.Whole - cutPct))
+  /** 攻速缩短 cutPct% 后的施法间隔 */
+  def spellInterval(cutPct: Int): Int = spellCut(SpellIntervalMs, cutPct)
   /** 爆裂火焰、冰咆哮：目标周围几格（FireBoomRage / SnowWindRange） */
   def BlastRadius: Int = k(K.blastRadius)
   /** 地狱雷光：自己周围几格（ElecBlizzardRange） */
