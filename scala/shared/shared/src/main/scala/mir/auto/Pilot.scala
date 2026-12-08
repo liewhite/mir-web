@@ -315,7 +315,7 @@ object Pilot:
    * 持续施法（#1308）：站着对目标接着放，目标死了、没了、超出施法范围就停；蓝不够也停并告诉玩家，
    * 记下时刻让自动打怪这一阵先用普通攻击；服务端回的 Refused 由 refused 按种类处理（没符才停，目标刚死、太远只放下这只，#1492）。
    * 技能在冷却（灭天火、流星火雨这种冷却几秒的）就先用别的放得出的攻击技能补上（按 DefaultBarrage 的先后），
-   * 都放不出就普通攻击，冷却好了再放回这个技能（#1770，以前站着干等冷却）。
+   * 冷却好了再放回这个技能（#1770）。都放不出就站着等，不上去砍（用户 12-08 14:26：持续施法不管有没有技能放都不该上去砍，发呆都行）。
    */
   private def barrage(s: Sight, t: Turn, id: ActorId, skill: Skill): Turn =
     def cast(a: ActorView, k: Skill): Turn =
@@ -328,7 +328,7 @@ object Pilot:
             t.say(Order.Warn(s"持续施法停了：$why")).mind(m => m.copy(chore = Chore.Idle, tried = m.tried.updated(skill, s.now)))
           case Readiness.Busy    => t
           case Readiness.Ready   => cast(a, skill)
-          case Readiness.Cooling => fillIn(s, t.m, skill).fold(melee(s, t, a))(cast(a, _))
+          case Readiness.Cooling => fillIn(s, t.m, skill).fold(t)(cast(a, _))
 
   /** main 冷却时拿来补的攻击技能（#1770）：DefaultBarrage 里学会了、此刻放得出、刚才没因缺东西放不出来过的第一个 */
   private def fillIn(s: Sight, m: Pilot, main: Skill): Option[Skill] =

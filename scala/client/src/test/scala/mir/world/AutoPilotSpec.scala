@@ -985,7 +985,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
           p.cell == Cell(30, 30), !r.notices.exists(_.startsWith("持续施法停了"))
         )
       },
-      test("持续施法流星火雨、没学别的攻击技能：冷却时走过去普通攻击，冷却好了再放流星火雨（#1770）") {
+      test("持续施法流星火雨、没学别的攻击技能：冷却时站着等、不上去砍，冷却好了再放流星火雨（#1770，用户 12-08 14:26）") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(Skill.MeteorRain.code), level = 53)
         r.settings(_.copy(sustainCast = true, autoPickup = false))
@@ -995,9 +995,9 @@ object AutoPilotSpec extends ZIOSpecDefault:
         def strikes = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
         r.castAt(Skill.MeteorRain.code, m)
         r.run(8000)
-        val (meteorsEarly, struck) = (meteors, strikes)
+        val meteorsEarly = meteors
         r.run(4000)
-        assertTrue(meteorsEarly == 1, struck >= 3, meteors == 2, p.cell.chebyshev(m.cell) == 1, r.chore == Chore.Barrage(m.id, Skill.MeteorRain))
+        assertTrue(meteorsEarly == 1, strikes == 0, meteors == 2, p.cell == Cell(30, 30), r.chore == Chore.Barrage(m.id, Skill.MeteorRain))
       },
       test("自动施毒：打怪时目标缺哪种毒补哪种，两种都中了不再下；不勾不下") {
         def poisoned(on: Boolean): (List[StatusKind], Int, Int) =
