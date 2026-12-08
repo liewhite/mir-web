@@ -29,7 +29,8 @@ final class Catalog(val data: GameData):
   def merchant(r: MerchantRef): Option[MerchantDef] = merchantsVec.lift(r.index)
 
   /** 怪物的动作表（按画法、外观选，MonsterActs）；没有时为 None（画不出来）。 */
-  def actions(m: MonsterDef): Option[MonsterActionTable] = data.monsterActs.of(m.raceImg, m.appr).flatMap(data.monsterActions.get)
+  def actions(m: MonsterDef): Option[MonsterActionTable] =
+    MonsterLook.of(m).ownFrames.orElse(data.monsterActs.of(m.raceImg, m.appr).flatMap(data.monsterActions.get))
 
 
   /** 显示的名字（怪物表「显示名」列，没写的显示本名；不认识的怪原样） */

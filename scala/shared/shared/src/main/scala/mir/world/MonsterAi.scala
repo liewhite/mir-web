@@ -310,7 +310,7 @@ object MonsterAi:
           val pw    = power(w, m)
           val delay = if venom.contains(Venom.Green) then ai(Ai.areaPoisonDelayMs) else ai(Ai.areaDelayMs)
           w.actorsNow.filter(a => w.isEnemy(m, a) && m.cell.chebyshev(a.cell) < range).foreach { a =>
-            mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(a.cell), blend = false))
+            mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(a.cell), blend = f.blend))
             w.afterOn(a, delay) { a =>
               if magical(w, m, a, pw).connected && !a.dead then venom.foreach(afflict(w, m, a, _))
             }
@@ -322,7 +322,7 @@ object MonsterAi:
           if ready(w, m) then
             swing(w, m, Some(t))
             val pw = power(w, m)
-            mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(t.cell), blend = false))
+            mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(t.cell), blend = f.blend))
             w.afterOn(t, ai(Ai.magicShotDelayMs).toLong)(magical(w, m, _, pw): Unit)
           true
       case Strike.Warp =>

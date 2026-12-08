@@ -78,7 +78,9 @@ object FireDragonSpec extends ZIOSpecDefault:
         statue.behavior.strike == Strike.Bolt(10, Behavior.Marks.get("火柱")),
         dragon.lib == "dragon", statue.lib == "dragon", dragon.offset == 0, statue.offset == 300,
         catalog.monster(MonsterName("火龙守护兽1")).exists(m => m.offset == 320 && m.display == MonsterName("火龙守护兽")),
-        MonsterLook.of(statue).stillStand, MonsterLook.of(dragon).fixedDir
+        MonsterLook.of(dragon).fixedDir, catalog.actions(dragon).exists(t => t.attack == ActionInfo(40, 20, 0, 150, 0)),
+        catalog.actions(statue).exists(_.stand.frames == 1), MonsterLook.of(statue).attackFx.map(_.base).contains(310),
+        catalog.monster(MonsterName("火龙守护兽1")).flatMap(m => MonsterLook.of(m).attackFx).map(_.base).contains(330)
       )
     },
     test("火龙将军：够等级、交门票传到神殿入口；卧龙笔记照旧进卧龙山庄") {

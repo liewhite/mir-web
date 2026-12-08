@@ -8,8 +8,8 @@ final case class MissileFx(lib: String, base: Int, stride: Int, frames: Int, eig
   def frameFrom(from: Cell, to: Cell): Int =
     base + stride * (if eightDirs then from.dirTo(to).code else from.dir16(to))
 
-/** 画在某一格上、不跟人走的一次性特效：图库、起始帧、帧数、每帧毫秒（原版 TNormalDrawEffect，不半透明）。 */
-final case class GroundFx(lib: String, start: Int, frames: Int, frameTime: Int)
+/** 画在某一格上、不跟人走的一次性特效：图库、起始帧、帧数、每帧毫秒；blend：半透明叠加（原版 TMagicEff DrawBlend），否则照原样画（TNormalDrawEffect）。 */
+final case class GroundFx(lib: String, start: Int, frames: Int, frameTime: Int, blend: Boolean = false)
 
 /**
  * 攻击时身上的特效（原版 TGasKuDeGi.LoadSurface 等）：图库、起始帧（方向间隔 10）；
@@ -53,8 +53,11 @@ final case class MonsterLook(
     missile: Option[MissileFx] = None,
     /** 钻下去倒放 ActCritical（大神兽变回小神兽，TSkeletonOma SM_DIGDOWN race 55）；否则正放 ActDeath */
     digDownReversed: Boolean = false,
-    /** 站着只画第一帧（火龙守护兽 TDragonStatue：动作表 MA45 站立 10 帧，素材里只有第 1 帧有图，循环会一闪一闪） */
-    stillStand: Boolean = false
+    /**
+     * 原版客户端这一类自己在 CalcActorFrame 里算帧、不用 GetRaceByPM 的动作表时，照它写的动作表（服务端出招时长和客户端画帧都用它，Catalog.actions）。
+     * 火龙神 TFireDragon、火龙守护兽 TDragonStatue（#1759）。
+     */
+    ownFrames: Option[MonsterActionTable] = None
 ):
   /** 攻击时放的那套帧 */
   def attackAction(t: MonsterActionTable): ActionInfo = attackAnim match
@@ -89,11 +92,22 @@ object MonsterLook:
     55 -> MonsterLook(attackFx = Some(AttackFx("mon18", 821, frames = Some(5), atFrame = 5, frameTime = Some(100))), digDownReversed = true),
     // 魔龙教主（TBanyaGuardMon race 78）：普攻时身上 Mon22 3440 + 10×方向的刀光
     78 -> MonsterLook(attackFx = Some(AttackFx("mon22", 3440))),
-    // 火龙神（TFireDragon race 83，#1759）：只有一个朝向；出手放 ActCritical（Dragon 40 起），身上 Dragon 60 起 20 帧的火圈（原版 SM_HIT）
-    83 -> MonsterLook(fixedDir = true, attackAnim = AttackAnim.Critical, attackFx = Some(AttackFx(DragonLib, 60, frames = Some(20), frameTime = Some(75)))),
-    // 火龙守护兽（TDragonStatue race 84，#1759）：不转身；站着只有一帧，出手的 ActAttack 就是 Dragon 310–319 / 330–339 的喷火雕像
-    84 -> MonsterLook(fixedDir = true, stillStand = true)
+    // 火龙神（TFireDragon race 83，#1759，AxeMon.pas CalcActorFrame/LoadSurface）：只有一个朝向；站着 0–9；出手 SM_HIT 身子 40–59、
+    // 身上叠 Dragon 60–79 的火圈，都是 20 帧、每帧 150ms；挨打原版放 0–9 每帧 300ms（3 秒），本服只放前两帧（挨打硬直跟动作时长走，3 秒会被打得出不了手）
+    83 -> MonsterLook(fixedDir = true, attackFx = Some(AttackFx(DragonLib, 60, frames = Some(20), frameTime = Some(150))), ownFrames = Some(MonsterActionTable(
+      stand = ActionInfo(0, 10, 0, 300, 0), walk = ActionInfo(0, 0, 0, 0, 0), attack = ActionInfo(40, 20, 0, 150, 0), critical = ActionInfo(40, 20, 0, 150, 0),
+      struck = ActionInfo(0, 2, 8, 150, 0), die = ActionInfo(30, 6, 4, 150, 0), death = ActionInfo(0, 0, 0, 0, 0)))),
+    // 火龙守护兽（TDragonStatue race 84–89，#1759）：不转身，站着只有一帧；出手 SM_LIGHTING 身子放外观起 10 帧（只有头几帧有图）、每帧 100ms，
+    // 身上叠喷火雕像：race 84–86 是 Dragon 310 起、87–89 是 330 起，各 10 帧
+    84 -> statue(310),
+    87 -> statue(330)
   )
+
+  private def statue(fire: Int): MonsterLook =
+    val still = ActionInfo(0, 1, 9, 300, 0)
+    MonsterLook(fixedDir = true, attackFx = Some(AttackFx(DragonLib, fire, frames = Some(10), frameTime = Some(100))), ownFrames = Some(MonsterActionTable(
+      stand = still, walk = ActionInfo(0, 0, 0, 0, 0), attack = ActionInfo(0, 10, 0, 100, 0), critical = ActionInfo(0, 10, 0, 100, 0),
+      struck = still, die = still, death = still)))
 
   /**
    * 同一种画法里个别外观另有的特效（按 Appr）。1.80 魔龙巨蛾 GeeM2 里是弓箭手的画法（RaceImg 45），
@@ -109,8 +123,8 @@ object MonsterLook:
    */
   def groundMarks(spike: GroundFx): Map[String, GroundFx] = Map(
     "地钉" -> spike,
-    "火雨" -> GroundFx(DragonLib, 130, 10, 100),
-    "火柱" -> GroundFx(DragonLib, 470, 10, 100)
+    "火雨" -> GroundFx(DragonLib, 130, 10, 100, blend = true),
+    "火柱" -> GroundFx(DragonLib, 470, 10, 100, blend = true)
   )
 
   def of(raceImg: Int): MonsterLook = table.getOrElse(raceImg, Plain)
