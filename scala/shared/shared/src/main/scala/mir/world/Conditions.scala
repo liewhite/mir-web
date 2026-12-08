@@ -4,6 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
 import mir.rules.{Rules, SpellRules}
+import mir.data.Ward
 
 import scala.collection.mutable
 
@@ -32,7 +33,7 @@ final class Conditions(w: World):
    * 下一跳的时刻不变（再下毒不推迟掉血），经验归新下毒的人。
    */
   private[world] def poison(a: Actor, kind: PoisonKind, ms: Long, power: Int, by: ActorId): Boolean =
-    val landed = !evaded(a)
+    val landed = !warded(a, Ward.Poison) && !evaded(a)
     if landed then
       val old = a.statuses.find { case p: Status.Poisoned if p.poison == kind => p }
       val fresh = old.fold(Status.Poisoned(kind, power, w.now + SpellRules.PoisonTickMs, Some(by)))(o =>
@@ -45,11 +46,16 @@ final class Conditions(w: World):
 
   /** 麻痹（原版 STONE 状态）：这段时间不能动；不会把还没到期的缩短。被毒物躲避躲开返回 false。 */
   private[world] def paralyze(a: Actor, ms: Long): Boolean =
-    val landed = !evaded(a)
+    val landed = !warded(a, Ward.Paralysis) && !evaded(a)
     if landed then
       a.statuses.extend(Status.Paralyzed, w.now + ms)
       a.statuses.until(StatusKind.Paralyzed).foreach(u => if a.busyUntil < u then a.busyUntil = u)
     landed
+
+  /** 怪物表「免疫」列写了的怪上不了这种（#1759 火龙神）；不掀毒物躲避的骰子 */
+  private def warded(a: Actor, ward: Ward): Boolean = a match
+    case m: Monster => m.defn.wards(ward)
+    case _          => false
 
   /** 毒物躲避（#1688）：中毒、麻痹前按目标点数判一次（Rules.evadesPoison），躲开的玩家收到提示 */
   private def evaded(a: Actor): Boolean =

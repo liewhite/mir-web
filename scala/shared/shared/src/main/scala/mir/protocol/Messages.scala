@@ -212,8 +212,10 @@ enum GameCmd:
    * 和服务端此刻算出的不一样（包裹变了）就拒绝，免得收走玩家没看到的东西。
    */
   case EnterTrial(npc: ActorId, tier: GearTier, foe: Job, jewels: Set[ItemUid])
-  /** 卧龙笔记：交门票进卧龙山庄（#1570，规则见 ManorRules） */
+  /** 收门票的 NPC（卧龙笔记、火龙将军）：交门票进它管的场所（#1570、#1759，规则见 ManorRules） */
   case EnterManor(npc: ActorId)
+  /** 在 NPC 那里交物品换物品（#1759，兑换表 barter.tsv 的一项，按交的、换的物品名认，规则见 Barter） */
+  case Barter(npc: ActorId, give: ItemName, get: ItemName)
   /**
    * 雇佣兵头领：交金币雇一个 tier 档、job 职业、跟 minutes 分钟的雇佣兵（#1712，规则见 mir.rules.HireRules；时长 #1744）。
    * gold 是玩家确认时看到的总价（Long：每小时单价 × 小时数可能超过金币上限），和服务端此刻查表的不一样（换了表）就拒绝。

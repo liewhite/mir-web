@@ -85,7 +85,7 @@ object SpellRules:
    */
   def tamedBan(m: mir.data.MapDef): Option[TamedBan] =
     if m.has(mir.data.MapFlag.Trial) && !Tuning.current.trialRoom(mir.tuning.TrialRoomParams.tamedPets) then Some(TamedBan.Trial)
-    else Option.when(ManorRules.barsTamed(m))(TamedBan.Manor)
+    else ManorRules.barsTamed(m).map(v => TamedBan.Venue(v.name))
 
   /** 已有 tamed 只诱惑来的宝宝时，诱惑之光为什么一定放不了（放之前提示，不扣蓝）；None 表示还有名额。 */
   def tameCapBlocker(tamed: Int): Option[String] =
@@ -429,4 +429,5 @@ object SpellRules:
 /** 诱惑来的宝宝不许带的场合（SpellRules.tamedBan） */
 enum TamedBan(val castRefusal: String, val parkedNote: Int => String):
   case Trial extends TamedBan("试炼房里不能诱惑宝宝", n => s"诱惑来的宝宝不进试炼房，$n 只先寄存着，出了试炼房就回到你身边")
-  case Manor extends TamedBan("卧龙山庄里不能诱惑宝宝", n => s"诱惑来的宝宝不进卧龙山庄，$n 只先寄存着，出了山庄就回到你身边")
+  /** 花钱进的场所（卧龙山庄、火龙神殿，manor.tsv 一列一个，#1759） */
+  case Venue(place: String) extends TamedBan(s"${place}里不能诱惑宝宝", n => s"诱惑来的宝宝不进$place，$n 只先寄存着，出了${place}就回到你身边")

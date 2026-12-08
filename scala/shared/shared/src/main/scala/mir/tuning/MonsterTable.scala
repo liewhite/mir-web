@@ -1,7 +1,7 @@
 package mir.tuning
 
 import mir.core.MonsterName
-import mir.data.{Behavior, Catalog, Extra, GuardKind, GuardPrey, Hiding, MonsterDef, MonsterLook, Retarget, ShiftWhen, Span, Strike}
+import mir.data.{Behavior, Catalog, Extra, GuardKind, GuardPrey, Hiding, MonsterDef, MonsterLook, Retarget, ShiftWhen, Span, Strike, Venom, Ward}
 import mir.model.{MonsterKind, MonsterRank}
 
 /** 怪物表里一个名单列（「是」或空着，#1535），和 boss 列互不相干 */
@@ -66,6 +66,7 @@ object MonsterTable extends TableOf[MonsterTable]:
   private val RootedCol  = "原地不动"
   private val PassiveCol = "不主动打人"
   private val ExtraCol   = "本领"
+  private val WardCol    = "免疫"
   private val RetargetCol = "换目标"
   private val GuardCol   = "守卫"
   private val PreyCol    = "守卫主动打"
@@ -73,7 +74,7 @@ object MonsterTable extends TableOf[MonsterTable]:
   private val StatCols = List(Num.Level, Num.Exp, Num.Hp, Num.Ac, Num.Mac, Num.DcLo, Num.DcHi, Num.Hit, Num.Agility, Num.AttackMs, Num.WalkMs).map(_.column)
   val Columns: Vector[String] =
     (List(NameCol, DisplayCol, BossCol) ++ MonsterFlag.values.map(_.column) ++ List(KindCol) ++ StatCols ++
-      List(SeeCol, StrikeCol, HideCol, RootedCol, PassiveCol, ExtraCol, RetargetCol, GuardCol, PreyCol, Num.RaceImg.column, Num.Appr.column)).toVector
+      List(SeeCol, StrikeCol, HideCol, RootedCol, PassiveCol, ExtraCol, WardCol, RetargetCol, GuardCol, PreyCol, Num.RaceImg.column, Num.Appr.column)).toVector
 
   /** 格子按空白分成的词 */
   private def words(cell: String): List[String] = cell.split("\\s+").toList.filter(_.nonEmpty)
@@ -98,15 +99,29 @@ object MonsterTable extends TableOf[MonsterTable]:
     case List("远程", Cells(n))       => Some(Strike.Missile(n, look.missile))
     case List("远程带毒", Cells(n))   => Some(Strike.Missile(n, look.missile, poison = true))
     case List("电光")                 => Some(Strike.Lightning)
-    case "范围" :: Cells(n) :: opts if opts.distinct == opts && opts.forall(Set("带毒", "地钉")) =>
-      Some(Strike.Area(n, poison = opts.contains("带毒"), mark = Option.when(opts.contains("地钉"))(Behavior.BigHeartSpike)))
+    case "范围" :: Cells(n) :: opts if opts.distinct == opts && opts.forall(o => VenomWords.contains(o) || Behavior.Marks.contains(o)) &&
+        opts.count(VenomWords.contains) <= 1 && opts.count(Behavior.Marks.contains) <= 1 =>
+      Some(Strike.Area(n, venom = opts.collectFirst(VenomWords), mark = opts.collectFirst(Behavior.Marks)))
+    case List("远程魔法", Cells(n))       => Some(Strike.Bolt(n, None))
+    case List("远程魔法", Cells(n), mark) => Behavior.Marks.get(mark).map(m => Strike.Bolt(n, Some(m)))
     case List("自爆")                 => Some(Strike.Explode)
     case List("守卫砍")               => Some(Strike.Warp)
     case List("放怪", child)          => Some(Strike.Spawn(MonsterName(child), below = false))
     case List("放怪脚下", child)      => Some(Strike.Spawn(MonsterName(child), below = true))
     case _                            => None
 
-  private val StrikeHelp = "近战、分摊 物理百分比、魔法、喷气、喷吐、喷吐带毒、不出手、远程 格数、远程带毒 格数、电光、范围 格数 [带毒] [地钉]、自爆、守卫砍、放怪 怪名、放怪脚下 怪名"
+  private val VenomWords: Map[String, Venom] = Map("带毒" -> Venom.Green, "红毒" -> Venom.Red)
+
+  private def StrikeHelp =
+    val marks = Behavior.Marks.keys.toList.sorted.mkString("|")
+    s"近战、分摊 物理百分比、魔法、喷气、喷吐、喷吐带毒、不出手、远程 格数、远程带毒 格数、电光、范围 格数 [带毒|红毒] [$marks]、" +
+      s"远程魔法 格数 [$marks]、自爆、守卫砍、放怪 怪名、放怪脚下 怪名"
+
+  /** 「免疫」格子：空着或中毒、麻痹（空格分开、不重复） */
+  private def wards(cell: String): Option[Set[Ward]] =
+    val ws = words(cell)
+    val got = ws.flatMap(w => Ward.values.find(_.label == w))
+    Option.when(ws.distinct == ws && got.size == ws.size)(got.toSet)
 
   private def hiding(cell: String): Option[Hiding] = words(cell) match
     case Nil                            => Some(Hiding.Never)
@@ -187,7 +202,8 @@ object MonsterTable extends TableOf[MonsterTable]:
         kind = labelled(row, KindCol, MonsterKind.values.toSeq, k => if k == MonsterKind.Common then "" else k.label, MonsterKind.Common),
         behavior = behavior,
         guard = labelled[Option[GuardKind]](row, GuardCol, None +: GuardKind.values.toSeq.map(Some(_)), _.fold("")(_.label), None),
-        guardPrey = labelled(row, PreyCol, GuardPrey.values.toSeq, _.label, GuardPrey.All)
+        guardPrey = labelled(row, PreyCol, GuardPrey.values.toSeq, _.label, GuardPrey.All),
+        wards = parsed(row, WardCol, s"空着或这几个（空格分开、不重复）：${Ward.values.map(_.label).mkString("、")}", Set.empty)(wards)
       )
       val rank = if yes(row, BossCol) then MonsterRank.Boss else MonsterRank.Common
       MonsterName(name) -> MonsterRow(defn, rank, MonsterFlag.values.filter(f => yes(row, f.column)).toSet)

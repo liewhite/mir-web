@@ -1,7 +1,7 @@
 package mir.client.ui
 
 import mir.model.MonsterRank
-import mir.data.{Behavior, Extra, Hiding, Strike}
+import mir.data.{Behavior, Extra, Hiding, Strike, Venom, Ward}
 import mir.rules.Bestiary.{Entry, Haunt, Loot, Section, Spread}
 import mir.tuning.MonsterAiParams as Ai
 
@@ -35,7 +35,7 @@ object BestiaryText:
       Line(s"$walk　出手间隔 ${secs(b.attackMs)} 秒"),
       Line(s"经验 ${b.exp.value}", Tint.Good),
       Line(s"出招：${strike(e.behavior.strike)}")
-    ) ++ traits(e.behavior).map(t => Line(t, Tint.Dim)) ++
+    ) ++ (traits(e.behavior) ++ wards(e.monster.wards)).map(t => Line(t, Tint.Dim)) ++
       (Line("刷新", Tint.Gold) :: e.haunts.map(h => Line(haunt(h))))
 
   /** 右栏：掉的装备和书 */
@@ -81,7 +81,11 @@ object BestiaryText:
     case Strike.Hold                 => "不出手"
     case Strike.Missile(r, _, poison) => s"远程 $r 格（物理）" + (if poison then "，可能中绿毒" else "")
     case Strike.Lightning            => s"放 ${ai(Ai.boltLength)} 格电光（魔法），一条线上都挨打"
-    case Strike.Area(r, poison, _)   => s"打周围 ${r - 1} 格内所有人（魔法）" + (if poison then "，可能中毒、麻痹" else "")
+    case Strike.Area(r, venom, _)    => s"打周围 ${r - 1} 格内所有人（魔法）" + venom.fold("") {
+        case Venom.Green => "，可能中毒、麻痹"
+        case Venom.Red   => "，可能中红毒（挨打加深）"
+      }
+    case Strike.Bolt(r, _)           => s"远程 ${r - 1} 格内放魔法，只打一个"
     case Strike.Explode              => "贴身自爆"
     case Strike.Warp                 => "瞬移过去砍"
     case Strike.Spawn(child, _)      => s"不攻击，放出${child.value}"
@@ -102,6 +106,10 @@ object BestiaryText:
       case Extra.Shapeshift(_)    => None
     }
     hiding.toList ++ passive ++ extras
+
+  /** 免疫（怪物表「免疫」列，#1759） */
+  def wards(ws: Set[Ward]): List[String] =
+    Option.when(ws.nonEmpty)(s"${Ward.values.filter(ws).map(_.label).mkString("、")}对它无效").toList
 
   /** 怪物行为表 monster-ai.tsv 的当前值（换表后图鉴跟着变） */
   private def ai[A](k: Ai.Key[A]): A = mir.tuning.Tuning.current.monsterAi(k)

@@ -9,7 +9,9 @@ ACT = json.loads((Path(__file__).parent / "monact.json").read_text())
 
 
 def monster_lib(appr: int) -> str:
-    """外观 → 图库（游戏里同一条规则在 scala mir.data.MonsterLook.lib）。"""
+    """外观 → 图库（游戏里同一条规则在 scala mir.data.MonsterLook.lib）：800–809 是火龙神殿的 Dragon 图库（原版 aGetMonImg 80，#1759）。"""
+    if appr // 10 == 80:
+        return "dragon"
     return f"mon{appr // 10 + 1}"
 
 

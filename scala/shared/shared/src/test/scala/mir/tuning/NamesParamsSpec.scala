@@ -43,7 +43,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
   private val OldOres = List(("金矿", Some((1, 2)), MineHaul.Cash), ("银矿", Some((3, 20)), MineHaul.Cash), ("铁矿", Some((21, 45)), MineHaul.Cash),
     ("黑铁矿石", Some((46, 56)), MineHaul.Keep), ("铜矿", None, MineHaul.Cash))
   private val OldShelves = List("沃玛寺庙", "石墓（猪洞）", "祖玛寺庙", "赤月", "封魔殿", "尸魔洞", "骨魔洞", "牛魔寺庙", "魔龙", "幻境", "圣域",
-    "暗殿·不归路", "暗之教主").map(_ -> mir.model.MonsterPick.All) :+ ("封魔谷" -> mir.model.MonsterPick.Bosses)
+    "暗殿·不归路", "暗之教主", "火龙神殿" /* #1759 加 */).map(_ -> mir.model.MonsterPick.All) :+ ("封魔谷" -> mir.model.MonsterPick.Bosses)
 
   private def oldDrug(m: MapDef): DrugRule =
     if !m.has(MapFlag.NoDrug) then DrugRule.Any else if m.has(MapFlag.Trial) then DrugRule.ManaOnly else DrugRule.Banned

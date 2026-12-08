@@ -63,6 +63,12 @@ object MonsterAiParams extends KeyValueSchema("monster-ai.tsv"):
   val areaPoisonMs         = int("areaPoisonMs", 0, 600_000)
   val areaPoisonPower      = int("areaPoisonPower", 0, 1_000)
   val areaParalyzeMs       = int("areaParalyzeMs", 0, 600_000)
+  /** 带红毒的范围魔法（火龙神，#1759）：1/这个数 上红毒、持续、挨打加深 % */
+  val areaRedPoisonOdds    = int("areaRedPoisonOdds", 1, 1_000)
+  val areaRedPoisonMs      = int("areaRedPoisonMs", 0, 600_000)
+  val areaRedPoisonPower   = int("areaRedPoisonPower", 0, 1_000)
+  /** 远程魔法（火龙守护兽，#1759）：出手后多少毫秒伤害落下 */
+  val magicShotDelayMs     = int("magicShotDelayMs", 0, 10_000)
   val gasParalyzeOdds      = int("gasParalyzeOdds", 1, 1_000)
   val gasParalyzeMs        = int("gasParalyzeMs", 0, 600_000)
   val minionSearch          = int("minionSearch", 1, 100)

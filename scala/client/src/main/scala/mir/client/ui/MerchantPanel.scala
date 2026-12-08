@@ -6,7 +6,7 @@ import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
 import mir.model.{EquipSlot, GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{GameCmd, StorageAccess, Tone}
 import mir.tuning.UpgradeStat
-import mir.rules.{BountyRules, Charges, DressSwap, Durability, GuildRules, HireRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
+import mir.rules.{Barter, BountyRules, Charges, DressSwap, Durability, GuildRules, HireRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
 
 /** 商人对话的哪一页：说话、买、卖、存、取、修理（#1411）、裁缝铺给衣服换性别（#1703）。 */
 enum MerchantMode:
@@ -62,12 +62,15 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       s"${d.name}：\\欢迎光临，买卖武器还是强化手上的武器？\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
     case MerchantService.Shop =>
       s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${swapLinkText(d)}${repairText(d)}${swapNote(d)}\\ \\<离开/@exit>"
+    // 花钱进的场所（#1570 卧龙山庄、#1759 火龙神殿）：这个 NPC 收哪个场所的门票、介绍都在 manor.tsv 那一列
     case MerchantService.Manor =>
-      val rules = List(
-        Option.when(ManorRules.randomMoveBarred)("不能随机传送"),
-        Option.when(ManorRules.drugs != mir.data.DrugRule.Any)(ManorRules.drugs.label)
-      ).flatten
-      s"${d.name}：\\卧龙山庄里是卧龙庄主的人马，道法战三人一组，\\越往里越强，最里面是庄主本人。\\门票 ${ManorRules.fee.value} 金币，${ManorRules.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}\\ \\<进入卧龙山庄/@manor>   <离开/@exit>"
+      ManorRules.venueOf(d.name).fold(s"${d.name}：\\现在不收门票。\\ \\<离开/@exit>") { v =>
+        val rules = List(
+          Option.when(v.randomMoveBarred)("不能随机传送"),
+          Option.when(v.drugs != mir.data.DrugRule.Any)(v.drugs.label)
+        ).flatten
+        s"${d.name}：\\${v.intro}\\门票 ${v.fee.value} 金币，${v.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}\\ \\<进入${v.name}/@manor>   <离开/@exit>${barterLinks(d)}"
+      }
     // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
     case MerchantService.Guild =>
       s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
@@ -100,6 +103,10 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
    * 裁缝铺（#1703）：换性别入口跟在买卖后面，说明单占一行在修理说明下面（价钱范围查 dress-swap.tsv）；不是裁缝铺的为空。
    * 服装店连修理一共 9 行，正好放得下。
    */
+  /** 这个 NPC 那里能换的物品（兑换表 barter.tsv，#1759），一项一个链接 */
+  private def barterLinks(d: MerchantDef): String =
+    Barter.offers(d.name).zipWithIndex.map((o, i) => s"\\<${o.label}/$BarterLink$i>").mkString
+
   private def swapLinkText(d: MerchantDef): String =
     if DressSwap.offeredBy(d) then s"   <衣服换性别/$SwapLink>" else ""
 
@@ -175,6 +182,11 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
         session.foreach(s => ui.send(GameCmd.ViewBounties(s.npc)))
       case None if cmd.startsWith(BountyLink) =>
         cmd.stripPrefix(BountyLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(bounty(_, t)))
+      case None if cmd.startsWith(BarterLink) =>
+        for
+          s <- session
+          o <- cmd.stripPrefix(BarterLink).toIntOption.flatMap(Barter.offers(s.defn.name).lift)
+        do ui.send(GameCmd.Barter(s.npc, o.give, o.get))
       case None if cmd.startsWith(HireLink) =>
         cmd.stripPrefix(HireLink).toIntOption.flatMap(GearTier.values.lift).foreach(t => session.foreach(hire(_, t)))
       case None if cmd.startsWith(TrialLink) =>
@@ -420,6 +432,7 @@ object MerchantPanel:
   private val TrialLink = "@trial"
   /** 雇佣兵头领对话里各档的链接（#1712），后面接档位序号 */
   private val HireLink = "@hire"
+  private val BarterLink = "@barter"
   /** 赏金使者对话里各档的链接（#1723），后面接档位序号；看公告板的链接 */
   private val BountyLink = "@bounty"
   private val BoardLink  = "@bountyboard"

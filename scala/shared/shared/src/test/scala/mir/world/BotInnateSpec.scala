@@ -13,7 +13,7 @@ import zio.test.*
 object BotInnateSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
-  private lazy val manorDef = catalog.map(ManorRules.map).get
+  private lazy val manorDef = catalog.map(ManorRules.venues.head.map).get
 
   private val Head = "名号\t职业\t属性\t值"
 

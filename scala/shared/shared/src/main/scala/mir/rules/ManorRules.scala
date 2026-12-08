@@ -5,37 +5,51 @@ import mir.data.{DrugRule, MapDef}
 import mir.tuning.{ManorParams as K, Tuning}
 
 /**
- * 卧龙山庄（#1570，用户 12-02 定，原版卧龙山庄的简化版：去掉挖尸体收费那部分）的规矩：谁能进、门票、图里许什么。
- * 数都在 manor.tsv（mir.tuning.ManorParams），每次现查，换表即生效。图里的人机和别的图一样照人机站点表 bot-spots.tsv 放（mir.world.Outposts，#1626）。
- * - 进门：盟重「卧龙笔记」（MerchantService.Manor）交门票（manorFee 金币）、够 manorMinLevel 级，传到 manorEntry；不限时，出来用回城卷。
+ * 花钱进的场所的规矩：谁能进、门票、图里许什么（#1570 卧龙山庄，用户 12-02 定，原版卧龙山庄的简化版：去掉挖尸体收费那部分；
+ * #1759 火龙神殿，用户 12-08 定和卧龙山庄一样花钱进，同一张表、同一套机制）。
+ * 数都在宽表 manor.tsv（mir.tuning.ManorParams），一个场所一列，每次现查，换表即生效。图里的人机和别的图一样照人机站点表 bot-spots.tsv 放（mir.world.Outposts，#1626）。
+ * - 进门：找场所那一列 manorNpc 写的 NPC（MerchantService.Manor）交门票（manorFee 金币）、够 manorMinLevel 级，传到 manorEntry；不限时，出来用回城卷。
  *   开关 manorOpen 关着时只放行 manorTesters 里的账号（用户 12-02 23:44：等他自己试过再开）。
- * - 图里：不许随机传送（manorRandomMove）、诱惑来的宝宝不许进（manorTamedPets，寄存在身上）、许喝的药看 manorDrugs（不能喝一次回满的药）。
+ * - 图里：随机传送（manorRandomMove）、诱惑来的宝宝（manorTamedPets，不许时寄存在身上）、许喝的药（manorDrugs）。
  */
 object ManorRules:
-  private def v = Tuning.current(K)
+  /** 一个场所：名字（manor.tsv 的列名，给玩家看）和它那一列的值 */
+  final class Venue private[ManorRules] (val name: String, v: K.Values):
+    def npc: String     = v(K.npc)
+    def map: MapId      = K.mapId(v)
+    def entry: Cell     = v(K.entry)
+    def fee: Gold       = Gold(v(K.fee).toInt)
+    def minLevel: Int   = v(K.minLevel)
+    def drugs: DrugRule = v(K.drugs)
+    def intro: String   = v(K.intro)
+    /** 图里不许随机传送（随机卷和瞬息移动都算） */
+    def randomMoveBarred: Boolean = !v(K.randomMove)
+    /** 图里不许诱惑来的宝宝 */
+    def barsTamed: Boolean = !v(K.tamedPets)
+    /** 随机传送被拒时给玩家看的话 */
+    def randomMoveRefusal: String = s"${name}里不能随机传送"
 
-  def map: MapId     = K.mapId(v)
-  def entry: Cell    = v(K.entry)
-  def fee: Gold      = Gold(v(K.fee).toInt)
-  def minLevel: Int  = v(K.minLevel)
-  def drugs: DrugRule = v(K.drugs)
+    /** 关着时谁能进：账号在放行名单里（不分大小写）。account 为空（本机模式没有账号）按不在名单算。 */
+    def admits(account: Option[String]): Boolean =
+      v(K.open) || account.exists(a => v(K.testers).exists(_.equalsIgnoreCase(a)))
 
-  def isManor(m: MapDef): Boolean = m.id == map
+    /** 进不了的原因（给玩家看）；None 能进 */
+    def refusal(account: Option[String], level: Int, gold: Gold): Option[String] =
+      if !admits(account) then Some(s"${name}还没开放，请稍后再来")
+      else if level < minLevel then Some(s"要 $minLevel 级才能进$name")
+      else if gold.value < fee.value then Some(s"门票要 ${fee.value} 金币，你的金币不够")
+      else None
 
-  /** 山庄里不许随机传送（随机卷和瞬息移动都算） */
-  def randomMoveBarred: Boolean = !v(K.randomMove)
-  def barsRandomMove(m: MapDef): Boolean = isManor(m) && randomMoveBarred
+  /** 表里的全部场所（按列的先后） */
+  def venues: Vector[Venue] = K.venues(Tuning.current(K)).map((n, v) => Venue(n, v))
 
-  /** 图里不许诱惑来的宝宝 */
-  def barsTamed(m: MapDef): Boolean = isManor(m) && !v(K.tamedPets)
+  /** 这张图是哪个场所（不是为空） */
+  def venueAt(m: MapDef): Option[Venue] = venueOn(m.id)
+  def venueOn(id: MapId): Option[Venue] = venues.find(_.map == id)
 
-  /** 关着时谁能进：账号在放行名单里（不分大小写）。account 为空（本机模式没有账号）按不在名单算。 */
-  def admits(account: Option[String]): Boolean =
-    v(K.open) || account.exists(a => v(K.testers).exists(_.equalsIgnoreCase(a)))
+  /** 这个 NPC（按名字）收哪个场所的门票 */
+  def venueOf(npcName: String): Option[Venue] = venues.find(_.npc == npcName)
 
-  /** 进不了的原因（给玩家看）；None 能进 */
-  def refusal(account: Option[String], level: Int, gold: Gold): Option[String] =
-    if !admits(account) then Some("卧龙山庄还没开放，请稍后再来")
-    else if level < minLevel then Some(s"要 $minLevel 级才能进卧龙山庄")
-    else if gold.value < fee.value then Some(s"门票要 ${fee.value} 金币，你的金币不够")
-    else None
+  def isManor(m: MapDef): Boolean = venueAt(m).isDefined
+  def barsRandomMove(m: MapDef): Option[String] = venueAt(m).filter(_.randomMoveBarred).map(_.randomMoveRefusal)
+  def barsTamed(m: MapDef): Option[Venue] = venueAt(m).filter(_.barsTamed)

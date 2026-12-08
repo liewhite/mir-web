@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules}
+import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -62,6 +62,7 @@ object PlayerOps:
     case GameCmd.SwapDress(npc, uid, gold) => result(w, p, swapDress(w, p, npc, uid, Gold(gold)))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
+    case GameCmd.Barter(npc, give, get)             => result(w, p, barter(w, p, npc, give, get))
     case GameCmd.Hire(npc, tier, job, minutes, gold) => result(w, p, hire(w, p, npc, tier, job, minutes, gold))
     case GameCmd.Bounty(npc, target, tier, job, count, gold) => result(w, p, bounty(w, p, npc, target, tier, job, count, gold.toLong))
     case GameCmd.ViewBounties(npc)                  => result(w, p, viewBounties(w, p, npc))
@@ -548,20 +549,43 @@ object PlayerOps:
       w.roster.transfer(p, Place(room, TrialRules.Entry))
 
   /**
-   * 盟重卧龙笔记：交门票进卧龙山庄（#1570，规则见 ManorRules）。没开放时只放行表里的账号；够等级、金币够就扣门票传到山庄入口。
+   * 花钱进的场所（#1570 盟重卧龙笔记 → 卧龙山庄，#1759 火龙将军 → 火龙神殿；规则见 ManorRules）：这个 NPC 收哪个场所的门票查 manor.tsv。
+   * 没开放时只放行表里的账号；够等级、金币够就扣门票传到入口。
    */
   def enterManor(w: World, p: Player, npc: ActorId): Result =
     val account = p match
       case q: Person => q.account
       case _: Bot    => None
     for
-      _ <- npcFor(w, p, npc, _ == MerchantService.Manor)
-      _ <- ManorRules.refusal(account, p.level, p.gold).toLeft(())
+      n <- npcFor(w, p, npc, _ == MerchantService.Manor)
+      v <- ManorRules.venueOf(n.defn.name).toRight(s"${n.defn.name}现在不收门票")
+      _ <- v.refusal(account, p.level, p.gold).toLeft(())
     yield
-      p.gold = p.gold - ManorRules.fee
+      p.gold = p.gold - v.fee
       w.out.selfSound(p, Sounds.money)
-      w.out.notice(p, s"交了门票 ${ManorRules.fee.value} 金币，进入卧龙山庄", Tone.System)
-      w.roster.transfer(p, Place(ManorRules.map, ManorRules.entry))
+      w.out.notice(p, s"交了门票 ${v.fee.value} 金币，进入${v.name}", Tone.System)
+      w.roster.transfer(p, Place(v.map, v.entry))
+
+  /**
+   * 在 NPC 那里交物品换物品（#1759，规则见 Barter，能换什么在 barter.tsv）：交包裹里 count 个 give，换一件新的 get。
+   * 表里没有这一项（换了表）、个数不够、包裹空不出一格都不收。
+   */
+  def barter(w: World, p: Player, npc: ActorId, give: ItemName, get: ItemName): Result =
+    for
+      n <- npcFor(w, p, npc, _ => true)
+      o <- Barter.find(n.defn.name, give, get).toRight(s"${n.defn.name}这里换不了这个")
+      d <- w.catalog.item(o.get).toRight("数据表里没有这件物品")
+      _ <- Barter.refusal(o, Barter.held(p.bag, o.give)).toLeft(())
+      _ <- fits(p, d)
+    yield
+      p.bag.toVector.flatten.filter(_.name == o.give).foldLeft(o.count) { (left, it) =>
+        val k = math.min(left, it.count)
+        if k > 0 then Inventory.take(p, it.uid, Some(k), () => w.newUid()): Unit
+        left - k
+      }: Unit
+      addToBag(w, p, Charges.fresh(w.newUid(), d)): Unit
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"交了 ${o.count} 个${o.give.value}，换到${o.get.value}", Tone.Item)
 
   /**
    * 盟重雇佣兵头领：交金币雇一个 tier 档、job 职业、跟 minutes 分钟的雇佣兵（#1712，规则见 HireRules；时长 #1744）。seen 是玩家确认时看到的总价，

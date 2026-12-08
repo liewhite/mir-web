@@ -52,7 +52,9 @@ final case class MonsterLook(
     /** 远程攻击飞出去的东西（飞斧、刺、箭）；没有的远程怪只放攻击动作 */
     missile: Option[MissileFx] = None,
     /** 钻下去倒放 ActCritical（大神兽变回小神兽，TSkeletonOma SM_DIGDOWN race 55）；否则正放 ActDeath */
-    digDownReversed: Boolean = false
+    digDownReversed: Boolean = false,
+    /** 站着只画第一帧（火龙守护兽 TDragonStatue：动作表 MA45 站立 10 帧，素材里只有第 1 帧有图，循环会一闪一闪） */
+    stillStand: Boolean = false
 ):
   /** 攻击时放的那套帧 */
   def attackAction(t: MonsterActionTable): ActionInfo = attackAnim match
@@ -61,6 +63,9 @@ final case class MonsterLook(
 
 object MonsterLook:
   private val Plain = MonsterLook()
+
+  /** 火龙神殿的图库（原版 Data\Dragon.wil，外观 800–809 用它：Actor.pas aGetMonImg 80 → WDragonImg；素材来自 1.80 客户端，#1759） */
+  val DragonLib = "dragon"
 
   private val table: Map[Int, MonsterLook] = Map(
     13 -> MonsterLook(herb = true), // 食人花
@@ -83,7 +88,11 @@ object MonsterLook:
     // 大神兽（TWarriorElfMonster）：攻击第 5 帧在脚下喷火 Mon18 820 + 10×方向 + 1 起 5 帧、每帧 100ms（WARRIORELFFIREBASE）
     55 -> MonsterLook(attackFx = Some(AttackFx("mon18", 821, frames = Some(5), atFrame = 5, frameTime = Some(100))), digDownReversed = true),
     // 魔龙教主（TBanyaGuardMon race 78）：普攻时身上 Mon22 3440 + 10×方向的刀光
-    78 -> MonsterLook(attackFx = Some(AttackFx("mon22", 3440)))
+    78 -> MonsterLook(attackFx = Some(AttackFx("mon22", 3440))),
+    // 火龙神（TFireDragon race 83，#1759）：只有一个朝向；出手放 ActCritical（Dragon 40 起），身上 Dragon 60 起 20 帧的火圈（原版 SM_HIT）
+    83 -> MonsterLook(fixedDir = true, attackAnim = AttackAnim.Critical, attackFx = Some(AttackFx(DragonLib, 60, frames = Some(20), frameTime = Some(75)))),
+    // 火龙守护兽（TDragonStatue race 84，#1759）：不转身；站着只有一帧，出手的 ActAttack 就是 Dragon 310–319 / 330–339 的喷火雕像
+    84 -> MonsterLook(fixedDir = true, stillStand = true)
   )
 
   /**
@@ -94,12 +103,22 @@ object MonsterLook:
     210 -> MonsterLook(missile = Some(MissileFx("mon22", 350, 10, 6, eightDirs = true)))
   )
 
+  /**
+   * 出招格子里能写的脚下特效（#1759）：地钉（赤月恶魔，spike）；火雨（火龙神：原版 TFireDragon.AttackEff 在身边随机格落 magic 80，
+   * MagicEff.pas 取 Dragon 130 起 10 帧）；火柱（火龙守护兽：原版放 magic 74，本服借 Dragon 470 起 10 帧的火柱）。
+   */
+  def groundMarks(spike: GroundFx): Map[String, GroundFx] = Map(
+    "地钉" -> spike,
+    "火雨" -> GroundFx(DragonLib, 130, 10, 100),
+    "火柱" -> GroundFx(DragonLib, 470, 10, 100)
+  )
+
   def of(raceImg: Int): MonsterLook = table.getOrElse(raceImg, Plain)
   def of(raceImg: Int, appr: Int): MonsterLook = byAppr.getOrElse(appr, of(raceImg))
   def of(d: MonsterDef): MonsterLook = of(d.raceImg, d.appr)
 
   /** 外观 → 图库（原版 Actor.pas aGetMonImg：每 10 个外观一个图库）。素材管线 tools/monsters.py monster_lib 同一条规则，按它导出图库。 */
-  def lib(appr: Int): String = s"mon${appr / 10 + 1}"
+  def lib(appr: Int): String = if appr / 10 == 80 then DragonLib else s"mon${appr / 10 + 1}"
 
   /**
    * 外观 → 图库里的起始帧（原版 Actor.pas GetOffset）：外观的十位以上是图库号、个位是库里第几只，各图库每只占的帧数不同。
@@ -127,5 +146,7 @@ object MonsterLook:
     19 -> Map(0 -> 0, 1 -> 370, 2 -> 810, 3 -> 1250, 4 -> 1630, 5 -> 2010, 6 -> 2390),
     20 -> Map(0 -> 0, 1 -> 360, 2 -> 720, 3 -> 1080, 4 -> 1440, 5 -> 1800, 6 -> 2350, 7 -> 3060),
     21 -> Map(0 -> 0, 1 -> 460, 2 -> 820, 3 -> 1180, 4 -> 1540, 5 -> 1900, 6 -> 2440, 7 -> 2570, 8 -> 2700),
-    22 -> Map(0 -> 0, 1 -> 430, 2 -> 1290, 3 -> 1810)
+    22 -> Map(0 -> 0, 1 -> 430, 2 -> 1290, 3 -> 1810),
+    // 火龙神殿（Dragon 图库，#1759）：800 火龙神，802–804、805–807 两种朝向的火龙守护兽（原版 GetOffset 80）
+    80 -> Map(0 -> 0, 1 -> 80, 2 -> 300, 3 -> 301, 4 -> 302, 5 -> 320, 6 -> 321, 7 -> 322)
   )

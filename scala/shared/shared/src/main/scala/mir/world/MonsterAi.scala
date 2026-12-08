@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.Anchor
 import mir.rules.{PetBody, Rng, SpellRules}
-import mir.data.{Behavior, Hiding, Retarget, ShiftWhen, Strike}
+import mir.data.{Behavior, Hiding, Retarget, ShiftWhen, Strike, Venom}
 import mir.terrain.{Path, Sight}
 import mir.tuning.{MonsterAiParams as Ai, Tuning}
 
@@ -95,6 +95,7 @@ object MonsterAi:
         m.lastSearch = w.now
         val range = if m.isGuard then ai(Ai.guardSearch) else if master.isDefined then ai(Ai.petSearch) else b.strike match
           case Strike.Area(r, _, _) => r
+          case Strike.Bolt(r, _)    => r
           case _                    => ai(Ai.monsterSearch)
         w.hostility.nearestEnemy(m, range)
       else None
@@ -303,26 +304,47 @@ object MonsterAi:
             val pw  = power(w, m)
             (1 to ai(Ai.boltLength)).flatMap(k => w.occupants(m.cell.step(dir, k))).distinctBy(_.id).foreach(magical(w, m, _, pw): Unit)
           true
-      case Strike.Area(range, poison, mark) =>
+      case Strike.Area(range, venom, mark) =>
         if d < range && ready(w, m) then
           swing(w, m, Some(t))
           val pw    = power(w, m)
-          val delay = if poison then ai(Ai.areaPoisonDelayMs) else ai(Ai.areaDelayMs)
+          val delay = if venom.contains(Venom.Green) then ai(Ai.areaPoisonDelayMs) else ai(Ai.areaDelayMs)
           w.actorsNow.filter(a => w.isEnemy(m, a) && m.cell.chebyshev(a.cell) < range).foreach { a =>
             mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(a.cell), blend = false))
             w.afterOn(a, delay) { a =>
-              if magical(w, m, a, pw).connected && poison && !a.dead && rng.random(ai(Ai.areaPoisonOdds)) == 0 then
-                if rng.random(ai(Ai.areaParalyzeOdds)) != 0 then poisonGreen(w, a, m, ai(Ai.areaPoisonMs), ai(Ai.areaPoisonPower))
-                else paralyze(w, a, ai(Ai.areaParalyzeMs))
+              if magical(w, m, a, pw).connected && !a.dead then venom.foreach(afflict(w, m, a, _))
             }
           }
         true // 不动的怪：够不着就等人走近
+      case Strike.Bolt(range, mark) =>
+        if d >= range then false
+        else
+          if ready(w, m) then
+            swing(w, m, Some(t))
+            val pw = power(w, m)
+            mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(t.cell), blend = false))
+            w.afterOn(t, ai(Ai.magicShotDelayMs).toLong)(magical(w, m, _, pw): Unit)
+          true
       case Strike.Warp =>
         if ready(w, m) then
           swing(w, m, Some(t))
           physical(w, m, t, power(w, m)): Unit
         true
       case Strike.Spawn(_, _) => true
+
+  /** 范围魔法打到身上后附带的毒：带毒的一部分是麻痹、其余绿毒（触龙神），红毒只上红毒（火龙神，#1759）。 */
+  private def afflict(w: World, m: Monster, a: Actor, v: Venom): Unit =
+    val rng = w.rngOf
+    v match
+      case Venom.Green =>
+        if rng.random(ai(Ai.areaPoisonOdds)) == 0 then
+          if rng.random(ai(Ai.areaParalyzeOdds)) != 0 then poisonGreen(w, a, m, ai(Ai.areaPoisonMs), ai(Ai.areaPoisonPower))
+          else paralyze(w, a, ai(Ai.areaParalyzeMs))
+      case Venom.Red =>
+        if rng.random(ai(Ai.areaRedPoisonOdds)) == 0 && w.conditions.poison(a, PoisonKind.Red, ai(Ai.areaRedPoisonMs).toLong, ai(Ai.areaRedPoisonPower), m.id) then
+          a match
+            case p: Player => w.out.notice(p, "你中了红毒（挨打加深）", mir.protocol.Tone.Bad)
+            case _         => ()
 
   /** 毒气：判命中的魔法一下，打到身上有 1/20 麻痹。 */
   private def gas(w: World, m: Monster, t: Actor, pw: Int): Unit =

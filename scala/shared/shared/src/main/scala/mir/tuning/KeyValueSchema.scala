@@ -97,6 +97,13 @@ abstract class KeySchema(val file: String) extends TableDef:
       Either.cond(raw.nonEmpty && !raw.exists(_.isWhitespace), raw, s"$file 第 ${row.line} 行「${col}」：要写一个名字（不带空格），现在是「$raw」")
     )
 
+  /** 一段给玩家看的文字（不能空；#1759 花钱进的场所的介绍） */
+  protected final def text(name: String): Key[String] =
+    declare(name)((row, col) =>
+      val raw = row(col)
+      Either.cond(raw.nonEmpty, raw, s"$file 第 ${row.line} 行「${col}」：要写一段文字，现在是空的")
+    )
+
   /** 选项键：值是代码里的枚举之一，表里写它的中文名 label */
   protected final def choice[E](name: String, options: Seq[E], label: E => String): Key[E] =
     declare(name)((row, col) =>

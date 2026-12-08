@@ -31,10 +31,15 @@ enum Strike:
   /** 朝目标方向放一道 8 格电光，线上的都挨打；目标太近会后退（僵尸 LightingZombi） */
   case Lightning
   /**
-   * 打范围内所有敌人（赤月恶魔 BigHeart；触龙神 CentipedeKing 附带中毒、麻痹）；
-   * mark：出手时在每个挨打的人脚下放的特效（赤月恶魔、千年树妖的地钉，触龙神没有）。
+   * 打范围内所有敌人（赤月恶魔 BigHeart；触龙神 CentipedeKing 附带中毒、麻痹；火龙神附带红毒，#1759）；venom：打到身上附带的毒；
+   * mark：出手时在每个挨打的人脚下放的特效（赤月恶魔、千年树妖的地钉，火龙神的火雨，触龙神没有）。
    */
-  case Area(range: Int, poison: Boolean, mark: Option[GroundFx] = None)
+  case Area(range: Int, venom: Option[Venom], mark: Option[GroundFx] = None)
+  /**
+   * 远程魔法：只打目标一个（扣魔防），目标脚下放 mark 特效。火龙守护兽喷火（#1759：原版服务端没有它的出招逻辑，
+   * 照官服攻略「轮流喷火」本服加；客户端画法照原版 TDragonStatue）。
+   */
+  case Bolt(range: Int, mark: Option[GroundFx])
   /** 贴身自爆（爆裂蜘蛛 ExplosionSpider），活 60 秒也会自爆 */
   case Explode
   /**
@@ -44,6 +49,20 @@ enum Strike:
   case Warp
   /** 不攻击，只放小怪（角蝇巢 BeeQueen、幻影蜘蛛 SpiderHouse）；below：小怪出在脚下一格 */
   case Spawn(child: MonsterName, below: Boolean)
+
+/** 范围攻击打到身上附带的毒。 */
+enum Venom:
+  /** 带毒：有机会中绿毒，其中一部分是麻痹（触龙神 CentipedeKing） */
+  case Green
+  /** 红毒：有机会中红毒（挨打加深），本服加（火龙神，#1759） */
+  case Red
+
+/** 对什么免疫（怪物表「免疫」列，#1759 火龙神「毒不了、不吃麻痹」）。 */
+enum Ward(val label: String):
+  /** 中不了毒（绿毒、红毒） */
+  case Poison extends Ward("中毒")
+  /** 不会被麻痹 */
+  case Paralysis extends Ward("麻痹")
 
 /** 平时藏在哪。 */
 enum Hiding:
@@ -108,4 +127,7 @@ object Behavior:
    * AttackTarget 对每个目标发 RM_10205 type 1 → 客户端 ClMain.pas DrawEffectHum type 1 = Mon14 410 起 6 帧、每帧 120ms（#1435）。
    */
   val BigHeartSpike: GroundFx = GroundFx("mon14", 410, 6, 120)
+
+  /** 出招格子里能写的脚下特效（#1759 起按名字认，素材编号在 MonsterLook.groundMarks） */
+  def Marks: Map[String, GroundFx] = MonsterLook.groundMarks(BigHeartSpike)
 

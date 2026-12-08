@@ -98,7 +98,7 @@ object Frames:
   /** 怪物当前帧（相对该怪的起始帧），画法差别按外观查 MonsterLook（和服务端共用）。石像状态（祖玛雕像没醒时）停在 ActDeath 第一帧。 */
   def monster(t: MonsterActionTable, style: MonsterLook, a: ActionView, dir: Dir, now: Millis, dead: Boolean, cover: Cover): Int =
     val deathDir = if style.deathNoDir then 0 else dir.code
-    def stand    = looped(t.stand, a, if style.herb then 0 else dir.code, now)
+    def stand    = if style.stillStand then pick(t.stand, dir.code, 0) else looped(t.stand, a, if style.herb then 0 else dir.code, now)
     if dead then
       if a.kind == ActKind.Die && !finished(a, now) then once(t.die, a, dir, now)
       else pick(t.die, dir.code, t.die.frames - 1)

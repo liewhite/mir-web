@@ -16,7 +16,7 @@ object ManorSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
 
-  private lazy val manorDef = catalog.map(ManorRules.map).get
+  private lazy val manorDef = catalog.map(ManorRules.venues.head.map).get
   private val town = MapId("3")
 
   private def open(id: MapId, seed: Long = 1): World =
@@ -77,7 +77,7 @@ object ManorSpec extends ZIOSpecDefault:
       val spots = Tuning.current.botSpots.on(manorDef.id)
       assertTrue(
         manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
-        catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 1,
+        catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 2,
         Tables.check(Tables.builtin, catalog).isEmpty,
         spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "庄主" -> 1),
         spots.forall(_.beat match { case SpotBeat.Hold(_) => true; case _ => false }),
@@ -90,7 +90,7 @@ object ManorSpec extends ZIOSpecDefault:
     test("卧龙笔记：没开放时只放行表里的账号；够 45 级、交门票（这里写成 100 万）传到入口") {
       Tuning.withTables(tables("manorOpen" -> "0", "manorFee" -> "1000000")()) {
         val w   = open(town)
-        val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Manor => n }.get
+        val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.name == "卧龙笔记" => n }.get
         def tryIn(p: Player): Vector[String] =
           w.handle(p.id, GameCmd.EnterManor(npc.id))
           w.flush().messages.getOrElse(p.id, Vector.empty).collect { case ServerMsg.Refused(why, _) => why }
@@ -117,7 +117,7 @@ object ManorSpec extends ZIOSpecDefault:
     test("开关打开后谁都能进") {
       Tuning.withTables(tables("manorOpen" -> "1", "manorFee" -> "1000000")()) {
         val w   = open(town)
-        val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Manor => n }.get
+        val npc = w.actorsNow.collectFirst { case n: Npc if n.defn.name == "卧龙笔记" => n }.get
         val p   = join(w, "路人", npc.cell.step(Dir.Down), None)
         p.gold = Gold(1_000_000)
         w.handle(p.id, GameCmd.EnterManor(npc.id))
@@ -368,8 +368,8 @@ object ManorSpec extends ZIOSpecDefault:
       w.flush(): Unit
       assertTrue(
         Drugs.at(manorDef) == DrugRule.NoInstant, refused.exists(_.contains("一次回满")), p.refill.exists(_.pools.hp > 0), p.bag(0).isDefined,
-        RandomMove.scrollRefusal(manorDef, true).contains(RandomMove.ManorRefusal), RandomMove.spaceMoveRefusal(manorDef).isDefined,
-        SpellRules.tamedBan(manorDef).contains(TamedBan.Manor), SpellRules.tamedBan(catalog.map(town).get).isEmpty
+        RandomMove.scrollRefusal(manorDef, true).contains("卧龙山庄里不能随机传送"), RandomMove.spaceMoveRefusal(manorDef).isDefined,
+        SpellRules.tamedBan(manorDef).contains(TamedBan.Venue("卧龙山庄")), SpellRules.tamedBan(catalog.map(town).get).isEmpty
       )
     },
     test("人机不满血就喝药（不看门槛）") {

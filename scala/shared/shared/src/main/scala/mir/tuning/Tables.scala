@@ -79,7 +79,7 @@ object Tables:
     TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
     BotParams, BotRuleParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
-    ManorParams, BotSpotTable, GuildParams, BotDropTable, BotStatTable, DressSwapTable,
+    ManorParams, BotSpotTable, GuildParams, BotDropTable, BotStatTable, DressSwapTable, BarterTable,
     BotHireTable, HireParams, BountyParams
   )
   require(Registry.map(_.File).distinct.size == Registry.size, "Tables.Registry 里有两张表同名")

@@ -258,7 +258,8 @@ object TuningSpec extends ZIOSpecDefault:
       ).toMap
       val helms = names(GearTier.Ultimate, "天龙盔 魔龙盔 圣龙盔").toMap // 12-02 #1565
       val manor = (catalog.items.map(_.name).filter(_.value.startsWith("星王")) :+ ItemName("麻痹戒指")).map(_ -> GearTier.Star).toMap // 12-07 #1705
-      assertTrue(old.size == 102, manor.size == 28, Tables.builtin.gearTiers.tiers == old ++ helms ++ manor, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
+      val dragon = names(GearTier.Star, "炎龙刃 雷龙杖 青龙刺 龙炎之刃").toMap // 12-08 #1759 火龙神殿
+      assertTrue(old.size == 102, manor.size == 28, Tables.builtin.gearTiers.tiers == old ++ helms ++ manor ++ dragon, GearTiers.of(ItemName("钢铁腰带")).isEmpty)
     },
     test("物品表（#1541）：泰坦戒指表价 15000（#1518）、卖店 7500，修理按它折算；换表立刻读新数；类别、要求、属性格子写错，名字或编号重复，捆的东西不在表里，商人货单、爆率、档位里的物品不在表里都不要") {
       import mir.rules.{Pricing, Repair}
@@ -407,12 +408,13 @@ object TuningSpec extends ZIOSpecDefault:
       val elites = names("白野猪 邪恶毒蛇 邪恶钳虫 触龙神 骷髅精灵 暗之骷髅精灵 虹魔猪卫 虹魔猪卫0 半兽统领 魔龙巨蛾 魔龙力士 魔龙战将")
       val swarm  = names("楔蛾 沃玛战将 尸王") // 成群刷的原精英，12-02 #1548 拿掉
       assertTrue(
-        oldBosses.size == 25, elites.size == 12, t.bosses == oldBosses ++ elites ++ names("魔龙树妖"), Rates.bosses == t.bosses, // 原精英 #1536 改成 boss
+        oldBosses.size == 25, elites.size == 12, t.bosses == oldBosses ++ elites ++ names("魔龙树妖 火龙神"), Rates.bosses == t.bosses, // 原精英 #1536 改成 boss
         swarm.forall(n => t.rankOf(n) == MonsterRank.Common),
         t.rankOf(MonsterName("沃玛教主1")) == MonsterRank.Common, // 带数字后缀的变体不跟着本名（和合并前一样）
         t.rankOf(MonsterName("虎卫")) == MonsterRank.Common,
         // 诱惑只看这个名单和血量（#1536）：原 boss 里血量够低的暗之牛魔王、沃玛教主1 补进名单，保持不能收
-        t.flagged(MonsterFlag.NoTame) == names("练功师 宝箱 稻草人 圣域稻草人 触龙神 暗之牛魔王 沃玛教主1") ++ names("稻草人1 鸡 鹿 羊 狼 护卫"), // 后 6 个 #1539 写进名单
+        t.flagged(MonsterFlag.NoTame) == names("练功师 宝箱 稻草人 圣域稻草人 触龙神 暗之牛魔王 沃玛教主1") ++ names("稻草人1 鸡 鹿 羊 狼 护卫") ++ // 后 6 个 #1539 写进名单
+          names("火龙神 火龙守护兽 火龙守护兽1 恶魔蝙蝠"), // 12-08 #1759 火龙神殿
         t.flagged(MonsterFlag.Watched) == names("虎卫 鹰卫")
       )
     },
@@ -470,7 +472,7 @@ object TuningSpec extends ZIOSpecDefault:
         // 巨蛾远程带毒（原来用编造的 Race 121），毒刺照外观
         now.behavior.strike == Strike.Missile(7, Some(MissileFx("mon22", 350, 10, 6, eightDirs = true)), poison = true),
         mon("食人花").behavior == mir.data.Behavior(Strike.Melee, Hiding.Burrow(4, 4), rooted = true, retarget = Retarget.EachAttack),
-        mon("赤月恶魔").behavior.strike == Strike.Area(16, poison = false, mark = Some(mir.data.Behavior.BigHeartSpike)),
+        mon("赤月恶魔").behavior.strike == Strike.Area(16, venom = None, mark = Some(mir.data.Behavior.BigHeartSpike)),
         mon("卫士").guard.contains(GuardKind.Blade), mon("弓箭守卫").guard.contains(GuardKind.Archer),
         mon("狼").guardPrey == GuardPrey.ArcherOnly, mon("鸡").guardPrey == GuardPrey.Nobody, mon("骷髅").guardPrey == GuardPrey.All,
         mon("僵尸10").display == MonsterName("僵尸1"), catalog.displayName(MonsterName("僵尸10")) == MonsterName("僵尸1"),

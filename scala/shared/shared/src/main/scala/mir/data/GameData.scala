@@ -201,7 +201,9 @@ final case class MonsterDef(
     /** 是守卫的话是哪一种（决定主动打谁） */
     guard: Option[GuardKind],
     /** 守卫会不会主动去打这种怪（它是野怪或宝宝时） */
-    guardPrey: GuardPrey
+    guardPrey: GuardPrey,
+    /** 对什么免疫（怪物表「免疫」列，#1759） */
+    wards: Set[Ward] = Set.empty
 ):
   /**
    * 守卫（见到怪就打，平时不打玩家；玩家亲手选中能打它，打了它会还手，见 Look.attackable）。原版按 Race 认（OpenMir2 Race.cs：11 Supreguard、

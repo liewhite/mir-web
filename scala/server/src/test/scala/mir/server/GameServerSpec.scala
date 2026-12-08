@@ -363,7 +363,7 @@ object GameServerSpec extends ZIOSpecDefault:
         after eq kept
       )
     },
-    test("传送菜单（#1532）、城的那一点（#1545）、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄入口（#1591）、人机站点的中心和路线（#1626）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
+    test("传送菜单（#1532）、城的那一点（#1545）、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄和火龙神殿入口（#1591、#1759）、人机站点的中心和路线（#1626）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
       import mir.tuning.{BotSpotTable, Builtin, ManorParams, MapTable, TeleportTable, TrialRoomParams}
       val f = Fixture()
       val builtin = mir.tuning.Tables.builtin
@@ -378,7 +378,7 @@ object GameServerSpec extends ZIOSpecDefault:
         (for y <- 0 until tr.height; x <- 0 until tr.width yield Cell(x, y)).find(!tr.walkable(_)).get
       val wall  = wallOn("2")
       val wall3 = wallOn("3")
-      val manorMap = ManorParams.mapId(builtin(ManorParams))
+      val manorMap = ManorParams.mapId(builtin(ManorParams).base)
       val wallM = wallOn(manorMap.value)
       val dir   = Files.createTempDirectory("mir-tables")
       val maps  = Builtin.files(MapTable.File).split("\n", -1).map(l => if l.startsWith("3\t") then l.replace("\t330,330\t", s"\t${wall3.x},${wall3.y}\t").replace("\t338,340\t", s"\t${wall3.x},${wall3.y}\t") else l).mkString("\n")
@@ -393,7 +393,7 @@ object GameServerSpec extends ZIOSpecDefault:
       f.store.db.close()
       assertTrue(
         blocked.isEmpty,
-        cells.size == 2 * rooms.size + 1 + 1 + builtin.botSpots.rows.map(_.beat.cells.size).sum, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
+        cells.size == 2 * rooms.size + 1 + ManorParams.landings(builtin).size + builtin.botSpots.rows.map(_.beat.cells.size).sum, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
         blockedCells.isEmpty,
         maps != Builtin.files(MapTable.File),
         got.exists { case AdminReply.Failed(t) =>

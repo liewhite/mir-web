@@ -251,7 +251,7 @@ object HireSpec extends ZIOSpecDefault:
       val p1   = s.me("甲")
       val got1 = w1.bots.hirelings(p1)
       val (left1, hp1) = (got1.head._2.clock.left(w1.now), got1.head._1.hp)
-      w1.roster.transfer(p1, Place(ManorRules.map, ManorRules.entry))
+      w1.roster.transfer(p1, Place(ManorRules.venues.head.map, ManorRules.venues.head.entry))
       s.settle()
       val w2 = s.where("甲")
       val p2 = s.me("甲")
@@ -260,7 +260,7 @@ object HireSpec extends ZIOSpecDefault:
         got1.size == 1,
         hp1 == hp,
         left1 == termMs - 1000,
-        w2.mapId == ManorRules.map,
+        w2.mapId == ManorRules.venues.head.map,
         hired(w2, p2).size == 1,
         hired(s.town, p).isEmpty
       )

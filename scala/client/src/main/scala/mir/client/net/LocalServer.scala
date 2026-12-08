@@ -72,7 +72,8 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val guilded = if guildKit then guildKitOf(tried) else tried
       val tailored = if tailor then tailorOf(guilded) else guilded
       val hiring = if hireKit then hireKitOf(tailored) else tailored
-      val data   = startAt.fold(hiring)(p => hiring.copy(place = p))
+      val dragon = if dragonKit then dragonKitOf(hiring) else hiring
+      val data   = startAt.fold(dragon)(p => dragon.copy(place = p))
       chars :+= CharSummary(id, name, job, sex, data.level) -> data
       deliver(ServerMsg.CharList(chars.map(_._1).toList))
     case SessionCmd.DeleteChar(id) =>
@@ -220,6 +221,23 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   private def hireKitOf(d: CharacterData): CharacterData =
     val npc = catalog.data.merchants.find(_.service == mir.data.MerchantService.Hire)
     d.copy(gold = Gold(200_000_000), place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down))))
+
+  /**
+   * 地址带 &dragonkit（#1759，本机看火龙神殿用）：新建的角色 55 级、生在盟重火龙将军身边，包裹里放 7 颗龙魂（换龙炎之刃），金币够进一次神殿。
+   */
+  private def dragonKit: Boolean = dom.window.location.search.contains("dragonkit")
+
+  private def dragonKitOf(d: CharacterData): CharacterData =
+    val npc   = catalog.data.merchants.find(m => mir.rules.ManorRules.venueOf(m.name).exists(_.map.value == "D2083"))
+    val venue = npc.flatMap(m => mir.rules.ManorRules.venueOf(m.name))
+    val soul  = mir.rules.Barter.offers(npc.fold("")(_.name)).headOption.toList.flatMap(o => catalog.item(o.give).toList.flatMap(it => List.fill(o.count)(mir.model.ItemInstance.fresh(uids.next(), it))))
+    val free  = d.bag.indices.filter(d.bag(_).isEmpty)
+    d.copy(
+      level = math.max(d.level, venue.fold(d.level)(_.minLevel) + 5),
+      gold = venue.fold(d.gold)(v => Gold(v.fee.value + 100_000)),
+      bag = free.zip(soul).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
+      place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
+    )
 
   /**
    * 地址带 &tailor（#1703，本机看裁缝铺换性别用）：新建的角色生在第一家裁缝铺身边，包裹里放一件带极品、持久磨过的天魔神甲、
