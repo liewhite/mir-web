@@ -49,6 +49,11 @@ enum MoveKind(val label: String):
  * 菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
  */
 enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
+  /**
+   * 逐日剑法（#1772，用户 12-08 定「好了就放」）：目标在面前一条直线上逐日够得着的格子里（skills.tsv sunSwordReach），
+   * 没蓄就蓄上（冷却好了才蓄得上），蓄好了朝目标出一刀（不用贴身）
+   */
+  case SunSword extends BotMove("逐日", Set(Job.Warrior), MoveKind.Attack)
   /** 贴身、烈火没蓄好时蓄上烈火再砍 */
   case FireSword extends BotMove("烈火", Set(Job.Warrior), MoveKind.Attack)
   /** 砍得到就砍（身边敌人够 wideHitFoes 个开半月，刺杀位出刀） */
@@ -61,6 +66,12 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
   case IceStorm extends BotMove("冰咆哮", Set(Job.Wizard), MoveKind.Attack)
   /** 目标在施法距离内就雷电术（#1711，雇佣兵法师打怪用） */
   case Thunder extends BotMove("雷电", Set(Job.Wizard), MoveKind.Attack)
+  /** 目标在施法距离内就灭天火（#1772；冷却 3 秒，冷却中就算没放成） */
+  case HeavenFire extends BotMove("灭天火", Set(Job.Wizard), MoveKind.Attack)
+  /** 目标在施法距离内、没在减速就寒冰掌（#1772，用户 12-08 定「寒冰掌减速玩家」：减上了就换别的招输出） */
+  case FrostPalm extends BotMove("寒冰掌", Set(Job.Wizard), MoveKind.Attack)
+  /** 目标贴到 fireWallNear 格内、脚下没有火（谁放的都算）就在他脚下铺火墙（#1772） */
+  case FireWall extends BotMove("火墙", Set(Job.Wizard), MoveKind.Attack)
   /** 骷髅（48 级起白虎）不满就补召 */
   case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support)
   /** 神兽不满就补召 */
@@ -71,10 +82,14 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
   case HolyArmor extends BotMove("神圣战甲", Set(Job.Taoist), MoveKind.Support)
   /** 施法距离内组里没幽灵盾的补上 */
   case SoulShield extends BotMove("幽灵盾", Set(Job.Taoist), MoveKind.Support)
+  /** 自己身上没有无极真气就放（#1772，用户 12-08 定「自动无极真气」；只加自己，冷却中就算没放成） */
+  case UltEnhancer extends BotMove("无极真气", Set(Job.Taoist), MoveKind.Support)
   /** 目标在施法距离内、还能再中毒就下毒 */
   case Poisoning extends BotMove("下毒", Set(Job.Taoist), MoveKind.Attack)
   /** 目标在施法距离内就灵魂火符 */
   case SoulFireBall extends BotMove("火符", Set(Job.Taoist), MoveKind.Attack)
+  /** 目标在施法距离内就噬血术（#1772，用户 12-08 定「优先噬血术而不是火符」：排在火符前，冷却 3 秒里放火符） */
+  case BloodBite extends BotMove("噬血", Set(Job.Taoist), MoveKind.Attack)
   /**
    * 被近战贴身时躲到靠山（组里的战士，没有就自己的宝宝）身边、跑一步就到的安全格（#1716，用户 12-07 定，遛人）：
    * 没有靠山、没被贴身、找不到地方躲就算没放成，接着试下一招。
@@ -154,6 +169,8 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   /** 战士和目标隔这么多格（含两端）、在一条直线上时放野蛮冲撞 */
   val rushMinDist      = int("rushMinDist", 2, 20)
   val rushMaxDist      = int("rushMaxDist", 2, 20)
+  /** 法师「火墙」招：目标离自己这么多格内（含）才在他脚下铺火墙（#1772：贴上来的近战站着砍就挨烧，远处跑动的不铺） */
+  val fireWallNear     = int("fireWallNear", 1, 20)
   /** 守点警戒挑目标的先后（对得上前一条的先挑，都一样按远近；#1580） */
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
   /** 有目标时多久没走动、没出手算发呆（毫秒）：打日志、强行走向目标（#1707 看门狗） */

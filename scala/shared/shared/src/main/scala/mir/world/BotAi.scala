@@ -27,14 +27,15 @@ import mir.world.skills.Amulets
  *
  * 出招（#1707 起是表里的一串招式 BotMove，标准风格就是用户 12-02 #1562 定的三职业各几条）：每次想事情从头试，第一招放出去就停。
  * 标准风格：
- *  - 战士：烈火 砍 冲撞——贴身烈火好了就砸，砍得到就砍（身边两个以上敌人开半月、刺杀位出刀），隔两三格直线时野蛮冲撞；
+ *  - 战士：逐日 烈火 砍 冲撞——逐日冷却好了、目标在面前一条线上就蓄上出招（#1772，47 级起才学会），贴身烈火好了就砸，砍得到就砍（身边两个以上敌人开半月、刺杀位出刀），隔两三格直线时野蛮冲撞；
  *  - 法师：魔法盾 冰咆哮——魔法盾破了就重开，冰咆哮砸目标；
- *  - 道士：补召骷髅 补召神兽 治愈 神圣战甲 幽灵盾 下毒 火符——宝宝死了先补召（开局就带满，Bots.escort），同伴（Crew.allies：站点上是同组，
- *    试炼房只有自己）没满血、也没在治愈回血的加血，没神圣战甲术、幽灵盾的补上，目标没中毒就下毒，其余时间灵魂火符砸人。
+ *  - 道士：补召骷髅 补召神兽 治愈 神圣战甲 幽灵盾 无极真气 下毒 噬血 火符——宝宝死了先补召（开局就带满，Bots.escort），同伴（Crew.allies：站点上是同组，
+ *    试炼房只有自己）没满血、也没在治愈回血的加血，没神圣战甲术、幽灵盾的补上，自己没有无极真气就放，目标没中毒就下毒，
+ *    其余时间噬血术砸人、噬血冷却时灵魂火符（#1772；无极真气 36 级、噬血 47 级起才学会，学不到就跳过）。
  * 对敌人的招可带条件（#1711，BotPlay）：「雷电@怪 冰咆哮@人」= 目标是怪才放雷电、是人才放冰咆哮（雇佣兵法师）；按哪类判见 fits。
  * 所有风格都有、不进表的兜底：
  *  - 列表试完都没放成：有目标就「够得着砍、够不着走过去」（fallback）：战士砍得到就砍、砍不到走过去；法师道士超出施法距离走过去，
- *    贴身就砍，列表里的攻击魔法（冰咆哮、火符）都放不出了（没蓝、没符，#1737）就走上去砍，放得出只是冷却、施法间隔没到就等下一招（#1562）；不退步、不躲火墙；
+ *    贴身就砍，列表里的远程攻击魔法（shot：冰咆哮、火符等）都放不出了（没蓝、没符，#1737）就走上去砍，放得出只是冷却、施法间隔没到就等下一招（#1562）；不退步、不躲火墙；
  *  - 道士有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（用户 12-03 #1604：被人一直打时一次治愈回不满血，原来会一直加血不还手），
  *    没目标时照旧连着补辅助；
  *  - 看门狗（watchdog）：有目标、botStallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
@@ -182,6 +183,11 @@ object BotAi:
     def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
     def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(play, tg) && ok(tg) && act(tg))
     play.move match
+      // 逐日：目标在逐日那条线上就蓄上（蓄好了不用再蓄）、朝他出一刀（Combat.styleOf 蓄好了、线上有能打的就出逐日，比烈火先）
+      case BotMove.SunSword =>
+        atFoe(tg => p.knows(Skill.SunSword) && Combat.sunLine(w, p, p.cell.dirTo(tg.cell)).exists(_._1.id == tg.id)) { tg =>
+          (p.sunReady || cast(w, p, Skill.SunSword, None)) && { swing(w, p, tg); true }
+        }
       case BotMove.FireSword =>
         atFoe(tg => canStrike(w, p, tg) && !p.fireReady && p.cell.chebyshev(tg.cell) == 1) { tg =>
           p.wideHitOn = wideFoes(w, p, tg) >= t(BotParams.wideHitFoes)
@@ -198,6 +204,13 @@ object BotAi:
       case BotMove.MagicShield => !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None)
       case BotMove.IceStorm    => atFoe(inRange)(tg => cast(w, p, Skill.IceStorm, Some(tg)))
       case BotMove.Thunder     => atFoe(inRange)(tg => cast(w, p, Skill.Thunder, Some(tg)))
+      case BotMove.HeavenFire  => atFoe(inRange)(tg => cast(w, p, Skill.HeavenFire, Some(tg)))
+      case BotMove.FrostPalm   => atFoe(inRange)(tg => cast(w, p, Skill.FrostPalm, Some(tg)))
+      // 火墙铺在贴上来的目标脚下；那格已有地上法术（谁放的都算）就不铺（铺了也不叠，Conditions.addField）
+      case BotMove.FireWall =>
+        atFoe(tg => p.cell.chebyshev(tg.cell) <= t(BotParams.fireWallNear) && !w.activeFields.exists(_.cell == tg.cell))(tg =>
+          cast(w, p, Skill.FireWall, Some(tg))
+        )
       // 宝宝死了补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）
       case BotMove.SummonSkeleton => have(SpellRules.SkeletonPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonSkeleton, None)
       case BotMove.SummonShinsu   => have(SpellRules.ShinsuPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonShinsu, None)
@@ -207,8 +220,10 @@ object BotAi:
           .exists(a => cast(w, p, Skill.Healing, Some(a)))
       case BotMove.HolyArmor  => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.ArmorUp)).exists(a => cast(w, p, Skill.HolyArmor, Some(a)))
       case BotMove.SoulShield => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.MagicArmorUp)).exists(a => cast(w, p, Skill.SoulShield, Some(a)))
+      case BotMove.UltEnhancer => !p.statuses.has(StatusKind.ScUp) && cast(w, p, Skill.UltEnhancer, None)
       case BotMove.Poisoning  => atFoe(tg => inRange(tg) && Amulets.canAddPoison(w, p, tg))(tg => cast(w, p, Skill.Poisoning, Some(tg)))
       case BotMove.SoulFireBall => atFoe(inRange)(tg => cast(w, p, Skill.SoulFireBall, Some(tg)))
+      case BotMove.BloodBite    => atFoe(inRange)(tg => cast(w, p, Skill.BloodBite, Some(tg)))
       case BotMove.Dodge        => dodge(w, p, mind, crew, focus)
 
   // ---------------- 躲近战（#1716 遛人） ----------------
@@ -281,11 +296,14 @@ object BotAi:
   private def between(me: Cell, s: Cell, foe: Cell): Boolean =
     s.chebyshev(foe) < me.chebyshev(foe) && me.chebyshev(s) + s.chebyshev(foe) <= me.chebyshev(foe) + 1
 
-  /** 招式靠哪个攻击魔法远程打人（法师道士兜底时看还有没有蓝放它们） */
+  /** 招式靠哪个攻击魔法远程打人（法师道士兜底时看还有没有蓝放它们；火墙只对贴身的放，不算） */
   private def shot(m: BotMove): Option[Skill] = m match
     case BotMove.IceStorm     => Some(Skill.IceStorm)
     case BotMove.Thunder      => Some(Skill.Thunder)
+    case BotMove.HeavenFire   => Some(Skill.HeavenFire)
+    case BotMove.FrostPalm    => Some(Skill.FrostPalm)
     case BotMove.SoulFireBall => Some(Skill.SoulFireBall)
+    case BotMove.BloodBite    => Some(Skill.BloodBite)
     case _                    => None
 
   /**

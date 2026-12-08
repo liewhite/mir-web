@@ -162,7 +162,7 @@ object BotStyleSpec extends ZIOSpecDefault:
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
           rev(BotParams.moves(Job.Warrior)) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev(BotParams.botThinkMs) == 500,
           rev(BotParams.switchNear) == std(BotParams.switchNear),
-          std(BotParams.moves(Job.Warrior)) == Vector(BotMove.FireSword, BotMove.Strike, BotMove.Rush).map(BotPlay.any),
+          std(BotParams.moves(Job.Warrior)) == Vector(BotMove.SunSword, BotMove.FireSword, BotMove.Strike, BotMove.Rush).map(BotPlay.any),
           mir.rules.BotSquads.tactics("试炼祖玛")(BotParams.botThinkMs) == std(BotParams.botThinkMs)
         )
       }
@@ -225,7 +225,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.IceStorm), !mage(BotMark.Person)(Skill.Thunder),
         // 战士：蓄烈火（不冲撞：列里没有）；只一个敌人不开半月（#1746）
         !war(BotMark.Beast).wide, !war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
-        Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(BotMove.FireSword, BotMove.Strike).map(BotPlay.any),
+        Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(BotMove.SunSword, BotMove.FireSword, BotMove.Strike).map(BotPlay.any),
         // 道士：宝宝开局带满，给主人加防、下毒、火符
         tao(BotMark.Beast)(Skill.HolyArmor), tao(BotMark.Beast)(Skill.Poisoning), tao(BotMark.Beast)(Skill.SoulFireBall),
         tao(BotMark.Person)(Skill.Poisoning), tao(BotMark.Person)(Skill.SoulFireBall),

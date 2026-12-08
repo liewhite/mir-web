@@ -260,6 +260,13 @@ final case class SkillTiers(lv1: Int, lv2: Int, lv3: Int):
     case 1 => lv2
     case _ => lv3
 
+  /**
+   * 角色 charLevel 级时这个技能最高能练到几级：不到一级等级学不了（空）；够了几档等级就能练到几级
+   * （和玩家同一条规矩：学书要一级等级，练到 n 级要 needLevel(n−1)，见 mir.world.Combat 练技能）。人机照它学新技能（#1772）。
+   */
+  def reachable(charLevel: Int): Option[Int] =
+    Option.when(charLevel >= lv1)(List(lv1, lv2, lv3).count(_ <= charLevel))
+
 /**
  * 一个技能的数据（#1763 起在数值表 tables/magic.tsv，见 mir.tuning.SkillTable；之前在 game.json，照原版 Magic.DB）。
  * effect 是原版 Effect：技能图标 magicon 第 effect×2 张、施法时的起手特效号。

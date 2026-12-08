@@ -619,8 +619,9 @@ final class Bots(w: World):
         if i < p.bag.length then p.bag(i) = w.newItem(name).map(_.copy(count = count))
       }
       p.drugs = BotSquads.drugs(rk, s.job)
-      p.skills ++= BotSquads.skills(s.job).filter(sk => w.catalog.skill(sk.id).isDefined)
-        .map(sk => LearnedSkill(sk.id, BotTactics.of(rk)(mir.tuning.BotParams.skillLevel), 0, None))
+      // 新技能照学习等级学（#1772）
+      p.skills ++= BotSquads.learned(s.job, level, BotTactics.of(rk)(mir.tuning.BotParams.skillLevel), w.catalog.skill)
+        .map((sk, lv) => LearnedSkill(sk.id, lv, 0, None))
       p.longHitOn = true
       p.attackMode = AttackMode.All
       w.vitals.restore(p, Hp(Int.MaxValue), Mp(Int.MaxValue))

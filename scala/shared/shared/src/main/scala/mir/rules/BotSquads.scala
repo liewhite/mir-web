@@ -1,10 +1,11 @@
 package mir.rules
 
-import mir.core.ItemName
+import mir.core.{ItemName, SkillId}
 import mir.model.{EquipSlot, Job, Sex}
 import mir.tuning.{BotParams, BotPrey, BotRank, SupplyUse, Tuning}
 import mir.model.DeathDrop
 import mir.model.Skill
+import mir.data.SkillDef
 
 /**
  * 人机（#1440，用户 11-29 定，原版没有）：穿整套装备、主动打玩家、会放技能、互相配合。
@@ -27,14 +28,31 @@ object BotSquads:
   def outfit(rk: BotRank, job: Job, sex: Sex): Map[EquipSlot, ItemName] =
     Tuning.current.botOutfits(rk.outfit, job).fold(Map.empty)(_.on(sex))
 
-  /** 学会的技能（等级都是 BotTactics(BotParams.skillLevel)）：本职业打法里用得上的（用户 12-02 #1562 定的简化打法，见 mir.world.BotAi） */
+  /**
+   * 不看等级就学会的技能（等级都是 BotTactics(BotParams.skillLevel)）：本职业打法里用得上的 1.76 技能
+   * （用户 12-02 #1562 定的简化打法，见 mir.world.BotAi；人机一直不看学习等级，低级的试炼对手也会，#1772 不改）
+   */
   def skills(job: Job): List[Skill] = job match
     case Job.Warrior =>
       List(Skill.OneSword, Skill.SpiritSword, Skill.PowerHit, Skill.LongHit, Skill.WideHit, Skill.FireSword, Skill.Rush)
     case Job.Wizard =>
-      List(Skill.IceStorm, Skill.MagicShield, Skill.Thunder) // 雷电：雇佣兵法师打怪（#1711）
+      List(Skill.IceStorm, Skill.MagicShield, Skill.Thunder, Skill.FireWall) // 雷电：雇佣兵法师打怪（#1711）；火墙 #1772
     case Job.Taoist =>
       List(Skill.Healing, Skill.Poisoning, Skill.SoulFireBall, Skill.SoulShield, Skill.HolyArmor, Skill.SummonSkeleton, Skill.SummonShinsu)
+
+  /**
+   * 照学习等级学的技能（#1772，用户 12-08 定人机用上官服新技能）：人机的等级够得着才学，学到够得着的那一级
+   * （技能表的一二三级等级，SkillTiers.reachable），再不超过 BotParams.skillLevel。
+   */
+  def leveledSkills(job: Job): List[Skill] = job match
+    case Job.Warrior => List(Skill.SunSword)
+    case Job.Wizard  => List(Skill.FrostPalm, Skill.HeavenFire)
+    case Job.Taoist  => List(Skill.UltEnhancer, Skill.BloodBite)
+
+  /** 这个职业 level 级的人机学会的技能和等级（cap = 这一档风格的 skillLevel）；技能表里没有的跳过 */
+  def learned(job: Job, level: Int, cap: Int, defs: SkillId => Option[SkillDef]): List[(Skill, Int)] =
+    skills(job).filter(s => defs(s.id).isDefined).map(_ -> cap) ++
+      leveledSkills(job).flatMap(s => defs(s.id).flatMap(_.needLevel.reachable(level)).map(lv => s -> math.min(cap, lv)))
 
   /**
    * 包裹里带的（不会掉）：这一档「补给」那一包里这个职业带的，按 bot-supplies.tsv 的先后（#1743；原来数量在档表、物品名在打法表）。

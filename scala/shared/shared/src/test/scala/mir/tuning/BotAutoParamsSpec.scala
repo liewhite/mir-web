@@ -57,6 +57,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway",
     // #1723 赏金猎人挑目标的先后，在 BountySpec 测
     "huntOrder",
+    // #1772 法师「火墙」招铺火墙的距离，在 BotNewSkillsSpec 测
+    "fireWallNear",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =
