@@ -300,9 +300,14 @@ object SpellRules:
   // ---------------- 气功波、无极真气、噬血术（#1766，GxxM2 服务端 MagPushArround / AbilityUp / MagAbsorbBlood，数在 skills.tsv） ----------------
   // 气功波推人和抗拒火环是同一个 MagPushArround（GxxM2 两者都不推同级），用 repelPush。
 
-  /** 无极真气加多少道术上限：道术下限～上限里随机一个数 × ultEnhancerPct（按技能等级）%，取整 */
-  def ultEnhancerAmount(level: Int, sc: Span)(using rng: Rng): Int =
-    (sc.lo + rng.random(math.max(0, sc.hi - sc.lo) + 1)) * ultEnhancerPct(level) / Percent.Whole
+  /**
+   * 无极真气加多少道术上限：道术下限～上限里取一个数 × ultEnhancerPct（按技能等级）%，取整。
+   * 照 GxxM2 AbilityUp(…, 2)：Min(道术上限, GetAttackPower(下限, Max(上限 − 下限, 1) + 1))——吃幸运/诅咒（#1797），
+   * 区间比上限多一格再封顶，所以取到上限的机会比别的数略大。
+   */
+  def ultEnhancerAmount(level: Int, sc: Span, luck: Int)(using Rng): Int =
+    val hi = math.max(sc.lo, sc.hi)
+    math.min(hi, Rules.luckyPower(sc.lo, math.max(hi - sc.lo, 1) + 1, luck)) * ultEnhancerPct(level) / Percent.Whole
 
   /** 无极真气按技能等级取道术随机值的百分之几 */
   def ultEnhancerPct(level: Int): Int = k(K.ultEnhancerPct)(level)

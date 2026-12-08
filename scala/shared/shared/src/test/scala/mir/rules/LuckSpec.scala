@@ -25,6 +25,19 @@ object LuckSpec extends ZIOSpecDefault:
         Rules.meleePower(Span(4, 9), 9)(using Rng.sequence(1, 0)) == 9
       )
     },
+    test("无极真气吃幸运（#1797，GxxM2 AbilityUp）：幸运触发取道术上限、诅咒触发取下限，区间多一格封顶在上限") {
+      val sc = Span(10, 20)
+      // 3 级 100%：GetAttackPower(10, 10 + 1) = 10 + Random(12)，再封顶 20
+      def amt(luck: Int, draws: Int*) = SpellRules.ultEnhancerAmount(3, sc, luck)(using Rng.sequence(draws*))
+      assertTrue(
+        amt(0, 4) == 14, amt(0, 11) == 20,
+        amt(3, 4, 0) == 20, amt(3, 4, 1) == 14,
+        amt(-3, 9, 0) == 10, amt(-3, 9, 1) == 19,
+        SpellRules.ultEnhancerAmount(3, sc, 9)(using Rng.lowest) == 20,
+        SpellRules.ultEnhancerAmount(0, sc, 9)(using Rng.lowest) == 20 * SpellRules.ultEnhancerPct(0) / 100,
+        SpellRules.ultEnhancerAmount(3, Span(7, 7), 0)(using Rng.highest) == 7
+      )
+    },
     test("攻击魔法、灵魂火符、治愈术吃幸运：幸运 9 时次次是上限") {
       val fire = catalog.skill(SkillId(1)).get
       val soul = catalog.skill(SkillId(13)).get

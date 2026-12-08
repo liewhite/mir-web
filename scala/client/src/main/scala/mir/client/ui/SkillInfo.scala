@@ -138,7 +138,7 @@ object SkillInfo:
     private def biteVs(l: Int)(vs: Versus) = span(r => SpellRules.versus(d, vs, SpellRules.bloodBiteDamage(d, l, sc, rangeLuck)(using r)))
     private def biteHeal(l: Int)       = span(r => SpellRules.bloodBiteHeal(SpellRules.bloodBiteDamage(d, l, sc, rangeLuck)(using r)))
     /** 无极真气加多少道术（按界面上现在的道术算；真气正开着时它是加过的，会偏大） */
-    private def ultUp(l: Int)          = span(r => SpellRules.ultEnhancerAmount(l, sc)(using r))
+    private def ultUp(l: Int)          = span(r => SpellRules.ultEnhancerAmount(l, sc, rangeLuck)(using r))
     private def heal(l: Int)           = span(r => SpellRules.heal(d, l, sc, rangeLuck)(using r))
     private def poisonSecs(l: Int, k: PoisonKind)  = span(r => SpellRules.poisonDose(d, l, sc, k)(using r).secs)
     private def poisonPower(l: Int, k: PoisonKind) = span(r => SpellRules.poisonDose(d, l, sc, k)(using r).power)
@@ -285,6 +285,7 @@ object SkillInfo:
         List(
           say("只给自己加道术上限，不耗护身符"),
           say(s"加多少：道术 ${range(sc.lo, sc.hi)} 里随机一个数的 ${SpellRules.ultEnhancerPct(l)}%，你是 +${ultUp(l)}"),
+          say("吃幸运：幸运高常取上限，有诅咒常取下限"),
           say(s"持续 ${sec(SpellRules.ultEnhancerMs(l))}"),
           say("召唤的骷髅、神兽跟着你的道术上限变强，到期变回"),
           note("正开着时这里的道术是加过的；再放一次按没加时的道术重算"),

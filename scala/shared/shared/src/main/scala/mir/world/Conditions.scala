@@ -135,7 +135,7 @@ final class Conditions(w: World):
     if p.statuses.has(StatusKind.ScUp) then
       p.statuses.remove(StatusKind.ScUp)
       w.vitals.recalc(p)
-    val amount = SpellRules.ultEnhancerAmount(level, p.stats.sc)
+    val amount = SpellRules.ultEnhancerAmount(level, p.stats.sc, p.stats.luck)
     val ms     = SpellRules.ultEnhancerMs(level)
     addStatus(p, Status.ScUp(amount), ms.toLong)
     w.vitals.recalc(p)

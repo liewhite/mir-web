@@ -202,7 +202,7 @@ object Rules:
 
   /**
    * 带幸运的威力（BaseObject.GetAttackPower）：base + Random(spread + 1)，再按幸运/诅咒改成最大值 base + spread / 最小值 base。
-   * 普通攻击、法师攻击魔法、灵魂火符、治愈术、幽灵盾/神圣战甲术的持续时间都走它（原版 Magic.pas 同样调 GetAttackPower，#1320）。
+   * 普通攻击、法师攻击魔法、灵魂火符、治愈术、幽灵盾/神圣战甲术的持续时间、无极真气加的道术（#1797）都走它（原版 Magic.pas 同样调 GetAttackPower，#1320）。
    */
   def luckyPower(base: Int, spread: Int, luck: Int)(using rng: Rng): Int =
     val s     = math.max(0, spread)
