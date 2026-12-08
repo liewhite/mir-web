@@ -155,12 +155,12 @@ object WarriorNewSkillsSpec extends ZIOSpecDefault:
       }
     ),
     suite("逐日剑法")(
-      test("威力：第一格和同级烈火一样，往后每格少 1/8；冷却 15 秒、打 4 格") {
+      test("威力：第一格和同级烈火一样，往后每格少 1/8；冷却 8 秒、打 4 格") {
         assertTrue(
           (0 to 3).forall(l => SwordRules.sunPower(100, l, 1) == SwordRules.firePower(100, l)),
           (1 to 4).map(SwordRules.sunPower(100, 3, _)) == Vector(260, 228, 195, 163),
-          SwordRules.SunReach == 4, SwordRules.SunCooldownMs == 15_000,
-          SkillCost.cooldownMs(Skill.SunSword, catalog.skill(Skill.SunSword.id).get, 0) == Some(15_000)
+          SwordRules.SunReach == 4, SwordRules.SunCooldownMs == 8_000,
+          SkillCost.cooldownMs(Skill.SunSword, catalog.skill(Skill.SunSword.id).get, 0) == Some(8_000)
         )
       },
       test("蓄力：不进施法动作，耗蓝、冷却从蓄的那一刻算；蓄着再放被拒") {

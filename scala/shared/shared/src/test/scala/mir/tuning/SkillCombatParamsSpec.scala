@@ -56,7 +56,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1584 从 rates.tsv 搬来（数没变）
     "skillTrain" -> 100,
     // #1764 新加：逐日剑法、狮子吼（GxxM2 默认值、官服资料，来历见表的备注）
-    "sunSwordReach" -> 4, "sunSwordBasePct" -> 40, "sunSwordPerLevelPct" -> 40, "sunSwordFalloffDiv" -> 8, "sunSwordCooldownMs" -> 15_000,
+    "sunSwordReach" -> 4, "sunSwordBasePct" -> 40, "sunSwordPerLevelPct" -> 40, "sunSwordFalloffDiv" -> 8, "sunSwordCooldownMs" -> 8_000,
     "lionRoarLevelGap" -> 0, "lionRoarPlayers" -> 1, "lionRoarPets" -> 0,
     // #1765 新加：寒冰掌、灭天火、流星火雨（GxxM2 默认值，来历见表的备注）
     "frostPalmDelayMs" -> 500, "frostPalmPushRoll" -> 20, "frostPalmPushBase" -> 6, "frostPalmPushPerLevel" -> 3,
