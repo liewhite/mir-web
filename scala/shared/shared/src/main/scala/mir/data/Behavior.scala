@@ -42,10 +42,10 @@ enum Strike:
    */
   case Bolt(range: Int, mark: Option[GroundFx], splash: Int, power: Double)
   /**
-   * 两种出手按几率挑（#1759 火龙神：平时喷火球打一个人，偶尔全屏，照官服；用户 12-08 14:32 定加）：每次能出手时 1/rareOneIn 用 rare，其余用 usual。
-   * 两种都不能再是 Mix。
+   * 两种出手按几率挑（#1759 火龙神：全屏和喷火球两种，照官服；用户 12-08 14:32 定加、14:56 定全屏 70%、单体 30%）：
+   * 每次能出手时 rareNum/rareDen 的机会用 rare，其余用 usual。两种都不能再是 Mix。
    */
-  case Mix(usual: Strike, rare: Strike, rareOneIn: Int)
+  case Mix(usual: Strike, rare: Strike, rareNum: Int, rareDen: Int)
   /** 贴身自爆（爆裂蜘蛛 ExplosionSpider），活 60 秒也会自爆 */
   case Explode
   /**

@@ -87,17 +87,17 @@ object MonsterTable extends TableOf[MonsterTable]:
   private val Secs    = IntIn(1, 600)
   private val EverySecs = "每(\\d+)秒".r
 
-  private val RareWord  = "偶尔1/(\\d+)".r
+  private val RareWord  = "偶尔(\\d+)/(\\d+)".r
   private val SplashWord = "溅(\\d+)".r
   private val PowerWord  = "威力(\\d+)%".r
-  private val OneIn      = IntIn(2, 1000)
+  private val Odds       = IntIn(1, 1000)
   private val Splash     = IntIn(1, 10)
   private val PowerPct   = IntIn(1, 1000)
   private val FullPower  = 100
 
   /**
    * 「出招」格子；远程飞出去的东西照外观的画法（MonsterLook.missile）。
-   * 「甲 偶尔1/N 乙」= 平时甲、每次出手 1/N 用乙（#1759 火龙神），甲乙都是单一出招。
+   * 「甲 偶尔K/N 乙」= 平时甲、每次出手 K/N 的机会用乙（#1759 火龙神），甲乙都是单一出招，0 < K < N。
    */
   private def strike(cell: String, look: MonsterLook): Option[Strike] =
     val ws = words(cell)
@@ -105,7 +105,7 @@ object MonsterTable extends TableOf[MonsterTable]:
       case -1 => single(ws, look)
       case i =>
         ws(i) match
-          case RareWord(OneIn(n)) => for u <- single(ws.take(i), look); r <- single(ws.drop(i + 1), look) yield Strike.Mix(u, r, n)
+          case RareWord(Odds(k), Odds(n)) if k < n => for u <- single(ws.take(i), look); r <- single(ws.drop(i + 1), look) yield Strike.Mix(u, r, k, n)
           case _                  => None
 
   /** 「远程魔法 格数」后面的选项：溅N（目标身边 N 格一起挨）、威力N%（攻击 × N%）、特效名，各最多一个 */
@@ -143,7 +143,7 @@ object MonsterTable extends TableOf[MonsterTable]:
   private def StrikeHelp =
     val marks = Behavior.Marks.keys.toList.sorted.mkString("|")
     s"近战、分摊 物理百分比、魔法、喷气、喷吐、喷吐带毒、不出手、远程 格数、远程带毒 格数、电光、范围 格数 [带毒|红毒] [$marks]、" +
-      s"远程魔法 格数 [溅N] [威力N%] [$marks]、自爆、守卫砍、放怪 怪名、放怪脚下 怪名；两种出手写成「甲 偶尔1/N 乙」"
+      s"远程魔法 格数 [溅N] [威力N%] [$marks]、自爆、守卫砍、放怪 怪名、放怪脚下 怪名；两种出手写成「甲 偶尔K/N 乙」"
 
   /** 「免疫」格子：空着或中毒、麻痹（空格分开、不重复） */
   private def wards(cell: String): Option[Set[Ward]] =

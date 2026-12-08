@@ -212,7 +212,7 @@ object MonsterAi:
   private def reach(s: Strike): Option[Int] = s match
     case Strike.Area(r, _, _)    => Some(r)
     case Strike.Bolt(r, _, _, _) => Some(r)
-    case Strike.Mix(u, r, _)     => (reach(u) ++ reach(r)).maxOption
+    case Strike.Mix(u, r, _, _)  => (reach(u) ++ reach(r)).maxOption
     case _                       => None
 
   /** 攻击动作：按动作表放动画，播声音和特效。返回动画时长。只有一个朝向的怪摆回正向（火龙神喷火球时转过身）。 */
@@ -244,8 +244,8 @@ object MonsterAi:
 
   /** 能打就打（含冷却中原地等）；返回 false 表示够不着，要走近。两种出手的（Strike.Mix）能出手时按几率挑一种。 */
   private def attack(w: World, m: Monster, b: Behavior, t: Actor): Boolean = b.strike match
-    case Strike.Mix(usual, rare, oneIn) =>
-      strikeWith(w, m, if ready(w, m) && w.rngOf.random(oneIn) == 0 then rare else usual, t)
+    case Strike.Mix(usual, rare, num, den) =>
+      strikeWith(w, m, if ready(w, m) && w.rngOf.random(den) < num then rare else usual, t)
     case s => strikeWith(w, m, s, t)
 
   private def strikeWith(w: World, m: Monster, strike: Strike, t: Actor): Boolean =
@@ -348,7 +348,7 @@ object MonsterAi:
           physical(w, m, t, power(w, m)): Unit
         true
       case Strike.Spawn(_, _) => true
-      case Strike.Mix(usual, _, _) => strikeWith(w, m, usual, t) // 表里不许套两层，走不到
+      case Strike.Mix(usual, _, _, _) => strikeWith(w, m, usual, t) // 表里不许套两层，走不到
 
   /** 出手时在目标周围随机几格落一阵特效（只是画面，火龙神的火雷，#1759）：个数、位置、种类、推迟都随机 */
   private def rain(w: World, m: Monster, at: Cell, r: mir.data.RainFx): Unit =

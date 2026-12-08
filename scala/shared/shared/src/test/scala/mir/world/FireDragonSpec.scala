@@ -60,7 +60,7 @@ object FireDragonSpec extends ZIOSpecDefault:
     }
     def drop(f: String) = Builtin.files(f).split("\n", -1).filterNot(l => l.startsWith("D2083\t") || l.contains("\tD2083\t")).mkString("\n")
     val mons = strike.fold(Builtin.files("monsters.tsv"))(s =>
-      Builtin.files("monsters.tsv").split("\n", -1).map(l => if l.startsWith("火龙神\t") then l.replace("\t远程魔法 16 溅2 威力120% 偶尔1/8 范围 16 红毒\t", s"\t$s\t") else l).mkString("\n"))
+      Builtin.files("monsters.tsv").split("\n", -1).map(l => if l.startsWith("火龙神\t") then l.replace("\t范围 16 红毒 偶尔3/10 远程魔法 16 溅2 威力120%\t", s"\t$s\t") else l).mkString("\n"))
     val files = Builtin.files.updated("monster-ai.tsv", text).updated("spawns.tsv", drop("spawns.tsv")).updated("drops.tsv", drop("drops.tsv"))
       .updated("monsters.tsv", mons)
     Tables.decode(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
@@ -79,7 +79,7 @@ object FireDragonSpec extends ZIOSpecDefault:
         catalog.data.merchants.exists(m => m.name == "火龙将军" && m.map == town && m.service == MerchantService.Manor),
         venue.npc == "火龙将军", venue.map == temple, ManorRules.venueOf("卧龙笔记").map(_.name).contains("卧龙山庄"),
         ManorRules.venueOn(temple).map(_.name).contains("火龙神殿"),
-        dragon.behavior.strike == Strike.Mix(Strike.Bolt(16, None, 2, 1.2), Strike.Area(16, Some(Venom.Red), None), 8),
+        dragon.behavior.strike == Strike.Mix(Strike.Area(16, Some(Venom.Red), None), Strike.Bolt(16, None, 2, 1.2), 3, 10),
         dragon.wards == Set(Ward.Poison, Ward.Paralysis), statue.wards.isEmpty,
         statue.behavior.strike == Strike.Bolt(10, Behavior.Marks.get("龙火"), 0, 1.0),
         dragon.lib == "dragon", statue.lib == "dragon", dragon.offset == 0, statue.offset == 300,

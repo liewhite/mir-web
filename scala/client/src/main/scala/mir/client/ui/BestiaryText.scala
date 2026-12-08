@@ -88,7 +88,7 @@ object BestiaryText:
     case Strike.Bolt(r, _, splash, power) =>
       s"远程 ${r - 1} 格内放魔法" + (if splash > 0 then s"，打目标和他身边 $splash 格的人" else "，只打一个") +
         (if power != 1.0 then s"，威力是攻击的 ${num(power * 100)}%" else "")
-    case Strike.Mix(usual, rare, n)  => s"${strike(usual)}；每次出手 1/$n 改成：${strike(rare)}"
+    case Strike.Mix(usual, rare, k, n) => s"${strike(usual)}；每次出手有 ${num(k * 100.0 / n)}% 改成：${strike(rare)}"
     case Strike.Explode              => "贴身自爆"
     case Strike.Warp                 => "瞬移过去砍"
     case Strike.Spawn(child, _)      => s"不攻击，放出${child.value}"
