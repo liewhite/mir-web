@@ -61,8 +61,8 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1765 新加：寒冰掌、灭天火、流星火雨（GxxM2 默认值，来历见表的备注）
     "frostPalmDelayMs" -> 500, "frostPalmPushRoll" -> 20, "frostPalmPushBase" -> 6, "frostPalmPushPerLevel" -> 3,
     "heavenFireDelayMs" -> 300, "heavenFireDrainPct" -> 100, "meteorRadius" -> 2,
-    // #1773 新加：寒冰掌减速（官服公告 2 秒；减半是本服定的）
-    "frostPalmSlowMs" -> 2000, "frostPalmSlowStepPct" -> 200,
+    // #1773 新加：寒冰掌减速（官服公告 2 秒；速度降到七成是用户 12-08 15:02 定的）
+    "frostPalmSlowMs" -> 2000, "frostPalmSlowStepPct" -> 143,
     // #1766 新加：噬血术（GxxM2 默认值，来历见表的备注）
     "bloodBiteScMul" -> 2, "bloodBiteDelayMs" -> 300, "bloodBiteSuckMs" -> 600, "bloodBiteHealMs" -> 1000, "bloodBiteHealPct" -> 50
   )

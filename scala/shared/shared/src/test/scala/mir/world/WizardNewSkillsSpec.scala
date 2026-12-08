@@ -7,7 +7,7 @@ import mir.protocol.*
 import mir.rules.{AutoRules, Pace, Pk, Rng, SkillCost, SpellRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{Builtin, SkillParams, Tables, Tuning, Versus}
+import mir.tuning.{Builtin, Percent, SkillParams, Tables, Tuning, Versus}
 import zio.test.*
 
 /** 官服新技能·法师（#1765）：寒冰掌、灭天火、流星火雨，照 GxxM2 服务端（MagHbFireBall、MagMakeFireDay、MagMeteoriteRain）。 */
@@ -130,12 +130,12 @@ object WizardNewSkillsSpec extends ZIOSpecDefault:
         }
         assertTrue(moved.nonEmpty, moved.forall(_ == Cell(34, 30)))
       },
-      test("减速几率按技能等级照官服 0/10/20/30%，2 秒，走跑一步慢一倍（#1773）") {
+      test("减速几率按技能等级照官服 0/10/20/30%，2 秒，走跑一步速度降到七成（时长 143%，用户 12-08 15:02 定，#1773）") {
         def rate(level: Int): Int = (1 to 4000).count(seed => SpellRules.frostPalmSlows(level)(using Rng.seeded(seed.toLong)))
         assertTrue(
           rate(0) == 0, rate(1) > 300, rate(1) < 500, rate(2) > 700, rate(2) < 900, rate(3) > 1100, rate(3) < 1300,
           SpellRules.FrostPalmSlowMs == 2000,
-          Pace.stepMs(Pace.WalkMs, slowed = true) == Pace.WalkMs * 2, Pace.stepMs(Pace.RunMs, slowed = true) == Pace.RunMs * 2,
+          Pace.stepMs(Pace.WalkMs, slowed = true) == Percent.of(Pace.WalkMs, 143), Pace.stepMs(Pace.RunMs, slowed = true) == Percent.of(Pace.RunMs, 143),
           Pace.stepMs(Pace.WalkMs, slowed = false) == Pace.WalkMs
         )
       },
@@ -176,7 +176,7 @@ object WizardNewSkillsSpec extends ZIOSpecDefault:
         s.run(SpellRules.FrostPalmSlowMs + 100)
         val after = stepDur(run = false)
         assertTrue(
-          normal == Pace.WalkMs, walk == Pace.WalkMs * 2, run == Pace.RunMs * 2,
+          normal == Pace.WalkMs, walk == Percent.of(Pace.WalkMs, 143), run == Percent.of(Pace.RunMs, 143),
           again == first.map(_ + 500), !q.statuses.has(StatusKind.Slowed), !q.afflictions(Affliction.Slowed), after == Pace.WalkMs
         )
       }
