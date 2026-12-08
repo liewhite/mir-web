@@ -39,7 +39,7 @@ enum SettingRow(val label: String):
 
   /** 这一行现在显不显示：档位滑条跟着「自动捡」和「装备」两个勾选，只管鼠标的行触屏不显示，其余常显 */
   def shown(s: CharSettings, touch: Boolean): Boolean = this match
-    case GameTier(_, _)              => s.autoPickup && s.pickupKinds(PickupKind.Equip)
+    case GameTier(_, _)              => s.autoPickup && s.picks(PickupKind.Equip)
     case LocalToggle(_, _, _, true)  => !touch
     case _                           => true
 
@@ -99,7 +99,8 @@ object SettingRow:
         _.pickupFirst, (s, v) => s.copy(pickupFirst = v)),
       GameToggle("站着被打时自动还手", _.autoFightBack, (s, v) => s.copy(autoFightBack = v)),
       GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
-      GameChecks("捡：", PickupKind.values.toList.map(k =>
+      // 金币、药品不在这里（#1762：怪掉的直接进包裹，地上的只能手动捡）
+      GameChecks("捡：", PickupKind.choices.map(k =>
         SettingCheck(k.label, _.pickupKinds(k), (s, v) => s.copy(pickupKinds = if v then s.pickupKinds + k else s.pickupKinds - k))) :+
         // #1715：名单在 auto.tsv specialPickups
         SettingCheck("特殊", _.pickupSpecial, (s, v) => s.copy(pickupSpecial = v))),

@@ -857,14 +857,16 @@ object ClientSpec extends ZIOSpecDefault:
       val flipped = SettingRow.all.map {
         case SettingRow.GameToggle(_, get, set)  => set(s0, !get(s0)) != s0 && get(set(s0, !get(s0))) != get(s0)
         case SettingRow.GamePercent(_, get, set) => get(set(s0, 55)) == 55
-        case SettingRow.GameChecks(_, boxes)     => boxes.forall(b => get1(b, s0))
+        // 「捡：」那行没有金币、药品（#1762）
+        case SettingRow.GameChecks(_, boxes)     =>
+          boxes.forall(b => get1(b, s0)) && !boxes.exists(b => b.label == PickupKind.Gold.label || b.label == PickupKind.Potion.label)
         // 只管鼠标的行（原版鼠标操作 #1353）触屏上不显示
         case row @ SettingRow.LocalToggle(_, get, set, desktopOnly) =>
           get(set(o0, !get(o0))) != get(o0) && row.shown(s0, touch = false) && row.shown(s0, touch = true) != desktopOnly
         // 档位滑条（#1301，#1485 起每个职业一行）：开着自动捡、勾了装备才显示，关了总开关或去掉装备就藏起来
         case row @ SettingRow.GameTier(_, _) =>
           row.shown(s0, touch = false) && !row.shown(s0.copy(autoPickup = false), touch = false) &&
-            !row.shown(s0.copy(pickupKinds = Set(PickupKind.Gold)), touch = false)
+            !row.shown(s0.copy(pickupKinds = Set(PickupKind.Book)), touch = false)
         // 小极品拖动条（#1662）：1–10 点加「不捡」，默认那挡在里面，常显
         case row @ SettingRow.GameSpecial(_) =>
           SettingRow.specialStops == (1 to 10).toList.map(SpecialFloor.AtLeast(_)) :+ SpecialFloor.Off &&

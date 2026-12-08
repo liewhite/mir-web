@@ -216,7 +216,12 @@ final case class CharSettings(
     autoInvisible: Boolean = false,
     /** 道士（#1308）：打怪时目标缺绿毒或红毒就自动放施毒术补上 */
     autoPoison: Boolean = false
-)
+):
+  /**
+   * 开着总开关时捡不捡这一类：自动捡物不管的（金币、药品，#1762）不捡，其余看 pickupKinds。
+   * 旧存档里 pickupKinds 带着的 Gold/Potion 照读、不再起作用。
+   */
+  def picks(kind: PickupKind): Boolean = kind.autoPicked && pickupKinds(kind)
 
 object CharSettings:
   private val derived: JsonCodec[CharSettings] = DeriveJsonCodec.gen
@@ -280,12 +285,16 @@ object SocialPrefs:
   given JsonCodec[SocialPrefs] = DeriveJsonCodec.gen
 
 /**
- * 自动捡物的分类（#1178，设置里逐类勾选）。物品归哪类由 mir.data.ItemKind.pickupKind 按 StdMode 定。
+ * 自动捡物的分类（#1178，设置里逐类勾选；金币、药品 #1762 起不自动捡）。物品归哪类由 mir.data.ItemKind.pickupKind 按 StdMode 定。
  * 名字进存档（CharSettings.pickupKinds），改名要兼顾旧存档。
  */
-enum PickupKind(val label: String):
-  case Gold     extends PickupKind("金币")
-  case Potion   extends PickupKind("药品")
+enum PickupKind(val label: String, val autoPicked: Boolean = true):
+  /**
+   * 金币、药品自动捡物不管、设置里不给勾（#1762，用户 12-08 定）：怪掉的已直接进包裹（#1328），
+   * 地上剩下的（包裹满溢出、死亡掉落、玩家扔的）只能手动捡。类别本身还在：DropRules.toOwner 靠「药品」认直接进包裹的药。
+   */
+  case Gold     extends PickupKind("金币", autoPicked = false)
+  case Potion   extends PickupKind("药品", autoPicked = false)
   case Equip    extends PickupKind("装备")
   case Book     extends PickupKind("书")
   case Material extends PickupKind("肉矿石")
@@ -295,6 +304,9 @@ enum PickupKind(val label: String):
 
 object PickupKind:
   given JsonCodec[PickupKind] = EnumCodec.byName(values, _.toString)
+
+  /** 设置里「捡：」那行给勾的几类（按声明顺序） */
+  val choices: List[PickupKind] = values.toList.filter(_.autoPicked)
 
 /**
  * 装备档位（#1301）：玩家口中的「沃玛装 / 祖玛装 / 赤月装」，#1312 加 1.80 的雷霆系列和终极系列，#1705 加星王（卧龙庄主的星王套和麻痹戒指，

@@ -446,10 +446,10 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val door2 = Cell(30, 27)
         val r = Rig(routes = List(door, door2).map(c => RouteDef(MapId("T"), c.x, c.y, MapId("0"), 333, 272)))
         val p = r.join()
-        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
+        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Book)))
         val m = r.put("鸡", Cell(33, 30))
         pin(m)
-        r.w.dropAt(door2, Loot.Coins(Gold(77)))
+        r.drop("治愈术", door2)
         var trod = false
         def watch(ms: Int)(done: => Boolean): Unit = r.until(ms) {
           if p.cell == door || p.cell == door2 then trod = true
@@ -462,34 +462,32 @@ object AutoPilotSpec extends ZIOSpecDefault:
       test("自动打怪优先于捡东西：附近的怪都打死了才去捡，哪怕东西就在脚边（#1337）") {
         val r = Rig()
         val p = r.join()
-        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
-        r.w.dropAt(Cell(29, 30), Loot.Coins(Gold(77)))
+        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Book)))
+        r.drop("治愈术", Cell(29, 30))
         val chicks = List(r.put("鸡", Cell(33, 30)), r.put("鸡", Cell(30, 34)))
         chicks.foreach(pin)
-        val g0 = p.gold
         var pickedEarly = false
         r.until(20_000) {
-          if p.gold != g0 then pickedEarly = true
+          if has(p, "治愈术") then pickedEarly = true
           chicks.forall(_.dead)
         }: Unit
         val allDead = chicks.forall(_.dead)
         r.run(5000)
-        assertTrue(allDead, !pickedEarly, p.gold.value >= g0.value + 77)
+        assertTrue(allDead, !pickedEarly, has(p, "治愈术"))
       },
       test("开着「自动打怪时先捡东西」：脚边有东西、旁边有怪，先捡完再去打（#1354）") {
         val r = Rig()
         val p = r.join()
-        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Gold), pickupFirst = true))
-        r.w.dropAt(Cell(29, 30), Loot.Coins(Gold(77)))
+        r.settings(_.copy(autoHunt = true, autoPickup = true, pickupKinds = Set(PickupKind.Book), pickupFirst = true))
+        r.drop("治愈术", Cell(29, 30))
         val chick = r.put("鸡", Cell(33, 30))
         pin(chick)
-        val g0 = p.gold
         var hitEarly = false
         r.until(20_000) {
           if chick.hp < chick.maxHp || chick.dead then hitEarly = true
-          p.gold != g0
+          has(p, "治愈术")
         }: Unit
-        val picked = p.gold.value >= g0.value + 77
+        val picked = has(p, "治愈术")
         r.run(10_000)
         assertTrue(picked, !hitEarly, chick.dead)
       },
@@ -700,26 +698,30 @@ object AutoPilotSpec extends ZIOSpecDefault:
       }
     ),
     suite("自动捡物")(
-      test("只捡设置里勾了的种类（#1178），总开关关了什么都不捡") {
+      test("只捡设置里勾了的种类（#1178），总开关关了什么都不捡；金币、药品勾着（旧存档）也不捡（#1762）") {
         val r = Rig()
         val p = r.join()
         r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Equip), pickupTiers = PickupTiers.uniform(PickupFloor.All)))
         r.drop("铁剑", Cell(32, 30))
+        r.drop("治愈术", Cell(30, 27))
         r.drop("金创药(小量)", Cell(28, 30))
         r.w.dropAt(Cell(30, 33), Loot.Coins(Gold(77)))
+        def count(n: String) = (p.bag.iterator ++ p.belt.iterator).flatten.count(_.name == ItemName(n))
+        val pots0 = count("金创药(小量)")
         r.run(5000)
-        val swords = p.bag.flatten.count(_.name == ItemName("铁剑"))
-        val onlySword = r.w.groundItems.size == 2
+        val swords = count("铁剑")
+        val onlySword = r.w.groundItems.size == 3
         r.settings(_.copy(autoPickup = false, pickupKinds = PickupKind.values.toSet))
         r.run(5000)
-        val masterOff = r.w.groundItems.size == 2
+        val masterOff = r.w.groundItems.size == 3
         val g0 = p.gold
-        r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
-        r.run(5000)
-        val gotGold = p.gold == g0 + Gold(77) && r.w.groundItems.map(_.loot).toList.collect { case Loot.Item(it) => it.name } == List(ItemName("金创药(小量)"))
-        assertTrue(swords >= 1, onlySword, masterOff, gotGold)
+        r.settings(_.copy(autoPickup = true))
+        r.run(8000)
+        val gotBook = count("治愈术") == 1 && r.w.groundItems.size == 2
+        val leftGoldPotion = p.gold == g0 && count("金创药(小量)") == pots0
+        assertTrue(swords >= 1, onlySword, masterOff, gotBook, leftGoldPotion)
       },
-      test("装备按档位：只捡该档及以上，别的职业那行设「不捡」就跳过，药品不受影响；「全部」都捡（#1301、#1355、#1485）") {
+      test("装备按档位：只捡该档及以上，别的职业那行设「不捡」就跳过，书不受影响；「全部」都捡（#1301、#1355、#1485）") {
         val r = Rig()
         // 法师：铁剑、炼狱没有魔法，不算比身上强，只看档位
         val p = r.join(Job.Wizard)
@@ -729,9 +731,9 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.drop("炼狱", Cell(28, 30))
         r.drop("阎罗手套", Cell(30, 32)) // 祖玛档、谁都能用
         r.drop("屠龙", Cell(30, 28)) // 赤月档、战士的
-        r.drop("金创药(小量)", Cell(31, 31))
+        r.drop("治愈术", Cell(31, 31))
         r.run(8000)
-        val zuma = List(has(p, "阎罗手套"), !has(p, "屠龙"), has(p, "金创药(小量)"), !has(p, "炼狱"))
+        val zuma = List(has(p, "阎罗手套"), !has(p, "屠龙"), has(p, "治愈术"), !has(p, "炼狱"))
         r.settings(_.copy(pickupTiers = PickupTiers.uniform(PickupFloor.All)))
         r.run(8000)
         val all = List(has(p, "炼狱"), has(p, "屠龙"), r.w.groundItems.isEmpty)
@@ -789,37 +791,42 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val r = Rig()
         val p = r.join()
         val specials = List("麻痹戒指", "超级祝福油", "火龙珠", "沃玛号角", "祖玛头像")
-        // 先勾上原来的全部类别、关掉「特殊」：一件不捡；再只勾金币、装备档位全不捡、勾上「特殊」：全捡
+        // 先勾上原来的全部类别、关掉「特殊」：一件不捡；再类别一个不勾、装备档位全不捡、勾上「特殊」：全捡
         r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet, pickupSpecial = false,
           pickupTiers = PickupTiers.uniform(PickupFloor.Off), smallSpecialAt = SpecialFloor.Off))
         specials.zipWithIndex.foreach((n, i) => r.drop(n, Cell(27 + i % 4 * 2, 28 + i / 4 * 2)))
         r.run(8000)
         val none = r.w.groundItems.size == specials.size
-        r.settings(_.copy(pickupKinds = Set(PickupKind.Gold), pickupSpecial = true))
+        r.settings(_.copy(pickupKinds = Set.empty, pickupSpecial = true))
         r.run(15000)
         // 超级祝福油是卷轴，捡起来先放快捷栏
         val names = (p.bag.flatten ++ p.belt.flatten).map(_.name.value).toSet
         assertTrue(none, specials.forall(names), r.w.groundItems.isEmpty)
       },
-      test("走到格子上只捡勾了的种类，同一格叠着的装备留在地上（#1235）；别人保护期内的不去捡（#1158）") {
+      test("走到格子上只捡勾了的种类，同一格叠着的装备、金币留在地上（#1235、#1762）；别人保护期内的不去捡（#1158）") {
         val r = Rig()
         val p = r.join(at = Cell(25, 30))
         r.settings(_.copy(autoPickup = false))
         // 周围 7×7 都铺满金币后，再掉的东西就叠在中心格上
         (1 to 49).foreach(_ => r.w.dropAt(Cell(30, 30), Loot.Coins(Gold(1))))
         r.drop("铁剑", Cell(30, 30))
-        val sword   = r.w.groundItems.find(_.loot.isInstanceOf[Loot.Item]).get
-        val stacked = r.w.groundItems.count(_.cell == sword.cell) >= 2
+        r.drop("治愈术", Cell(30, 30))
+        def find(n: String) = r.w.groundItems.find(_.loot match
+          case Loot.Item(it) => it.name == ItemName(n)
+          case _             => false).get
+        val sword   = find("铁剑")
+        val book    = find("治愈术")
+        val stacked = book.cell == sword.cell && r.w.groundItems.count(_.cell == sword.cell) >= 3
         val g0 = p.gold
-        r.settings(_.copy(autoPickup = true, pickupKinds = Set(PickupKind.Gold)))
-        r.run(60000)
-        val coinsTaken = p.gold == g0 + Gold(49) && r.w.groundItems.map(_.id).toList == List(sword.id)
-        val swordLeft  = !has(p, "铁剑")
+        r.settings(_.copy(autoPickup = true, pickupKinds = PickupKind.values.toSet - PickupKind.Equip))
+        r.run(20000)
+        val bookTaken = has(p, "治愈术") && r.w.groundItems.size == 50 && p.gold == g0
+        val swordLeft = !has(p, "铁剑")
         // 别人打下来的、还在保护期：看得见但不去捡
-        r.w.dropAt(Cell(27, 27), Loot.Coins(Gold(500)), Some("乙"))
-        val g1 = p.gold
+        r.w.dropAt(Cell(27, 27), Loot.Item(r.w.newItem(ItemName("治愈术")).get), Some("乙"))
         r.run(5000)
-        assertTrue(stacked, coinsTaken, swordLeft, p.gold == g1, r.w.groundItems.size == 2)
+        val books = p.bag.flatten.count(_.name == ItemName("治愈术"))
+        assertTrue(stacked, bookTaken, swordLeft, books == 1, r.w.groundItems.size == 51)
       }
     ),
     suite("自动喝药")(

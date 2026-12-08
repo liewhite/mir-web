@@ -443,12 +443,12 @@ object Pilot:
    * 自动捡物要不要这件：捡得起（保护期内只有归属者和队友）、设置里勾了这一类，且包裹放得下。装备还要过它所属职业那一行的
    * 档位门槛（#1301、#1485，GearTiers.picks）；过了「自动捡小极品」拖动条那一挡的小极品（AutoRules.smallSpecial，#1662）不管档位、不管勾没勾
    * 「装备」都捡（#1628，用户 12-03 定；同时去掉了 11-25 定的「比身上强的不管档位都捡」）。
-   * 「特殊」名单里的东西（#1715）只看「特殊」勾没勾，不看原来的类别和档位（小极品照上一条仍捡）。
+   * 金币、药品不捡（#1762，CharSettings.picks）。「特殊」名单里的东西（#1715）只看「特殊」勾没勾，不看原来的类别和档位（小极品照上一条仍捡）。
    */
   private def worth(s: Sight, g: GroundView): Boolean =
     val set = s.view.settings
     g.ward.forall(_.admits(myName(s), s.view.group.members, s.now)) && (g.thing match
-      case GroundThing.Coins(_) => set.pickupKinds(PickupKind.Gold)
+      case GroundThing.Coins(_) => set.picks(PickupKind.Gold)
       case GroundThing.Item(name, bonus) =>
         (for
           job <- myJob(s)
@@ -457,7 +457,7 @@ object Pilot:
           def special = AutoRules.smallSpecial(set.smallSpecialAt, bonus).isDefined
           val wanted = AutoRules.pickupClass(d) match
             case PickupClass.Special        => set.pickupSpecial
-            case PickupClass.Ordinary(kind) => set.pickupKinds(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTiers, job))
+            case PickupClass.Ordinary(kind) => set.picks(kind) && (kind != PickupKind.Equip || GearTiers.picks(d, set.pickupTiers, job))
           (wanted || special) && Room.has(s.view.bag, s.view.belt, d)
         ).getOrElse(false))
 
