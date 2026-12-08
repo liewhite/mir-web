@@ -5,6 +5,7 @@ import mir.data.*
 import mir.model.*
 import mir.rules.{Pk, Rng, SafeZone, TrialRules}
 import mir.terrain.Terrain
+import mir.protocol.GameCmd
 import mir.testkit.TestFiles
 import zio.test.*
 
@@ -81,6 +82,31 @@ object BotSafeZoneSpec extends ZIOSpecDefault:
         inside.forall(_ == (false, false, false)), wildInside,
         outside.forall(_ == (true, true, true))
       )
+    },
+    test("不伤血的范围效果也停战（#1775）：城里的人放狮子吼吓不住城外贴身的人机，出了城就吓住") {
+      val w         = world()
+      val (in, out) = cells(w)
+      val me        = person(w, "城里人", in)
+      me.skills += LearnedSkill(Skill.LionRoar.id, Skill.MaxLevel, 0, None)
+      me.mp = 10_000
+      val hunter    = bot(w, out)
+      def roar(): Unit =
+        me.cooldown.clear()
+        me.busyUntil = Millis.zero
+        me.spellUntil = Millis.zero
+        w.handle(me.id, GameCmd.Cast(Skill.LionRoar.id, None, me.cell))
+        w.flush(): Unit
+      def scared(a: Actor) = a.statuses.has(StatusKind.Paralyzed)
+      roar()
+      val fromTown = scared(hunter)
+      // 逐日线上后几格同样挡停战：城里朝城外隔一格的人机打不到，线上没人就不出逐日、不白耗蓄力
+      w.grid.teleportActor(hunter, out.step(Dir.Down))
+      val sunFromTown = Combat.sunLine(w, me, Dir.Down)
+      w.grid.teleportActor(hunter, out)
+      w.grid.teleportActor(me, out.step(Dir.Right))
+      roar()
+      val outside = scared(hunter)
+      assertTrue(!fromTown, outside, sunFromTown.isEmpty)
     },
     test("真打起来：目标站在安全区里，人机的骷髅只在外面转，不进城打他") {
       val w      = world()

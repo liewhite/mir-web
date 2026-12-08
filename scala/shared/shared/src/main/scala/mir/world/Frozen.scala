@@ -1,6 +1,7 @@
 package mir.world
 
 import mir.core.*
+import mir.model.Job
 import mir.rules.Ward
 import zio.json.*
 
@@ -29,9 +30,10 @@ final case class FrozenRefill(spawn: SpawnKey, at: Millis)
 /**
  * 人机站点上一组缺人时的补齐计时（#1748）：tag 认这一组（同 Outposts 换表时认组的写法），fallen 组里死了、空着的是第几位（按档表「一组」的先后），
  * since 开始缺人的时刻，shiftMs 那时掷好的补齐浮动。补齐时刻开服后照「since + 现在站点表的补齐分钟 + shiftMs」现算（#1572）。
- * 活着的人机不存：开服照表满血放回。
+ * 活着的人机不存：开服照表满血放回。seats 是停服时这一组各位可选的职业（档表「一组」，#1775），和开服时的对不上（换表改了职业）
+ * 就不接、照满员放；之前的快照没有这一项，读成空，同样照满员放。
  */
-final case class FrozenGarrison(tag: String, fallen: List[Int], since: Millis, shiftMs: Long)
+final case class FrozenGarrison(tag: String, fallen: List[Int], since: Millis, shiftMs: Long, seats: List[List[Job]] = Nil)
 
 /**
  * 一张图的快照：活着的野怪、地上的东西、各刷怪点的补怪时刻、缺人的人机站点组（#1748 起；之前的快照没有这一项，读成空，开服照表满员放）。

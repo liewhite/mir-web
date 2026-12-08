@@ -215,18 +215,21 @@ final class Bots(w: World):
       for
         st    <- q.standing
         since <- q.vacantSince
-      yield FrozenGarrison(st.tag, seatsOf(q).zipWithIndex.collect { case (s, i) if s.bot.forall(_.dead) => i }.toList, since, q.refillShiftMs)
+      yield
+        val mine = seatsOf(q)
+        FrozenGarrison(st.tag, mine.zipWithIndex.collect { case (s, i) if s.bot.forall(_.dead) => i }.toList, since, q.refillShiftMs,
+          mine.map(_.slot.options).toList)
     }
 
   /**
    * 开图满员放好各组之后接上快照：停服时缺人的组撤下那几位、接着从原来的时刻等补齐（补齐分钟照现在的表）。认不出的组
-   * （换表删了站点）、位数对不上的组（档表改了「一组」）照开图满员放，同没有快照。开图时报的「刷出」改成只报留下的人。返回接上了几组。
+   * （换表删了站点）、各位职业对不上的组（档表改了「一组」，#1775 起逐位比，原来只看位数）照开图满员放，同没有快照。开图时报的「刷出」改成只报留下的人。返回接上了几组。
    */
   private[world] def thawGarrisons(frozen: List[FrozenGarrison]): Int =
     val have = garrisons
     frozen.flatMap(f => have.get(f.tag).map(_ -> f)).count { (q, f) =>
       val mine = seatsOf(q)
-      val fits = f.fallen.forall(mine.indices.contains)
+      val fits = f.seats == mine.map(_.slot.options).toList
       if fits then
         val mustered = Chronicle.GarrisonMustered(q.home, mates(q).map(_.charName))
         f.fallen.map(mine).foreach { s =>

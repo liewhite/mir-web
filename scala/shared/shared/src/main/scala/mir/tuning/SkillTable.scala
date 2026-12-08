@@ -97,11 +97,15 @@ object SkillTable extends TableOf[SkillTable]:
         case _ => Nil
     }
 
-  /** 线上换表时不能删掉已有的技能、不能改名（存档记编号、技能书按名字找技能）。 */
+  /**
+   * 线上换表时不能删掉已有的技能、不能改名（存档记编号、技能书按名字找技能），也不能改职业
+   * （#1775：已经学了的人会带着别的职业的技能，技能书也对不上）。
+   */
   def dropped(current: SkillTable, next: SkillTable): List[String] =
     current.all.toList.flatMap { d =>
       next.skill(d.id) match
         case None                       => Some(s"$File：换表不能删掉已有的技能「${d.name}」（编号 ${d.id.value}，玩家可能学了；要删先发版处理存档）")
         case Some(n) if n.name != d.name => Some(s"$File：换表不能把技能 ${d.id.value}「${d.name}」改名成「${n.name}」（技能书按名字找技能）")
+        case Some(n) if n.job != d.job   => Some(s"$File：换表不能把技能「${d.name}」从${d.job.label}改成${n.job.label}（已经学了的人会带着别的职业的技能）")
         case _                          => None
     }

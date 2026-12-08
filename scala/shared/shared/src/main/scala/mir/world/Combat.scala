@@ -89,7 +89,8 @@ object Combat:
     val style = styleOf(w, p, dir, target)
     w.grid.setAction(p, if style == HitStyle.Normal then ActKind.Attack else ActKind.Heavy, Pace.HitAnimMs, hit = Some(style))
     p.busyFor(w.now, Pace.hitBusyMs(p.stats.hitInterval))
-    w.out.sound(p.cell, Sounds.weaponSwing(w.vitals.weaponShape(p)))
+    // 逐日只响逐日的音效、不叠挥刀声（GxxM2 客户端，#1775）
+    if style != HitStyle.Sun then w.out.sound(p.cell, Sounds.weaponSwing(w.vitals.weaponShape(p)))
     val styleSound = style match
       case HitStyle.Power  => Some(if p.sex == Sex.Female then Sounds.yedoWoman else Sounds.yedoMan)
       case HitStyle.Wide   => Some(Sounds.wideHit)
@@ -114,7 +115,7 @@ object Combat:
 
   /**
    * 朝 dir 出一招逐日剑法打得到的：面前第 1 到 SwordRules.SunReach 格上的，和第几格。贴身那格和普通一刀一样认能打的（canAttack，
-   * 亲手打守卫也算），后面几格和刺杀、半月波及的一样只打 harms 的。不看墙（GxxM2 SkillSWordAttack 沿方向取格子、不判地形）。
+   * 亲手打守卫也算），后面几格和刺杀、半月波及的一样只打 harms 的（安全区停战的不算，线上没人就不出逐日）。不看墙（GxxM2 SkillSWordAttack 沿方向取格子、不判地形）。
    */
   private[world] def sunLine(w: World, p: Player, dir: Dir): Vector[(Actor, Int)] =
     (1 to SwordRules.SunReach).toVector.flatMap { n =>
@@ -149,13 +150,13 @@ object Combat:
       case _             => ()
     val aim = Some(p.stats.hit)
     // 逐日打一条线，下面对正前方那一下不再打（贴身那格在线上已经打了）
-    val struckSun = Option.when(style == HitStyle.Sun)(sunHit(w, p, dir, power))
+    val sunHits   = Option.when(style == HitStyle.Sun)(sunHit(w, p, dir, power))
+    val struckSun = sunHits.map(_.nonEmpty)
+    // 逐日的主目标：锁定的在线上就是它，否则是线上最近的（#1775 麻痹戒指对它判）
+    sunHits.flatMap(hits => hits.find((t, _) => target.exists(_.id == t.id)).orElse(hits.headOption))
+      .foreach((t, result) => paralysisRing(w, p, t, result))
     target.filter(_ => struckSun.isEmpty).foreach { t =>
-      physicalHit(w, p, t, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)) match
-        // 麻痹戒指（#1570，原版 AttackSuccess）：砍中主目标、砍出伤害才判
-        case StrikeResult.Wounded(_) if !t.dead && Paralysis.wears(p.worn.values, w.catalog.item) && Paralysis.strikes =>
-          MonsterAi.paralyze(w, t, Paralysis.ms)
-        case _ => ()
+      paralysisRing(w, p, t, physicalHit(w, p, t, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)))
     }
     if style == HitStyle.Long then
       // 刺杀：隔一格的目标威力按等级打折、不扣防御（SkillAttackDamage + AttackDirect）
@@ -191,14 +192,20 @@ object Combat:
 
   /**
    * 逐日剑法出招（#1764，GxxM2 SkillSWordAttack）：面前一条线上每个能打的挨一下，威力按第几格打折（SwordRules.sunPower），扣防御。
-   * 本服和烈火一样必中（用户 11-30 #1473 定烈火必中；GxxM2 这几下走 DirectAttack 也不判准确）。打到了就涨一点熟练度。返回打没打到。
+   * 本服和烈火一样必中（用户 11-30 #1473 定烈火必中；GxxM2 这几下走 DirectAttack 也不判准确）。打到了就涨一点熟练度。返回挨了的和各自的结果（按远近）。
    */
-  private def sunHit(w: World, p: Player, dir: Dir, power: Int): Boolean =
+  private def sunHit(w: World, p: Player, dir: Dir, power: Int): Vector[(Actor, StrikeResult)] =
     val lv   = p.skillLevel(Skill.SunSword)
     val line = sunLine(w, p, dir)
-    line.foreach((t, n) => physicalHit(w, p, t, SwordRules.sunPower(power, lv, n), ignoreArmor = false, aim = None): Unit)
+    val hits = line.map((t, n) => t -> physicalHit(w, p, t, SwordRules.sunPower(power, lv, n), ignoreArmor = false, aim = None))
     if line.nonEmpty then train(w, p, Skill.SunSword.id, 1)
-    line.nonEmpty
+    hits
+
+  /** 麻痹戒指（#1570，原版 AttackSuccess）：砍中主目标、砍出伤害才判 */
+  private def paralysisRing(w: World, p: Player, t: Actor, result: StrikeResult)(using Rng): Unit = result match
+    case StrikeResult.Wounded(_) if !t.dead && Paralysis.wears(p.worn.values, w.catalog.item) && Paralysis.strikes =>
+      MonsterAi.paralyze(w, t, Paralysis.ms)
+    case _ => ()
 
   // ---------------- 技能 ----------------
 

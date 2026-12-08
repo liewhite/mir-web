@@ -120,6 +120,44 @@ object WarriorNewSkillsSpec extends ZIOSpecDefault:
         s.w.vitals.strike(Some(p), m2, Blow(Defence.Pierce, 10)): Unit
         assertTrue(was, !paralyzed(m), m.busyUntil <= s.w.now + 2000, paralyzed(m2))
       },
+      test("身上已有挨打不醒的麻痹：狮子吼不动它（不拉长、仍挨打不醒，#1775）；吓住的再中挨打不醒的麻痹，按那一下的时长算") {
+        val s  = sim()
+        val p  = warrior(s, List(Skill.LionRoar))
+        val m  = chicken(s, Cell(31, 30))
+        val m2 = chicken(s, Cell(29, 30))
+        s.w.conditions.paralyze(m, 1000): Unit
+        val until = m.statuses.until(StatusKind.Paralyzed)
+        s.cast(p, Skill.LionRoar)
+        val kept = m.statuses.until(StatusKind.Paralyzed) == until
+        s.w.vitals.strike(Some(p), m, Blow(Defence.Pierce, 10)): Unit
+        val stillHeld = paralyzed(m)
+        // m2 被吓住 6 秒，再中 1 秒的麻痹戒指：变成挨打不醒的 1 秒，忙到也跟着缩回去
+        s.w.conditions.paralyze(m2, 1000): Unit
+        assertTrue(
+          until.isDefined, kept, stillHeld,
+          m2.statuses.until(StatusKind.Paralyzed).contains(s.w.now + 1000), m2.busyUntil < s.w.now + 6000
+        )
+      },
+      test("醒来接着忙完被吓前没做完的动作（#1775）") {
+        val s = sim()
+        val p = warrior(s, List(Skill.LionRoar))
+        val m = chicken(s, Cell(31, 30))
+        val before = s.w.now + 3000
+        m.busyUntil = before
+        s.cast(p, Skill.LionRoar)
+        s.run(500)
+        s.w.vitals.strike(Some(p), m, Blow(Defence.Pierce, 10)): Unit
+        assertTrue(!paralyzed(m), m.busyUntil >= before)
+      },
+      test("吓人算动手（#1775）：PK 时被吓的玩家记下是谁吼的、吼的人变灰；怪改打吼的人") {
+        val s = sim()
+        val p = warrior(s, List(Skill.LionRoar))
+        p.attackMode = AttackMode.All
+        val q = warrior(s, Nil, at = Cell(32, 30), level = 1, name = "乙")
+        val m = chicken(s, Cell(29, 30))
+        s.cast(p, Skill.LionRoar)
+        assertTrue(paralyzed(q), q.hitRecentlyBy(p.id, s.w.now), p.statuses.has(StatusKind.Brawler), m.target.contains(p.id) || !s.w.isEnemy(m, p))
+      },
       test("没挨打的到点自己醒") {
         val s = sim()
         val p = warrior(s, List(Skill.LionRoar))

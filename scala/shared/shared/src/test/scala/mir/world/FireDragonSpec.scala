@@ -126,6 +126,39 @@ object FireDragonSpec extends ZIOSpecDefault:
         r3.exists(_.contains("换不了"))
       )
     },
+    test("包裹满了、交出去的龙魂腾得出格子就照换（#1775）") {
+      val w    = open(town)
+      val npc  = general(w)
+      val p    = join(w, "包满的", npc.cell.step(Dir.Down))
+      val soul = catalog.item(ItemName("龙魂")).get
+      val junk = catalog.item(ItemName("木剑")).get
+      (1 to 7).foreach(_ => PlayerOps.addToBag(w, p, ItemInstance.fresh(w.newUid(), soul)): Unit)
+      while PlayerOps.addToBag(w, p, ItemInstance.fresh(w.newUid(), junk)) do ()
+      w.flush(): Unit
+      w.handle(p.id, GameCmd.Barter(npc.id, ItemName("龙魂"), ItemName("龙炎之刃")))
+      val r = refusals(w, p)
+      assertTrue(r.isEmpty, p.bag.toVector.flatten.exists(_.name == ItemName("龙炎之刃")), !p.bag.toVector.flatten.exists(_.name == ItemName("龙魂")))
+    },
+    test("施毒术对火龙神：回「毒不了」，不扣药粉、不耗蓝；人机/自动施毒不挑它（#1775）") { Tuning.withTables(quiet) {
+      val w      = open(temple)
+      val dragon = put(w, "火龙神", Cell(82, 44))
+      val bat    = put(w, "恶魔蝙蝠", Cell(78, 48))
+      val d      = CharacterData.newbie(catalog, "道士", Job.Taoist, Sex.Male, UidSource.counter(424242))
+      val p      = w.player(w.join(d.copy(place = Place(w.mapId, Cell(80, 46)), level = 50))).get
+      p.arrivedAt = Millis(-mir.rules.Pk.ArrivalGraceMs)
+      p.skills += LearnedSkill(Skill.Poisoning.id, Skill.MaxLevel, 0, None)
+      p.mp = 500
+      val powder = catalog.item(ItemName("灰色药粉(少量)")).get
+      p.worn(EquipSlot.BraceletL) = mir.rules.Charges.fresh(w.newUid(), powder)
+      val charges0 = p.worn(EquipSlot.BraceletL).count
+      w.flush(): Unit
+      w.handle(p.id, GameCmd.Cast(Skill.Poisoning.id, Some(dragon.id), dragon.cell))
+      val r = refusals(w, p)
+      assertTrue(
+        r.exists(_.contains("毒不了")), p.mp == 500, p.worn(EquipSlot.BraceletL).count == charges0,
+        !mir.world.skills.Amulets.canAddPoison(w, p, dragon), mir.world.skills.Amulets.canAddPoison(w, p, bat)
+      )
+    } },
     test("火龙神毒不了、不吃麻痹；别的怪照旧") { Tuning.withTables(quiet) {
       val w      = open(temple)
       val dragon = put(w, "火龙神", Cell(82, 44))

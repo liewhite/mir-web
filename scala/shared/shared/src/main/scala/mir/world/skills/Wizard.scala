@@ -57,16 +57,17 @@ object Wizard:
           sound(p.cell, SpellPhase.Fly)
           w.afterOn(t, delay) { t =>
             sound(t.cell, SpellPhase.Burst)
-            c.fx("magic2", 570, 8, 60, Anchor.OnActor(t.id))
+            c.fx("magic2", 570, 8, 50, Anchor.OnActor(t.id))
             val landed = strikeMagic(t, power) match
               case StrikeResult.Ignored | StrikeResult.Dodged => false
               case _                                          => !t.dead
             t match
               case victim: Player if landed && SpellRules.frostPalmSlows(lv) => w.conditions.slow(victim, SpellRules.FrostPalmSlowMs)
               case _                                                         => ()
-            push.filterNot(_ => t.dead).foreach(n => w.grid.pushBack(t, dir, n): Unit)
+            // 打着了才推（GxxM2 MagHbFireBall 推人在伤害生效之后；被魔法躲避躲开、停战挡下的不推，#1775）
+            push.filter(_ => landed).foreach(n => w.grid.pushBack(t, dir, n): Unit)
           }
-          c.fx("magic2", 410 + p.cell.dir16(t.cell) * 10, 4, 60, Anchor.OnActor(t.id), from = Some(p.cell), duration = Some(delay))
+          c.fx("magic2", 410 + p.cell.dir16(t.cell) * 10, 4, 50, Anchor.OnActor(t.id), from = Some(p.cell), duration = Some(delay))
           Right(())
       })
 
@@ -76,7 +77,7 @@ object Wizard:
    * 特效照 GxxM2 客户端：起手 magic2 130 起 6 帧（Effect 34），目标身上 140 起 10 帧。
    */
   object HeavenFire extends SkillHandler:
-    override val castFx = Some(CastFx("magic2", 130, 6, 80))
+    override val castFx = Some(CastFx("magic2", 130, 6, 60))
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       run(enemy.map { t =>

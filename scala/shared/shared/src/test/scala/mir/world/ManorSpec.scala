@@ -339,7 +339,11 @@ object ManorSpec extends ZIOSpecDefault:
 
         val w3 = reopen()
         val oldThawed = oldFormat.fromJson[FrozenMap].map(w3.thaw)
+        // #1775：档表改了「一组」的职业（位数没变）——快照里的各位职业对不上，照满员放
+        val w4 = reopen()
+        val rejobbed = w4.thaw(frozen.copy(garrisons = frozen.garrisons.map(g => g.copy(seats = g.seats.map(_ => List(Job.Warrior))))))
         assertTrue(
+          frozen.garrisons.forall(_.seats.size == 3), rejobbed.garrisons == 0,
           !oldFormat.contains("garrisons"),
           decoded == Right(frozen),
           frozen.garrisons.map(_.fallen.size).sorted == List(1, 3),

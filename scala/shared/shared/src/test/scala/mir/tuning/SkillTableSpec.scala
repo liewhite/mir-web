@@ -20,8 +20,8 @@ object SkillTableSpec extends ZIOSpecDefault:
     Tables.load(files, catalog).left.getOrElse(Nil)
 
   def spec = suite("技能表（#1763）")(
-    test("1.76 的 33 个技能和搬表前 game.json 里的逐项一样（游戏数据里还留着旧的 skills 时对一遍）") {
-      val old = TestFiles.gameJson.fromJson[Json].toOption.flatMap(_.asObject).flatMap(_.get("skills")).flatMap(_.asArray).getOrElse(Chunk.empty)
+    test("1.76 的 33 个技能和搬表前 game.json 里的逐项一样（对照值冻结在 testdata/skills-golden.json，#1775）") {
+      val old = TestFiles.skillsGolden.fromJson[Json].toOption.flatMap(_.asArray).getOrElse(Chunk.empty)
       def ints(j: Json, k: String): List[Int] = j.asObject.flatMap(_.get(k)).flatMap(_.asArray).toList.flatten.flatMap(_.asNumber).map(_.value.intValue)
       def int(j: Json, k: String): Int        = j.asObject.flatMap(_.get(k)).flatMap(_.asNumber).fold(-1)(_.value.intValue)
       val diffs = old.toList.flatMap { j =>
@@ -35,8 +35,7 @@ object SkillTableSpec extends ZIOSpecDefault:
             List(d.train.lv1, d.train.lv2, d.train.lv3) == ints(j, "train") && d.delay == int(j, "delay")
         Option.unless(got.contains(true))(s"${id.value}")
       }
-      // 只在 game.json 还带 skills 时有对照（重新生成后没有了，这条就只查编号顺序）
-      assertTrue(diffs.isEmpty, old.isEmpty || old.size == 33, Tables.builtin.skillDefs.all.take(33).map(_.id.value) == (1 to 33).toVector)
+      assertTrue(diffs.isEmpty, old.size == 33, Tables.builtin.skillDefs.all.take(33).map(_.id.value) == (1 to 33).toVector)
     },
     test("新技能 8 个：编号、职业、学习等级") {
       val t = Tables.builtin.skillDefs
@@ -81,7 +80,10 @@ object SkillTableSpec extends ZIOSpecDefault:
       val renamed = swapped(_.replace("\t灭天火\t", "\t天火\t"))
       val gone    = swapped(_.split("\n", -1).filterNot(_.startsWith("45\t")).mkString("\n"))
       val cheaper = swapped(_.replace("45\t灭天火\t法师\t34\t16\t", "45\t灭天火\t法师\t34\t8\t"))
+      val rejobbed = swapped(_.replace("45\t灭天火\t法师\t", "45\t灭天火\t道士\t"))
       assertTrue(
+        // #1775：改职业也拒（技能书对不上的那条 verify 另报）
+        Tables.swapErrors(Tables.builtin, rejobbed) == List("magic.tsv：换表不能把技能「灭天火」从法师改成道士（已经学了的人会带着别的职业的技能）"),
         Tables.swapErrors(Tables.builtin, renamed) == List("magic.tsv：换表不能把技能 45「灭天火」改名成「天火」（技能书按名字找技能）"),
         Tables.swapErrors(Tables.builtin, gone).exists(_.contains("换表不能删掉已有的技能「灭天火」")),
         Tables.swapErrors(Tables.builtin, cheaper).isEmpty,

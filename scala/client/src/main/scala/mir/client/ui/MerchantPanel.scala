@@ -69,7 +69,10 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
           Option.when(v.randomMoveBarred)("不能随机传送"),
           Option.when(v.drugs != mir.data.DrugRule.Any)(v.drugs.label)
         ).flatten
-        s"${d.name}：\\${v.intro}\\门票 ${v.fee.value} 金币，${v.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}\\ \\<进入${v.name}/@manor>   <离开/@exit>${barterLinks(d)}"
+        // 对话框最多 9 行（见 repairText）：有换物入口时省掉入口前的空行（#1775 火龙将军 10 行压边框）
+        val links = barterLinks(d)
+        val gap   = if links.isEmpty then "\\ " else ""
+        s"${d.name}：\\${v.intro}\\门票 ${v.fee.value} 金币，${v.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}$gap\\<进入${v.name}/@manor>   <离开/@exit>$links"
       }
     // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
     case MerchantService.Guild =>

@@ -140,7 +140,10 @@ final class SpellCtx(
   /** 选中的够得着的自己人，没有就是自己 */
   def friendOrSelf: Actor = target.filter(a => isFriend(a) && a.cell.chebyshev(p.cell) <= SpellRules.CastRange).getOrElse(p)
 
-  /** 范围内打得到的（敌人，加上安全区外的别的玩家和他们的宝宝，#1225 w.harms） */
+  /**
+   * 范围内打得到的（敌人，加上安全区外的别的玩家和他们的宝宝，#1225 w.harms）。安全区停战已在 harms 里（isEnemy 带 spares、
+   * PK 要双方都在安全区外），狮子吼、抗拒火环、气功波这些不经 strike 的效果照样挡得住（#1775 核对过，BotSafeZoneSpec）。
+   */
   def enemiesAround(c: Cell, r: Int): Vector[Actor] = w.actorsNow.filter(a => w.harms(p, a) && a.cell.chebyshev(c) <= r)
   def friendsAround(c: Cell, r: Int): Vector[Actor] = w.actorsNow.filter(a => isFriend(a) && a.cell.chebyshev(c) <= r)
 
@@ -258,6 +261,6 @@ object Amulets:
     val prefs: List[PoisonKind => Boolean] = List(k => lacks(k) && fresh(k), lacks, fresh, _ => true)
     prefs.iterator.flatMap(ok => find(w, p) { case Some(k) if ok(k) => k }).nextOption()
 
-  /** 自动施毒要不要给 t 下毒：身上带着的药粉里有 t 还没中的那种 */
+  /** 自动施毒要不要给 t 下毒：t 不免疫中毒（#1775 火龙神），身上带着的药粉里有 t 还没中的那种 */
   def canAddPoison(w: World, p: Player, t: Actor): Boolean =
-    find(w, p) { case Some(k) if !t.statuses.has(StatusKind.poison(k)) => k }.isDefined
+    !w.conditions.warded(t, mir.data.Ward.Poison) && find(w, p) { case Some(k) if !t.statuses.has(StatusKind.poison(k)) => k }.isDefined

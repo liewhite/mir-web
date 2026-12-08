@@ -52,9 +52,9 @@ object Warrior:
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
       val ms     = SpellRules.lionRoarMs(lv)
-      val around = enemiesAround(p.cell, SpellRules.lionRoarRadius(lv)).filter(a => a.id != p.id && roarable(a))
+      val around = enemiesAround(p.cell, SpellRules.lionRoarRadius(lv)).filter(a => a.id != p.id && roarable(w, a))
       around.filter(a => SpellRules.lionRoarCows(p.level, levelOf(a))).foreach { a =>
-        if w.conditions.paralyze(a, ms, breaksOnHit = true) then
+        if w.conditions.scare(a, ms, p) then
           a match
             case q: Player => w.out.notice(q, s"你被 ${p.charName} 的狮子吼震住了（${ms / 1000} 秒，挨打就醒）", Tone.Bad)
             case _         => ()
@@ -62,10 +62,16 @@ object Warrior:
       fx("magic2", 710, 20, 80, Anchor.OnActor(p.id))
       if around.exists(_.isInstanceOf[Monster]) then Effect.Cast else Effect.Spent
 
-    private def roarable(a: Actor): Boolean = a match
-      case _: Player                        => SpellRules.LionRoarPlayers
-      case m: Monster if m.master.isDefined => SpellRules.LionRoarPets
-      case _                                => true
+    /**
+     * 吓不吓得住（用户 12-08 #1775 定）：人机档表「推不动」的人机（卧龙、试炼对手）吓不住；有主人的人机（雇佣兵）按宝宝算、
+     * 看宝宝开关；其余玩家看玩家开关。
+     */
+    private def roarable(w: World, a: Actor): Boolean = a match
+      case b: Bot if w.bots.rankOf(b).exists(_.unpushable) => false
+      case p: Player if p.master.isDefined               => SpellRules.LionRoarPets
+      case _: Player                                     => SpellRules.LionRoarPlayers
+      case m: Monster if m.master.isDefined              => SpellRules.LionRoarPets
+      case _                                             => true
 
   /** 野蛮冲撞：朝目标（没有就朝面向）冲。 */
   object Rush extends SkillHandler:

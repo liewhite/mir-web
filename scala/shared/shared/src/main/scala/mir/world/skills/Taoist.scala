@@ -3,6 +3,7 @@ package mir.world.skills
 import mir.core.*
 import mir.protocol.{Anchor, Tone}
 import mir.rules.SpellRules
+import mir.data.Ward
 import mir.model.Skill
 import mir.rules.Rng
 import mir.world.*
@@ -35,12 +36,15 @@ object Taoist:
       c.fx("magic", 1800, 10, 80, Anchor.OnCell(center))
       healed(any)
 
-  /** 施毒术：灰色药粉绿毒、黄色药粉红毒；两种都带着时每次换一种。 */
+  /**
+   * 施毒术：灰色药粉绿毒、黄色药粉红毒；两种都带着时每次换一种。
+   * 怪物表「免疫 中毒」的怪（火龙神）先回「毒不了」，不扣药粉、不耗蓝、不出手（#1775）。
+   */
   object Poisoning extends SkillHandler:
     override val castFx = fx(600)
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
-      run(enemy.flatMap { t =>
+      run(enemy.filterOrElse(!w.conditions.warded(_, Ward.Poison), Effect.Fail("这个目标毒不了")).flatMap { t =>
         poisonPowder(t).map { (a, kind) =>
           consume(a)
           p.lastPoison = Some(kind)
@@ -190,7 +194,7 @@ object Taoist:
   /**
    * 噬血术（#1766，照 GxxM2 服务端 MagAbsorbBlood）：用 1 张护身符打一个目标，bloodBiteDelayMs 后打中（魔法，判魔法躲避、扣魔防）；
    * 打中了（没被躲开）就在 bloodBiteHealMs 时给自己回 威力 × bloodBiteHealPct%（扣魔防之前），一下回上。
-   * 特效照 GxxM2 客户端：起手 magic2 1040（Effect 48），打中目标 1060 起 20 帧 × 50 毫秒，自己身上吸血光 1090 起 10 帧（RM_10205）。
+   * 特效照 GxxM2 客户端：起手 magic2 1040（Effect 48），打中目标 1060 起 20 帧 × 50 毫秒（画在目标当时所在的格子上、不跟人，#1775），自己身上吸血光 1090 起 10 帧（RM_10205）。
    */
   object BloodBite extends SkillHandler:
     override val castFx = Some(CastFx("magic2", 1040, 7, 60))
@@ -203,7 +207,7 @@ object Taoist:
           val hitMs = SpellRules.BloodBiteDelayMs
           w.afterOn(t, hitMs) { t =>
             sound(t.cell, SpellPhase.Burst)
-            c.fx("magic2", 1060, 20, 50, Anchor.OnActor(t.id))
+            c.fx("magic2", 1060, 20, 50, Anchor.OnCell(t.cell))
             strikeMagic(t, power) match
               case StrikeResult.Ignored | StrikeResult.Dodged => ()
               case _ =>

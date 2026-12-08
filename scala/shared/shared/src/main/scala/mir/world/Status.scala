@@ -40,10 +40,11 @@ enum Status(val kind: StatusKind):
   /** 隐身：看不穿隐身的怪看不见 */
   case Invisible extends Status(StatusKind.Invisible)
   /**
-   * 麻痹（原版 STONE 状态）：不能动。breaksOnHit：挨一下打就醒（狮子吼，GxxM2 m_boFastParalysis，#1764）；
-   * 默认 false：#1764 之前的存档、停服快照里没有这个字段，那时只有麻痹戒指、怪的麻痹，都不会被打醒
+   * 麻痹（原版 STONE 状态）：不能动。scared：狮子吼吓住的（挨一下打就醒，GxxM2 m_boFastParalysis，#1764），
+   * 带着被吓前本来忙到的时刻（醒来接着忙完没做完的动作，#1775）；None 是挨打不醒的（麻痹戒指、怪的麻痹）。
+   * 默认 None：#1764 之前的存档、停服快照里没有这个字段（`{"Paralyzed":{}}`）。
    */
-  case Paralyzed(breaksOnHit: Boolean = false) extends Status(StatusKind.Paralyzed)
+  case Paralyzed(scared: Option[Millis] = None) extends Status(StatusKind.Paralyzed)
   /** 寒冰掌减速（#1773，只上玩家和人机）：走跑一步的时长按 Pace.stepMs 拉长；再中一次从现在重新计时、不叠加 */
   case Slowed extends Status(StatusKind.Slowed)
   /** 神圣战甲术：防御上限 + amount */

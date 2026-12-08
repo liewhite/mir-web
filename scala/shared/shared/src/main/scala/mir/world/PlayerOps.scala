@@ -568,7 +568,7 @@ object PlayerOps:
 
   /**
    * 在 NPC 那里交物品换物品（#1759，规则见 Barter，能换什么在 barter.tsv）：交包裹里 count 个 give，换一件新的 get。
-   * 表里没有这一项（换了表）、个数不够、包裹空不出一格都不收。
+   * 表里没有这一项（换了表）、个数不够、包裹空不出一格都不收；交出去的刚好腾出一格也算空得出（#1775：原来只差一格就拒）。
    */
   def barter(w: World, p: Player, npc: ActorId, give: ItemName, get: ItemName): Result =
     for
@@ -576,13 +576,15 @@ object PlayerOps:
       o <- Barter.find(n.defn.name, give, get).toRight(s"${n.defn.name}这里换不了这个")
       d <- w.catalog.item(o.get).toRight("数据表里没有这件物品")
       _ <- Barter.refusal(o, Barter.held(p.bag, o.give)).toLeft(())
-      _ <- fits(p, d)
+      // 从包裹里依次拿哪几叠、每叠拿几个
+      takes = p.bag.toVector.flatten.filter(_.name == o.give)
+        .foldLeft((o.count, Vector.empty[(ItemInstance, Int)])) { case ((left, acc), it) =>
+          val k = math.min(left, it.count)
+          (left - k, if k > 0 then acc :+ (it -> k) else acc)
+        }._2
+      _ <- if takes.exists((it, k) => k == it.count) then Right(()) else fits(p, d)
     yield
-      p.bag.toVector.flatten.filter(_.name == o.give).foldLeft(o.count) { (left, it) =>
-        val k = math.min(left, it.count)
-        if k > 0 then Inventory.take(p, it.uid, Some(k), () => w.newUid()): Unit
-        left - k
-      }: Unit
+      takes.foreach((it, k) => Inventory.take(p, it.uid, Some(k), () => w.newUid()): Unit)
       addToBag(w, p, Charges.fresh(w.newUid(), d)): Unit
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交了 ${o.count} 个${o.give.value}，换到${o.get.value}", Tone.Item)

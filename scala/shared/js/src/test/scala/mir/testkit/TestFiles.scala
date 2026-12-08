@@ -21,3 +21,4 @@ object TestFiles:
 
   def gameJson: String = read("MIR_GAME_JSON")
   def rulesGolden: String = read("MIR_RULES_GOLDEN")
+  def skillsGolden: String = read("MIR_SKILLS_GOLDEN")

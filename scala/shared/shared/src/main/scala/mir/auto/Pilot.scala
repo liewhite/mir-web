@@ -567,8 +567,13 @@ object Pilot:
    */
   private def unpoisonedFoe(s: Sight, m: Pilot): Option[(Option[ActorId], Cell)] =
     m.chore.foe.flatMap(actor(s, _))
-      .filter(t => s.canAttack(t) && s.me.cell.chebyshev(t.cell) <= SpellRules.CastRange && powders(s).exists(k => !t.afflictions(poisonMark(k))))
+      .filter(t => s.canAttack(t) && !poisonProof(s, t) && s.me.cell.chebyshev(t.cell) <= SpellRules.CastRange && powders(s).exists(k => !t.afflictions(poisonMark(k))))
       .map(t => Some(t.id) -> t.cell)
+
+  /** 怪物表「免疫 中毒」的怪（火龙神）：自动施毒跳过，免得白发被拒的施毒（#1775） */
+  private def poisonProof(s: Sight, t: ActorView): Boolean = t.look match
+    case m: Look.Monster => s.catalog.monster(m.kind).exists(_.wards(mir.data.Ward.Poison))
+    case _               => false
 
   /**
    * 自动召唤：这种宝宝不满 SummonsEach 只（变了身的大神兽也算神兽）。按服务端发来的名额数（含视野外、落在身后的），

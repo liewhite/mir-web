@@ -112,7 +112,7 @@ object BotSpec extends ZIOSpecDefault:
     val b = loneOf(w, crew(w, "试炼祖玛", Cell(51, 50), Some(20), Some(List(Job.Warrior))), Job.Warrior, Cell(51, 50))
     val d = CharacterData.newbie(catalog, "推手", job, Sex.Male, UidSource.counter(4242))
     val p = w.player(w.join(d.copy(place = Place(w.mapId, Cell(50, 50)), level = 70))).get
-    p.skills ++= List(Skill.Rush, Skill.Repel).map(s => LearnedSkill(s.id, 3, 0, None))
+    p.skills ++= List(Skill.Rush, Skill.Repel, Skill.LionRoar).map(s => LearnedSkill(s.id, 3, 0, None))
     p.stats = p.stats.copy(maxHp = 100_000, maxMp = 100_000)
     p.hp = 100_000
     p.mp = 100_000
@@ -398,6 +398,16 @@ object BotSpec extends ZIOSpecDefault:
           b.cell == Cell(51, 50), b.hp == hp0, p.cell == Cell(50, 50),
           b2.cell == Cell(51, 50), m2.cell != Cell(49, 50), pet.cell != Cell(50, 51)
         )
+      }
+    ),
+    suite("狮子吼（用户 12-08 #1775 定）")(
+      test("「推不动」的档吓不住，旁边的怪照吓；空着的档照吓") {
+        val (w, p, b, m)    = shoveScene(Job.Warrior)
+        val (w2, q, b2, m2) = shoveScene(Job.Warrior)
+        mir.tuning.Tuning.withTables(unpushableTrial)(cast(w, p, Skill.LionRoar, b))
+        cast(w2, q, Skill.LionRoar, b2)
+        def scared(a: Actor) = a.statuses.has(StatusKind.Paralyzed)
+        assertTrue(!scared(b), scared(m), scared(b2), scared(m2))
       }
     ),
     suite("打法（用户 12-01 #1519、12-02 #1562 简化）")(

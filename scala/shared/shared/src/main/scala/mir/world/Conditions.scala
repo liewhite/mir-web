@@ -50,16 +50,42 @@ final class Conditions(w: World):
     landed
 
   /**
-   * 麻痹（原版 STONE 状态）：这段时间不能动；不会把还没到期的缩短。被毒物躲避躲开返回 false。
-   * breaksOnHit：挨打就醒（狮子吼，见 jolt）；身上已经有挨打不醒的麻痹时仍算挨打不醒。
+   * 麻痹（原版 STONE 状态，麻痹戒指、怪的麻痹）：这段时间不能动、挨打不醒；不会把还没到期的缩短。被毒物躲避躲开返回 false。
+   * 身上是狮子吼吓住的（挨打就醒）时换成挨打不醒的、到期按这次的算（被吓的那段本来一挨打就没了）。
    */
-  private[world] def paralyze(a: Actor, ms: Long, breaksOnHit: Boolean = false): Boolean =
+  private[world] def paralyze(a: Actor, ms: Long): Boolean =
     val landed = !warded(a, Ward.Paralysis) && !evaded(a)
     if landed then
-      val fragile = breaksOnHit && a.statuses.find { case Status.Paralyzed(b) => b }.forall(identity)
-      a.statuses.extend(Status.Paralyzed(fragile), w.now + ms)
-      a.statuses.until(StatusKind.Paralyzed).foreach(u => if a.busyUntil < u then a.busyUntil = u)
+      scaredNow(a).foreach { resume =>
+        a.statuses.remove(StatusKind.Paralyzed)
+        a.busyUntil = resume
+      }
+      a.statuses.extend(Status.Paralyzed(), w.now + ms)
+      holdUntilAwake(a)
     landed
+
+  /**
+   * 狮子吼吓住（#1764）：挨一下打就醒（见 jolt）。吓人算动手（#1775：怪改打吼的人、玩家变灰、被吓的人机/页面还手，同下毒），
+   * 被毒物躲避躲开的也算。身上已经有挨打不醒的麻痹时不动它（#1775：原来会把它拉长成挨打不醒的 3–6 秒）；
+   * 已经被吓住的不缩短。没吓上（被毒物躲避躲开、免疫、本来就麻痹着）返回 false。
+   */
+  private[world] def scare(a: Actor, ms: Long, by: Actor): Boolean =
+    val took = !hardParalyzed(a) && !warded(a, Ward.Paralysis) && !evaded(a)
+    if took then
+      val resume = scaredNow(a).getOrElse(a.busyUntil)
+      a.statuses.extend(Status.Paralyzed(Some(resume)), w.now + ms)
+      holdUntilAwake(a)
+    w.vitals.assailed(a, by)
+    took
+
+  /** 被狮子吼吓住的：被吓前本来忙到的时刻 */
+  private def scaredNow(a: Actor): Option[Millis] = a.statuses.find { case Status.Paralyzed(Some(t)) => t }
+
+  private def hardParalyzed(a: Actor): Boolean = a.statuses.find { case Status.Paralyzed(None) => () }.isDefined
+
+  /** 麻痹到期前什么也做不了 */
+  private def holdUntilAwake(a: Actor): Unit =
+    a.statuses.until(StatusKind.Paralyzed).foreach(u => if a.busyUntil < u then a.busyUntil = u)
 
   /**
    * 寒冰掌减速（#1773）：持续 ms 毫秒，期间走跑一步变慢；再中一次从现在重新计时、不叠加。只上玩家（含人机），类型上就不收怪。
@@ -69,14 +95,18 @@ final class Conditions(w: World):
     addStatus(p, Status.Slowed, ms.toLong)
     w.out.notice(p, s"你被寒冰掌减速了（${(ms + 999) / 1000} 秒）", Tone.Bad)
 
-  /** 挨了一下打：狮子吼吓住的（挨打就醒的麻痹）当场醒来（GxxM2 收到 RM_STRUCK 时 m_boFastParalysis → 麻痹时间置 1，#1764） */
+  /**
+   * 挨了一下打：狮子吼吓住的（挨打就醒的麻痹）当场醒来（GxxM2 收到 RM_STRUCK 时 m_boFastParalysis → 麻痹时间置 1，#1764），
+   * 被吓前没做完的动作接着忙完（#1775）。
+   */
   private[world] def jolt(a: Actor): Unit =
-    if a.statuses.find { case Status.Paralyzed(true) => () }.isDefined then
+    scaredNow(a).foreach { resume =>
       a.statuses.remove(StatusKind.Paralyzed)
-      if a.busyUntil > w.now then a.busyUntil = w.now
+      a.busyUntil = if resume > w.now then resume else w.now
+    }
 
   /** 怪物表「免疫」列写了的怪上不了这种（#1759 火龙神）；不掀毒物躲避的骰子 */
-  private def warded(a: Actor, ward: Ward): Boolean = a match
+  private[world] def warded(a: Actor, ward: Ward): Boolean = a match
     case m: Monster => m.defn.wards(ward)
     case _          => false
 

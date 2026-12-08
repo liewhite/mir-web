@@ -150,5 +150,12 @@ object FrozenSpec extends ZIOSpecDefault:
     },
     test("#1373 之前的快照：魔法盾没有已挡量，读成 0") {
       assertTrue("""{"Shielded":{"level":3}}""".fromJson[Status] == Right(Status.Shielded(3, 0)))
+    },
+    test("#1764 之前的快照：麻痹没有字段，读成挨打不醒的；狮子吼吓住的（带被吓前忙到的时刻）转成 JSON 再读回来一样（#1775）") {
+      val scared: Status = Status.Paralyzed(Some(Millis(1234)))
+      assertTrue(
+        """{"Paralyzed":{}}""".fromJson[Status] == Right(Status.Paralyzed(None)),
+        scared.toJson.fromJson[Status] == Right(scared)
+      )
     }
   )
