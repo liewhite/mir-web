@@ -21,6 +21,9 @@ object WorldAccess:
   def settings(w: World, id: mir.core.ActorId, f: mir.model.CharSettings => mir.model.CharSettings): Unit =
     w.player(id).foreach(p => p.settings = f(p.settings))
 
+  /** 中寒冰掌减速 ms 毫秒（#1773，跳过施法和几率）。 */
+  def slow(w: World, id: mir.core.ActorId, ms: Int): Unit = w.player(id).foreach(w.conditions.slow(_, ms))
+
   /** 攻击模式（#1438）。 */
   def attackMode(w: World, id: mir.core.ActorId, mode: mir.model.AttackMode): Unit =
     w.player(id).foreach(_.attackMode = mode)

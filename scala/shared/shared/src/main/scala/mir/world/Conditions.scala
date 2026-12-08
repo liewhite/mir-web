@@ -61,6 +61,14 @@ final class Conditions(w: World):
       a.statuses.until(StatusKind.Paralyzed).foreach(u => if a.busyUntil < u then a.busyUntil = u)
     landed
 
+  /**
+   * 寒冰掌减速（#1773）：持续 ms 毫秒，期间走跑一步变慢；再中一次从现在重新计时、不叠加。只上玩家（含人机），类型上就不收怪。
+   * 不掷毒物躲避（不是中毒、麻痹一类，官服也没说能躲）。正在走的这一步不变，下一步起变慢（Placement.move）。
+   */
+  private[world] def slow(p: Player, ms: Int): Unit =
+    addStatus(p, Status.Slowed, ms.toLong)
+    w.out.notice(p, s"你被寒冰掌减速了（${(ms + 999) / 1000} 秒）", Tone.Bad)
+
   /** 挨了一下打：狮子吼吓住的（挨打就醒的麻痹）当场醒来（GxxM2 收到 RM_STRUCK 时 m_boFastParalysis → 麻痹时间置 1，#1764） */
   private[world] def jolt(a: Actor): Unit =
     if a.statuses.find { case Status.Paralyzed(true) => () }.isDefined then

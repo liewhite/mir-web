@@ -458,7 +458,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
   def actionDone(s: ActorView, now: Millis): Boolean = pace.ready(s.action, hitInterval, now)
 
   /** 能做下一个动作了：上一步走完、服务端也回了，攻击、施法也做完了。不满足时发的动作服务端会丢掉或拉回。 */
-  def canAct(s: ActorView, now: Millis): Boolean = motion.ready(now) && actionDone(s, now)
+  def canAct(s: ActorView, now: Millis): Boolean = motion.ready(now, view.self) && actionDone(s, now)
 
   /** 能放下一个魔法了：能做动作，而且离上一个魔法够了施法间隔（#1525）。 */
   def canSpell(s: ActorView, now: Millis): Boolean = canAct(s, now) && pace.spellReady(s.action, spellInterval, now)

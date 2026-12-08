@@ -26,6 +26,12 @@ object Pace:
    */
   def EarlyMs: Int = p(K.earlyMs)
 
+  /**
+   * 走/跑一步实际的时长：baseMs 是平时的（玩家 WalkMs/RunMs、人机自己的走跑），中了寒冰掌减速拉长（#1773）。
+   * 服务端定「忙到」和客户端本地先走都用它，两边对得上才不被拉回。
+   */
+  def stepMs(baseMs: Int, slowed: Boolean): Int = if slowed then SpellRules.slowedStepMs(baseMs) else baseMs
+
   /** 出一刀（含挖矿）后多久才能接受下一个动作：动画和攻击间隔取长的 */
   def hitBusyMs(hitInterval: Int): Int = math.max(HitAnimMs, hitInterval)
 

@@ -61,13 +61,15 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1765 新加：寒冰掌、灭天火、流星火雨（GxxM2 默认值，来历见表的备注）
     "frostPalmDelayMs" -> 500, "frostPalmPushRoll" -> 20, "frostPalmPushBase" -> 6, "frostPalmPushPerLevel" -> 3,
     "heavenFireDelayMs" -> 300, "heavenFireDrainPct" -> 100, "meteorRadius" -> 2,
+    // #1773 新加：寒冰掌减速（官服公告 2 秒；减半是本服定的）
+    "frostPalmSlowMs" -> 2000, "frostPalmSlowStepPct" -> 200,
     // #1766 新加：噬血术（GxxM2 默认值，来历见表的备注）
     "bloodBiteScMul" -> 2, "bloodBiteDelayMs" -> 300, "bloodBiteSuckMs" -> 600, "bloodBiteHealMs" -> 1000, "bloodBiteHealPct" -> 50
   )
   /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)）；狮子吼各级范围、时长（#1764）；流星火雨砸几下的时刻（#1765）；无极真气各级加成、时长（#1766） */
   private val oldSkillLists =
     Map("wideHitTurns" -> "1 2 6 7 3 5 4", "lionRoarRadius" -> "2 2 3 5", "lionRoarMs" -> "3000 4000 5000 6000", "meteorHitsMs" -> "800 1200",
-      "ultEnhancerPct" -> "40 60 80 100", "ultEnhancerMs" -> "3000 3000 6000 9000")
+      "ultEnhancerPct" -> "40 60 80 100", "ultEnhancerMs" -> "3000 3000 6000 9000", "frostPalmSlowPct" -> "0 10 20 30")
   private val oldCombat = Map(
     "baseHit" -> 5, "warriorAgility" -> 15, "wizardAgility" -> 15, "taoistAgility" -> 18, "hitIntervalBaseMs" -> 900,
     "hitIntervalStepMs" -> 60, "hitIntervalMinMs" -> 300, "hitSpeedMaxLevel" -> 15, "hitSpeedDiv" -> 2, "luckOddsBase" -> 10,

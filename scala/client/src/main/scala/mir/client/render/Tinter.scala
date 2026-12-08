@@ -48,3 +48,4 @@ object Tinter:
     case BodyTint.Green => (0, n, 0)
     case BodyTint.Red   => (n, 0, 0)
     case BodyTint.Gray  => (n, n, n)
+    case BodyTint.Ice   => (n / 2, math.min(255, n * 4 / 5 + 40), math.min(255, n + 60)) // 冰蓝（寒冰掌减速，#1773，原版没有）

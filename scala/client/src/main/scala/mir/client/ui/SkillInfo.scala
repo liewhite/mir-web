@@ -4,7 +4,7 @@ import mir.core.{MonsterName, SkillId}
 import mir.data.{Catalog, SkillDef}
 import mir.model.{LearnedSkill, PetBreed, PoisonKind}
 import mir.protocol.SelfStats
-import mir.rules.{Odds, Rates, Refill, Rng, SpellRules, SwordRules}
+import mir.rules.{Odds, Pace, Rates, Refill, Rng, SpellRules, SwordRules}
 import mir.model.{Skill, SkillUse}
 import mir.tuning.{StatGrowth, SummonGrowth, Tuning, Versus}
 
@@ -250,8 +250,15 @@ object SkillInfo:
       case Skill.FrostPalm =>
         // 推几格是 随机(技能等级) − 1（代码里的式子），所以要练到 3 级才推得动
         val push = Odds.chance()(r => SpellRules.frostPalmPush(L, L - 1, l)(using r).isDefined).filter(_ > 0)
-        List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l)) :+
-          push.fold(note("练到 3 级才有机会把比你等级低的推开"))(p => say(s"有机会把比你等级低的推开：低 1 级 ${pct(p)}，等级差越大越容易"))
+        // 减速（#1773）：只对玩家，几率按技能等级（skills.tsv frostPalmSlowPct）
+        val slow = SpellRules.frostPalmSlowPct(l)
+        val slower = SpellRules.slowedStepMs(Pace.WalkMs)
+        val slowLines =
+          if slow > 0 then
+            List(say(s"打中玩家 $slow% 机会减速他 ${sec(SpellRules.FrostPalmSlowMs)}"), note(s"减速时走一步 ${sec(Pace.WalkMs)} 变 ${sec(slower)}，跑也一样"))
+          else Option.when((l to Skill.MaxLevel).exists(SpellRules.frostPalmSlowPct(_) > 0))(note("练到更高等级打中玩家有机会减速他")).toList
+        (List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l)) :+
+          push.fold(note("练到 3 级才有机会把比你等级低的推开"))(p => say(s"有机会把比你等级低的推开：低 1 级 ${pct(p)}，等级差越大越容易"))) ++ slowLines
       case Skill.HeavenFire =>
         List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l)) ++
           Option.when(SpellRules.HeavenFireDrainPct > 0)(

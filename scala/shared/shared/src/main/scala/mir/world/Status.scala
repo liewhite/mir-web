@@ -8,7 +8,7 @@ import scala.collection.mutable
 /** 身上限时状态的种类：同一种身上只有一个，再上一次覆盖或续上。 */
 enum StatusKind:
   /** 绿毒、红毒各算一种，身上可以同时有（原版 POISON_DECHEALTH / POISON_DAMAGEARMOR 两个状态位） */
-  case GreenPoison, RedPoison, Shield, Invisible, Paralyzed, ArmorUp, MagicArmorUp, ScUp, Seized, Crazy, Brawler
+  case GreenPoison, RedPoison, Shield, Invisible, Paralyzed, Slowed, ArmorUp, MagicArmorUp, ScUp, Seized, Crazy, Brawler
 
 object StatusKind:
   def poison(k: PoisonKind): StatusKind = k match
@@ -22,6 +22,7 @@ object StatusKind:
     case Affliction.GreenPoison => GreenPoison
     case Affliction.RedPoison   => RedPoison
     case Affliction.Paralyzed   => Paralyzed
+    case Affliction.Slowed      => Slowed
 
   /** 看得见的增益光效对应的身上状态 */
   def of(aura: Aura): StatusKind = aura match
@@ -43,6 +44,8 @@ enum Status(val kind: StatusKind):
    * 默认 false：#1764 之前的存档、停服快照里没有这个字段，那时只有麻痹戒指、怪的麻痹，都不会被打醒
    */
   case Paralyzed(breaksOnHit: Boolean = false) extends Status(StatusKind.Paralyzed)
+  /** 寒冰掌减速（#1773，只上玩家和人机）：走跑一步的时长按 Pace.stepMs 拉长；再中一次从现在重新计时、不叠加 */
+  case Slowed extends Status(StatusKind.Slowed)
   /** 神圣战甲术：防御上限 + amount */
   case ArmorUp(amount: Int) extends Status(StatusKind.ArmorUp)
   /** 幽灵盾：魔防上限 + amount */

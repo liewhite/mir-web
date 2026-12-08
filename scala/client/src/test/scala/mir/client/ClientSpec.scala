@@ -327,6 +327,27 @@ object ClientSpec extends ZIOSpecDefault:
       val denied = r.client.motion.blockedUntil > Millis.zero
       assertTrue(walks >= 4, !denied, r.client.self.map(_.cell).contains(r.serverCell), r.serverCell == Cell(10 + walks, 10))
     },
+    test("中了寒冰掌减速（#1773）：本地先走按同样拉长的时长预测，一直推摇杆不被拉回、走得比平时少，换回服务端的自己时步长一致") {
+      def walk(slowed: Boolean): (Int, Boolean, Boolean, Option[Int]) =
+        val r = Rig()
+        r.join(Cell(10, 10))
+        if slowed then WorldAccess.slow(r.world, r.me, 60_000)
+        r.deliver()
+        r.ctl.stick(Dir.Right, run = false)
+        r.run(3000)
+        val dur = r.client.self.map(_.action.duration)
+        r.ctl.stickReleased()
+        r.run(2000)
+        val walks = r.sent.count(_.isInstanceOf[GameCmd.Walk])
+        (walks, r.client.motion.blockedUntil > Millis.zero, r.client.self.map(_.cell).contains(r.serverCell) && r.serverCell == Cell(10 + walks, 10), dur)
+      val (fast, fastDenied, fastSame, fastDur) = walk(slowed = false)
+      val (slow, slowDenied, slowSame, slowDur) = walk(slowed = true)
+      assertTrue(
+        !fastDenied, !slowDenied, fastSame, slowSame, slow >= 2, slow < fast,
+        fastDur.contains(mir.rules.Pace.WalkMs), slowDur.contains(mir.rules.Pace.stepMs(mir.rules.Pace.WalkMs, slowed = true)),
+        slowDur.exists(_ > mir.rules.Pace.WalkMs)
+      )
+    },
     test("推着跑：两格一步，撞墙前绕开，不被拉回") {
       val r = Rig(blocked = (0 until 40).map(y => Cell(20, y)).filter(_.y != 25).toSet)
       r.join(Cell(10, 10))

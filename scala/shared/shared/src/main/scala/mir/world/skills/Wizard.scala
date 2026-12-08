@@ -40,6 +40,7 @@ object Wizard:
   /**
    * 寒冰掌（#1765，照 GxxM2 服务端 MagHbFireBall）：单体，冰掌飞过去 frostPalmDelayMs 后打中（不按远近）；
    * 打比自己等级低的有机会把它往后推（3 级才推得动，SpellRules.frostPalmPush），原地不动的怪、推不动的人机跳过（Shove）。
+   * 打中玩家（含人机）按技能等级有机会减速他（#1773，官服公告；SpellRules.frostPalmSlows），被魔法躲避躲开、没打到的不减。
    * 特效照 GxxM2 客户端：起手 magic2 400（Effect 39），飞行 410 起每个 16 方向 10 帧取 4 帧，炸开 570 起 8 帧。
    */
   object FrostPalm extends SkillHandler:
@@ -57,7 +58,12 @@ object Wizard:
           w.afterOn(t, delay) { t =>
             sound(t.cell, SpellPhase.Burst)
             c.fx("magic2", 570, 8, 60, Anchor.OnActor(t.id))
-            hitMagic(t, power)
+            val landed = strikeMagic(t, power) match
+              case StrikeResult.Ignored | StrikeResult.Dodged => false
+              case _                                          => !t.dead
+            t match
+              case victim: Player if landed && SpellRules.frostPalmSlows(lv) => w.conditions.slow(victim, SpellRules.FrostPalmSlowMs)
+              case _                                                         => ()
             push.filterNot(_ => t.dead).foreach(n => w.grid.pushBack(t, dir, n): Unit)
           }
           c.fx("magic2", 410 + p.cell.dir16(t.cell) * 10, 4, 60, Anchor.OnActor(t.id), from = Some(p.cell), duration = Some(delay))

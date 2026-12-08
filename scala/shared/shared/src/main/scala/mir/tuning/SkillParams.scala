@@ -141,6 +141,10 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val frostPalmPushRoll    = int("frostPalmPushRoll", 1, 1_000)
   val frostPalmPushBase    = int("frostPalmPushBase", 0, 1_000)
   val frostPalmPushPerLevel = int("frostPalmPushPerLevel", 0, 1_000)
+  // 寒冰掌减速（#1773）
+  val frostPalmSlowPct     = perLevel("frostPalmSlowPct", 0, 100)
+  val frostPalmSlowMs      = int("frostPalmSlowMs", 0, 60_000)
+  val frostPalmSlowStepPct = int("frostPalmSlowStepPct", 100, 1_000)
   val heavenFireDelayMs    = int("heavenFireDelayMs", 0, 10_000)
   val heavenFireDrainPct   = int("heavenFireDrainPct", 0, 1_000)
   val meteorRadius         = int("meteorRadius", 0, 10)

@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{AutoRules, Pk, Rng, SkillCost, SpellRules}
+import mir.rules.{AutoRules, Pace, Pk, Rng, SkillCost, SpellRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.tuning.{Builtin, SkillParams, Tables, Tuning, Versus}
@@ -129,6 +129,56 @@ object WizardNewSkillsSpec extends ZIOSpecDefault:
           Some(m.cell).filter(_ != Cell(33, 30))
         }
         assertTrue(moved.nonEmpty, moved.forall(_ == Cell(34, 30)))
+      },
+      test("减速几率按技能等级照官服 0/10/20/30%，2 秒，走跑一步慢一倍（#1773）") {
+        def rate(level: Int): Int = (1 to 4000).count(seed => SpellRules.frostPalmSlows(level)(using Rng.seeded(seed.toLong)))
+        assertTrue(
+          rate(0) == 0, rate(1) > 300, rate(1) < 500, rate(2) > 700, rate(2) < 900, rate(3) > 1100, rate(3) < 1300,
+          SpellRules.FrostPalmSlowMs == 2000,
+          Pace.stepMs(Pace.WalkMs, slowed = true) == Pace.WalkMs * 2, Pace.stepMs(Pace.RunMs, slowed = true) == Pace.RunMs * 2,
+          Pace.stepMs(Pace.WalkMs, slowed = false) == Pace.WalkMs
+        )
+      },
+      test("只减速玩家（含人机）：打中玩家身上有减速、染冰蓝；怪不减速（#1773）") {
+        Tuning.withTables(skillsWith("frostPalmSlowPct" -> "100 100 100 100")) {
+          val s = sim()
+          val p = wizard(s, List(Skill.FrostPalm))
+          p.attackMode = AttackMode.All
+          val q = wizard(s, Nil, at = Cell(33, 30), level = 60, name = "乙", job = Job.Warrior)
+          val m = chicken(s, Cell(30, 34))
+          s.cast(p, Skill.FrostPalm, Some(q))
+          s.run(SpellRules.FrostPalmDelayMs + 50)
+          val slowed = q.statuses.has(StatusKind.Slowed) && q.afflictions(Affliction.Slowed)
+          val tint   = Affliction.tint(q.afflictions)
+          s.run(Pace.SpellAnimMs + SpellRules.SpellIntervalMs)
+          s.cast(p, Skill.FrostPalm, Some(m))
+          s.run(SpellRules.FrostPalmDelayMs + 50)
+          assertTrue(slowed, tint.contains(BodyTint.Ice), lost(m) > 0, !m.statuses.has(StatusKind.Slowed))
+        }
+      },
+      test("减速期间走跑一步变慢，到期恢复；再中一次从那一下重新算 2 秒、不叠加（#1773）") {
+        val s = sim()
+        val q = wizard(s, Nil, at = Cell(20, 20), name = "乙", job = Job.Warrior)
+        def stepDur(run: Boolean): Int =
+          s.w.handle(q.id, if run then GameCmd.Run(q.cell, Dir.Right) else GameCmd.Walk(q.cell, Dir.Right))
+          val d = q.action.duration
+          s.run(d + 50)
+          d
+        val normal = stepDur(run = false)
+        s.w.conditions.slow(q, 60_000)
+        val walk  = stepDur(run = false)
+        val run   = stepDur(run = true)
+        s.w.conditions.slow(q, SpellRules.FrostPalmSlowMs)
+        val first = q.statuses.until(StatusKind.Slowed)
+        s.run(500)
+        s.w.conditions.slow(q, SpellRules.FrostPalmSlowMs)
+        val again = q.statuses.until(StatusKind.Slowed)
+        s.run(SpellRules.FrostPalmSlowMs + 100)
+        val after = stepDur(run = false)
+        assertTrue(
+          normal == Pace.WalkMs, walk == Pace.WalkMs * 2, run == Pace.RunMs * 2,
+          again == first.map(_ + 500), !q.statuses.has(StatusKind.Slowed), !q.afflictions(Affliction.Slowed), after == Pace.WalkMs
+        )
       }
     ),
     suite("灭天火")(

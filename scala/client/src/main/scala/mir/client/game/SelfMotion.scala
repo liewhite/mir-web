@@ -1,7 +1,7 @@
 package mir.client.game
 
 import mir.core.*
-import mir.model.ActKind
+import mir.model.{ActKind, Affliction}
 import mir.protocol.{ActionView, ActorView, GameCmd}
 import mir.rules.Pace
 
@@ -20,15 +20,18 @@ final case class SelfMotion(
 ):
   import SelfMotion.*
 
-  /** 现在能不能发下一步：没有在等回音、本地这一步走完了、没在被拉回的冷却里。 */
-  def ready(now: Millis): Boolean =
-    pending.isEmpty && now >= blockedUntil && local.forall(l => now - l.action.startedAt >= l.action.duration)
+  /**
+   * 现在能不能发下一步：没有在等回音、本地这一步走完了、没在被拉回的冷却里。
+   * server 是视野里服务端的自己：同一步在服务端走得更久（发出后才中了寒冰掌减速，#1773）就等它走完。
+   */
+  def ready(now: Millis, server: Option[ActorView] = None): Boolean =
+    pending.isEmpty && now >= blockedUntil && local.forall(l => now - l.action.startedAt >= stepMs(l, server))
 
-  /** 走（run 跑两格）一步：返回新状态和要发的指令。调用方先确认 ready、目标格能走。 */
+  /** 走（run 跑两格）一步：返回新状态和要发的指令。调用方先确认 ready、目标格能走。中了寒冰掌减速照服务端同样拉长（Pace.stepMs）。 */
   def step(self: ActorView, dir: Dir, run: Boolean, now: Millis): (SelfMotion, GameCmd) =
     val to     = self.cell.step(dir, if run then 2 else 1)
     val cmd    = if run then GameCmd.Run(self.cell, dir) else GameCmd.Walk(self.cell, dir)
-    val dur    = if run then Pace.RunMs else Pace.WalkMs
+    val dur    = Pace.stepMs(if run then Pace.RunMs else Pace.WalkMs, self.afflictions(Affliction.Slowed))
     val action = ActionView(if run then ActKind.Run else ActKind.Walk, now, dur, from = Some(self.cell))
     (copy(pending = Some(cmd), local = Some(self.copy(cell = to, dir = dir, action = action))), cmd)
 
@@ -44,10 +47,17 @@ final case class SelfMotion(
   def shown(server: ActorView, now: Millis): ActorView = local match
     case Some(l) if pending.nonEmpty || now - l.action.startedAt < l.action.duration =>
       l.copy(hp = server.hp, maxHp = server.maxHp, look = server.look, dead = server.dead, afflictions = server.afflictions, auras = server.auras)
-    case Some(l) if server.cell == l.cell && sameMove(server.action, l.action) => server.copy(action = l.action)
-    case _                                                                       => server
+    case Some(l) if sameStep(server, l) => server.copy(action = l.action.copy(duration = stepMs(l, Some(server))))
+    case _                              => server
 
 object SelfMotion:
+  /** 服务端那份是不是本地先走的同一步 */
+  private def sameStep(server: ActorView, l: ActorView): Boolean = server.cell == l.cell && sameMove(server.action, l.action)
+
+  /** 本地这一步要走多久：服务端同一步走得更久时按服务端的 */
+  private def stepMs(l: ActorView, server: Option[ActorView]): Int =
+    server.filter(sameStep(_, l)).fold(l.action.duration)(s => math.max(l.action.duration, s.action.duration))
+
   /** 被拉回后多久才能再走（原版 1 秒，摇杆贴墙时太卡，取短一点；服务端不限） */
   val DeniedPauseMs = 300L
 

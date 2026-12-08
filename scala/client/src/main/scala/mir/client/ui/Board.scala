@@ -329,6 +329,7 @@ final class Board(ui: ClassicUi):
       case Affliction.GreenPoison => "绿毒"
       case Affliction.RedPoison   => "红毒"
       case Affliction.Paralyzed   => "麻痹"
+      case Affliction.Slowed      => "减速"
     }
     Option.when(names.nonEmpty)("中了：" + names.mkString("、")).toList
 
@@ -336,6 +337,7 @@ final class Board(ui: ClassicUi):
     case BodyTint.Green => "#7cff6a"
     case BodyTint.Red   => "#ff7a6a"
     case BodyTint.Gray  => "#d0d0d0"
+    case BodyTint.Ice   => "#8fd8ff"
 
   /**
    * 信息卡的标题和文字行；野怪按怪物表显示攻防和经验，宝宝显示服务端发来的实际攻防（#1232，召唤的按技能等级和道术放大过），

@@ -103,25 +103,30 @@ object PoisonKind:
   given JsonCodec[PoisonKind] = EnumCodec.byName(values, _.toString)
 
 /**
- * 身上状态把角色染成的颜色（原版客户端 Actor.pas GetDrawEffectValue）：绿毒染绿、红毒染红、麻痹染灰。
- * 几种同时有时只显示一种，按原版后判的盖前面的：麻痹 > 红毒 > 绿毒。
+ * 身上状态把角色染成的颜色（原版客户端 Actor.pas GetDrawEffectValue）：绿毒染绿、红毒染红、麻痹染灰；
+ * 寒冰掌减速染冰蓝（#1773，原版没有，同麻痹的染法）。
+ * 几种同时有时只显示一种，按原版后判的盖前面的：麻痹 > 减速 > 红毒 > 绿毒。
  */
 enum BodyTint:
-  case Green, Red, Gray
+  case Green, Red, Gray, Ice
 
 object BodyTint:
   given JsonCodec[BodyTint] = EnumCodec.byName(values, _.toString)
 
-/** 身上看得见的异常状态：锁定信息卡列出来，身子的染色也由它推出（#1212）。 */
+/**
+ * 身上看得见的异常状态：锁定信息卡列出来，身子的染色也由它推出（#1212）。
+ * Slowed：中了寒冰掌减速（#1773），走跑一步变慢，自己的客户端按它预测走路时长（Pace.stepMs）。
+ */
 enum Affliction:
-  case GreenPoison, RedPoison, Paralyzed
+  case GreenPoison, RedPoison, Paralyzed, Slowed
 
 object Affliction:
   given JsonCodec[Affliction] = EnumCodec.byName(values, _.toString)
 
-  /** 染成的颜色：几种同时有时只显示一种，麻痹 > 红毒 > 绿毒（见 BodyTint）。 */
+  /** 染成的颜色：几种同时有时只显示一种，麻痹 > 减速 > 红毒 > 绿毒（见 BodyTint）。 */
   def tint(as: Set[Affliction]): Option[BodyTint] =
     if as(Paralyzed) then Some(BodyTint.Gray)
+    else if as(Slowed) then Some(BodyTint.Ice)
     else if as(RedPoison) then Some(BodyTint.Red)
     else Option.when(as(GreenPoison))(BodyTint.Green)
 

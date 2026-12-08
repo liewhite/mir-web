@@ -270,6 +270,18 @@ object SpellRules:
     val roll = gap > 0 && rng.random(k(K.frostPalmPushRoll)) < k(K.frostPalmPushBase) + level * k(K.frostPalmPushPerLevel) + gap
     Option.when(roll)(rng.random(math.max(1, level)) - 1).filter(_ > 0)
 
+  /** 寒冰掌打中玩家时掷一次：减不减速（按技能等级的机会 %，#1773） */
+  def frostPalmSlows(level: Int)(using rng: Rng): Boolean = rng.random(Percent.Whole) < frostPalmSlowPct(level)
+
+  /** 寒冰掌按技能等级减速的机会（%） */
+  def frostPalmSlowPct(level: Int): Int = k(K.frostPalmSlowPct)(level)
+
+  /** 寒冰掌减速持续多少毫秒 */
+  def FrostPalmSlowMs: Int = k(K.frostPalmSlowMs)
+
+  /** 减速时走跑一步的时长：平时的 frostPalmSlowStepPct%（用 Pace.stepMs，服务端和客户端共用） */
+  def slowedStepMs(ms: Int): Int = Percent.of(ms, k(K.frostPalmSlowStepPct))
+
   /** 灭天火放出后多久打到身上 */
   def HeavenFireDelayMs: Int = k(K.heavenFireDelayMs)
 
