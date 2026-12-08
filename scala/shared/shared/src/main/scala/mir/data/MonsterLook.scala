@@ -12,6 +12,13 @@ final case class MissileFx(lib: String, base: Int, stride: Int, frames: Int, eig
 final case class GroundFx(lib: String, start: Int, frames: Int, frameTime: Int, blend: Boolean = false)
 
 /**
+ * 出手时在目标周围随机几格落下的一阵特效（只是画面，伤害照出招算）：图库、各种的起始帧（每次随机挑一种）、帧数、每帧毫秒、
+ * 落几个（least～most）、离目标几格内、每个最多推迟多少毫秒落。火龙神的全屏攻击（#1759）：天上劈下的红色火雷 Dragon 230/240/250/260/270 起各 5 帧，
+ * 原版客户端 MagicEff.pas magic 80 的随机 EffectBase 230/240/250（5 帧），LOMCN Crystal 客户端 EvilMir 是 230+随机×10、5 帧 400ms、8～15 个、±7 格、推迟 1 秒内。
+ */
+final case class RainFx(lib: String, starts: Vector[Int], frames: Int, frameTime: Int, least: Int, most: Int, spread: Int, maxDelayMs: Int)
+
+/**
  * 攻击时身上的特效（原版 TGasKuDeGi.LoadSurface 等）：图库、起始帧（方向间隔 10）；
  * dir16：按 16 方向朝目标；extra：比攻击动作多放几帧；frames：固定帧数（不跟攻击动作走）；
  * atFrame：攻击动作放到第几帧（从 0 数）才出现（原版 RunFrameAction）；frameTime：特效自己的每帧毫秒（不跟攻击动作走）。
@@ -57,7 +64,9 @@ final case class MonsterLook(
      * 原版客户端这一类自己在 CalcActorFrame 里算帧、不用 GetRaceByPM 的动作表时，照它写的动作表（服务端出招时长和客户端画帧都用它，Catalog.actions）。
      * 火龙神 TFireDragon、火龙守护兽 TDragonStatue（#1759）。
      */
-    ownFrames: Option[MonsterActionTable] = None
+    ownFrames: Option[MonsterActionTable] = None,
+    /** 出手时在目标周围落的一阵特效（火龙神的火雷，#1759） */
+    rain: Option[RainFx] = None
 ):
   /** 攻击时放的那套帧 */
   def attackAction(t: MonsterActionTable): ActionInfo = attackAnim match
@@ -94,7 +103,8 @@ object MonsterLook:
     78 -> MonsterLook(attackFx = Some(AttackFx("mon22", 3440))),
     // 火龙神（TFireDragon race 83，#1759，AxeMon.pas CalcActorFrame/LoadSurface）：只有一个朝向；站着 0–9；出手 SM_HIT 身子 40–59、
     // 身上叠 Dragon 60–79 的火圈，都是 20 帧、每帧 150ms；挨打原版放 0–9 每帧 300ms（3 秒），本服只放前两帧（挨打硬直跟动作时长走，3 秒会被打得出不了手）
-    83 -> MonsterLook(fixedDir = true, attackFx = Some(AttackFx(DragonLib, 60, frames = Some(20), frameTime = Some(150))), ownFrames = Some(MonsterActionTable(
+    83 -> MonsterLook(fixedDir = true, attackFx = Some(AttackFx(DragonLib, 60, frames = Some(20), frameTime = Some(150))),
+      rain = Some(RainFx(DragonLib, Vector(230, 240, 250, 260, 270), 5, 80, 8, 15, 7, 1000)), ownFrames = Some(MonsterActionTable(
       stand = ActionInfo(0, 10, 0, 300, 0), walk = ActionInfo(0, 0, 0, 0, 0), attack = ActionInfo(40, 20, 0, 150, 0), critical = ActionInfo(40, 20, 0, 150, 0),
       struck = ActionInfo(0, 2, 8, 150, 0), die = ActionInfo(30, 6, 4, 150, 0), death = ActionInfo(0, 0, 0, 0, 0)))),
     // 火龙守护兽（TDragonStatue race 84–89，#1759）：不转身，站着只有一帧；出手 SM_LIGHTING 身子放外观起 10 帧（只有头几帧有图）、每帧 100ms，
@@ -118,13 +128,12 @@ object MonsterLook:
   )
 
   /**
-   * 出招格子里能写的脚下特效（#1759）：地钉（赤月恶魔，spike）；火雨（火龙神：原版 TFireDragon.AttackEff 在身边随机格落 magic 80，
-   * MagicEff.pas 取 Dragon 130 起 10 帧）；火柱（火龙守护兽：原版放 magic 74，本服借 Dragon 470 起 10 帧的火柱）。
+   * 出招格子里能写的特效（#1759）：地钉（赤月恶魔，spike：范围攻击时每个挨打的人脚下冒）；龙火（火龙守护兽：远程魔法打中时罩在目标身上，
+   * Dragon 350 起 35 帧共 1.2 秒，原版客户端 MagicEff.pas magic 74 ExplosionFrame 35、LOMCN Crystal 客户端 DragonStatue 同此）。
    */
   def groundMarks(spike: GroundFx): Map[String, GroundFx] = Map(
     "地钉" -> spike,
-    "火雨" -> GroundFx(DragonLib, 130, 10, 100, blend = true),
-    "火柱" -> GroundFx(DragonLib, 470, 10, 100, blend = true)
+    "龙火" -> GroundFx(DragonLib, 350, 35, 34, blend = true)
   )
 
   def of(raceImg: Int): MonsterLook = table.getOrElse(raceImg, Plain)

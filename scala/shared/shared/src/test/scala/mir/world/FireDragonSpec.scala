@@ -12,7 +12,7 @@ import zio.test.*
 
 /**
  * 火龙神殿（#1759，用户 12-08 定照官服 1.90 做）：火龙将军收门票（manor.tsv 的「火龙神殿」列，和卧龙山庄同一套）、
- * 龙魂换龙炎之刃（barter.tsv）、火龙神（全屏火雨 + 红毒，毒不了、不吃麻痹）、火龙守护兽（远程魔法只打一个）、恶魔蝙蝠（防御魔防极高，只有不扣防的打得动）。
+ * 龙魂换龙炎之刃（barter.tsv）、火龙神（全屏火雷 + 红毒，毒不了、不吃麻痹）、火龙守护兽（远程魔法只打一个）、恶魔蝙蝠（防御魔防极高，只有不扣防的打得动）。
  */
 object FireDragonSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog =
@@ -73,9 +73,9 @@ object FireDragonSpec extends ZIOSpecDefault:
         catalog.data.merchants.exists(m => m.name == "火龙将军" && m.map == town && m.service == MerchantService.Manor),
         venue.npc == "火龙将军", venue.map == temple, ManorRules.venueOf("卧龙笔记").map(_.name).contains("卧龙山庄"),
         ManorRules.venueOn(temple).map(_.name).contains("火龙神殿"),
-        dragon.behavior.strike == Strike.Area(16, Some(Venom.Red), Behavior.Marks.get("火雨")),
+        dragon.behavior.strike == Strike.Area(16, Some(Venom.Red), None),
         dragon.wards == Set(Ward.Poison, Ward.Paralysis), statue.wards.isEmpty,
-        statue.behavior.strike == Strike.Bolt(10, Behavior.Marks.get("火柱")),
+        statue.behavior.strike == Strike.Bolt(10, Behavior.Marks.get("龙火")),
         dragon.lib == "dragon", statue.lib == "dragon", dragon.offset == 0, statue.offset == 300,
         catalog.monster(MonsterName("火龙守护兽1")).exists(m => m.offset == 320 && m.display == MonsterName("火龙守护兽")),
         MonsterLook.of(dragon).fixedDir, catalog.actions(dragon).exists(t => t.attack == ActionInfo(40, 20, 0, 150, 0)),

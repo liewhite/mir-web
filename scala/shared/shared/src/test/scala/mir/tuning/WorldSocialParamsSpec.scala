@@ -58,7 +58,7 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     "missileDelayBaseMs" -> "300", "missileDelayPerCellMs" -> "50", "missilePoisonOdds" -> "4", "missilePoisonMs" -> "20000",
     "missilePoisonPower" -> "3", "boltFleeRange" -> "2", "boltFleeOdds" -> "3", "boltReach" -> "6", "boltLength" -> "8",
     "areaDelayMs" -> "200", "areaPoisonDelayMs" -> "600", "areaPoisonOdds" -> "4", "areaParalyzeOdds" -> "3", "areaPoisonMs" -> "60000",
-    "areaPoisonPower" -> "3", "areaParalyzeMs" -> "5000", "areaRedPoisonOdds" -> "3", "areaRedPoisonMs" -> "10000", "areaRedPoisonPower" -> "20", "magicShotDelayMs" -> "500",
+    "areaPoisonPower" -> "3", "areaParalyzeMs" -> "5000", "areaRedPoisonOdds" -> "3", "areaRedPoisonMs" -> "10000", "areaRedPoisonPower" -> "20", "magicShotDelayMs" -> "300",
     "gasParalyzeOdds" -> "20", "gasParalyzeMs" -> "5000",
     "minionSearch" -> "9", "minionMax" -> "15", "minionDelayMs" -> "500",
     "reviveOdds" -> "3", "reviveMaxTimes" -> "3", "reviveDelayMinS" -> "4", "reviveDelayRandS" -> "20", "reviveCorpseExtraMs" -> "1000",

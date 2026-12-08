@@ -307,6 +307,7 @@ object MonsterAi:
       case Strike.Area(range, venom, mark) =>
         if d < range && ready(w, m) then
           swing(w, m, Some(t))
+          m.style.rain.foreach(rain(w, m, t.cell, _))
           val pw    = power(w, m)
           val delay = if venom.contains(Venom.Green) then ai(Ai.areaPoisonDelayMs) else ai(Ai.areaDelayMs)
           w.actorsNow.filter(a => w.isEnemy(m, a) && m.cell.chebyshev(a.cell) < range).foreach { a =>
@@ -320,10 +321,13 @@ object MonsterAi:
         if d >= range then false
         else
           if ready(w, m) then
-            swing(w, m, Some(t))
-            val pw = power(w, m)
-            mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnCell(t.cell), blend = f.blend))
-            w.afterOn(t, ai(Ai.magicShotDelayMs).toLong)(magical(w, m, _, pw): Unit)
+            // 出手动作放完，魔法落到目标身上（罩在身上的特效跟着人走），再过 magicShotDelayMs 扣血
+            val anim = swing(w, m, Some(t))
+            val pw   = power(w, m)
+            w.afterOn(t, anim.toLong) { t =>
+              mark.foreach(f => w.out.effect(f.lib, f.start, f.frames, f.frameTime, Anchor.OnActor(t.id), blend = f.blend))
+              w.afterOn(t, ai(Ai.magicShotDelayMs).toLong)(magical(w, m, _, pw): Unit)
+            }
           true
       case Strike.Warp =>
         if ready(w, m) then
@@ -331,6 +335,16 @@ object MonsterAi:
           physical(w, m, t, power(w, m)): Unit
         true
       case Strike.Spawn(_, _) => true
+
+  /** 出手时在目标周围随机几格落一阵特效（只是画面，火龙神的火雷，#1759）：个数、位置、种类、推迟都随机 */
+  private def rain(w: World, m: Monster, at: Cell, r: mir.data.RainFx): Unit =
+    val rng = w.rngOf
+    val n   = r.least + rng.random(r.most - r.least + 1)
+    (0 until n).foreach { _ =>
+      val c     = Cell(at.x + rng.random(r.spread + r.spread + 1) - r.spread, at.y + rng.random(r.spread + r.spread + 1) - r.spread)
+      val start = r.starts(rng.random(r.starts.size))
+      w.afterOn(m, rng.random(r.maxDelayMs + 1).toLong)(_ => w.out.effect(r.lib, start, r.frames, r.frameTime, Anchor.OnCell(c), blend = true))
+    }
 
   /** 范围魔法打到身上后附带的毒：带毒的一部分是麻痹、其余绿毒（触龙神），红毒只上红毒（火龙神，#1759）。 */
   private def afflict(w: World, m: Monster, a: Actor, v: Venom): Unit =

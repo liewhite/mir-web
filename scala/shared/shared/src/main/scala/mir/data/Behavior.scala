@@ -32,7 +32,7 @@ enum Strike:
   case Lightning
   /**
    * 打范围内所有敌人（赤月恶魔 BigHeart；触龙神 CentipedeKing 附带中毒、麻痹；火龙神附带红毒，#1759）；venom：打到身上附带的毒；
-   * mark：出手时在每个挨打的人脚下放的特效（赤月恶魔、千年树妖的地钉，火龙神的火雨，触龙神没有）。
+   * mark：出手时在每个挨打的人脚下放的特效（赤月恶魔、千年树妖的地钉；触龙神、火龙神没有，火龙神的火雷是画法自带的 MonsterLook.rain）。
    */
   case Area(range: Int, venom: Option[Venom], mark: Option[GroundFx] = None)
   /**
