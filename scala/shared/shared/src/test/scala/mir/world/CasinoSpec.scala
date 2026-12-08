@@ -12,7 +12,7 @@ import mir.tuning.{Builtin, PokerParams, PokerTable, Tables, Tuning}
 import zio.test.*
 
 /**
- * 德州扑克的牌桌（#1774）：比奇、盟重安全区里各有赌桌；入座扣金币、存档里金币总数不变；凑够 3 人才发牌；牌局中入座等下一手；
+ * 德州扑克的牌桌（#1774）：盟重那一排 NPC 里有「拉斯维加斯」；入座扣金币、存档里金币总数不变；凑够 3 人才发牌；牌局中入座等下一手；
  * 说话、超时、连着超时离座；补筹码只在不打的时候、不超过上限；离座、走远、下线、换图筹码换回金币；一手打完桌上的人一起存档、日志记输赢；
  * 入座、补筹码另付 2% 抽水（用户 12-08 16:11），之后牌局里金币总数不变。
  */
@@ -58,14 +58,14 @@ object CasinoSpec extends ZIOSpecDefault:
     def worth(p: Player): Long = w.snapshot(p.id).get.gold.value.toLong
 
   def spec = suite("德州扑克牌桌（#1774）")(
-    test("比奇、盟重的赌桌都在安全区里；表的校验：开局人数不能比座位多") {
+    test("盟重那一排 NPC 里有拉斯维加斯，站在安全区里够得着它；表的校验：开局人数不能比座位多") {
       val tables = catalog.data.merchants.filter(_.service == MerchantService.Poker)
       val f      = Builtin.files
       val bad    = Tables.load(f.updated(PokerParams.File, f(PokerParams.File).replace("pokerMinPlayers\t3\t", "pokerMinPlayers\t6\t"))
         .updated(PokerTable.File, f(PokerTable.File).replace("\t6\t2\t", "\t4\t2\t")), catalog)
       assertTrue(
-        tables.map(_.map).toSet == Set(MapId("0"), Mengzhong),
-        tables.forall(m => SafeZone.covers(m.map, m.at)),
+        tables.map(m => (m.map, m.name, m.at)) == List((Mengzhong, "拉斯维加斯", Cell(344, 341))),
+        tables.forall(m => (-mir.rules.Pace.NpcRange to mir.rules.Pace.NpcRange).exists(dx => (-mir.rules.Pace.NpcRange to mir.rules.Pace.NpcRange).exists(dy => SafeZone.covers(m.map, Cell(m.x + dx, m.y + dy))))),
         Tuning.current.pokerRules(PokerParams.pokerMinPlayers) == 3,
         bad.left.exists(_.exists(_.contains("开局最少人数")))
       )

@@ -348,7 +348,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   }
 
   /**
-   * 地址带 &poker（#1774，本机看德州扑克牌桌用）：新角色生在第一个赌桌旁、带 100 万金币；进图时旁边放两个本地角色先在第一档入座，
+   * 地址带 &poker（#1774，本机看德州扑克牌桌用）：新角色生在拉斯维加斯（赌桌 NPC）旁、带 100 万金币；进图时旁边放两个本地角色先在第一档入座，
    * 你入座就凑够 3 人开局。她们轮到时想一下（1.5 秒）再按固定的路子打：能过牌就过牌，跟注不超过一个大盲的 4 倍就跟、偶尔加注，不然弃牌。换图就没了。
    */
   private def pokerOn: Boolean = dom.window.location.search.contains("poker")

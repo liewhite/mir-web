@@ -97,14 +97,20 @@ object ExchangeSpec extends ZIOSpecDefault:
   private def has(p: Player, uid: ItemUid)     = Inventory.carried(p, uid).isDefined
   private def fill(s: Sim, p: Player): Unit    = while Inventory.hasRoom(p, catalog.item(ItemName(Junk)).get) do s.give(p, Junk): Unit
 
+  /** NPC 说话范围（Pace.NpcRange）内有安全区的格子 */
+  private def reachableFromSafe(m: MerchantDef): Boolean =
+    val r = mir.rules.Pace.NpcRange
+    (-r to r).exists(dx => (-r to r).exists(dy => SafeZone.covers(m.map, Cell(m.x + dx, m.y + dy))))
+
   def spec = suite("交易所（#1776）")(
-    test("游戏数据和表：写了「城」的 6 座城各一个交易所，站在安全区里；手续费 5%、挂 48 小时（用户 12-08 定）") {
+    test("游戏数据和表：写了「城」的 6 座城各一个交易所，站在安全区里（盟重的在安全区外那一排，站在安全区里够得着）；手续费 5%、挂 48 小时（用户 12-08 定）") {
       val towns = Tuning.current.maps.rows.filter(_.town.isDefined).map(_.map).toSet
       val npcs  = catalog.data.merchants.filter(_.service == MerchantService.Exchange)
       assertTrue(
         towns.size == 6,
         npcs.map(_.map).toSet == towns, npcs.size == towns.size,
-        npcs.forall(m => SafeZone.covers(m.map, Cell(m.x, m.y))),
+        // 盟重那个在那一排 NPC 里（安全区外，#1774）：站在安全区里够得着它说话
+        npcs.forall(m => SafeZone.covers(m.map, Cell(m.x, m.y)) || reachableFromSafe(m)),
         Tuning.current(ExchangeParams)(ExchangeParams.exchangeFeePct) == 5,
         ExchangeRules.lotMs == 48L * 3_600_000L
       )
