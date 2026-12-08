@@ -50,7 +50,8 @@ enum Chore:
 
 /** 发出去、等服务端回音的一条指令：回音是「不行」（Refused）时要停下的那几种。 */
 enum Echo:
-  case Barrage(skill: Skill)
+  /** 持续施法对 target 放的这一下（可能是冷却时补上的别的技能，#1770） */
+  case Barrage(target: ActorId, skill: Skill)
   case Random
   case Flee
 
@@ -155,21 +156,22 @@ object Pilot:
 
   /**
    * 服务端说「不行」（Refused）：刚发的持续施法因缺东西（没蓝、没符）放不出来就停下、记下时刻（这一阵自动打怪先用普通攻击）；
+   * 缺东西的是冷却时补上的那个技能（#1770）就只记下它的时刻（这一阵不再拿它补），持续施法接着等原技能冷却。
    * 别的不行（目标在服务端已经死了、站位差一格太远，客户端看到的比服务端晚一拍）只放下这只目标，下一只照样站着放（#1492）。
    * 刚用的随机卷飞不了（这张图不让随机），提示一次，过 RandomRetryMs 再试。别的不管。
    */
   def refused(why: String, kind: RefuseKind, now: Millis, m: Pilot): (Pilot, Vector[Order]) =
     val retry = s"（${AutoRules.RandomRetryMs / 1000} 秒后再试）"
     m.awaiting.filter((_, at) => now - at < EchoMs).map(_._1) match
-      case Some(Echo.Barrage(skill)) =>
-        kind match
-          case RefuseKind.Shortage =>
-            (m.copy(chore = Chore.Idle, tried = m.tried.updated(skill, now), awaiting = None), Vector(Order.Warn(s"持续施法停了：$why")))
-          case RefuseKind.Other =>
-            val chore = m.chore match
-              case Chore.Barrage(_, `skill`) => Chore.Idle
-              case c                         => c
-            (m.copy(chore = chore, awaiting = None), Vector.empty)
+      case Some(Echo.Barrage(target, skill)) =>
+        val tried = m.tried.updated(skill, now)
+        (kind, m.chore) match
+          case (RefuseKind.Shortage, Chore.Barrage(_, main)) if main != skill =>
+            (m.copy(tried = tried, awaiting = None), Vector.empty)
+          case (RefuseKind.Shortage, _) =>
+            (m.copy(chore = Chore.Idle, tried = tried, awaiting = None), Vector(Order.Warn(s"持续施法停了：$why")))
+          case (RefuseKind.Other, Chore.Barrage(`target`, _)) => (m.copy(chore = Chore.Idle, awaiting = None), Vector.empty)
+          case (RefuseKind.Other, _)                          => (m.copy(awaiting = None), Vector.empty)
       case Some(Echo.Random) =>
         (m.copy(flyPausedUntil = now + AutoRules.RandomRetryMs, awaiting = None), Vector(Order.Warn(s"自动随机停了：$why$retry")))
       case Some(Echo.Flee) =>
@@ -182,7 +184,7 @@ object Pilot:
    */
   def castByHand(s: Sight, m: Pilot, skill: Skill, target: Option[ActorId]): Pilot =
     target.flatMap(actor(s, _)).filter(t => s.view.settings.sustainCast && AutoRules.Sustained(skill) && s.canAttack(t)) match
-      case Some(t) => m.copy(chore = Chore.Barrage(t.id, skill), barrageSkill = Some(skill), awaiting = Some(Echo.Barrage(skill) -> s.now), retort = None)
+      case Some(t) => m.copy(chore = Chore.Barrage(t.id, skill), barrageSkill = Some(skill), awaiting = Some(Echo.Barrage(t.id, skill) -> s.now), retort = None)
       case None    => m
 
   /**
@@ -300,29 +302,37 @@ object Pilot:
   private def idleNow(t: Turn): Turn = t.mind(_.copy(chore = Chore.Idle))
 
   private def hunt(s: Sight, t: Turn, id: ActorId): Turn =
-    actor(s, id).filter(s.canAttack) match
-      case None => idleNow(t)
-      case Some(a) =>
-        // 贴身，或开着刺杀时隔一格直线、蓄着逐日时一条线上，就地出刀；都不是才走（#1264、#1764）
-        val r = reach(s)
-        if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(chargeFirst(s) :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
-        else if free(s, t.m) then walk(t, MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes))
-        else t
+    actor(s, id).filter(s.canAttack).fold(idleNow(t))(melee(s, t, _))
+
+  /** 普通攻击 a 一下：贴身，或开着刺杀时隔一格直线、蓄着逐日时一条线上，就地出刀；都不是才走（#1264、#1764） */
+  private def melee(s: Sight, t: Turn, a: ActorView): Turn =
+    val r = reach(s)
+    if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(chargeFirst(s) :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
+    else if free(s, t.m) then walk(t, MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes))
+    else t
 
   /**
    * 持续施法（#1308）：站着对目标接着放，目标死了、没了、超出施法范围就停；蓝不够也停并告诉玩家，
    * 记下时刻让自动打怪这一阵先用普通攻击；服务端回的 Refused 由 refused 按种类处理（没符才停，目标刚死、太远只放下这只，#1492）。
+   * 技能在冷却（灭天火、流星火雨这种冷却几秒的）就先用别的放得出的攻击技能补上（按 DefaultBarrage 的先后），
+   * 都放不出就普通攻击，冷却好了再放回这个技能（#1770，以前站着干等冷却）。
    */
   private def barrage(s: Sight, t: Turn, id: ActorId, skill: Skill): Turn =
+    def cast(a: ActorView, k: Skill): Turn =
+      t.act(Order.Cast(k, Some(a.id), a.cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Barrage(a.id, k) -> s.now)))
     actor(s, id).filter(a => s.canAttack(a) && s.me.cell.chebyshev(a.cell) <= SpellRules.CastRange) match
       case None => idleNow(t)
       case Some(a) =>
-        affordable(s, skill) match
-          case Left(why) =>
+        readiness(s, skill) match
+          case Readiness.Blocked(why) =>
             t.say(Order.Warn(s"持续施法停了：$why")).mind(m => m.copy(chore = Chore.Idle, tried = m.tried.updated(skill, s.now)))
-          case Right(false) => t
-          case Right(true) =>
-            t.act(Order.Cast(skill, Some(a.id), a.cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Barrage(skill) -> s.now)))
+          case Readiness.Busy    => t
+          case Readiness.Ready   => cast(a, skill)
+          case Readiness.Cooling => fillIn(s, t.m, skill).fold(melee(s, t, a))(cast(a, _))
+
+  /** main 冷却时拿来补的攻击技能（#1770）：DefaultBarrage 里学会了、此刻放得出、刚才没因缺东西放不出来过的第一个 */
+  private def fillIn(s: Sight, m: Pilot, main: Skill): Option[Skill] =
+    AutoRules.DefaultBarrage.find(k => k != main && m.tried.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs) && readiness(s, k) == Readiness.Ready)
 
   private def fetch(s: Sight, t: Turn, id: GroundId): Turn =
     s.view.ground.get(id).filterNot(g => t.m.collecting.contains(g.id)) match
@@ -510,7 +520,7 @@ object Pilot:
   /** 自动技能：只在玩家这一帧没要用动作时调（step 里判），所以这里不看亲手在做什么 */
   private def autoCast(s: Sight, t: Turn): Turn =
     autoCasts.iterator
-      .filter(a => a.on(s.view.settings) && t.m.tried.get(a.skill).forall(s.now - _ >= a.retryMs()) && affordable(s, a.skill) == Right(true))
+      .filter(a => a.on(s.view.settings) && t.m.tried.get(a.skill).forall(s.now - _ >= a.retryMs()) && readiness(s, a.skill) == Readiness.Ready)
       .flatMap(a => a.aim(s, t.m).map(a.skill -> _))
       .nextOption()
       .fold(t) { case (skill, (target, cell)) =>
@@ -574,16 +584,27 @@ object Pilot:
 
   // ---------------- 看自己 ----------------
 
-  /** 能不能放：Left 是放不了的原因（蓝不够），Right(false) 是等一下（没学会、在冷却） */
-  private def affordable(s: Sight, skill: Skill): Either[String, Boolean] =
+  /** 一个技能此刻能不能放 */
+  private enum Readiness:
+    /** 放不了，why 是原因（蓝不够、没符） */
+    case Blocked(why: String)
+    /** 等一下：没学会，或离上一个魔法还不够施法间隔 */
+    case Busy
+    /** 施法间隔够了，只是这个技能自己在冷却（别的技能此刻放得出，#1770） */
+    case Cooling
+    case Ready
+
+  private def readiness(s: Sight, skill: Skill): Readiness =
     (s.view.skills.find(_.id == skill.id), s.catalog.skill(skill.id)) match
       case (Some(known), Some(d)) =>
         val mp = s.view.stats.fold(0)(_.mp.value)
-        if mp < SkillCost.mana(d, known.level) then Left("魔法值不够")
+        if mp < SkillCost.mana(d, known.level) then Readiness.Blocked("魔法值不够")
         // 没护符就不发：服务端反正拒，发了只会白占出手、卡住亲手走路（#1511）
-        else if !hasReagent(s.view, s.catalog, skill) then Left(lacking(skill))
-        else Right(s.spellReady && !s.view.cooldowns.get(skill.id).exists(_ > s.now))
-      case _ => Right(false)
+        else if !hasReagent(s.view, s.catalog, skill) then Readiness.Blocked(lacking(skill))
+        else if !s.spellReady then Readiness.Busy
+        else if s.view.cooldowns.get(skill.id).exists(_ > s.now) then Readiness.Cooling
+        else Readiness.Ready
+      case _ => Readiness.Busy
 
   private def knows(s: Sight, k: Skill): Boolean = s.view.skills.exists(_.id == k.id)
 

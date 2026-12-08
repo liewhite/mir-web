@@ -969,6 +969,36 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.run(5000)
         assertTrue(r.notices.exists(_.startsWith("持续施法停了")), r.chore == Chore.Hunt(m.id), p.cell != Cell(30, 30))
       },
+      test("持续施法流星火雨：冷却的 10 秒里用火球术补上，不站着干等；冷却好了放回流星火雨（#1770）") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(Skill.MeteorRain.code, Skill.FireBall.code), level = 53)
+        r.settings(_.copy(sustainCast = true, autoPickup = false))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(100)
+        def casts(k: Skill) = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == k.id && t.contains(m.id); case _ => false }
+        r.castAt(Skill.MeteorRain.code, m)
+        r.run(8000)
+        val (meteorsEarly, fireballs) = (casts(Skill.MeteorRain), casts(Skill.FireBall))
+        r.run(4000)
+        assertTrue(
+          meteorsEarly == 1, fireballs >= 5, casts(Skill.MeteorRain) == 2, r.chore == Chore.Barrage(m.id, Skill.MeteorRain),
+          p.cell == Cell(30, 30), !r.notices.exists(_.startsWith("持续施法停了"))
+        )
+      },
+      test("持续施法流星火雨、没学别的攻击技能：冷却时走过去普通攻击，冷却好了再放流星火雨（#1770）") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(Skill.MeteorRain.code), level = 53)
+        r.settings(_.copy(sustainCast = true, autoPickup = false))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(100)
+        def meteors = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.MeteorRain.id && t.contains(m.id); case _ => false }
+        def strikes = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        r.castAt(Skill.MeteorRain.code, m)
+        r.run(8000)
+        val (meteorsEarly, struck) = (meteors, strikes)
+        r.run(4000)
+        assertTrue(meteorsEarly == 1, struck >= 3, meteors == 2, p.cell.chebyshev(m.cell) == 1, r.chore == Chore.Barrage(m.id, Skill.MeteorRain))
+      },
       test("自动施毒：打怪时目标缺哪种毒补哪种，两种都中了不再下；不勾不下") {
         def poisoned(on: Boolean): (List[StatusKind], Int, Int) =
           val r = Rig()
