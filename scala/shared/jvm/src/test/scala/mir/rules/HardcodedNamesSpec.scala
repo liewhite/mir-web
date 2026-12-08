@@ -45,7 +45,7 @@ object HardcodedNamesSpec extends ZIOSpecDefault:
     t.items.names.map(_.value -> "物品名").toMap ++
       t.monsters.rows.keys.map(_.value -> "怪名") ++
       catalog.data.maps.map(_.title -> "图名") ++
-      catalog.data.skills.map(_.name -> "技能名")
+      catalog.skills.map(_.name -> "技能名")
 
   /** 第 2 种（话里带着名字）认的：物品名、怪名，两个字以上 */
   private lazy val worded: Set[String] = known.collect { case (n, k) if (k == "物品名" || k == "怪名") && n.length >= 2 => n }.toSet

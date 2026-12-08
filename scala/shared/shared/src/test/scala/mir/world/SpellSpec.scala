@@ -178,7 +178,7 @@ object SpellSpec extends ZIOSpecDefault:
       },
       test("技能伤害比例表：地狱雷光对非不死系只有十分之一（四舍五入，#1452）、雷电术和疾光电影打不死系 ×1.5，别的技能照原样") {
         import mir.tuning.Versus
-        def sk(n: String) = catalog.skillsByName(n)
+        def sk(n: String) = catalog.skillNamed(n).get
         val storm = sk("地狱雷光")
         assertTrue(
           SpellRules.versus(storm, Versus.Undead, 55) == 55,

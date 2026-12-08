@@ -37,6 +37,7 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
   def teleports: TeleportTable               = this(TeleportTable)
   def monsters: MonsterTable                 = this(MonsterTable)
   def items: ItemTable                       = this(ItemTable)
+  def skillDefs: SkillTable                  = this(SkillTable)
   def maps: MapTable                         = this(MapTable)
   def deathDrops: DeathDropTable             = this(DeathDropTable)
   def skills: SkillParams.Values             = this(SkillParams)
@@ -76,7 +77,7 @@ object Tables:
    */
   val Registry: List[TableDef] = List(
     GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, ForgeTable, ForgeGoldTable, BlessOilTable, GearTierTable, CampTable, BotRankTable, BotOutfitTable, BotSupplyTable,
-    TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
+    TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, SkillTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
     BotParams, BotRuleParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
     ManorParams, BotSpotTable, GuildParams, BotDropTable, BotStatTable, DressSwapTable, BarterTable,

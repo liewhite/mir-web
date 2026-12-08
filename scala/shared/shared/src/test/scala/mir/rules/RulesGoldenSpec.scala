@@ -100,9 +100,9 @@ object RulesGoldenSpec extends ZIOSpecDefault:
     // 熟练度、战士加成 #1452 起在数值表 tables/，可以和对照值算的时候不一样；公式对照（熟练度、人物属性）喂当时的倍率算。
     // 「是否高级装备」只用于已删掉的 boss 保底（#1520 爆率改成查表 drops.tsv），对照值里那一项不再比
     test("技能各级熟练度是原表的 1/skillTrain（向上取整、至少 1）") {
-      val fire = catalog.data.skills.find(_.name == "火球术").get
+      val fire = catalog.skills.find(_.name == "火球术").get
       val bad  = for
-        d <- catalog.data.skills
+        d <- catalog.skills
         l <- 0 to 2
         if Rates.trainNeed(d, l, goldenRates) != math.max(1, math.ceil(d.train(l).toDouble / golden.rates.skillTrain).toInt)
       yield (d.name, l)

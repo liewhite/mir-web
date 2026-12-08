@@ -63,7 +63,7 @@ final case class PetTable(rows: Map[PetBreed, PetRow]):
 object PetTable extends TableOf[PetTable]:
   val File = "pets.tsv"
 
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.pets, t.monsters, catalog)
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.pets, t.monsters, t.skillDefs)
   override def swapErrors(current: Tables, next: Tables): List[String] = renamed(current.pets, next.pets)
 
   /**
@@ -152,16 +152,16 @@ object PetTable extends TableOf[PetTable]:
     }
     dupNames ++ selfShift ++ slots ++ ladders
 
-  /** 怪名在怪物表里有、召唤技能名在游戏数据里有；怪物表里会变身的怪（本领写了变身）都写了「变身成」 */
-  def check(t: PetTable, monsterTable: MonsterTable, catalog: Catalog): List[String] =
+  /** 怪名在怪物表里有、召唤技能名在技能表里有；怪物表里会变身的怪（本领写了变身）都写了「变身成」 */
+  def check(t: PetTable, monsterTable: MonsterTable, skills: SkillTable): List[String] =
     val monsters = t.rows.toList.sortBy(_._1.ordinal).flatMap((_, p) => p.monster :: p.shiftsTo.toList)
       .filterNot(monsterTable.rows.contains).map(n => s"$File：怪物表 ${MonsterTable.File} 里没有怪「${n.value}」")
     val shifters = monsterTable.rows.values.toList.map(_.defn).sortBy(_.name.value)
       .filter(_.behavior.extras.exists { case mir.data.Extra.Shapeshift(_) => true; case _ => false })
       .filter(d => t.otherForm(d.name).isEmpty).map(d => s"$File：${d.name.value} 在怪物表里会变身，这里没写它变成什么（「$ShiftCol」）")
-    val skills = SummonSkills.toList.sortBy(_._1).flatMap { (n, sk) =>
-      catalog.skill(sk.id) match
+    val summons = SummonSkills.toList.sortBy(_._1).flatMap { (n, sk) =>
+      skills.skill(sk.id) match
         case Some(d) if d.name == n => None
-        case other                  => Some(s"$File：召唤技能「$n」在游戏数据里叫「${other.fold("（没有）")(_.name)}」，代码里的名字要跟着改")
+        case other                  => Some(s"$File：召唤技能「$n」在技能表 ${SkillTable.File} 里叫「${other.fold("（没有）")(_.name)}」，代码里的名字要跟着改")
     }
-    monsters ++ shifters ++ skills
+    monsters ++ shifters ++ summons

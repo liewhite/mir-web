@@ -4,8 +4,6 @@ import mir.core.*
 
 /** 按名字、编号查游戏数据的索引。查不到返回 None，由调用方决定是报错还是忽略。 */
 final class Catalog(val data: GameData):
-  val skillsById: Map[SkillId, SkillDef]        = data.skills.map(s => s.id -> s).toMap
-  val skillsByName: Map[String, SkillDef]       = data.skills.map(s => s.name -> s).toMap
   val mapsById: Map[MapId, MapDef]              = data.maps.map(m => m.id -> m).toMap
   private val merchantsVec: Vector[MerchantDef] = data.merchants.toVector
   val routesByMap: Map[MapId, List[RouteDef]]   = data.routes.groupBy(_.from)
@@ -24,7 +22,12 @@ final class Catalog(val data: GameData):
 
   /** 这种怪是守卫（敌我判断用，见 Look.hostile） */
   def isGuard(name: MonsterName): Boolean            = monster(name).exists(_.isGuard)
-  def skill(id: SkillId): Option[SkillDef]           = skillsById.get(id)
+  /** 这个技能：#1763 起技能整行只在现在生效的技能表 tables/magic.tsv（游戏数据里没有技能）。 */
+  def skill(id: SkillId): Option[SkillDef]           = mir.tuning.Tuning.current.skillDefs.skill(id)
+  /** 按名字找技能（技能书书名就是技能名） */
+  def skillNamed(name: String): Option[SkillDef]     = mir.tuning.Tuning.current.skillDefs.named(name)
+  /** 全部技能（按表里的顺序） */
+  def skills: Vector[SkillDef]                       = mir.tuning.Tuning.current.skillDefs.all
   def map(id: MapId): Option[MapDef]                 = mapsById.get(id)
   def merchant(r: MerchantRef): Option[MerchantDef] = merchantsVec.lift(r.index)
 

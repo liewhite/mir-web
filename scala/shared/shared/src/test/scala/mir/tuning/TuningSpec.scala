@@ -596,7 +596,7 @@ object TuningSpec extends ZIOSpecDefault:
         notNum.exists(_.contains("不是整数")),
         negative.exists(_.contains("超出允许范围")),
         tooMany.exists(_.contains("有 7 格")),
-        typo == List("spell-vs.tsv：游戏数据里没有技能「雷电数」")
+        typo == List("spell-vs.tsv：技能表 magic.tsv 里没有技能「雷电数」")
       )
     },
     test("人机装备表（#1536，#1626 按套装）：和搬进表前 BotSquads.outfit 一样；卧龙山庄各档穿的和合并前 manor-outfits.tsv 一样；衣服按性别，手镯戒指左右一对") {

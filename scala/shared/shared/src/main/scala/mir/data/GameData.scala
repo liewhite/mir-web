@@ -260,17 +260,14 @@ final case class SkillTiers(lv1: Int, lv2: Int, lv3: Int):
     case 1 => lv2
     case _ => lv3
 
-object SkillTiers:
-  given JsonCodec[SkillTiers] = JsonCodec[(Int, Int, Int)].transform(
-    { case (a, b, c) => SkillTiers(a, b, c) },
-    t => (t.lv1, t.lv2, t.lv3)
-  )
-
+/**
+ * 一个技能的数据（#1763 起在数值表 tables/magic.tsv，见 mir.tuning.SkillTable；之前在 game.json，照原版 Magic.DB）。
+ * effect 是原版 Effect：技能图标 magicon 第 effect×2 张、施法时的起手特效号。
+ */
 final case class SkillDef(
     id: SkillId,
     name: String,
     job: Job,
-    effectType: Int,
     effect: Int,
     spell: Int,
     power: Span,
@@ -281,10 +278,6 @@ final case class SkillDef(
     /** 毫秒 */
     delay: Int
 )
-
-object SkillDef:
-  private given JsonCodec[Job] = Job.byCode
-  given JsonCodec[SkillDef]    = DeriveJsonCodec.gen
 
 /** 原版动作表一项：起始帧、帧数、每方向跳过帧、每帧毫秒、移动用 tick。 */
 final case class ActionInfo(start: Int, frames: Int, skip: Int, frameTime: Int, useTick: Int)
@@ -324,6 +317,7 @@ object MonsterActs:
  * 怪物不在游戏数据里，在数值表 tables/monsters.tsv（#1540，见 mir.tuning.MonsterTable）；掉率在 tables/drops.tsv（#1520，见 mir.tuning.DropTable）。
  * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）；传送菜单也是，在 tables/teleports.tsv（#1532，见 mir.tuning.TeleportTable）。
  * 本服的地图规矩（安全区、城、试炼出口、图鉴栏目）在 tables/maps.tsv（#1544，见 mir.tuning.MapTable），原来的 regions（图鉴的地区分组）删了。
+ * 技能不在游戏数据里，在数值表 tables/magic.tsv（#1763，见 mir.tuning.SkillTable）；旧的 game.json 里的 skills 解码时忽略。
  */
 final case class GameData(
     maps: List[MapDef],
@@ -332,7 +326,6 @@ final case class GameData(
     merchants: List[MerchantDef],
     /** 地图 → 小地图图号 */
     minimaps: Map[MapId, Int],
-    skills: List[SkillDef],
     monsterActions: Map[String, MonsterActionTable],
     /** 画法、外观 → 用哪张动作表（原版 GetRaceByPM，tools/monact.json） */
     monsterActs: MonsterActs

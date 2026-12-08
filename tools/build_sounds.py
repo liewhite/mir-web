@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WAV = ROOT / "raw/m176/Wav"
 DST = OUT / "sound"
 BGM = {"field": "Field2.wav", "intro": "log-in-long2.wav"}
+# sound.lst 里没有、原版客户端在代码里直接用的 wav（#1763，GxxM2 SoundUtil.pas sf_hit_ZRJF_*/sf_hit_Lxhy_*），
+# 放在「10000 + 技能编号×10 + 段」的空位上：逐日剑法 56 男 0、女 3，流星火雨 58 起手 0、砸地 3。
+EXTRA = {10560: "M56-0.wav", 10563: "M56-3.wav", 10580: "M58-0.wav", 10583: "M58-3.wav"}
 
 
 def entries() -> dict[int, Path]:
@@ -29,6 +32,9 @@ def entries() -> dict[int, Path]:
         name = m.group(2).replace("\\", "/").split("/")[-1].lower()
         if name in files:
             out[int(m.group(1))] = files[name]
+    if clash := set(EXTRA) & set(out):
+        raise SystemExit(f"EXTRA 的编号和 sound.lst 撞了：{sorted(clash)}")
+    out.update({k: files[v.lower()] for k, v in EXTRA.items()})
     return out
 
 

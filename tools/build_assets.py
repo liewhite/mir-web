@@ -23,8 +23,9 @@ from wemade import MapFile, open_library
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "raw/m176/Resource/Data"
 # 1.76 没有的图库：1.80 官方客户端镜像 qigedashen/mir2-1.80-mirror 的 Data（只放本机，如白虎的 Mon23，#1336）。
+# 盛大官方本源完整客户端解包出的图库（只放本机，如逐日剑法、流星火雨的 magic6，#1763，来历见 raw/sdo-mirt/来源.md）。
 # 同名图库以前面的为准。
-DATA_DIRS = [DATA_DIR, ROOT / "raw/c180/Data"]
+DATA_DIRS = [DATA_DIR, ROOT / "raw/c180/Data", ROOT / "raw/sdo-mirt"]
 OUT = ROOT / "public/assets"
 
 UNITX, UNITY = 48, 32
@@ -301,7 +302,7 @@ def main() -> None:
 
     if args.only in (None, "libs"):
         # 角色、怪物、NPC、技能、物品、界面：图库体积不大的整库导出；怪物按需
-        for lib in ["hum", "hair", "weapon", "weapon2", "humeffect", "magic", "magic2", "items", "dnitems", "stateitem",
+        for lib in ["hum", "hair", "weapon", "weapon2", "humeffect", "magic", "magic2", "magic6", "items", "dnitems", "stateitem",
                     "prguse", "prguse2", "magicon", "npc", "mmap", "effect", "chrsel"]:
             add(lib, whole(lib))
         sys.path.insert(0, str(Path(__file__).parent))

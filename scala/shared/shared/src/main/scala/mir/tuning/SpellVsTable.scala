@@ -37,7 +37,7 @@ final case class SpellVsTable(pct: Map[String, Map[Versus, Int]]):
 object SpellVsTable extends TableOf[SpellVsTable]:
   val File = "spell-vs.tsv"
 
-  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.spellVs, catalog)
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.spellVs, t.skillDefs)
   private val SkillCol = "技能"
 
   def decode(s: Sheet): Either[List[String], SpellVsTable] =
@@ -55,12 +55,12 @@ object SpellVsTable extends TableOf[SpellVsTable]:
     }.toMap
     r.result(SpellVsTable(pct)) // 空行也留着：技能名写错了 check 要报
 
-  def check(t: SpellVsTable, catalog: Catalog): List[String] =
-    val names = catalog.data.skills.map(_.name).toSet
+  def check(t: SpellVsTable, skills: SkillTable): List[String] =
+    val names = skills.all.map(_.name).toSet
     // 只有这些技能打中时乘这张表（SpellCtx.hitMagic）；别的写进来不生效，直接拒（#1452 审查）
-    val aware = SpellVsTable.Aware.flatMap(s => catalog.skill(s.id)).map(_.name)
+    val aware = SpellVsTable.Aware.flatMap(s => skills.skill(s.id)).map(_.name)
     t.pct.keys.toList.sorted.flatMap { n =>
-      if !names(n) then Some(s"$File：游戏数据里没有技能「$n」")
+      if !names(n) then Some(s"$File：技能表 ${SkillTable.File} 里没有技能「$n」")
       else Option.unless(aware(n))(s"$File：「$n」不认这张表（只有${aware.toList.sorted.mkString("、")}认，要让别的技能认得改代码）")
     }
 

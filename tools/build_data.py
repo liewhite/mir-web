@@ -57,12 +57,7 @@ def main() -> None:
     maps = game_maps(cat)
     map_meta = {m["id"]: m for m in cat["maps"]}
 
-    skills = [{
-        "id": s["MagID"], "name": s["MagName"], "job": s["Job"], "effectType": s["EffectType"], "effect": s["Effect"],
-        "spell": s["Spell"], "power": [s["Power"], s["MaxPower"]], "defSpell": s["DefSpell"],
-        "defPower": [s["DefPower"], s["DefMaxPower"]], "needLevel": [s["NeedL1"], s["NeedL2"], s["NeedL3"]],
-        "train": [s["L1Train"], s["L2Train"], s["L3Train"]], "delay": s["Delay"] * 10,
-    } for s in cat["skills"]]
+    # 技能 #1763 起在数值表 tables/magic.tsv（游戏不再读 game.json 的 skills）
 
     in_maps = lambda r: r["map"] in maps
     game = {
@@ -72,7 +67,6 @@ def main() -> None:
         "guards": [g for g in cat["guards"] if in_maps(g)],
         "merchants": [m for m in cat["merchants"] if in_maps(m)],
         "minimaps": {m["map"]: m["image"] for m in cat["minimaps"] if m["map"] in maps},
-        "skills": skills,
         "monsterActions": ACT["tables"],
         "monsterActs": {"byRaceImg": ACT["race"], "race50": ACT["race50"], "race50Default": ACT["race50_default"]},
     }

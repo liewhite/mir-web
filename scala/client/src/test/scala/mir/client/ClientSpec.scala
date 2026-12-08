@@ -818,7 +818,7 @@ object ClientSpec extends ZIOSpecDefault:
         stats.head.text.contains("战士"),
         Describe.skillLines(catalog, fire, LearnedSkill(fire.id, 0, 3, Some(1)), me).exists(_.text.startsWith("耗魔法")),
         // 每个技能都有具体数值（各级对照或效果行里带数字），不是空话
-        catalog.data.skills.forall { d =>
+        catalog.skills.forall { d =>
           val ls = Describe.skillLines(catalog, d, LearnedSkill(d.id, 1, 0, None), me)
           ls.size >= 4 && ls.drop(2).exists(_.text.exists(_.isDigit)) && !ls.exists(_.text.contains("未算出"))
         }
@@ -831,7 +831,7 @@ object ClientSpec extends ZIOSpecDefault:
       def w(s: String): Double = s.map(c => if c < '\u2e80' then 6 else 12).sum.toDouble
       val stats = Stats(300, 200, Span(5, 20), Span(5, 15), Span(10, 40), Span(8, 35), Span(8, 35), 15, 15, 1000, 0, 0, 0, 0, 0, 0)
       val me    = SelfStats(35, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
-      val all   = catalog.data.skills.map(d => d -> Describe.skillLines(catalog, d, LearnedSkill(d.id, 1, 0, None), me))
+      val all   = catalog.skills.map(d => d -> Describe.skillLines(catalog, d, LearnedSkill(d.id, 1, 0, None), me))
       val fire  = all.find(_._1.id == SkillId(1)).get._2
       val levelRows = fire.filter(_.text.matches("\\d 级：.*"))
       assertTrue(
@@ -1178,7 +1178,7 @@ object ClientSpec extends ZIOSpecDefault:
       val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 0, 0, 0, 0, 0, 0)
       val me    = SelfStats(30, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
       def text(skill: String) =
-        val d = catalog.skillsByName(skill)
+        val d = catalog.skillNamed(skill).get
         SkillInfo.lines(catalog, d, LearnedSkill(d.id, 3, 0, None), me).map(_.text)
       val thunder = text("雷电术")
       val storm   = text("地狱雷光")
@@ -1217,7 +1217,7 @@ object ClientSpec extends ZIOSpecDefault:
       val stats = Stats(100, 100, Span.zero, Span.zero, Span.zero, Span(10, 30), Span.zero, 5, 5, 1000, 0, 0, 0, 0, 0, 0)
       val me    = SelfStats(30, Exp(0), Exp(1), Hp(1), Mp(1), Gold(0), stats)
       def skill(name: String) =
-        val d = catalog.skillsByName(name)
+        val d = catalog.skillNamed(name).get
         SkillInfo.lines(catalog, d, LearnedSkill(d.id, 3, 0, None), me).map(_.text)
       val zuma   = catalog.monster(MonsterName("祖玛教主")).get.behavior
       val zombie = catalog.monster(MonsterName("僵尸3")).get.behavior

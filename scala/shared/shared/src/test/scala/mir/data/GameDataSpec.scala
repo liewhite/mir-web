@@ -26,13 +26,14 @@ object GameDataSpec extends ZIOSpecDefault:
         // 刷怪点、怪的条数不在这里数（#1552：它们在数值表里，加一行就变；表本身的约束在 TuningSpec）。带数字的变体显示本名
         monsters.exists(m => m.display != m.name),
         monsters.filter(m => m.display != m.name).forall(m => m.name.value.startsWith(m.display.value) && m.name.value.drop(m.display.value.length).forall(_.isDigit)),
-        d.skills.size == 33,
+        // 技能 #1763 起在技能表 magic.tsv：1.76 的 33 个加官服新技能 8 个
+        catalog.skills.size == 33 + 8,
         d.monsterActions.size == 38
       )
     },
     test("名字、编号不重复，索引不丢条目") {
       assertTrue(
-        catalog.skillsById.size == catalog.data.skills.size,
+        catalog.skills.map(_.id).distinct.size == catalog.skills.size,
         catalog.mapsById.size == catalog.data.maps.size
       )
     },

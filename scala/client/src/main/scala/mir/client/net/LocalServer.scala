@@ -111,7 +111,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   private def hero: Boolean = dom.window.location.search.contains("hero")
 
   private def heroOf(d: CharacterData): CharacterData =
-    val skills = catalog.data.skills.filter(_.job == d.job).zipWithIndex.map { (s, i) =>
+    val skills = catalog.skills.filter(_.job == d.job).zipWithIndex.map { (s, i) =>
       mir.model.LearnedSkill(s.id, 3, 0, Option.when(i < 8)(i + 1))
     }
     val charm = catalog.item(ItemName("护身符")).map(it => mir.model.ItemInstance(uids.next(), it.name, 100_000, 100_000))

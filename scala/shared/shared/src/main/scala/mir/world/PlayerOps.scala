@@ -272,7 +272,7 @@ object PlayerOps:
         case ItemKind.Scroll(ScrollEffect.Other) => Left("这个暂时用不了")
         case ItemKind.Book(_, level) =>
           for
-            skill <- w.catalog.skillsByName.get(d.name.value).toRight("没有这个技能")
+            skill <- w.catalog.skillNamed(d.name.value).toRight("没有这个技能")
             _     <- Either.cond(skill.job == p.job, (), "你的职业学不了这个技能")
             _     <- Either.cond(p.level >= level, (), s"需要 $level 级才能学")
             _     <- Either.cond(p.skill(skill.id).isEmpty, (), "已经学会了")

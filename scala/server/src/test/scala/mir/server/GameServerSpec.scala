@@ -358,7 +358,7 @@ object GameServerSpec extends ZIOSpecDefault:
         pushed.size == 2 && pushed.last == TablePatch.OverCurrent(Map("rates.tsv" -> swapped.files("rates.tsv"))) && swapped.rates == before.rates,
         again match { case AdminReply.Done(t) => t.contains("没有变化") && !t.contains("连接"); case _ => false }, quiet.size == 2,
         idleBefore.isEmpty, idleOpen == List(TablePatch.OverBuiltin(Map("rates.tsv" -> swapped.files("rates.tsv")))),
-        typo match { case AdminReply.Failed(t) => t.contains("游戏数据里没有技能「雷电数」") && t.contains("线上照旧"); case _ => false },
+        typo match { case AdminReply.Failed(t) => t.contains("技能表 magic.tsv 里没有技能「雷电数」") && t.contains("线上照旧"); case _ => false },
         noDir match { case AdminReply.Failed(t) => t.contains("没有目录"); case _ => false },
         after eq kept
       )
