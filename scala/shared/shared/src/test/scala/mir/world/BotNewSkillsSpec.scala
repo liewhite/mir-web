@@ -46,25 +46,25 @@ object BotNewSkillsSpec extends ZIOSpecDefault:
     w.monsters.filter(_.master.isEmpty).foreach(w.remove)
     w
 
-  private def dummy(w: World, at: Cell): Player =
+  private def dummy(w: World, at: Cell, level: Int): Player =
     val d = CharacterData.newbie(catalog, "木桩", Job.Warrior, Sex.Male, UidSource.counter(4242))
-    val p = w.player(w.join(d.copy(place = Place(w.mapId, at), level = 45))).get
+    val p = w.player(w.join(d.copy(place = Place(w.mapId, at), level = level))).get
     p.stats = p.stats.copy(maxHp = 100_000)
     p.hp = 100_000
     p.arrivedAt = Millis(-Pk.ArrivalGraceMs)
     p
 
-  /** 一场的结果：放成过哪些技能（看冷却表）、隔着格子打中过木桩没有、木桩脚下铺过火没有、身上挂过无极真气没有 */
-  private final case class Bout(cast: Set[Skill], farHit: Boolean, fireUnder: Boolean, scUp: Boolean)
+  /** 一场的结果：放成过哪些技能（看冷却表）、隔着格子打中过木桩没有、木桩脚下铺过火没有、身上挂过无极真气没有、木桩被减速过没有 */
+  private final case class Bout(cast: Set[Skill], farHit: Boolean, fireUnder: Boolean, scUp: Boolean, slowed: Boolean)
 
-  /** level 级的 job 人机（Rank 档，风格 style）守在 at，木桩在 (50,50)，打 ms 毫秒 */
-  private def bout(files: Map[String, String], job: Job, level: Int, at: Cell, ms: Long = 15_000): Bout =
+  /** level 级的 job 人机（Rank 档，风格看 files）守在 at，foeLevel 级的木桩在 (50,50)，打 ms 毫秒 */
+  private def bout(files: Map[String, String], job: Job, level: Int, at: Cell, ms: Long = 15_000, foeLevel: Int = 45): Bout =
     Tuning.withTables(tables(files)) {
       val w = world(7)
-      val p = dummy(w, Cell(50, 50))
+      val p = dummy(w, Cell(50, 50), foeLevel)
       w.bots.muster(Rank, at, Watch(12, 15), Some(level), Some(List(job)))
       val b = w.characters.collect { case b: Bot => b }.head
-      (0L until ms by 50L).foldLeft(Bout(Set.empty, false, false, false)) { (r, _) =>
+      (0L until ms by 50L).foldLeft(Bout(Set.empty, false, false, false, false)) { (r, _) =>
         val last = p.hp
         if p.hp < 1000 then p.hp = p.maxHp
         w.tick(w.now + 50)
@@ -73,7 +73,8 @@ object BotNewSkillsSpec extends ZIOSpecDefault:
           r.cast ++ b.cooldown.keySet.flatMap(Skill.of),
           r.farHit || (p.hp < last && b.cell.chebyshev(p.cell) > 1),
           r.fireUnder || w.activeFields.exists(_.cell == p.cell),
-          r.scUp || b.statuses.has(StatusKind.ScUp)
+          r.scUp || b.statuses.has(StatusKind.ScUp),
+          r.slowed || p.statuses.has(StatusKind.Slowed)
         )
       }
     }
@@ -127,10 +128,11 @@ object BotNewSkillsSpec extends ZIOSpecDefault:
       val r = bout(good, Job.Taoist, 40, Cell(56, 50))
       assertTrue(!r.cast(Skill.BloodBite), r.cast(Skill.SoulFireBall), r.cast(Skill.UltEnhancer))
     },
-    test("法师：灭天火、寒冰掌放得出；目标贴到 fireWallNear 格内就在他脚下铺火墙") {
-      val files = setRank(addStyle(good, "新法师", "wizardMoves" -> "魔法盾 火墙 灭天火 寒冰掌 冰咆哮"), Rank, "风格", "新法师")
+    test("法师：灭天火、寒冰掌放得出，对方减速了就放冰咆哮；目标贴到 fireWallNear 格内就在他脚下铺火墙") {
+      val files = setRank(addStyle(good, "新法师", "wizardMoves" -> "魔法盾 灭天火 寒冰掌 火墙 冰咆哮"), Rank, "风格", "新法师")
       val far   = bout(files, Job.Wizard, 55, Cell(56, 50))
-      val near  = bout(files, Job.Wizard, 55, Cell(52, 50))
-      assertTrue(far.cast(Skill.HeavenFire), far.cast(Skill.FrostPalm), !far.fireUnder, near.fireUnder, near.cast(Skill.FireWall))
+      // 木桩比法师等级高：3 级寒冰掌推不动他，一直贴在 2 格内
+      val near  = bout(files, Job.Wizard, 55, Cell(52, 50), foeLevel = 60)
+      assertTrue(far.cast(Skill.HeavenFire), far.cast(Skill.FrostPalm), far.cast(Skill.IceStorm), far.slowed, !far.fireUnder, near.fireUnder, near.cast(Skill.FireWall))
     }
   )

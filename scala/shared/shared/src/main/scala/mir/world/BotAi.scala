@@ -205,7 +205,8 @@ object BotAi:
       case BotMove.IceStorm    => atFoe(inRange)(tg => cast(w, p, Skill.IceStorm, Some(tg)))
       case BotMove.Thunder     => atFoe(inRange)(tg => cast(w, p, Skill.Thunder, Some(tg)))
       case BotMove.HeavenFire  => atFoe(inRange)(tg => cast(w, p, Skill.HeavenFire, Some(tg)))
-      case BotMove.FrostPalm   => atFoe(inRange)(tg => cast(w, p, Skill.FrostPalm, Some(tg)))
+      // 寒冰掌为的是减速（#1773：只减玩家）：对方已在减速就跳过，换别的招输出
+      case BotMove.FrostPalm   => atFoe(tg => inRange(tg) && !tg.statuses.has(StatusKind.Slowed))(tg => cast(w, p, Skill.FrostPalm, Some(tg)))
       // 火墙铺在贴上来的目标脚下；那格已有地上法术（谁放的都算）就不铺（铺了也不叠，Conditions.addField）
       case BotMove.FireWall =>
         atFoe(tg => p.cell.chebyshev(tg.cell) <= t(BotParams.fireWallNear) && !w.activeFields.exists(_.cell == tg.cell))(tg =>
