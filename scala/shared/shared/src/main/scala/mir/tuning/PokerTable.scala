@@ -1,7 +1,24 @@
 package mir.tuning
 
-/** 德州扑克的一档桌子（poker.tsv 的一行，#1774）：桌名、盲注、带入上下限（金币）、几个座位 */
-final case class PokerStake(name: String, smallBlind: Long, bigBlind: Long, minBuyIn: Long, maxBuyIn: Long, seats: Int)
+/**
+ * 德州扑克的一档桌子（poker.tsv 的一行，#1774）：桌名、盲注、带入上下限（金币）、几个座位、抽水（万分之几，表里写百分数、最多两位小数）。
+ * 抽水（用户 12-08 16:11 定）：入座、补筹码时另付带入额的这么多，金币直接没了（不给任何人）；如 2%、带入 200 万要付 204 万。
+ */
+final case class PokerStake(name: String, smallBlind: Long, bigBlind: Long, minBuyIn: Long, maxBuyIn: Long, seats: Int, feeBasis: Int):
+  /** 带入（或补）amount 的筹码要另付的抽水，不足 1 金币进成 1 */
+  def fee(amount: Long): Long = ((BigInt(amount) * feeBasis + PokerStake.Basis - 1) / PokerStake.Basis).toLong
+  /** 带入 amount 一共要付多少（带入 + 抽水） */
+  def cost(amount: Long): Long = amount + fee(amount)
+  /** 身上 gold 金币最多能带入多少（不管上下限） */
+  def affordable(gold: Long): Long =
+    val guess = (BigInt(gold.max(0)) * PokerStake.Basis / (PokerStake.Basis + feeBasis)).toLong
+    // 抽水进位，估的数可能差 1：往下找到付得起的，再看多 1 行不行
+    val ok = Iterator.iterate(guess)(_ - 1).find(n => n <= 0 || cost(n) <= gold).getOrElse(0L).max(0)
+    if cost(ok + 1) <= gold then ok + 1 else ok
+
+object PokerStake:
+  /** 抽水按万分之几记 */
+  val Basis = 10_000
 
 /**
  * 德州扑克桌子档位表 poker.tsv（#1774，用户 12-08 定）：一行一档，每个赌桌 NPC 都开这几档桌子。
@@ -19,7 +36,10 @@ object PokerTable extends TableOf[PokerTable]:
   private val MinCol   = "最少带入"
   private val MaxCol   = "最多带入"
   private val SeatsCol = "座位"
-  private val Columns  = Vector(NameCol, SmallCol, BigCol, MinCol, MaxCol, SeatsCol)
+  private val FeeCol   = "抽水%"
+  private val Columns  = Vector(NameCol, SmallCol, BigCol, MinCol, MaxCol, SeatsCol, FeeCol)
+  /** 抽水最多写到这么多（%） */
+  private val MaxFeePct = 50.0
   /** 座位数上下限：牌桌界面最多摆 MaxSeats 个座位 */
   val MinSeats = 2
   val MaxSeats = 6
@@ -39,10 +59,11 @@ object PokerTable extends TableOf[PokerTable]:
       val big   = r.take(Sheet.int(row, File, BigCol, 1, GoldMax), 1L)
       val lo    = r.take(Sheet.int(row, File, MinCol, 1, GoldMax), 1L)
       val hi    = r.take(Sheet.int(row, File, MaxCol, 1, GoldMax / seats), 1L)
+      val fee   = r.take(Sheet.hundredths(row, File, FeeCol, 0, MaxFeePct), 0)
       if small > big then r.fail(s"$File 第 ${row.line} 行：小盲（$small）不能比大盲（$big）大")
       if lo < big then r.fail(s"$File 第 ${row.line} 行：最少带入（$lo）至少要一个大盲（$big）")
       if lo > hi then r.fail(s"$File 第 ${row.line} 行：最少带入（$lo）不能比最多带入（$hi）多")
-      PokerStake(name, small, big, lo, hi, seats)
+      PokerStake(name, small, big, lo, hi, seats, fee)
     }
     stakes.groupBy(_.name).collect { case (n, xs) if xs.size > 1 => r.fail(s"$File：桌名「$n」写了 ${xs.size} 行") }
     r.result(PokerTable(stakes))

@@ -285,9 +285,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   private def poker(s: Session, st: mir.tuning.PokerStake): Unit = ui.me.foreach { m =>
     val (lines, amounts) = PokerInfo.buyIns(st, m.stats.gold)
     val sit  = (n: Long) => ui.send(GameCmd.PokerSit(s.npc, st.name, n))
-    val go   = amounts.map(n => MenuAction(s"带入 ${PokerInfo.money(n)}", () => sit(n)))
+    val go   = amounts.map(n => MenuAction(s"带入 ${PokerInfo.money(n)}（付 ${PokerInfo.money(st.cost(n))}）", () => sit(n)))
     val own  = Option.when(amounts.nonEmpty)(MenuAction("自己填", () =>
-      ui.ask(s"${st.name}带入多少金币（${st.minBuyIn} 到 ${st.maxBuyIn}）", amounts.last.toString)(t => t.trim.replace(",", "").toLongOption.fold(ui.message("要填一个数", Tone.Bad))(sit))
+      ui.ask(s"${st.name}带入多少金币（${st.minBuyIn} 到 ${st.maxBuyIn}，另付 ${PokerInfo.pct(st)} 抽水）", amounts.last.toString)(t => t.trim.replace(",", "").toLongOption.fold(ui.message("要填一个数", Tone.Bad))(sit))
     ))
     ui.itemMenu.show(ItemMenu(lines, go ++ own.toList :+ MenuAction("取消", () => ()), Rect(origin.x, origin.y, 416, 176)))
   }

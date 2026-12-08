@@ -18,7 +18,7 @@ import scala.collection.mutable
  * - 补筹码只能在自己不在打的时候（两手之间、等下一手），补完不超过带入上限；一手里最多押上桌上的筹码（无限注、以带入额封顶）。
  * - 离座、走远、死了、下线、换图：在打的这一手当场弃牌（已押的留在池里），桌上剩的筹码换回金币；输光了一手打完自动离座。
  *   连着 pokerTimeoutsToStand 次超时也请他离座。
- * - 不抽水：一手的输赢全在桌上的人之间，金币总数不变。
+ * - 抽水只在入座、补筹码时收（poker.tsv「抽水%」，用户 12-08 16:11 定）：另付带入额的这么多，金币直接没了；一手的输赢全在桌上的人之间。
  *
  * 存档（不丢、不多）：筹码不在包里，存档时把「记账筹码」banked 加回金币（Roster.snapshot），所以服务端崩溃时每人拿回的是
  * 上一手结束时的筹码，这一手作废。banked 只在一手打完时改（同时要求桌上所有人立刻一起存档，同交易成交）；入座、补筹码时
@@ -43,18 +43,18 @@ private[world] final class Casino(w: World, cards: Rng):
       _  <- Either.cond(!seated(p), (), "你已经坐在牌桌上了，先离座")
       _  <- Either.cond(!w.trades.dealing(p), (), "交易中不能入座")
       _  <- Either.cond(buyIn >= st.minBuyIn && buyIn <= st.maxBuyIn, (), s"带入要在 ${st.minBuyIn} 到 ${st.maxBuyIn} 金币之间")
-      _  <- Either.cond(p.gold.value.toLong >= buyIn, (), s"金币不够：要带入 $buyIn，你只有 ${p.gold.value}")
+      _  <- Either.cond(p.gold.value.toLong >= st.cost(buyIn), (), s"金币不够：带入 $buyIn 连抽水 ${st.fee(buyIn)} 要 ${st.cost(buyIn)}，你只有 ${p.gold.value}")
       // 一桌的筹码可能全赢到你手里：换回金币时要放得下
-      _  <- Either.cond(p.gold.value.toLong - buyIn + st.maxBuyIn * st.seats <= TradeRules.GoldMax, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
+      _  <- Either.cond(p.gold.value.toLong - st.cost(buyIn) + st.maxBuyIn * st.seats <= TradeRules.GoldMax, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
       t   = tables.getOrElseUpdate((npc.id, st.name), Table(npc, st.name, st.seats))
       seat <- t.freeSeat.toRight(s"${st.name}坐满了（${t.size} 个座位）")
     yield
-      p.gold = p.gold - Gold(buyIn.toInt)
+      p.gold = p.gold - Gold(st.cost(buyIn).toInt)
       t.place(seat, Some(Sitter(p, buyIn)))
       seatOf(p.id) = t
       w.out.selfSound(p, Sounds.money)
-      t.events += s"${p.charName}入座，带入 $buyIn"
-      w.out.notice(p, s"你在${npc.defn.name}的${st.name}入座，带入 $buyIn 金币的筹码。${if t.hand.isDefined then "这一手打完后发牌给你。" else ""}", Tone.Good)
+      t.events += s"${p.charName}入座，带入 $buyIn、抽水 ${st.fee(buyIn)}"
+      w.out.notice(p, s"你在${npc.defn.name}的${st.name}入座，带入 $buyIn 金币的筹码${feeText(st, buyIn)}。${if t.hand.isDefined then "这一手打完后发牌给你。" else ""}", Tone.Good)
       t.dirty = true
 
   def topUp(p: Player, amount: Long): Either[String, Unit] =
@@ -65,13 +65,13 @@ private[world] final class Casino(w: World, cards: Rng):
       _  <- Either.cond(!t.inHand(s.seat), (), "这一手打完再补筹码")
       _  <- Either.cond(amount > 0, (), "补多少金币？")
       _  <- Either.cond(s.chips + amount <= st.maxBuyIn, (), s"补完不能超过带入上限 ${st.maxBuyIn}（现在桌上 ${s.chips}）")
-      _  <- Either.cond(p.gold.value.toLong >= amount, (), s"金币不够：你只有 ${p.gold.value}")
+      _  <- Either.cond(p.gold.value.toLong >= st.cost(amount), (), s"金币不够：补 $amount 连抽水 ${st.fee(amount)} 要 ${st.cost(amount)}，你只有 ${p.gold.value}")
     yield
-      p.gold = p.gold - Gold(amount.toInt)
+      p.gold = p.gold - Gold(st.cost(amount).toInt)
       s.chips += amount
       s.banked += amount
       w.out.selfSound(p, Sounds.money)
-      t.events += s"${p.charName}补了 $amount 筹码"
+      t.events += s"${p.charName}补了 $amount 筹码、抽水 ${st.fee(amount)}"
       t.dirty = true
 
   def act(p: Player, hand: Long, move: Move): Either[String, Unit] =
@@ -90,6 +90,9 @@ private[world] final class Casino(w: World, cards: Rng):
 
   /** 下线、换图前：离座，筹码换回金币（这之后的存档里不再记账） */
   def left(p: Player): Unit = if seated(p) then stand(p, None)
+
+  private def feeText(st: PokerStake, amount: Long): String =
+    if st.fee(amount) > 0 then s"，另付抽水 ${st.fee(amount)}" else ""
 
   // ---------------- 推进 ----------------
 

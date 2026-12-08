@@ -199,9 +199,12 @@ final class PokerWindow(ui: ClassicUi) extends Window:
         List(MenuAction("确定离座", () => ui.send(GameCmd.PokerLeave)), MenuAction("接着打", () => ())), mid))
 
   private def topUp(t: PokerView): Unit =
-    val room = t.maxBuyIn - t.me.fold(0L)(_.stack)
-    val have = ui.client.view.stats.fold(0L)(_.gold.value.toLong)
-    ui.ask(s"补筹码：最多补 ${room.min(have)} 金币（桌上不超过 ${t.maxBuyIn}，你有 $have）", room.min(have).toString) { text =>
+    val room  = t.maxBuyIn - t.me.fold(0L)(_.stack)
+    val have  = ui.client.view.stats.fold(0L)(_.gold.value.toLong)
+    val stake = mir.tuning.Tuning.current.poker(t.stake)
+    val most  = room.min(stake.fold(have)(_.affordable(have)))
+    val fee   = stake.fold("")(st => s"，另付 ${PokerInfo.pct(st)} 抽水")
+    ui.ask(s"补筹码：最多补 $most 金币（桌上不超过 ${t.maxBuyIn}$fee，你有 $have）", most.toString) { text =>
       text.trim.replace(",", "").toLongOption.filter(_ > 0) match
         case Some(n) => ui.send(GameCmd.PokerTopUp(n))
         case None    => ui.message("要填一个大于 0 的数", Tone.Bad)

@@ -14,7 +14,7 @@ import zio.test.*
 /**
  * 德州扑克的牌桌（#1774）：比奇、盟重安全区里各有赌桌；入座扣金币、存档里金币总数不变；凑够 3 人才发牌；牌局中入座等下一手；
  * 说话、超时、连着超时离座；补筹码只在不打的时候、不超过上限；离座、走远、下线、换图筹码换回金币；一手打完桌上的人一起存档、日志记输赢；
- * 金币总数从头到尾不变（不抽水）。
+ * 入座、补筹码另付 2% 抽水（用户 12-08 16:11），之后牌局里金币总数不变。
  */
 object CasinoSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -62,7 +62,7 @@ object CasinoSpec extends ZIOSpecDefault:
       val tables = catalog.data.merchants.filter(_.service == MerchantService.Poker)
       val f      = Builtin.files
       val bad    = Tables.load(f.updated(PokerParams.File, f(PokerParams.File).replace("pokerMinPlayers\t3\t", "pokerMinPlayers\t6\t"))
-        .updated(PokerTable.File, f(PokerTable.File).replace("\t6\tmir176", "\t4\tmir176")), catalog)
+        .updated(PokerTable.File, f(PokerTable.File).replace("\t6\t2\t", "\t4\t2\t")), catalog)
       assertTrue(
         tables.map(_.map).toSet == Set(MapId("0"), Mengzhong),
         tables.forall(m => SafeZone.covers(m.map, m.at)),
@@ -83,7 +83,7 @@ object CasinoSpec extends ZIOSpecDefault:
       val v = s.view(a)
       assertTrue(
         tooMuch.exists(_.contains("带入要在")), ok.isEmpty,
-        a.gold == Gold(950_000), s.worth(a) == 1_000_000L,
+        a.gold == Gold(949_000), s.worth(a) == 999_000L, // 带入 5 万另付 2% 抽水 1000，抽的没了
         s.sit(far).contains("离得太远了"), s.sit(poor, 20_000).exists(_.contains("金币不够")),
         s.sit(a).exists(_.contains("已经坐在")),
         v.exists(v => !v.playing && v.sitters.size == 2 && v.nextAt.isEmpty && v.minPlayers == 3)
@@ -154,6 +154,23 @@ object CasinoSpec extends ZIOSpecDefault:
         ps.map(s.worth).sum == total
       )
     },
+    test("抽水：带入 200 万付 204 万；钱只够带入不够抽水的不让坐；身上的钱最多带入多少按抽水算；抽水% 写错报错") {
+      val s  = Sim()
+      val big = Tuning.current.poker("大桌").get
+      val a  = s.join("甲", gold = 2_040_000)
+      val b  = s.join("乙", gold = 2_039_999, dx = 1)
+      val okA = s.sit(a, 2_000_000, "大桌")
+      val noB = s.sit(b, 2_000_000, "大桌")
+      val f   = Builtin.files
+      val bad = Tables.load(f.updated(PokerTable.File, f(PokerTable.File).replace("\t6\t2\t", "\t6\t2.345\t")), catalog)
+      assertTrue(
+        big.fee(2_000_000) == 40_000L, big.cost(2_000_000) == 2_040_000L, big.fee(1) == 1L,
+        big.affordable(2_040_000) == 2_000_000L, big.affordable(2_039_999) == 1_999_999L, big.cost(big.affordable(123_456_789)) <= 123_456_789L,
+        okA.isEmpty, a.gold == Gold(0), s.worth(a) == 2_000_000L,
+        noB.exists(_.contains("连抽水")), b.gold == Gold(2_039_999),
+        bad.left.exists(_.exists(_.contains("两位小数")))
+      )
+    },
     test("补筹码：在打的这一手里不行，补完不能超过上限，两手之间或等下一手时可以") {
       val s  = Sim()
       val ps = List("甲", "乙", "丙").zipWithIndex.map((n, i) => s.join(n, dx = i))
@@ -165,7 +182,7 @@ object CasinoSpec extends ZIOSpecDefault:
       val over   = s.cmd(d, GameCmd.PokerTopUp(90_000))
       val ok     = s.cmd(d, GameCmd.PokerTopUp(30_000))
       s.run(100)
-      assertTrue(inHand.exists(_.contains("这一手打完")), over.exists(_.contains("上限")), ok.isEmpty, s.view(d).flatMap(_.me).exists(_.stack == 50_000L), s.worth(d) == 1_000_000L)
+      assertTrue(inHand.exists(_.contains("这一手打完")), over.exists(_.contains("上限")), ok.isEmpty, s.view(d).flatMap(_.me).exists(_.stack == 50_000L), s.worth(d) == 999_000L) // 带入 2 万、补 3 万各付 2%：400 + 600
     },
     test("离座、走远、下线、换图：在打的这一手弃牌，剩的筹码换回金币；下线的存档里金币对") {
       val s  = Sim()
