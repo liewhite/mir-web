@@ -259,6 +259,32 @@ object SpellRules:
   def LionRoarPlayers: Boolean = k(K.lionRoarPlayers)
   def LionRoarPets: Boolean    = k(K.lionRoarPets)
 
+  // ---------------- 寒冰掌、灭天火、流星火雨（#1765，GxxM2 服务端 MagHbFireBall / MagMakeFireDay / MagMeteoriteRain，数在 skills.tsv） ----------------
+
+  /** 寒冰掌放出后多久打到身上（不按距离） */
+  def FrostPalmDelayMs: Int = k(K.frostPalmDelayMs)
+
+  /** 寒冰掌把比自己等级低的推开几格：推不动为 None（Random(20) < 6 + 等级×3 + 等级差 时推 Random(等级) − 1 格，算出不到 1 格不推） */
+  def frostPalmPush(casterLevel: Int, targetLevel: Int, level: Int)(using rng: Rng): Option[Int] =
+    val gap = casterLevel - targetLevel
+    val roll = gap > 0 && rng.random(k(K.frostPalmPushRoll)) < k(K.frostPalmPushBase) + level * k(K.frostPalmPushPerLevel) + gap
+    Option.when(roll)(rng.random(math.max(1, level)) - 1).filter(_ > 0)
+
+  /** 灭天火放出后多久打到身上 */
+  def HeavenFireDelayMs: Int = k(K.heavenFireDelayMs)
+
+  /** 灭天火打中时烧掉对方多少魔法值（power 是乘过技能伤害比例、扣魔防之前的威力） */
+  def heavenFireDrain(power: Int): Int = Percent.of(power, HeavenFireDrainPct)
+
+  /** 灭天火烧蓝是威力的百分之几（0 = 不烧） */
+  def HeavenFireDrainPct: Int = k(K.heavenFireDrainPct)
+
+  /** 流星火雨砸目标周围几格（方框） */
+  def MeteorRadius: Int = k(K.meteorRadius)
+
+  /** 流星火雨放出后各砸一下的时刻（毫秒） */
+  def meteorHitsMs: Vector[Int] = k(K.meteorHitsMs)
+
   // ---------------- 野蛮冲撞 ----------------
 
   /** 野蛮冲撞多久能放一次（DoMotaeboTick 的 3 秒） */

@@ -112,6 +112,8 @@ world/Sounds.scala	case _ => 10000 + skill.value * 10 + phase.k	原版音效编�
 world/Sounds.scala	val sunSwordMan   = 10560	原版音效编号（逐日剑法出招男声，GxxM2 Actor.pas M56-0，build_sounds.py 放的号，#1764）
 world/Sounds.scala	val sunSwordWoman = 10563	原版音效编号（逐日剑法出招女声，GxxM2 Actor.pas M56-3，build_sounds.py 放的号，#1764）
 world/Sounds.scala	val lionRoar = 10430	原版音效编号（狮子吼，GxxM2 Actor.pas SetMagicSound 41，#1764）
+world/Sounds.scala	val meteorCast = 10580	原版音效编号（流星火雨起手，GxxM2 Actor.pas M58-0，build_sounds.py 放的号，#1765）
+world/Sounds.scala	val meteorFall = 10583	原版音效编号（流星火雨落下，GxxM2 Actor.pas M58-3，build_sounds.py 放的号，#1765）
 auto/Pilot.scala	re:\* 100 <	百分数的单位（门槛本身在设置和 auto.tsv）
 data/MonsterLook.scala	*	怪物外观（Appr）→ 素材图库、帧偏移的对照（原版客户端 Actor.pas GetOffset 等，整份是素材编号）
 data/Behavior.scala	val BigHeartSpike: GroundFx = GroundFx("mon14", 410, 6, 120)	赤月恶魔地钉特效的图库帧号、帧数、帧间隔（素材画面，原版 ClMain.pas DrawEffectHum）

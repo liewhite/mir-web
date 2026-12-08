@@ -37,6 +37,72 @@ object Wizard:
   val GreatFireBall = Bolt(fly = Some(400), fx(400))
   val Thunder       = Bolt(fly = None, Some(CastFx("magic2", 20, 3, 60)))
 
+  /**
+   * 寒冰掌（#1765，照 GxxM2 服务端 MagHbFireBall）：单体，冰掌飞过去 frostPalmDelayMs 后打中（不按远近）；
+   * 打比自己等级低的有机会把它往后推（3 级才推得动，SpellRules.frostPalmPush），原地不动的怪、推不动的人机跳过（Shove）。
+   * 特效照 GxxM2 客户端：起手 magic2 400（Effect 39），飞行 410 起每个 16 方向 10 帧取 4 帧，炸开 570 起 8 帧。
+   */
+  object FrostPalm extends SkillHandler:
+    override val castFx = Some(CastFx("magic2", 400, 10, 60))
+    def cast(c: SpellCtx)(using Rng): Effect =
+      import c.*
+      run(enemy.flatMap { t =>
+        if !w.terrain.flyable(t.cell) then Left(Effect.Fail("被挡住了"))
+        else
+          val power = mcPower()
+          val delay = SpellRules.FrostPalmDelayMs
+          val dir   = p.cell.dirTo(t.cell)
+          val push  = Option.unless(Shove.anchored(w, t))(SpellRules.frostPalmPush(p.level, levelOf(t), lv)).flatten
+          sound(p.cell, SpellPhase.Fly)
+          w.afterOn(t, delay) { t =>
+            sound(t.cell, SpellPhase.Burst)
+            c.fx("magic2", 570, 8, 60, Anchor.OnActor(t.id))
+            hitMagic(t, power)
+            push.filterNot(_ => t.dead).foreach(n => w.grid.pushBack(t, dir, n): Unit)
+          }
+          c.fx("magic2", 410 + p.cell.dir16(t.cell) * 10, 4, 60, Anchor.OnActor(t.id), from = Some(p.cell), duration = Some(delay))
+          Right(())
+      })
+
+  /**
+   * 灭天火（#1765，照 GxxM2 服务端 MagMakeFireDay）：单体，heavenFireDelayMs 后打中；打不死系 ×1.5 在技能伤害比例表；
+   * 打中玩家另烧掉他的魔法值（heavenFireDrainPct，按扣魔防前的威力，被魔法躲避躲开的不烧）。
+   * 特效照 GxxM2 客户端：起手 magic2 130 起 6 帧（Effect 34），目标身上 140 起 10 帧。
+   */
+  object HeavenFire extends SkillHandler:
+    override val castFx = Some(CastFx("magic2", 130, 6, 80))
+    def cast(c: SpellCtx)(using Rng): Effect =
+      import c.*
+      run(enemy.map { t =>
+        val power = mcPower()
+        c.fx("magic2", 140, 10, 80, Anchor.OnActor(t.id))
+        w.afterOn(t, SpellRules.HeavenFireDelayMs) { t =>
+          sound(t.cell, SpellPhase.Burst)
+          strikeMagic(t, power) match
+            case StrikeResult.Ignored | StrikeResult.Dodged => ()
+            case _                                          => w.vitals.burnMp(t, SpellRules.heavenFireDrain(vsPower(t, power)))
+        }
+      })
+
+  /**
+   * 流星火雨（#1765，照 GxxM2 服务端 MagMeteoriteRain）：砸目标格（没选目标就是点的格）周围 meteorRadius 格内打得到的，
+   * 放的那一下圈定挨砸的、算好威力，按 meteorHitsMs 的时刻各砸一下（原版两下各整份威力）；打不死系 ×1.5 在技能伤害比例表。
+   * 特效照 GxxM2 客户端：起手 magic6 630（Effect 51），火雨 640 起 40 帧 × 55 毫秒落在目标格。
+   */
+  object MeteorRain extends SkillHandler:
+    override val castFx = Some(CastFx("magic6", 630, 10, 60))
+    def cast(c: SpellCtx)(using Rng): Effect =
+      import c.*
+      run(inReach(aim).map { _ =>
+        val power = mcPower()
+        val hit   = enemiesAround(aim, SpellRules.MeteorRadius)
+        c.fx("magic6", 640, 40, 55, Anchor.OnCell(aim))
+        SpellRules.meteorHitsMs.foreach { ms =>
+          w.afterOn(p, ms)(_ => sound(aim, SpellPhase.Burst))
+          hit.foreach(w.afterOn(_, ms)(hitMagic(_, power)))
+        }
+      })
+
   /** 直线穿透（MagPassThroughMagic）：地狱火 5 格、疾光电影 8 格。 */
   object HellFire extends SkillHandler:
     override val castFx = fx(920)

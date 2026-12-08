@@ -57,10 +57,14 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "skillTrain" -> 100,
     // #1764 新加：逐日剑法、狮子吼（GxxM2 默认值、官服资料，来历见表的备注）
     "sunSwordReach" -> 4, "sunSwordBasePct" -> 40, "sunSwordPerLevelPct" -> 40, "sunSwordFalloffDiv" -> 8, "sunSwordCooldownMs" -> 15_000,
-    "lionRoarLevelGap" -> 0, "lionRoarPlayers" -> 1, "lionRoarPets" -> 0
+    "lionRoarLevelGap" -> 0, "lionRoarPlayers" -> 1, "lionRoarPets" -> 0,
+    // #1765 新加：寒冰掌、灭天火、流星火雨（GxxM2 默认值，来历见表的备注）
+    "frostPalmDelayMs" -> 500, "frostPalmPushRoll" -> 20, "frostPalmPushBase" -> 6, "frostPalmPushPerLevel" -> 3,
+    "heavenFireDelayMs" -> 300, "heavenFireDrainPct" -> 100, "meteorRadius" -> 2
   )
-  /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)）；狮子吼各级范围、时长（#1764） */
-  private val oldSkillLists = Map("wideHitTurns" -> "1 2 6 7 3 5 4", "lionRoarRadius" -> "2 2 3 5", "lionRoarMs" -> "3000 4000 5000 6000")
+  /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)）；狮子吼各级范围、时长（#1764）；流星火雨砸几下的时刻（#1765） */
+  private val oldSkillLists =
+    Map("wideHitTurns" -> "1 2 6 7 3 5 4", "lionRoarRadius" -> "2 2 3 5", "lionRoarMs" -> "3000 4000 5000 6000", "meteorHitsMs" -> "800 1200")
   private val oldCombat = Map(
     "baseHit" -> 5, "warriorAgility" -> 15, "wizardAgility" -> 15, "taoistAgility" -> 18, "hitIntervalBaseMs" -> 900,
     "hitIntervalStepMs" -> 60, "hitIntervalMinMs" -> 300, "hitSpeedMaxLevel" -> 15, "hitSpeedDiv" -> 2, "luckOddsBase" -> 10,

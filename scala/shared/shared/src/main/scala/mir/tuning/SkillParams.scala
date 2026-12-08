@@ -136,6 +136,15 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val lionRoarLevelGap    = int("lionRoarLevelGap", 0, 100)
   val lionRoarPlayers     = flag("lionRoarPlayers")
   val lionRoarPets        = flag("lionRoarPets")
+  // 寒冰掌、灭天火、流星火雨（#1765）
+  val frostPalmDelayMs     = int("frostPalmDelayMs", 0, 10_000)
+  val frostPalmPushRoll    = int("frostPalmPushRoll", 1, 1_000)
+  val frostPalmPushBase    = int("frostPalmPushBase", 0, 1_000)
+  val frostPalmPushPerLevel = int("frostPalmPushPerLevel", 0, 1_000)
+  val heavenFireDelayMs    = int("heavenFireDelayMs", 0, 10_000)
+  val heavenFireDrainPct   = int("heavenFireDrainPct", 0, 1_000)
+  val meteorRadius         = int("meteorRadius", 0, 10)
+  val meteorHitsMs         = intSeq("meteorHitsMs", 0, 10_000, 1)
   val trainRoll           = int("trainRoll", 1, 1_000)
   /** 本服改过（#1584 从 rates.tsv 搬来）：技能每级要的熟练度除以这个数（向上取整、至少 1） */
   val skillTrain          = int("skillTrain", 1, 10_000)

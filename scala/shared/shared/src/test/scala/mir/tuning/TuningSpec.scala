@@ -386,12 +386,14 @@ object TuningSpec extends ZIOSpecDefault:
         errs(good.updated(CombatParams.File, good(CombatParams.File).split("\n").filterNot(_.startsWith("petCalmMs\t")).mkString("\n"))).contains("combat.tsv：缺键 petCalmMs")
       )
     },
-    test("技能伤害比例：雷电术、疾光电影打不死 150%，地狱雷光不死 100%、其余 10%，没写的 100%") {
+    test("技能伤害比例：雷电术、疾光电影、灭天火、流星火雨打不死 150%，地狱雷光不死 100%、其余 10%，没写的 100%") {
       val t = Tables.builtin.spellVs
       assertTrue(
         t.pct == Map(
           "雷电术"   -> Map(Versus.Undead -> 150),
           "疾光电影" -> Map(Versus.Undead -> 150),
+          "灭天火"   -> Map(Versus.Undead -> 150),
+          "流星火雨" -> Map(Versus.Undead -> 150),
           "地狱雷光" -> Map(Versus.Common -> 10, Versus.Undead -> 100, Versus.Animal -> 10, Versus.Human -> 10)
         ),
         t.percent("火球术", Versus.Undead) == 100,

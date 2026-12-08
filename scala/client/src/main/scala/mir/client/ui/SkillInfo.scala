@@ -201,7 +201,7 @@ object SkillInfo:
 
     def headline(skill: Skill): Option[Int => String] = skill match
       case Skill.FireBall | Skill.GreatFireBall | Skill.HellFire | Skill.FireBang | Skill.IceStorm | Skill.Lightning | Skill.Thunder |
-          Skill.ThunderStorm => Some(l => s"威力 ${mcDmg(l)}${vsBrief(mcVs(l))}")
+          Skill.ThunderStorm | Skill.FrostPalm | Skill.HeavenFire | Skill.MeteorRain => Some(l => s"威力 ${mcDmg(l)}${vsBrief(mcVs(l))}")
       case Skill.FireWall => Some(l => s"每跳 ${mcDmg(l)}，烧 ${span(r => SpellRules.fireWallSecs(d, l, mc)(using r))} 秒")
       case Skill.Repel  => Some(l => s"推开低 1 级的 ${repelOdds(l, 1)}")
       case Skill.SpaceMove => Some(l => s"成功 ${chance(r => SpellRules.spaceMoveWorks(l)(using r))}")
@@ -240,6 +240,22 @@ object SkillInfo:
       case Skill.FireBang | Skill.IceStorm =>
         val w = SpellRules.BlastRadius * 2 + 1
         List(say(s"目标周围 ${w}×$w 格，最远 $R 格"), say(s"每个敌人威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l))
+      case Skill.FrostPalm =>
+        // 推几格是 随机(技能等级) − 1（代码里的式子），所以要练到 3 级才推得动
+        val push = Odds.chance()(r => SpellRules.frostPalmPush(L, L - 1, l)(using r).isDefined).filter(_ > 0)
+        List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l)) :+
+          push.fold(note("练到 3 级才有机会把比你等级低的推开"))(p => say(s"有机会把比你等级低的推开：低 1 级 ${pct(p)}，等级差越大越容易"))
+      case Skill.HeavenFire =>
+        List(say(s"打一个目标，最远 $R 格"), say(s"威力 ${mcDmg(l)}$armor")) ++ vsSay(mcVs(l)) ++
+          Option.when(SpellRules.HeavenFireDrainPct > 0)(
+            say(s"打中玩家还烧掉他的魔法值：威力的 ${SpellRules.HeavenFireDrainPct}%（按扣魔防前的威力）")
+          ).toList
+      case Skill.MeteorRain =>
+        val w = SpellRules.MeteorRadius * 2 + 1
+        List(
+          say(s"目标周围 ${w}×$w 格，最远 $R 格"),
+          say(s"砸 ${SpellRules.meteorHitsMs.size} 下，每下每个敌人威力 ${mcDmg(l)}$armor")
+        ) ++ vsSay(mcVs(l)) :+ note("放的那一下在范围里的才挨砸")
       case Skill.ThunderStorm =>
         val w = SpellRules.ThunderStormRadius * 2 + 1
         List(say(s"打自己周围 ${w}×$w 格内的敌人"), say(s"威力 ${mcDmg(l)}")) ++ vsSay(mcVs(l)) :+

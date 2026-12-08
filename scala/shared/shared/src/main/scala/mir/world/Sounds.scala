@@ -63,7 +63,14 @@ object Sounds:
   def magic(skill: mir.core.SkillId, phase: SpellPhase): Int = (skill, phase) match
     // 狮子吼起手是 10430（GxxM2 Actor.pas SetMagicSound 41；10410 是别的声音，#1764）
     case (s, SpellPhase.Start) if s == mir.model.Skill.LionRoar.id => lionRoar
+    // 流星火雨起手、飞行同一个声音，落下另一个（GxxM2 Actor.pas SetMagicSound 58：M58-0 / M58-3，#1765）
+    case (s, SpellPhase.Burst) if s == mir.model.Skill.MeteorRain.id => meteorFall
+    case (s, _) if s == mir.model.Skill.MeteorRain.id                => meteorCast
     case _ => 10000 + skill.value * 10 + phase.k
+
+  /** 流星火雨（不在 sound.lst 里，build_sounds.py 放在这两个号，#1763） */
+  val meteorCast = 10580
+  val meteorFall = 10583
 
   /** 狮子吼的吼声 */
   val lionRoar = 10430

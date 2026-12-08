@@ -381,6 +381,11 @@ final class Vitals(w: World):
   /** 花蓝（放技能、半月）：不会扣成负数。 */
   private[world] def spendMp(p: Player, n: Int): Unit = p.mp = math.max(0, p.mp - n)
 
+  /** 被烧掉魔法值（灭天火，原版 DamageSpell）：只有玩家有魔法值，不会扣成负数。 */
+  private[world] def burnMp(a: Actor, n: Int): Unit = a match
+    case p: Player if n > 0 => spendMp(p, n)
+    case _                  => ()
+
   /** 换血上限（召唤的宝宝按等级加成、僵尸复活减半、换图带过来的宝宝）：血按 hp 给，默认满血。 */
   private[world] def setMaxHp(m: Monster, max: Int, hp: Option[Int] = None): Unit =
     m.maxHpNow = max

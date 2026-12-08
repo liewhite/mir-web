@@ -46,7 +46,7 @@ object AutoRules:
    */
   val Sustained: Set[Skill] = Set(
     Skill.FireBall, Skill.GreatFireBall, Skill.Lightning, Skill.Thunder, Skill.FireBang, Skill.IceStorm, Skill.TurnUndead,
-    Skill.SoulFireBall
+    Skill.SoulFireBall, Skill.FrostPalm, Skill.HeavenFire, Skill.MeteorRain // 法师新技能 #1765
   )
 
   /** 持续施法放不出来（没蓝、没符）停下后，自动打怪、还手隔多久再试这个技能（期间用普通攻击） */

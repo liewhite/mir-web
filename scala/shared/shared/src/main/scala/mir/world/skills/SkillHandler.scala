@@ -81,6 +81,9 @@ object SkillHandlers:
     case Skill.Rush           => Warrior.Rush
     case Skill.SunSword       => Warrior.SunSword
     case Skill.LionRoar       => Warrior.LionRoar
+    case Skill.FrostPalm      => Wizard.FrostPalm
+    case Skill.HeavenFire     => Wizard.HeavenFire
+    case Skill.MeteorRain     => Wizard.MeteorRain
 
 /**
  * 放一次技能的现场：谁放的、哪个技能、目标，加上各技能共用的小工具（选目标、判距离、护身符、特效）。
@@ -138,9 +141,15 @@ final class SpellCtx(
   def enemiesAround(c: Cell, r: Int): Vector[Actor] = w.actorsNow.filter(a => w.harms(p, a) && a.cell.chebyshev(c) <= r)
   def friendsAround(c: Cell, r: Int): Vector[Actor] = w.actorsNow.filter(a => isFriend(a) && a.cell.chebyshev(c) <= r)
 
-  /** 魔法打一下：必中，威力先乘这个技能对这类对象的比例（技能伤害比例表，#1452），再扣魔防。 */
-  def hitMagic(t: Actor, power: Int): Unit =
-    w.vitals.strike(Some(p), t, Blow(Defence.MagicArmor, SpellRules.versus(d, versusOf(t), power))): Unit
+  /** 魔法打一下：威力先乘这个技能对这类对象的比例（技能伤害比例表，#1452，见 vsPower），再判魔法躲避、扣魔防。 */
+  def hitMagic(t: Actor, power: Int): Unit = strikeMagic(t, power): Unit
+
+  /** 同 hitMagic，返回打没打中（打中后另有效果的技能用，如灭天火烧蓝） */
+  def strikeMagic(t: Actor, power: Int): StrikeResult =
+    w.vitals.strike(Some(p), t, Blow(Defence.MagicArmor, vsPower(t, power)))
+
+  /** 威力乘这个技能对 t 这类对象的比例（技能伤害比例表） */
+  def vsPower(t: Actor, power: Int): Int = SpellRules.versus(d, versusOf(t), power)
 
   def fx(lib: String, start: Int, frames: Int, frameTime: Int, at: Anchor, from: Option[Cell] = None, duration: Option[Int] = None): Unit =
     w.out.effect(lib, start, frames, frameTime, at, from = from, duration = duration)

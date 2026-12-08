@@ -73,6 +73,9 @@ enum Skill(val code: Int, val use: SkillUse, val aim: SkillAim = SkillAim.Enemy)
   // 官服新技能（#1763 登记，编号照中文私服引擎 GxxM2）
   case LionRoar       extends Skill(41, SkillUse.Spell)  // 狮子吼（#1764）
   case SunSword       extends Skill(56, SkillUse.Charge) // 逐日剑法（#1764）
+  case FrostPalm      extends Skill(44, SkillUse.Spell)  // 寒冰掌（#1765）
+  case HeavenFire     extends Skill(45, SkillUse.Spell)  // 灭天火（#1765）
+  case MeteorRain     extends Skill(58, SkillUse.Spell)  // 流星火雨（#1765）
 
   /** 数据表里的编号 */
   def id: SkillId = SkillId(code)
