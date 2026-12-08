@@ -301,6 +301,9 @@ final class World(
 
   // ---------------- 停服快照（#1279） ----------------
 
+  /** 停服、各人下线之前（#1779）：德州扑克在打的这一手作废，坐着的回到开局时的筹码，这一手里离开的人押进去的退回（待领） */
+  def voidCardHands(): Unit = casino.void()
+
   /** 停服前（玩家和宝宝已下线）：本图活着的野怪、地上的东西、各刷怪点的补怪时刻、缺人的人机站点组（#1748）。 */
   def freeze(): FrozenMap =
     val (alive, refills) = spawner.freeze()

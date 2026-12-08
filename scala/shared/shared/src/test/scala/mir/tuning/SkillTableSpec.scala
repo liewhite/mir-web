@@ -20,11 +20,14 @@ object SkillTableSpec extends ZIOSpecDefault:
     Tables.load(files, catalog).left.getOrElse(Nil)
 
   def spec = suite("技能表（#1763）")(
-    test("1.76 的 33 个技能和搬表前 game.json 里的逐项一样（对照值冻结在 testdata/skills-golden.json，#1775）") {
+    test("1.76 的 33 个技能和搬表前 game.json 里的逐项一样（对照值冻结在 testdata/skills-golden.json，#1775）；备注写了决定的行有意改过、跳过（#1779）") {
       val old = TestFiles.skillsGolden.fromJson[Json].toOption.flatMap(_.asArray).getOrElse(Chunk.empty)
+      val rows    = good(SkillTable.File).split("\n").toList.filterNot(l => l.startsWith("#") || l.isBlank).map(_.split("\t", -1).toList)
+      val noteCol = rows.head.indexOf("备注")
+      val decided = rows.tail.filter(r => r.lift(noteCol).exists(_.trim.nonEmpty)).flatMap(_.headOption).flatMap(_.toIntOption).toSet
       def ints(j: Json, k: String): List[Int] = j.asObject.flatMap(_.get(k)).flatMap(_.asArray).toList.flatten.flatMap(_.asNumber).map(_.value.intValue)
       def int(j: Json, k: String): Int        = j.asObject.flatMap(_.get(k)).flatMap(_.asNumber).fold(-1)(_.value.intValue)
-      val diffs = old.toList.flatMap { j =>
+      val diffs = old.toList.filterNot(j => decided(int(j, "id"))).flatMap { j =>
         val id = SkillId(int(j, "id"))
         val want = Tables.builtin.skillDefs.skill(id)
         val got = for d <- want yield
@@ -35,7 +38,7 @@ object SkillTableSpec extends ZIOSpecDefault:
             List(d.train.lv1, d.train.lv2, d.train.lv3) == ints(j, "train") && d.delay == int(j, "delay")
         Option.unless(got.contains(true))(s"${id.value}")
       }
-      assertTrue(diffs.isEmpty, old.size == 33, Tables.builtin.skillDefs.all.take(33).map(_.id.value) == (1 to 33).toVector)
+      assertTrue(diffs.isEmpty, old.size == 33, noteCol > 0, Tables.builtin.skillDefs.all.take(33).map(_.id.value) == (1 to 33).toVector)
     },
     test("新技能 8 个：编号、职业、学习等级") {
       val t = Tables.builtin.skillDefs

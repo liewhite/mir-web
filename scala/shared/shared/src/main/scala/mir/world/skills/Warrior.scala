@@ -63,11 +63,11 @@ object Warrior:
       if around.exists(_.isInstanceOf[Monster]) then Effect.Cast else Effect.Spent
 
     /**
-     * 吓不吓得住（用户 12-08 #1775 定）：人机档表「推不动」的人机（卧龙、试炼对手）吓不住；有主人的人机（雇佣兵）按宝宝算、
-     * 看宝宝开关；其余玩家看玩家开关。
+     * 吓不吓得住（用户 12-08 #1775 定）：只看人机档表「推不动」列（现在只有卧龙那 5 档；判断同 Shove，Bots.unpushable）的人机吓不住；
+     * 有主人的人机（雇佣兵）按宝宝算、看宝宝开关；其余玩家看玩家开关。
      */
     private def roarable(w: World, a: Actor): Boolean = a match
-      case b: Bot if w.bots.rankOf(b).exists(_.unpushable) => false
+      case b: Bot if w.bots.unpushable(b)                => false
       case p: Player if p.master.isDefined               => SpellRules.LionRoarPets
       case _: Player                                     => SpellRules.LionRoarPlayers
       case m: Monster if m.master.isDefined              => SpellRules.LionRoarPets

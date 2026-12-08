@@ -65,7 +65,7 @@ object Boot:
       social   = mir.social.Social(store.guilds, store.guilds.all())
       rooms    = mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data))
       bounty   = mir.social.BountyBoard(store.chars.levelOf, store.bounties, store.bounties.load())
-      exchange = mir.social.ExchangeBoard(store.exchange, store.exchange.all())
+      exchange = mir.social.ExchangeBoard(store.exchange, store.exchange.all(), store.exchange.maxId())
       maps     = Maps(catalog, cfg.assetsDir, store.uids, clock, social, rooms, social, bounty, exchange)
       game     = GameServer(catalog, maps, store.chars, store.uids, Some(Backups(store.db, cfg.backupDir)), clock,
                    idleTimeoutMs = cfg.liveness.idleTimeoutMs, social = social, bounty = bounty, exchange = exchange,

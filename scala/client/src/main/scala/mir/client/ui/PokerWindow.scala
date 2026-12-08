@@ -53,8 +53,12 @@ final class PokerWindow(ui: ClassicUi) extends Window:
 
   private def drawTable(t: PokerView): Unit =
     // 手机、电脑都放到屏幕放得下的最大（用户 12-08 16:25「牌桌画面占比大一些」；之前电脑按 1 倍，只占屏幕一半多）
-    val s = math.min((ui.W - Margin) / W, (ui.H - Margin) / H)
-    val o = Pt(math.round((ui.W - W * s) / 2).toDouble, math.max(0.0, math.round((ui.H - H * s) / 2).toDouble))
+    // 扣掉安全区（#1779：iPhone 横屏底部横条、刘海那边不放键）
+    val in = ui.safe
+    val aw = ui.W - in.left - in.right
+    val ah = ui.H - in.top - in.bottom
+    val s  = math.min((aw - Margin) / W, (ah - Margin) / H)
+    val o  = Pt(math.round(in.left + (aw - W * s) / 2).toDouble, math.max(in.top, math.round(in.top + (ah - H * s) / 2).toDouble))
     def toUi(r: Rect) = Rect(o.x + r.x * s, o.y + r.y * s, r.w * s, r.h * s)
     ui.area(toUi(Rect(0, 0, W, H)))
     val now  = ui.client.serverNow.value
@@ -104,7 +108,7 @@ final class PokerWindow(ui: ClassicUi) extends Window:
       g.circle(box.x + box.w - 2, box.y + 2, 8, "#fff", Some("#333"))
       g.text("D", box.x + box.w - 6, box.y - 4, "#000")
     if turn then t.deadline.foreach { d =>
-      val left = ((d.value - now).toDouble / actMs).max(0).min(1)
+      val left = ((d.value - now).toDouble / t.actMs.max(1L).toDouble).max(0).min(1)
       g.rect(box.x + 4, box.y + box.h - 5, (box.w - 8) * left, 3, if left < 0.3 then "#ff5040" else "#ffe600")
     }
     // 押注：在座位和桌子中心之间
@@ -200,13 +204,14 @@ final class PokerWindow(ui: ClassicUi) extends Window:
   private def topUp(t: PokerView): Unit =
     val room  = t.maxBuyIn - t.me.fold(0L)(_.stack)
     val have  = ui.client.view.stats.fold(0L)(_.gold.value.toLong)
-    val stake = mir.tuning.Tuning.current.poker(t.stake)
-    val most  = room.min(stake.fold(have)(_.affordable(have)))
-    val fee   = stake.fold("")(st => s"，另付 ${PokerInfo.pct(st)} 抽水")
-    ui.ask(s"补筹码：最多补 $most 金币（桌上不超过 ${t.maxBuyIn}$fee，你有 $have）", most.toString) { text =>
-      text.trim.replace(",", "").toLongOption.filter(_ > 0) match
-        case Some(n) => ui.send(GameCmd.PokerTopUp(n))
-        case None    => ui.message("要填一个大于 0 的数", Tone.Bad)
+    // 抽水照服务端发来的（#1779：不读页面自己的表）
+    val stake = PokerInfo.stakeOf(t)
+    val most  = room.min(stake.affordable(have)).max(0L)
+    ui.ask(s"补筹码：最多补 $most 金币（桌上不超过 ${t.maxBuyIn}，另付 ${PokerInfo.pct(stake)} 抽水，你有 $have）", most.toString) { text =>
+      text.trim.replace(",", "").toLongOption match
+        case Some(n) if n > 0 && n <= most => ui.send(GameCmd.PokerTopUp(n))
+        case Some(n) if n > most           => ui.message(s"最多补 $most", Tone.Bad)
+        case _                             => ui.message("要填一个大于 0 的数", Tone.Bad)
     }
 
   // ---------------- 牌 ----------------
@@ -229,8 +234,6 @@ final class PokerWindow(ui: ClassicUi) extends Window:
     val rel = ((seat - t.you) % t.seats + t.seats) % t.seats
     Slots(rel * Slots.size / t.seats)
 
-  /** 倒计时条按满格多少毫秒算：取表里的说话时限（页面也有这张表） */
-  private def actMs: Double = mir.tuning.Tuning.current.pokerRules(mir.tuning.PokerParams.pokerActMs).toDouble
 
 object PokerWindow:
   /** 牌桌的界面像素大小（手机按触屏倍数放大，放不下就缩） */

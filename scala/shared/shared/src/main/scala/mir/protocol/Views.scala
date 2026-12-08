@@ -467,7 +467,10 @@ final case class PokerView(
     toAct: Option[Int],
     deadline: Option[Millis],
     choice: Option[PokerChoice],
-    nextAt: Option[Millis]
+    nextAt: Option[Millis],
+    /** 说话时限（毫秒，倒计时条满格）、抽水（万分之几）：服务端照现用的表填，页面不自己读表（#1779，页面的表可能比服务端旧） */
+    actMs: Long,
+    feeBasis: Int
 ):
   def me: Option[PokerSeatView] = sitters.find(_.seat == you)
 

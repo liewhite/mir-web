@@ -33,6 +33,9 @@ private[world] final class Trades(w: World):
 
   def dealing(p: Player): Boolean = deals.contains(p.id)
 
+  /** 这件在不在 p 的交易栏里（交易所挂单前查，#1779） */
+  def staked(p: Player, uid: ItemUid): Boolean = deals.get(p.id).exists(_.side(p).stakes.exists(_.uid == uid))
+
   // ---------------- 指令 ----------------
 
   /** 请求和 target 交易；target 已经在请求我就开始。 */

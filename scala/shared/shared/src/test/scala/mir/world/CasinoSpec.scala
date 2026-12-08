@@ -5,7 +5,8 @@ import mir.data.*
 import mir.model.*
 import mir.poker.Move
 import mir.protocol.*
-import mir.rules.{Rng, SafeZone}
+import mir.rules.{Rng, SafeZone, TradeRules}
+import mir.social.ExchangeBoard
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.tuning.{Builtin, PokerParams, PokerTable, Tables, Tuning}
@@ -15,6 +16,7 @@ import zio.test.*
  * 德州扑克的牌桌（#1774）：盟重那一排 NPC 里有「拉斯维加斯」；入座扣金币、存档里金币总数不变；凑够 3 人才发牌；牌局中入座等下一手；
  * 说话、超时、连着超时离座；补筹码只在不打的时候、不超过上限；离座、走远、下线、换图筹码换回金币；一手打完桌上的人一起存档、日志记输赢；
  * 入座、补筹码另付 2% 抽水（用户 12-08 16:11），之后牌局里金币总数不变。
+ * #1779：填超大数不溢出；全押掉线留在这一手里、分到的记待领；弃牌离座押进去的停服作废时退回；坐着时交易所的钱不到账；离座放不下的记待领。
  */
 object CasinoSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
@@ -22,7 +24,9 @@ object CasinoSpec extends ZIOSpecDefault:
 
   private final class Sim:
     val md    = catalog.map(Mengzhong).get
-    val w     = World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(7), UidSource.counter(1_000_000), Millis(0))
+    /** 交易所（待领记在这里，#1779） */
+    val board = ExchangeBoard()
+    val w     = World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(7), UidSource.counter(1_000_000), Millis(0), exchange = board)
     val npc   = w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Poker => n }.get
     val got   = scala.collection.mutable.Map.empty[String, Vector[ServerMsg]].withDefaultValue(Vector.empty)
     var saved = Set.empty[String]
@@ -56,6 +60,11 @@ object CasinoSpec extends ZIOSpecDefault:
     def view(p: Player): Option[PokerView] = got(p.charName).reverseIterator.collectFirst { case ServerMsg.Poker(v) => v }.flatten
     /** 存档里的金币（身上 + 桌上记账） */
     def worth(p: Player): Long = w.snapshot(p.id).get.gold.value.toLong
+    /** 待领的金币（含押着的：holds 看得到，dues 看不到） */
+    def owed(name: String): Long = board.dues(name).map(_.gold).sum
+    /** 这一手轮到谁 */
+    def toAct(ps: Seq[Player]): Option[Player] =
+      ps.flatMap(view).headOption.flatMap(_.toAct).flatMap(seat => ps.find(p => view(p).exists(_.you == seat)))
 
   def spec = suite("德州扑克牌桌（#1774）")(
     test("盟重那一排 NPC 里有拉斯维加斯，站在安全区里够得着它；表的校验：开局人数不能比座位多") {
@@ -202,7 +211,104 @@ object CasinoSpec extends ZIOSpecDefault:
       assertTrue(
         List(a, b).forall(p => !s.w.casino.seated(p)),
         a.gold.value.toLong == s.worth(a), b.gold.value.toLong == s.worth(b),
-        rest + left.gold.value + moved.gold.value == total
+        rest + left.gold.value + moved.gold.value == total,
+        // 弃牌离座的押进去的那笔：这一手打完就删了（输掉了），不会到账
+        ps.forall(p => !s.board.holds(p.charName))
       )
+    },
+    test("#1779 表的校验：离桌距离不能比 NPC 对话距离小；线上换表不许删、改名已有的桌子档，改数照换") {
+      val f       = Builtin.files
+      val near    = Tables.load(f.updated(PokerParams.File, f(PokerParams.File).replace("pokerSeatRange\t8\t", "pokerSeatRange\t5\t")), catalog)
+      def swapped(g: String => String) = Tables.decode(f.updated(PokerTable.File, g(f(PokerTable.File)))).fold(e => throw AssertionError(e.mkString("；")), identity)
+      val renamed = swapped(_.replace("\n小桌\t", "\n新手桌\t"))
+      val cheaper = swapped(_.replace("\n小桌\t500\t1000\t", "\n小桌\t200\t400\t"))
+      assertTrue(
+        near.left.exists(_.exists(_.contains("pokerSeatRange"))),
+        Tables.swapErrors(Tables.builtin, renamed).exists(_.contains("「小桌」")),
+        Tables.swapErrors(Tables.builtin, cheaper).isEmpty
+      )
+    },
+    test("#1779 补筹码、入座填超大数：不溢出、不扣钱、不加筹码") {
+      val s  = Sim()
+      val a  = s.join("甲")
+      val b  = s.join("乙", dx = 1)
+      s.sit(a, 20_000)
+      val g0 = a.gold
+      val w0 = s.worth(a)
+      val r1 = s.cmd(a, GameCmd.PokerTopUp(Long.MaxValue))
+      val r2 = s.cmd(a, GameCmd.PokerTopUp(Long.MaxValue - 20_000))
+      val r3 = s.sit(b, Long.MaxValue)
+      val r4 = s.sit(b, Long.MaxValue - 20_000)
+      s.run(100)
+      assertTrue(
+        r1.exists(_.contains("上限")), r2.exists(_.contains("上限")), r3.exists(_.contains("带入要在")), r4.exists(_.contains("带入要在")),
+        a.gold == g0, s.worth(a) == w0,
+        b.gold == Gold(1_000_000), !s.w.casino.seated(b)
+      )
+    },
+    test("#1779 已全押的人掉线：不弃牌、留在这一手里，存档不带筹码；同名角色这一手打完前不能入座；打完分到的记待领、上线到账；金币总数不变") {
+      val s     = Sim()
+      val ps    = List("甲", "乙", "丙").zipWithIndex.map((n, i) => s.join(n, dx = i))
+      ps.foreach(s.sit(_))
+      s.run(100)
+      val total = ps.map(s.worth).sum
+      val hand  = s.view(ps.head).get.hand
+      val x     = s.toAct(ps).get
+      val rest  = ps.filterNot(_ eq x)
+      s.cmd(x, GameCmd.PokerAct(hand, Move.AllIn))
+      val saved   = s.w.leave(x.id).get
+      val inHand  = s.view(rest.head).exists(v => v.playing && v.sitters.exists(sv => sv.name == x.charName && sv.state == PokerSeatState.AllIn))
+      val heldNow = (s.owed(x.charName), s.board.holds(x.charName))
+      val x2      = s.join(x.charName, dx = 3)
+      val again   = s.sit(x2)
+      s.toAct(rest).foreach(p => s.cmd(p, GameCmd.PokerAct(hand, Move.Fold)))
+      s.toAct(rest).foreach(p => s.cmd(p, GameCmd.PokerAct(hand, Move.Fold)))
+      s.run(100)
+      val credit = x2.gold.value.toLong - 1_000_000L // 同名角色在线：这一手打完马上到账
+      assertTrue(
+        inHand, heldNow == (0L, true), saved.gold == Gold(949_000),
+        again.exists(_.contains("还没打完")),
+        credit == 51_500L, // 押的 5 万 + 两个盲注
+        s.owed(x.charName) == 0L, !s.board.holds(x.charName),
+        rest.map(s.worth).sum + saved.gold.value + credit == total,
+        s.log.collect { case c: Chronicle.PokerHand => c }.exists(_.net.map(_._1).contains(x.charName))
+      )
+    },
+    test("#1779 弃牌离座的押进池里的先押着；停服作废这一手：坐着的回到开局筹码、押进去的退回（待领），金币总数不变") {
+      val s     = Sim()
+      val ps    = List("甲", "乙", "丙").zipWithIndex.map((n, i) => s.join(n, dx = i))
+      ps.foreach(s.sit(_))
+      s.run(100)
+      val total = ps.map(s.worth).sum
+      val hand  = s.view(ps.head).get.hand
+      val x     = s.toAct(ps).get
+      s.cmd(x, GameCmd.PokerAct(hand, Move.Call))
+      s.cmd(x, GameCmd.PokerLeave)
+      val took  = x.gold
+      val held  = (s.owed(x.charName), s.board.holds(x.charName))
+      s.w.voidCardHands()
+      val back  = s.owed(x.charName)
+      s.run(100)
+      assertTrue(
+        took == Gold(949_000 + 49_000), held == (0L, true), back == 1_000L,
+        x.gold == Gold(999_000), !s.board.holds(x.charName),
+        ps.map(s.worth).sum == total,
+        ps.filterNot(_ eq x).forall(p => s.view(p).exists(v => !v.playing && v.me.exists(_.stack == 50_000L)))
+      )
+    },
+    test("#1779 坐着时交易所的钱先不到账，离座后到账；离座时身上放不下的筹码记待领，花掉一些后到账") {
+      val s = Sim()
+      val a = s.join("甲")
+      s.sit(a)
+      s.board.credit("甲", 5_000, "测试", held = false)
+      s.run(100)
+      val waited = a.gold == Gold(949_000) && s.owed("甲") == 5_000L
+      a.gold = Gold((TradeRules.GoldMax - 10_000).toInt)
+      s.cmd(a, GameCmd.PokerLeave)
+      val full = a.gold == Gold(TradeRules.GoldMax.toInt) && s.owed("甲") == 45_000L
+      s.run(100)
+      a.gold = Gold(0)
+      s.run(100)
+      assertTrue(waited, full, a.gold == Gold(45_000), s.owed("甲") == 0L, !s.board.holds("甲"))
     }
   )

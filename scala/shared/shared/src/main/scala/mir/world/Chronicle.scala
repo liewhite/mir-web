@@ -41,7 +41,7 @@ enum Chronicle:
    * 查账、查「我的金币怎么少了」用（journalctl -u mir176 | grep 德州扑克）。
    */
   case PokerHand(npc: String, stake: String, hand: Long, net: List[(String, Long)], board: String, events: List[String])
-  /** 离开牌桌时金币加上筹码超过身上金币上限，多出来的没了（#1774；入座时已挡住金币太多的人，正常不会有） */
+  /** 离开牌桌时金币加上筹码超过身上金币上限、又没有交易所记待领（只有本机、测试里的世界），多出来的没了（#1774；服务端多出的记待领，#1779） */
   case PokerOverflow(name: String, lost: Long)
   /**
    * 人机站点上 bot-ranks.tsv「boss报告」档的人机死了（#1620，如卧龙庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人）；

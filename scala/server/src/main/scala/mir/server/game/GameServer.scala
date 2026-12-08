@@ -227,7 +227,10 @@ final class GameServer(
       attempt(s"取 ${o.name} 带的东西")(maps.get(o.map).toOption.flatMap(_.carriedOf(o.actor))).flatten.map(o.name -> _)
     }
     val parties = social.parties
+    // 德州扑克在打的这一手作废（#1779）：不然下线时按弃牌离座，押进池里的钱随停服没了
+    maps.loaded.foreach(w => guard(s"牌桌作废 ${w.mapId}")(w.voidCardHands()))
     online.values.toVector.foreach(o => guard(s"停服存档 ${o.id}")(logout(o)))
+    guard("交易所")(exchange.drain().foreach(System.err.println))
     val frozenMaps = maps.loaded.toVector.flatMap(w => attempt(s"拍地图 ${w.mapId}")(w.mapId -> w.freeze()))
     val f = Frozen(frozenMaps.toMap, unclaimed.toMap ++ carried, parties)
     guard("存停服快照") {

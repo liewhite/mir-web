@@ -68,10 +68,20 @@ object PokerTable extends TableOf[PokerTable]:
     stakes.groupBy(_.name).collect { case (n, xs) if xs.size > 1 => r.fail(s"$File：桌名「$n」写了 ${xs.size} 行") }
     r.result(PokerTable(stakes))
 
-  /** 开局最少人数不能比座位多（不然这档永远开不了局） */
+  /**
+   * 开局最少人数不能比座位多（不然这档永远开不了局）；离桌距离不能比 NPC 对话距离近（#1779：不然站在能点 NPC 入座的地方，下一步就算走远被请离座）。
+   */
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] =
-    val need = t(PokerParams)(PokerParams.pokerMinPlayers)
-    t(PokerTable).stakes.toList.collect { case st if st.seats < need => s"$File：「${st.name}」只有 ${st.seats} 个座位，比 ${PokerParams.File} 的开局最少人数 $need 少" }
+    val need  = t(PokerParams)(PokerParams.pokerMinPlayers)
+    val seats = t(PokerTable).stakes.toList.collect { case st if st.seats < need => s"$File：「${st.name}」只有 ${st.seats} 个座位，比 ${PokerParams.File} 的开局最少人数 $need 少" }
+    val range = t(PokerParams)(PokerParams.pokerSeatRange)
+    val talk  = t(PaceParams)(PaceParams.npcRange)
+    seats ++ Option.when(range < talk)(s"${PokerParams.File}：离桌距离 pokerSeatRange（$range）不能比 ${PaceParams.File} 的 NPC 对话距离 npcRange（$talk）小").toList
+
+  /** 线上换表不许删、改名已有的档（#1779）：开着的桌子按档名查盲注、上下限，档没了坐着的人只能离座、桌子发不了牌 */
+  override def swapErrors(current: Tables, next: Tables): List[String] =
+    current(PokerTable).stakes.map(_.name).filter(n => next(PokerTable)(n).isEmpty).toList
+      .map(n => s"$File：线上换表不能删掉或改名桌子「$n」（开着的桌子认这个名字），要改先发版")
 
 /**
  * 德州扑克的规矩 poker-rules.tsv（#1774）：键值表（读法见 KeyValueSchema）。牌桌（mir.world.Casino）现查，换表后下一手起生效。

@@ -326,6 +326,9 @@ final class Bots(w: World):
   /** 这个人机在人机档表里的那一档（现查生效的表；表里没这档了为空） */
   private[world] def rankOf(b: Bot): Option[BotRank] = squadOf(b).flatMap(q => BotSquads.rank(q.rank))
 
+  /** 钉在原地的人机：档表「推不动」的那档（#1652；冲撞、抗拒火环、狮子吼、气功波、寒冰掌都认它，#1775、#1779 合成一处） */
+  private[world] def unpushable(b: Bot): Boolean = rankOf(b).exists(_.unpushable)
+
   /**
    * 人机死了（Vitals.kill 调）：归属者拿经验（档表的经验，已含倍率；照打怪经验分给附近队友）、身上每件装备按档表的掉率掉地上
    * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），另照人机爆率表掉火龙珠等（#1625）。试炼房的对手交给 Trials 判胜负，

@@ -17,11 +17,14 @@ object Lot:
 /**
  * 交易所欠某个角色的（#1776）：卖家不在线、或身上放不下时攒着，他在线、放得下时由他所在的图收进身上（Consignments）。
  *  - Proceeds：一单卖出了，该给卖家的钱（标价减手续费）；
- *  - Returned：一单到期没人买，退回卖家仓库的东西。
+ *  - Returned：一单到期没人买，退回卖家仓库的东西；
+ *  - Credit：别处欠的金币（#1779，德州扑克：离桌时身上放不下的筹码、掉线时全押留在牌局里的那一手分到的），what 说是哪来的。
+ * 金币（Proceeds、Credit）在牌桌上坐着时不到账（扑克入座时按身上金币留了赢钱的余量，到账会挤掉它），离座后再收。
  */
 enum Due:
   case Proceeds(id: Long, owner: String, lot: Long, label: String, buyer: String, price: Int, fee: Long)
   case Returned(id: Long, owner: String, lot: Long, item: ItemInstance)
+  case Credit(id: Long, owner: String, what: String, amount: Long)
 
   def id: Long
   def owner: String
@@ -30,6 +33,13 @@ object Due:
   given JsonCodec[Due] = DeriveJsonCodec.gen
 
   extension (p: Proceeds) def net: Long = p.price.toLong - p.fee
+
+  extension (d: Due)
+    /** 这一笔给多少金币（退回东西的为 0） */
+    def gold: Long = d match
+      case p: Proceeds => p.net
+      case c: Credit   => c.amount
+      case _: Returned => 0L
 
 /**
  * 交易所在世界这边的样子（#1776）：交易所全服一份（服务端是 mir.social.ExchangeBoard，存 mir.db），世界查挂单、挂上、卖掉、撤回，
@@ -66,6 +76,16 @@ trait ExchangeDesk:
   /** 交易所 NPC 那里给 viewer 看的样子 */
   def view(viewer: String): ExchangeView
 
+  /**
+   * 记一笔欠 owner 的金币（Due.Credit，#1779）：返回编号；没开交易所为空（调用方自己兜底）。
+   * held 为真时先押着：dues 里不出现、不到账，直到 release（德州扑克掉线全押的人：这一手打完才知道分多少）。
+   * 押着的不存盘标记：服务端崩溃重启后押着的照常到账（= 这一手作废、退回押进去的）。
+   */
+  def credit(owner: String, amount: Long, what: String, held: Boolean): Option[Long]
+
+  /** 押着的那笔（credit held）放出去，改成给 pay 金币（0 = 不给了，删掉；和押的一样就原样放出） */
+  def release(id: Long, pay: Long): Unit
+
 object ExchangeDesk:
   /** 没有交易所（测试、没给的场合）：挂单一律拒绝 */
   val Closed: ExchangeDesk = new ExchangeDesk:
@@ -79,3 +99,5 @@ object ExchangeDesk:
     def settle(owner: String, ids: Set[Long]): Unit = ()
     def remind(id: Long): Boolean         = false
     def view(viewer: String): ExchangeView = ExchangeView(Nil, 0L)
+    def credit(owner: String, amount: Long, what: String, held: Boolean): Option[Long] = None
+    def release(id: Long, pay: Long): Unit = ()

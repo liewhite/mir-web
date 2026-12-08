@@ -5,34 +5,47 @@ import mir.protocol.Tone
 import mir.rules.{ExchangeRules, TradeRules}
 
 /**
- * 交易所欠本图在线的人的，收进他身上（#1776）：卖出的钱进金币（放不下的留着、只说一次，花掉一些后下一步自动到账），
+ * 交易所欠本图在线的人的，收进他身上（#1776）：卖出的钱、别处欠的金币（#1779 德州扑克）进金币（放不下的留着、只说一次，花掉一些后下一步自动到账），
  * 到期退回的东西进仓库（仓库不限格数）。每步对每个在线真人问一次交易所（没欠的只是一次查表）；收了就存档。
+ * 坐在牌桌上的人金币先不到账（#1779：入座时按身上金币留了赢钱的余量，中途到账会挤掉它，离座时赢的就放不下），离座后下一步再收。
+ * 先在交易所销账（写库）再放进身上（#1779）：销账写库失败时什么都没给，下一步重来，不会给了又留着账、下一步再给一次。
  */
 private[world] object Consignments:
   def deliver(w: World): Unit =
     w.players.foreach { p =>
       val dues = w.exchange.dues(p.charName)
       if dues.nonEmpty then
-        val got = dues.flatMap(d => Option.when(collect(w, p, d))(d.id)).toSet
-        if got.nonEmpty then
-          w.exchange.settle(p.charName, got)
+        val seated = w.casino.seated(p)
+        val (ready, _) = dues.filter(d => !seated || d.gold == 0L).foldLeft((Vector.empty[Due], p.gold.value.toLong)) { case ((ok, gold), d) =>
+          if gold + d.gold <= TradeRules.GoldMax then (ok :+ d, gold + d.gold)
+          else
+            if w.exchange.remind(d.id) then
+              w.out.notice(p, s"${source(d)}${d.gold} 金币待领：身上金币放不下（最多 ${TradeRules.GoldMax}），花掉一些后自动到账", Tone.Bad)
+            (ok, gold)
+        }
+        if ready.nonEmpty then
+          w.exchange.settle(p.charName, ready.map(_.id).toSet)
+          ready.foreach(collect(w, p, _))
           w.out.checkpoint(p)
     }
 
-  /** 收一笔：收进了为真 */
-  private def collect(w: World, p: Person, d: Due): Boolean = d match
+  /** 这一笔从哪来（提示的开头） */
+  private def source(d: Due): String = d match
+    case pay: Due.Proceeds  => s"交易所：你挂的 ${pay.label} 卖出了，"
+    case c: Due.Credit      => s"${c.what}："
+    case back: Due.Returned => s"交易所：你挂的 ${ExchangeRules.label(back.item)} "
+
+  /** 收一笔（已销账、已查过放得下） */
+  private def collect(w: World, p: Person, d: Due): Unit = d match
     case pay: Due.Proceeds =>
-      val net = pay.net
-      if p.gold.value.toLong + net <= TradeRules.GoldMax then
-        p.gold = p.gold + Gold(net.toInt)
-        w.out.selfSound(p, Sounds.money)
-        w.out.notice(p, s"交易所：你挂的 ${pay.label} 被${pay.buyer}买走了，标价 ${pay.price} 金币，扣手续费 ${pay.fee}，得 $net 金币", Tone.Good)
-        true
-      else
-        if w.exchange.remind(pay.id) then
-          w.out.notice(p, s"交易所：你挂的 ${pay.label} 卖出了，$net 金币待领：身上金币放不下（最多 ${TradeRules.GoldMax}），花掉一些后自动到账", Tone.Bad)
-        false
+      gold(w, p, pay.net, s"交易所：你挂的 ${pay.label} 被${pay.buyer}买走了，标价 ${pay.price} 金币，扣手续费 ${pay.fee}，得 ${pay.net} 金币")
+    case c: Due.Credit =>
+      gold(w, p, c.amount, s"${c.what}：${c.amount} 金币到账")
     case back: Due.Returned =>
       Inventory.store(w.catalog, p.storage, back.item)
       w.out.notice(p, s"交易所：你挂的 ${ExchangeRules.label(back.item)} 到期没人买，已退回你的仓库", Tone.System)
-      true
+
+  private def gold(w: World, p: Person, amount: Long, text: String): Unit =
+    p.gold = p.gold + Gold(amount.toInt)
+    w.out.selfSound(p, Sounds.money)
+    w.out.notice(p, text, Tone.Good)

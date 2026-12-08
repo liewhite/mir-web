@@ -44,7 +44,7 @@ object GameServerSpec extends ZIOSpecDefault:
       store.chars.create(acc.id, CharacterData.newbie(catalog, "阿狸", Job.Warrior, Sex.Male, store.uids)).fold(e => throw AssertionError(e), identity))
     val social = Social()
     /** 交易所（#1776）：要测的接上库（同服务端），别的用空的 */
-    val exchange = if withExchange then ExchangeBoard(store.exchange, store.exchange.all()) else ExchangeBoard()
+    val exchange = if withExchange then ExchangeBoard(store.exchange, store.exchange.all(), store.exchange.maxId()) else ExchangeBoard()
     val maps  = Maps(catalog, assets, store.uids, () => now, social, mir.world.TrialRooms(mir.rules.TrialRules.rooms(catalog.data)), exchange = exchange)
     val game  = GameServer(catalog, maps, store.chars, store.uids, None, () => now,
       social = social, exchange = exchange, freezer = freezer)
@@ -223,6 +223,21 @@ object GameServerSpec extends ZIOSpecDefault:
         reread.collect { case ExchangeEntry.Listed(l) => (l.seller, l.item.uid, l.price) } == List(("摆摊", sword.uid, 123_456)),
         !saved.bag.flatten.exists(_.uid == sword.uid)
       )
+    },
+    test("交易所存盘（#1779）：解不开的行跳过但编号算进最大编号；新增撞上已有编号就抛错，不盖掉那一行") {
+      val store = Store(Db.open(Files.createTempDirectory("mir-exchange-store").resolve("mir.db")))
+      val it    = ItemInstance(ItemUid(7), ItemName("炼狱"), 1000, 1000, 1, None)
+      val lot   = ExchangeEntry.Listed(mir.world.Lot(3, "甲", it, 100, 5, Millis(0), Millis(1)))
+      store.exchange.write(List(lot), Nil)
+      store.db.run(Db.update(_, "INSERT INTO exchange(id, data, updated_at) VALUES (9, 'x', 0)"))
+      val read  = store.exchange.all()
+      val max   = store.exchange.maxId()
+      val clash = scala.util.Try(store.exchange.write(List(ExchangeEntry.Listed(mir.world.Lot(9, "乙", it, 1, 5, Millis(0), Millis(1)))), List(3)))
+      val raw   = store.db.run(Db.query(_, "SELECT id, data FROM exchange ORDER BY id")(rs => rs.getLong(1) -> rs.getString(2)))
+      val board = ExchangeBoard(store.exchange, read, max)
+      val next  = board.list("乙", it, 1, 5, Millis(0), Millis(1)).toOption.map(_.id)
+      store.db.close()
+      assertTrue(read == List(lot), max == 9L, clash.isFailure, raw.map(_._1) == List(3L, 9L), raw.last._2 == "x", next.contains(10L))
     },
     test("交易成交：不等 30 秒定时存档，双方存档里就是交易后的样子") {
       val f  = Fixture()

@@ -8,5 +8,5 @@ package mir.world
 private[world] object Shove:
   def anchored(w: World, a: Actor): Boolean = a match
     case m: Monster => m.behavior.rooted
-    case b: Bot     => w.bots.rankOf(b).exists(_.unpushable)
+    case b: Bot     => w.bots.unpushable(b)
     case _          => false

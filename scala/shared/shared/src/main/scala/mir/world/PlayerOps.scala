@@ -658,16 +658,20 @@ object PlayerOps:
         result(w, who, op(who))
         w.out.tell(who, ServerMsg.Exchange(w.exchange.view(who.charName)))
 
-  /** 挂单：包裹（或快捷栏）里一件的 count 个，标价 price；挂上就从包裹拿走 */
+  /** 挂单：包裹（或快捷栏）里一件的 count 个，标价 price；挂上就从包裹拿走；放在交易栏里的不能挂（页面也挡，服务端为准，#1779） */
   private def consign(w: World, p: Person, uid: ItemUid, count: Int, price: Int): Result =
     for
       (_, it) <- carriedOrWhy(p, uid)
+      _       <- Either.cond(!w.trades.staked(p, uid), (), "交易栏里的东西不能挂，先从交易栏拿回来")
       _       <- ExchangeRules.refusal(price, count, it.count, w.exchange.listedBy(p.charName)).toLeft(())
       taken   <- takeOwned(w, p, uid, Some(count))
-      lot     <- w.exchange.list(p.charName, taken, price, ExchangeRules.feePct, w.now, w.now + ExchangeRules.lotMs).left.map { why =>
-                   addToBag(w, p, taken): Unit // 刚拿出来的放回原处（它腾出的格子还空着）
-                   why
-                 }
+      // 写库抛错也当没挂上：刚拿出来的放回原处（它腾出的格子还空着）
+      lot     <- (try w.exchange.list(p.charName, taken, price, ExchangeRules.feePct, w.now, w.now + ExchangeRules.lotMs)
+                  catch case scala.util.control.NonFatal(_) => Left("交易所暂时记不了账，稍后再试"))
+                   .left.map { why =>
+                     addToBag(w, p, taken): Unit
+                     why
+                   }
     yield
       w.out.notice(p, s"交易所：挂出 ${label(taken)}，标价 $price 金币；卖出后扣 ${ExchangeRules.fee(price, lot.feePct)} 手续费，你得 ${ExchangeRules.net(price, lot.feePct)}；${ExchangeRules.lotText}没人买退回你的仓库", Tone.Item)
       w.out.checkpoint(p)

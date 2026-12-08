@@ -180,7 +180,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.Poker(Some(PokerView("小桌", 500, 1000, 20_000, 100_000, 6, 3, 1,
       List(PokerSeatView(1, "甲", 49_000, 1000, PokerSeatState.Playing, mir.poker.Card.deck.take(2).toList, Some(mir.poker.Move.Call)),
            PokerSeatView(4, "乙", 0, 50_000, PokerSeatState.AllIn, Nil, Some(mir.poker.Move.AllIn), 3000, Some("一对 K"))),
-      7L, true, Some(4), mir.poker.Card.deck.slice(10, 13).toList, 52_000, Some(1), Some(Millis(12_345)), Some(PokerChoice(49_000, false, 49_000, 49_000)), None))),
+      7L, true, Some(4), mir.poker.Card.deck.slice(10, 13).toList, 52_000, Some(1), Some(Millis(12_345)), Some(PokerChoice(49_000, false, 49_000, 49_000)), None, 30_000L, 200))),
     ServerMsg.Poker(None),
     ServerMsg.Inspected(InspectView("小红", Sex.Female, 1, mir.rules.PkStanding.Yellow, Map(EquipSlot.RingL -> pot))),
     ServerMsg.Chat("小明", "你好", ChatKind.Shout),

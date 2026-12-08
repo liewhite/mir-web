@@ -139,7 +139,7 @@ final class Roster(w: World):
   def leave(id: ActorId): Option[CharacterData] = w.player(id).map { p =>
     w.bots.flee(p)
     w.trials.left(p, TrialExit.Dropped)
-    w.casino.left(p) // 牌桌上的筹码先换回金币（#1774）
+    w.casino.dropped(p) // 牌桌上的筹码先换回金币（#1774）；已全押的留在这一手里，打完分到的记待领（#1779）
     val data = snapshot(p)
     w.remove(p)
     w.retinue.depart(p)

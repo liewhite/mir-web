@@ -20,17 +20,20 @@ import scala.collection.mutable
 object ExchangeSpec extends ZIOSpecDefault:
   private lazy val catalog: Catalog = Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
 
-  /** 存盘：一条一行，同服务端的 exchange 表 */
+  /** 存盘：一条一行，同服务端的 exchange 表（新增撞编号抛错，同服务端的 INSERT）；broken 时写什么都抛错（库坏了、磁盘满） */
   private final class MemLedger extends ExchangeLedger:
     val rows = mutable.LinkedHashMap.empty[Long, ExchangeEntry]
+    var broken = false
     def write(put: List[ExchangeEntry], drop: List[Long]): Unit =
+      if broken then throw new RuntimeException("库写不进")
+      if put.exists(e => rows.contains(e.id)) then throw new RuntimeException("编号重了")
       put.foreach(e => rows(e.id) = e)
       drop.foreach(rows.remove)
 
   /** 盟重（有交易所）和比奇两张图（格子全空），交易所全服一份 */
-  private final class Sim(val ledger: MemLedger = MemLedger(), saved: Seq[ExchangeEntry] = Nil):
+  private final class Sim(val ledger: MemLedger = MemLedger(), saved: Seq[ExchangeEntry] = Nil, lastId: Long = 0L):
     private val uids  = UidSource.counter(1_000_000)
-    val board         = ExchangeBoard(ledger, saved)
+    val board         = ExchangeBoard(ledger, saved, lastId)
     private def open(id: MapId): World =
       val md = catalog.map(id).get
       World(catalog, md, Terrain.open(md.width, md.height), Rng.seeded(7), uids, Millis(0), exchange = board)
@@ -280,6 +283,73 @@ object ExchangeSpec extends ZIOSpecDefault:
         next.id > saved.map(_.id).max,
         s.ledger.rows.size == 3,
         s2.board.holds("甲"), s2.board.holds("乙"), !s2.board.holds("丙")
+      )
+    },
+    test("#1779 编号从库里最大的往后发（含解不开、没读回来的行），不会和库里已有的撞") {
+      val s   = Sim(lastId = 50L)
+      val a   = s.join("甲")
+      val ok  = s.list(a, s.give(a, Junk), 10)
+      assertTrue(ok.isEmpty, s.board.lots.map(_.id) == Vector(51L))
+    },
+    test("#1779 写库失败：挂单退回包裹并提示，买、撤回、到期、销账、待领都不动内存（库和内存一致，下次重来）") {
+      val s     = Sim()
+      val a     = s.join("甲")
+      val b     = s.join("乙")
+      val sword = s.give(a, Sword)
+      s.ledger.broken = true
+      val failed = s.list(a, sword, 100)
+      val kept   = has(a, sword.uid) && s.board.lots.isEmpty
+      s.ledger.broken = false
+      s.list(a, sword, 100)
+      val id = s.board.lots.head.id
+      s.ledger.broken = true
+      val buy      = scala.util.Try(s.board.sell(id, "乙", s.town.now))
+      val withdraw = scala.util.Try(s.board.withdraw(id, s.town.now))
+      val expire   = scala.util.Try(s.board.tick(Millis(ExchangeRules.lotMs)))
+      val credit   = scala.util.Try(s.board.credit("乙", 100, "测试", held = false))
+      val still    = s.board.lot(id).isDefined && s.board.dues("甲").isEmpty && s.board.dues("乙").isEmpty
+      s.ledger.broken = false
+      s.board.sell(id, "乙", s.town.now)
+      val due = s.board.dues("甲").map(_.id).toSet
+      s.ledger.broken = true
+      val settle = scala.util.Try(s.board.settle("甲", due))
+      val owed   = s.board.dues("甲").map(_.id).toSet == due
+      s.ledger.broken = false
+      assertTrue(
+        failed.exists(_.contains("暂时记不了账")), kept,
+        buy.isFailure, withdraw.isFailure, expire.isFailure, credit.isFailure, still,
+        settle.isFailure, owed, s.ledger.rows.keySet == due
+      )
+    },
+    test("#1779 交易栏里的东西不能挂（服务端也挡）") {
+      val s     = Sim()
+      val a     = s.join("甲")
+      val b     = s.join("乙")
+      val sword = s.give(a, Sword)
+      s.cmd(a, GameCmd.DealTry(b.id))
+      s.cmd(b, GameCmd.DealTry(a.id))
+      s.cmd(a, GameCmd.DealPut(sword.uid, None))
+      val refused = s.list(a, sword, 100)
+      assertTrue(refused.exists(_.contains("交易栏")), has(a, sword.uid), s.board.lots.isEmpty)
+    },
+    test("#1779 存盘的样子（mir.db exchange 表一行一条 JSON）：冻结写法，改了旧库读不回来") {
+      val it   = ItemInstance(ItemUid(7), ItemName(Sword), 1000, 1000, 1, None)
+      val rows = List(
+        ExchangeEntry.Listed(Lot(1, "甲", it, 100, 5, Millis(10), Millis(20))),
+        ExchangeEntry.Owed(Due.Proceeds(2, "甲", 1, Sword, "乙", 100, 5)),
+        ExchangeEntry.Owed(Due.Returned(3, "丙", 4, it)),
+        ExchangeEntry.Owed(Due.Credit(5, "丁", "拉斯维加斯德州扑克（小桌）", 51_500))
+      )
+      import zio.json.*
+      val json = rows.map(_.toJson)
+      assertTrue(
+        json == List(
+          """{"Listed":{"lot":{"id":1,"seller":"甲","item":{"uid":7,"name":"炼狱","dura":1000,"duraMax":1000,"count":1},"price":100,"feePct":5,"listedAt":10,"until":20}}}""",
+          """{"Owed":{"due":{"Proceeds":{"id":2,"owner":"甲","lot":1,"label":"炼狱","buyer":"乙","price":100,"fee":5}}}}""",
+          """{"Owed":{"due":{"Returned":{"id":3,"owner":"丙","lot":4,"item":{"uid":7,"name":"炼狱","dura":1000,"duraMax":1000,"count":1}}}}}""",
+          """{"Owed":{"due":{"Credit":{"id":5,"owner":"丁","what":"拉斯维加斯德州扑克（小桌）","amount":51500}}}}"""
+        ),
+        json.map(_.fromJson[ExchangeEntry]) == rows.map(Right(_))
       )
     }
   )

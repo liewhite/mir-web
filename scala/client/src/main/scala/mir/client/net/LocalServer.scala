@@ -300,7 +300,6 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       if timer.isEmpty then timer = Some(dom.window.setInterval(() => tick(), TickMs))
     }
 
-  /** 本机的悬赏登记（#1723，同服务端：各图共用一份；目标只能是本机建的角色） */
   /** 本机的交易所（#1776，同服务端：各图共用一份；本机只有自己，挂了只能自己撤回）；带 &exchangekit 时先放几单「路人」挂的，好看购买页 */
   private lazy val exchange =
     val b = mir.social.ExchangeBoard()
@@ -313,6 +312,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
         }
     b
 
+  /** 本机的悬赏登记（#1723，同服务端：各图共用一份；目标只能是本机建的角色） */
   private lazy val bounty = mir.social.BountyBoard(n => chars.map(_._2).find(_.name.equalsIgnoreCase(n.trim)).map(d => d.name -> d.level))
 
   /** 本机的试炼房登记（#1515，同服务端：各图共用一份） */
@@ -391,6 +391,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     w.tick(clock)
     bounty.tick(clock)
     exchange.tick(clock)
+    exchange.drain().foreach(l => dom.console.log(l)) // 同服务端每步取走交易所日志（#1779：不取会一直攒着）
     w.player(me).foreach(p => bounty.drain()._1.filter(_.to == p.charName).foreach(l => deliver(l.msg)))
     val out = w.flush()
     out.messages.get(me).foreach(_.foreach(deliver))

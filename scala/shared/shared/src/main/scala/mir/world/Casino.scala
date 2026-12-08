@@ -16,13 +16,19 @@ import scala.collection.mutable
  * - 入座：从包里拿带入额的金币换成筹码；牌局进行中入座的占座、旁观，下一手发牌时才进（用户 12-08 15:32）。
  *   桌上有 pokerMinPlayers（3）个有筹码的人才发牌，两手之间隔 pokerGapMs。
  * - 补筹码只能在自己不在打的时候（两手之间、等下一手），补完不超过带入上限；一手里最多押上桌上的筹码（无限注、以带入额封顶）。
- * - 离座、走远、死了、下线、换图：在打的这一手当场弃牌（已押的留在池里），桌上剩的筹码换回金币；输光了一手打完自动离座。
+ * - 离座、走远、死了、换图、没全押时下线：在打的这一手当场弃牌（已押的留在池里），桌上剩的筹码换回金币；输光了一手打完自动离座。
  *   连着 pokerTimeoutsToStand 次超时也请他离座。
+ * - 已全押的人掉线、刷新、切后台被判下线（用户 12-08 16:48 定，#1779）：不弃牌，留在这一手里；这一手打完分到的筹码记成交易所的「待领」
+ *   （Due.Credit），他下次上线（在哪张图都行）自动到账。这一手还没打完时同名角色不能再入座。
+ * - 换回金币时身上放不下（金币上限）的部分也记成「待领」，不销毁（#1779）；坐在桌上时交易所的钱先不到账（Consignments）。
  * - 抽水只在入座、补筹码时收（poker.tsv「抽水%」，用户 12-08 16:11 定）：另付带入额的这么多，金币直接没了；一手的输赢全在桌上的人之间。
  *
- * 存档（不丢、不多）：筹码不在包里，存档时把「记账筹码」banked 加回金币（Roster.snapshot），所以服务端崩溃时每人拿回的是
- * 上一手结束时的筹码，这一手作废。banked 只在一手打完时改（同时要求桌上所有人立刻一起存档，同交易成交）；入座、补筹码时
- * 金币减多少 banked 加多少，存档里的总数不变。离座当场把桌上剩的筹码换回金币，不再记账。
+ * 存档（不丢、不多）：筹码不在包里，存档时把「记账筹码」banked 加回金币（Roster.snapshot）；banked 一直等于 chips（这一手开局时的筹码），
+ * 只在一手打完、入座、补筹码时改（打完时要求桌上所有人立刻一起存档，同交易成交；入座、补筹码时金币减多少 banked 加多少，存档里的总数不变）。
+ * 所以服务端崩溃时坐着的人拿回的是这一手开局时的筹码，这一手作废。这一手里离开的人（#1779）：
+ *  - 弃牌离座的当场拿回桌上剩的、存档；押进池里的那部分记一笔押着的「待领」，这一手打完删掉（输掉了），崩溃重启后押着的照常到账（= 退回）；
+ *  - 全押掉线的整笔开局筹码记成押着的「待领」，打完改成实际分到的；崩溃重启后同样整笔退回。
+ * 正常停服（GameServer.shutdown）先 void：在打的这一手作废，坐着的人回到开局时的筹码，押着的原样放出（退回）。
  */
 private[world] final class Casino(w: World, cards: Rng):
   private val tables = mutable.LinkedHashMap.empty[(ActorId, String), Table]
@@ -35,6 +41,9 @@ private[world] final class Casino(w: World, cards: Rng):
 
   def seated(p: Player): Boolean = seatOf.contains(p.id)
 
+  /** 这个名字还有掉线全押、在等这一手打完的座位（同名角色重新上线后不能再入座） */
+  private def pending(name: String): Boolean = tables.values.exists(_.all.exists(s => s.away.isDefined && s.p.charName == name))
+
   // ---------------- 指令 ----------------
 
   def sit(p: Player, npc: Npc, stakeName: String, buyIn: Long): Either[String, Unit] =
@@ -42,10 +51,13 @@ private[world] final class Casino(w: World, cards: Rng):
       st <- Tuning.current.poker(stakeName).toRight(s"没有「$stakeName」这一档桌子")
       _  <- Either.cond(!seated(p), (), "你已经坐在牌桌上了，先离座")
       _  <- Either.cond(!w.trades.dealing(p), (), "交易中不能入座")
+      _  <- Either.cond(!pending(p.charName), (), "你上次全押的那一手还没打完，打完再入座")
+      // 先查范围再算抽水：带入额是玩家填的，不限范围时 cost 会溢出成负数（#1779）
       _  <- Either.cond(buyIn >= st.minBuyIn && buyIn <= st.maxBuyIn, (), s"带入要在 ${st.minBuyIn} 到 ${st.maxBuyIn} 金币之间")
       _  <- Either.cond(p.gold.value.toLong >= st.cost(buyIn), (), s"金币不够：带入 $buyIn 连抽水 ${st.fee(buyIn)} 要 ${st.cost(buyIn)}，你只有 ${p.gold.value}")
-      // 一桌的筹码可能全赢到你手里：换回金币时要放得下
-      _  <- Either.cond(p.gold.value.toLong - st.cost(buyIn) + st.maxBuyIn * st.seats <= TradeRules.GoldMax, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
+      // 一桌的筹码可能全赢到你手里：换回金币时要放得下（桌子按开桌时的座位数，换表改了座位数的照旧；万一还是放不下，离座时多出的记待领）
+      size = tables.get((npc.id, st.name)).fold(st.seats)(_.size)
+      _  <- Either.cond(p.gold.value.toLong - st.cost(buyIn) + st.maxBuyIn * size <= TradeRules.GoldMax, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
       t   = tables.getOrElseUpdate((npc.id, st.name), Table(npc, st.name, st.seats))
       seat <- t.freeSeat.toRight(s"${st.name}坐满了（${t.size} 个座位）")
     yield
@@ -64,7 +76,8 @@ private[world] final class Casino(w: World, cards: Rng):
       st <- t.stake.toRight("这一档桌子已经撤了，请离座")
       _  <- Either.cond(!t.inHand(s.seat), (), "这一手打完再补筹码")
       _  <- Either.cond(amount > 0, (), "补多少金币？")
-      _  <- Either.cond(s.chips + amount <= st.maxBuyIn, (), s"补完不能超过带入上限 ${st.maxBuyIn}（现在桌上 ${s.chips}）")
+      // 和上限的差比，不用 chips + amount（玩家填超大数会溢出成负数绕过检查，#1779）
+      _  <- Either.cond(amount <= st.maxBuyIn - s.chips, (), s"补完不能超过带入上限 ${st.maxBuyIn}（现在桌上 ${s.chips}）")
       _  <- Either.cond(p.gold.value.toLong >= st.cost(amount), (), s"金币不够：补 $amount 连抽水 ${st.fee(amount)} 要 ${st.cost(amount)}，你只有 ${p.gold.value}")
     yield
       p.gold = p.gold - Gold(st.cost(amount).toInt)
@@ -88,8 +101,42 @@ private[world] final class Casino(w: World, cards: Rng):
   def leave(p: Player): Either[String, Unit] =
     Either.cond(seated(p), stand(p, None), "你没有坐在牌桌上")
 
-  /** 下线、换图前：离座，筹码换回金币（这之后的存档里不再记账） */
+  /** 换图前：离座，筹码换回金币（这之后的存档里不再记账） */
   def left(p: Player): Unit = if seated(p) then stand(p, None)
+
+  /**
+   * 下线前（掉线、刷新、关页面，#1779）：已全押的留在这一手里（away），开局筹码记成押着的待领、这之后的存档不再记账；
+   * 没全押、不在打、或没有交易所记不了待领的照 left 离座。
+   */
+  def dropped(p: Player): Unit =
+    seatOf.get(p.id).foreach { t =>
+      val stay = for
+        s  <- t.sitter(p)
+        h  <- t.hand
+        x  <- h.seat(s.seat) if x.allIn
+        id <- w.exchange.credit(p.charName, s.chips, t.label, held = true)
+      yield s.away = Some(id)
+      if stay.isDefined then
+        seatOf.remove(p.id)
+        t.events += s"${p.charName}掉线（已全押，留在这一手里）"
+        t.dirty = true
+      else stand(p, None)
+    }
+
+  /**
+   * 正常停服前（GameServer.shutdown，在各人下线之前调，#1779）：在打的这一手作废，坐着的人回到这一手开局时的筹码（chips 本来就是），
+   * 这一手里离开的人押着的待领原样放出（退回押进去的），掉线全押的离座。之后下线照常把开局筹码换回金币。
+   */
+  def void(): Unit =
+    tables.values.foreach { t =>
+      t.hand.foreach { _ =>
+        t.hand = None
+        t.events += "停服，这一手作废，各人回到开局时的筹码"
+        t.releaseAll(_.chips)
+        w.out.chronicle(Chronicle.PokerHand(t.npc.defn.name, t.stakeName, t.handNo, t.names.map(_ -> 0L), "", t.events.toList))
+        t.dirty = true
+      }
+    }
 
   private def feeText(st: PokerStake, amount: Long): String =
     if st.fee(amount) > 0 then s"，另付抽水 ${st.fee(amount)}" else ""
@@ -99,7 +146,7 @@ private[world] final class Casino(w: World, cards: Rng):
   /** 每次推进：桌上的人走远了、死了、不在图上就离座；到时没说话的替他过牌或弃牌；人够了、隔够了就发下一手；变了的桌子发给桌上的人 */
   def run(): Unit =
     tables.values.toVector.foreach { t =>
-      t.all.foreach { s =>
+      t.all.filter(_.away.isEmpty).foreach { s =>
         val why =
           if !w.present(s.p) then Some("")
           else if s.p.dead then Some("你死了，离开了牌桌。")
@@ -127,26 +174,35 @@ private[world] final class Casino(w: World, cards: Rng):
 
   // ---------------- 内部 ----------------
 
-  /** 离座：在打的这一手当场弃牌，桌上剩的筹码换回金币；why 给玩家看的原因（没有就是自己点的或已不在图上） */
+  /**
+   * 离座：在打的这一手当场弃牌（押进池里的记一笔押着的待领，见文件头），桌上剩的筹码换回金币、放不下的记待领；
+   * why 给玩家看的原因（没有就是自己点的或已不在图上）
+   */
   private def stand(p: Player, why: Option[String]): Unit =
     seatOf.remove(p.id).foreach { t =>
       t.sitter(p).foreach { s =>
-        t.hand.foreach(h => if h.seat(s.seat).isDefined then t.progress(h.forfeit(s.seat)))
+        t.hand.filter(_.seat(s.seat).isDefined).foreach { h =>
+          // 先记押着的那笔再弃牌：弃牌可能让这一手当场打完，结算时连它一起删掉
+          val inPot = s.chips - t.chipsOf(s)
+          w.exchange.credit(p.charName, inPot, t.label, held = true).foreach(t.held(_) = inPot)
+          t.progress(h.forfeit(s.seat))
+        }
         val chips = t.chipsOf(s)
         t.place(s.seat, None)
         if t.hand.exists(_.seat(s.seat).isDefined) || t.start.contains(s.seat) then t.gone(s.seat) = s.p.charName
         t.events += s"${p.charName}离座，带走 $chips"
+        val room  = (TradeRules.GoldMax - p.gold.value.toLong).max(0L)
+        val kept  = chips.min(room)
+        val over  = chips - kept
+        p.gold = Gold((p.gold.value.toLong + kept).toInt)
+        val owed  = Option.when(over > 0)(w.exchange.credit(p.charName, over, t.label, held = false)).flatten
+        if over > 0 && owed.isEmpty then w.out.chronicle(Chronicle.PokerOverflow(p.charName, over))
         if w.present(p) then
-          val total = p.gold.value.toLong + chips
-          if total > TradeRules.GoldMax then w.out.chronicle(Chronicle.PokerOverflow(p.charName, total - TradeRules.GoldMax))
-          p.gold = Gold(total.min(TradeRules.GoldMax).toInt)
           w.out.tell(p, ServerMsg.Poker(None))
           if chips > 0 then w.out.selfSound(p, Sounds.money)
-          w.out.notice(p, why.getOrElse("你离开了牌桌。") + s"桌上的 $chips 筹码换回了金币。", Tone.System)
+          val rest = if owed.isDefined then s"身上放不下的 $over 记成待领，花掉一些后自动到账。" else ""
+          w.out.notice(p, why.getOrElse("你离开了牌桌。") + s"桌上的 $chips 筹码换回了金币。$rest", Tone.System)
           w.out.checkpoint(p)
-        else
-          // 已经不在图上（下线、换图的 left 会先调到这里，到这一步只剩崩溃前的异常情况）：照样加回去
-          p.gold = Gold((p.gold.value.toLong + chips).min(TradeRules.GoldMax).toInt)
         t.dirty = true
       }
     }
@@ -157,6 +213,8 @@ private[world] final class Casino(w: World, cards: Rng):
     var banked: Long   = chips
     var timeouts: Int  = 0
     var seat: Int      = 0
+    /** 全押后掉线、留在这一手里（#1779）：押着的待领编号；这时 p 已不在图上、不在 seatOf 里 */
+    var away: Option[Long] = None
 
   private object Sitter:
     def apply(p: Player, chips: Long): Sitter = new Sitter(p, chips)
@@ -182,6 +240,25 @@ private[world] final class Casino(w: World, cards: Rng):
     var dirty                    = true
     /** 这一手的经过（日志） */
     val events                   = mutable.ArrayBuffer.empty[String]
+    /** 这一手里弃牌离座的人押进池里的：押着的待领编号 → 押了多少（打完删掉，作废时原样放出，#1779） */
+    val held                     = mutable.Map.empty[Long, Long]
+
+    /** 待领里写的来历 */
+    def label: String = s"${npc.defn.name}德州扑克（$stakeName）"
+    /** 这一手开局各座位的名字（日志用；离座了的按离座时记下的） */
+    def names: List[String] = start.keys.toList.sorted.map(seat => at(seat).fold(gone.getOrElse(seat, "?"))(_.p.charName))
+
+    /** 这一手结束（打完或作废）：弃牌离座的押着的按 folded 放出，掉线全押的按 away 放出并离座 */
+    def releaseAll(away: Sitter => Long, folded: Long => Long = identity): Unit =
+      held.foreach((id, amount) => w.exchange.release(id, folded(amount)))
+      held.clear()
+      all.foreach { s =>
+        s.away.foreach { id =>
+          w.exchange.release(id, away(s))
+          gone(s.seat) = s.p.charName
+          place(s.seat, None)
+        }
+      }
 
     def stake: Option[PokerStake] = Tuning.current.poker(stakeName)
     def all: Vector[Sitter]       = sitters.toVector.flatten
@@ -231,19 +308,21 @@ private[world] final class Casino(w: World, cards: Rng):
       wonWith = o.awards.flatMap(a => a.hand.map(a.seat -> _.label)).toMap
       nextAt = w.now + rules(PokerParams.pokerGapMs)
       val net = o.net(start)
+      val who = start.keys.toList.sorted.zip(names)
       all.foreach { s =>
         o.stacks.get(s.seat).foreach(n => s.chips = n)
         s.banked = s.chips
-        w.out.checkpoint(s.p)
+        if s.away.isEmpty then w.out.checkpoint(s.p)
       }
-      val names = start.keys.toList.sorted.map(seat => seat -> at(seat).fold(gone.getOrElse(seat, "?"))(_.p.charName))
-      w.out.chronicle(Chronicle.PokerHand(npc.defn.name, stakeName, handNo, names.map((seat, n) => n -> net.getOrElse(seat, 0L)), o.board.map(_.label).mkString(" "), events.toList))
+      // 弃牌离座的押进池里的输掉了；掉线全押的分到多少记多少
+      releaseAll(_.chips, _ => 0L)
+      w.out.chronicle(Chronicle.PokerHand(npc.defn.name, stakeName, handNo, who.map((seat, n) => n -> net.getOrElse(seat, 0L)), o.board.map(_.label).mkString(" "), events.toList))
       all.filter(_.chips == 0).foreach(s => stand(s.p, Some("你的筹码输光了，离开了牌桌。")))
 
     /** 桌上每个人看到的样子（各人只看得到自己的底牌） */
     def sync(): Unit =
       dirty = false
-      all.foreach(s => w.out.tell(s.p, ServerMsg.Poker(Some(viewFor(s)))))
+      all.filter(_.away.isEmpty).foreach(s => w.out.tell(s.p, ServerMsg.Poker(Some(viewFor(s)))))
 
     private def viewFor(me: Sitter): PokerView =
       val st = stake
@@ -265,7 +344,7 @@ private[world] final class Casino(w: World, cards: Rng):
         stakeName, st.fold(0L)(_.smallBlind), st.fold(0L)(_.bigBlind), st.fold(0L)(_.minBuyIn), st.fold(0L)(_.maxBuyIn), size,
         rules(PokerParams.pokerMinPlayers), me.seat, seats, handNo, hand.isDefined, button, board.toList,
         hand.fold(0L)(_.pot), hand.flatMap(_.toAct), hand.flatMap(_.toAct).map(_ => deadline), choice,
-        Option.when(hand.isEmpty && enough)(nextAt)
+        Option.when(hand.isEmpty && enough)(nextAt), rules(PokerParams.pokerActMs), st.fold(0)(_.feeBasis)
       )
 
     /** 坐下（登记座位号）或空出一个座位 */
