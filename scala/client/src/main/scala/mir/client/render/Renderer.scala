@@ -294,8 +294,13 @@ final class Renderer(
   private def drawHumanBody(a: ActorView, h: Look.Human, now: Millis, dx: Double, dy: Double): Option[Sprite] =
     val frame  = Frames.human(a.action, a.dir, now, a.dead)
     val sex    = h.sex.code
-    val dress  = h.dress.flatMap(catalog.item).fold(0)(_.shape) * 2 + sex
+    val dressDef = h.dress.flatMap(catalog.item)
+    val dress  = dressDef.fold(0)(_.shape) * 2 + sex
     val body   = sprites.sprite("hum", dress * Frames.HumanFrames + frame).orElse(sprites.sprite("hum", sex * Frames.HumanFrames + frame))
+    // 身上特效（翅膀，#1769）：衣服的「身上特效」套号，叠加混合；朝下时画在身后，其余方向画在最上面（原版 HumActor.DrawChr）
+    val wings  = dressDef.flatMap(_.humEffect).flatMap(n => sprites.sprite("humeffect", Frames.humEffect(n, frame, a.dir, now)))
+    val wingsBehind = Frames.humEffectBehind(a.dir)
+    def putWings(): Unit = wings.foreach(sp => lighter(blit(sp, dx + sp.ox, dy + sp.oy)))
     val weapon = h.weapon.flatMap(catalog.item).flatMap { w =>
       val (lib, set) = Frames.weaponSet(w.shape, sex)
       sprites.sprite(lib, set * Frames.HumanFrames + frame)
@@ -305,10 +310,12 @@ final class Renderer(
     // 原版 HumActor.DrawChr：身子和头发染色，武器不染
     val tint   = Affliction.tint(a.afflictions).filter(_ => !a.dead)
     def put(sp: Option[Sprite], t: Option[BodyTint]): Unit = sp.foreach(x => blitTinted(x, t, dx + x.ox, dy + x.oy))
+    if wingsBehind then putWings()
     if !front then put(weapon, None)
     put(body, tint)
     put(hair, tint)
     if front then put(weapon, None)
+    if !wingsBehind then putWings()
     // 剑术刀光：和身子同一帧
     Frames.swordLightFrame(a.action, a.dir, now).flatMap(sprites.sprite("magic", _))
       .foreach(sp => lighter(blit(sp, dx + sp.ox, dy + sp.oy)))

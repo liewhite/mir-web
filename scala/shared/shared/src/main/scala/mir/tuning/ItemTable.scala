@@ -25,6 +25,8 @@ object ItemTable extends TableOf[ItemTable]:
     case Id     extends Num("编号", 0, 1_000_000, false)
     case Mode   extends Num("原版类型", 0, 255, false)
     case Shape  extends Num("外观", 0, 1000, true)
+    /** 身上特效（#1769）：humeffect 图库的套号 1～20，空着 = 没有 */
+    case HumEffect extends Num("身上特效", 0, ItemTable.HumEffectSets, true)
     case Weight extends Num("重量", 0, 1000, true)
     case Look   extends Num("图标", 0, 100_000, true)
     case Dura   extends Num("持久", 0, 1_000_000, true)
@@ -32,6 +34,8 @@ object ItemTable extends TableOf[ItemTable]:
 
   /** 价钱上限：卖 n 个时按 Long 乘，单价留在 Int 里还有很大余量 */
   val MaxPrice = 100_000_000
+  /** humeffect 图库里的套数（12000 帧、600 帧一套，#1769） */
+  val HumEffectSets = 20
 
   private val NameCol = "物品"
   private val KindCol = "类别"
@@ -59,7 +63,7 @@ object ItemTable extends TableOf[ItemTable]:
   private[tuning] val MaxStat = 255
 
   val Columns: Vector[String] =
-    (List(Num.Id.column, NameCol, KindCol, Num.Mode.column, Num.Shape.column, Num.Weight.column, Num.Look.column, Num.Dura.column) ++
+    (List(Num.Id.column, NameCol, KindCol, Num.Mode.column, Num.Shape.column, Num.HumEffect.column, Num.Weight.column, Num.Look.column, Num.Dura.column) ++
       SpanCols.map(_._1) ++ IntCols.map(_._1) ++ List(NeedCol, Num.Price.column)).toVector
 
   private def words(cell: String): List[String] = cell.split("\\s+").toList.filter(_.nonEmpty)
@@ -156,6 +160,7 @@ object ItemTable extends TableOf[ItemTable]:
         kind = parsed(row, KindCol, KindHelp, ItemKind.Other)(kind),
         mode = num(row, Num.Mode),
         shape = num(row, Num.Shape),
+        humEffect = Some(num(row, Num.HumEffect)).filter(_ > 0),
         weight = num(row, Num.Weight),
         look = num(row, Num.Look),
         dura = num(row, Num.Dura),

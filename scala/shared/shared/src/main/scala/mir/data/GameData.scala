@@ -160,6 +160,8 @@ final case class ItemDef(
     kind: ItemKind,
     mode: Int,
     shape: Int,
+    /** 穿上后身上叠画的特效（翅膀）：原版 HumEffect 图库的套号（1 起，同原版客户端 m_btEffect），没有就 None（#1769） */
+    humEffect: Option[Int],
     weight: Int,
     look: Int,
     dura: Int,

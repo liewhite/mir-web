@@ -292,6 +292,11 @@ object TuningSpec extends ZIOSpecDefault:
         catalog.item(ItemName("钢铁腰带")).map(_.kind).contains(ItemKind.Equip(List(mir.model.EquipSlot.Belt))),
         catalog.item(ItemName("荣誉勋章45号")).map(_.requirement).contains(Requirement.Level(28)),
         catalog.item(ItemName("战神戒指")).map(_.requirement).contains(Requirement.Dc(54)),
+        // 身上特效（#1769，用户 12-08 定只给星王衣服）：金凤凰 3 男 4 女；空着 = 没有；超出图库套数不要
+        catalog.item(ItemName("星王战甲(男)")).flatMap(_.humEffect).contains(3),
+        catalog.item(ItemName("星王道袍(女)")).flatMap(_.humEffect).contains(4),
+        catalog.items.count(_.humEffect.isDefined) == 6,
+        errs(items(swap("星王战甲(男)")(_.replace("\t10\t3\t", "\t10\t21\t")))).exists(_.contains("超出允许范围")),
         kindErr("药 回血 20").exists(_.contains("「类别」：只能写")),
         kindErr("宝石").exists(_.contains("「类别」：只能写")),
         kindErr("技能书 弓手 7级").exists(_.contains("「类别」：只能写")),

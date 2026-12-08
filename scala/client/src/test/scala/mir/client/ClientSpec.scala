@@ -123,6 +123,10 @@ object ClientSpec extends ZIOSpecDefault:
         Frames.human(walk, Dir.Up, Millis(5000), dead = false) == (5000 / 200) % 4,
         Frames.human(ActionView(ActKind.Die, Millis(0), 480), Dir.Down, Millis(9000), dead = true) == 536 + 4 * 8 + 3,
         Frames.npcOffset(24) == 1470,
+        // 身上特效（#1769）：站着时自己在 方向×8 起的 8 帧里每 200ms 换一帧，其余动作跟身子同帧；朝下画在身后
+        Frames.humEffect(15, 3, Dir.Right, Millis(1000)) == 14 * 600 + 2 * 8 + 5,
+        Frames.humEffect(15, 64 + 2 * 8 + 2, Dir.Right, Millis(1000)) == 14 * 600 + 64 + 2 * 8 + 2,
+        Frames.humEffectBehind(Dir.Down), !Frames.humEffectBehind(Dir.Up),
         Frames.goldLook(500) == 115
       )
     },

@@ -32,10 +32,10 @@ GROUND_BLOCK = 16  # 每张地面图 16x16 格 = 768x512 像素
 
 
 def block_size(lib: str) -> int:
-    """图集分块大小：人物 600 帧一套；地图物件、大图按 10 帧一块，只下载看得见的；其余 200。
+    """图集分块大小：人物（含身上特效 humeffect，#1769）600 帧一套；地图物件、大图按 10 帧一块，只下载看得见的；其余 200。
     改这里要同步 scala 客户端 mir.client.assets.SpriteStore.blockSize。"""
     base = lib.rstrip("0123456789")
-    if base in ("hum", "weapon", "hair"):
+    if base in ("hum", "weapon", "hair", "humeffect"):
         return 600
     if base in ("objects", "stateitem", "mmap", "npc"):
         return 10
@@ -301,7 +301,7 @@ def main() -> None:
 
     if args.only in (None, "libs"):
         # 角色、怪物、NPC、技能、物品、界面：图库体积不大的整库导出；怪物按需
-        for lib in ["hum", "hair", "weapon", "weapon2", "magic", "magic2", "items", "dnitems", "stateitem",
+        for lib in ["hum", "hair", "weapon", "weapon2", "humeffect", "magic", "magic2", "items", "dnitems", "stateitem",
                     "prguse", "prguse2", "magicon", "npc", "mmap", "effect", "chrsel"]:
             add(lib, whole(lib))
         sys.path.insert(0, str(Path(__file__).parent))

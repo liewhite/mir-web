@@ -67,6 +67,6 @@ object SpriteStore:
 
   /** 每块多少帧：与 tools/build_assets.py block_size 一致。 */
   def blockSize(lib: String): Int = lib.reverse.dropWhile(_.isDigit).reverse match
-    case "hum" | "weapon" | "hair"                     => 600
+    case "hum" | "weapon" | "hair" | "humeffect"       => 600
     case "objects" | "stateitem" | "mmap" | "npc"      => 10
     case _                                             => 200

@@ -136,6 +136,22 @@ object Frames:
     "000000001111111111111111111111110000000000001111000011110000111100000000111111111111111111111111000000000000000100000001000000010000000011111111111111111111111100111111001110010000000100000001111100001110001111100000111000001111111111111111111000000000000011110011011000110110001111100000111001111111111101111111000111000111101111010000110000001111100011001000111000010110000000001110111110000000001100000011000000111000011111111111011111110011001100010011001011111100010000011111111111111111111111111111000111110001111100011111000111110011111101111111111111111111111100011111000111110001111100011111"
   )
 
+  /**
+   * 身上特效（翅膀，#1769）在 humeffect 库的帧号，照原版 HumActor.pas：套号 n 从 (n-1)×600 起；
+   * 站着时（身子帧 < 64）不跟身子走，按站立每帧时长自己在 方向×8 起的 8 帧里循环，其余动作和身子同一帧。
+   */
+  def humEffect(set: Int, bodyFrame: Int, dir: Dir, now: Millis): Int =
+    val base = (set - 1) * HumanFrames
+    if bodyFrame < HA.walk.start then base + dir.code * HumEffectStandFrames + ((now.value / HA.stand.frameTime) % HumEffectStandFrames).toInt
+    else base + bodyFrame
+
+  private val HumEffectStandFrames = 8
+
+  /** 身上特效画在身子后面的方向（原版 DrawChr：朝下的 3、4、5 先画特效再画身子，其余方向身子画完再叠）。 */
+  def humEffectBehind(dir: Dir): Boolean = BehindDirs(dir.code)
+
+  private val BehindDirs: Set[Int] = Set(3, 4, 5)
+
   def weaponInFront(sex: Sex, frame: Int): Boolean =
     val row = WOrder(sex.code)
     frame >= 0 && frame < row.length && row.charAt(frame) == '1'
