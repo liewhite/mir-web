@@ -296,7 +296,10 @@ final class Renderer(
     val sex    = h.sex.code
     val dress  = h.dress.flatMap(catalog.item).fold(0)(_.shape) * 2 + sex
     val body   = sprites.sprite("hum", dress * Frames.HumanFrames + frame).orElse(sprites.sprite("hum", sex * Frames.HumanFrames + frame))
-    val weapon = h.weapon.flatMap(catalog.item).flatMap(w => sprites.sprite("weapon", (w.shape * 2 + sex) * Frames.HumanFrames + frame))
+    val weapon = h.weapon.flatMap(catalog.item).flatMap { w =>
+      val (lib, set) = Frames.weaponSet(w.shape, sex)
+      sprites.sprite(lib, set * Frames.HumanFrames + frame)
+    }
     val hair   = Option.when(h.hair > 0)(()).flatMap(_ => sprites.sprite("hair", (h.hair * 2 + sex) * Frames.HumanFrames + frame))
     val front  = Frames.weaponInFront(h.sex, frame)
     // 原版 HumActor.DrawChr：身子和头发染色，武器不染

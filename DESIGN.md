@@ -199,6 +199,6 @@
   - 物品兑换（新机制）：`tables/barter.tsv`（`BarterTable`：NPC × 交几个什么 × 换什么），`mir.rules.Barter`，`GameCmd.Barter(npc, 交, 换)`，`PlayerOps.barter`（只收包裹里的，换到新的一件）；NPC 对话框按表列「用 N 个X换Y」。现有一项：火龙将军 7 颗龙魂换龙炎之刃。
   - 怪（monsters.tsv，原版服务端没有它们的出招，照攻略写）：火龙神（画法 83 = 原版 TFireDragon，只一个朝向、出手放 ActCritical + 身上 Dragon 60 起的火圈；出招「范围 16 红毒 火雨」，免疫「中毒 麻痹」）；火龙守护兽/火龙守护兽1（画法 84 = TDragonStatue，外观 802/805 两种朝向，站着只画一帧 `MonsterLook.stillStand`，出手帧就是喷火雕像；出招「远程魔法 10 火柱」= 新 `Strike.Bolt`：只打目标一个、扣魔防、目标脚下放特效，伤害延时 monster-ai.tsv `magicShotDelayMs`）；恶魔蝙蝠（借蝙蝠外观，自爆，防御魔防 999：刺杀隔一格不扣防，实际只有刺杀打得动，用户定不做特殊免疫）。
   - 新机制：怪物表「免疫」列（`mir.data.Ward`，`MonsterDef.wards`，`Conditions.poison/paralyze` 先查）；范围攻击的毒 `Strike.Area.venom: Option[Venom]`（带毒 = 原触龙神的绿毒/麻痹，红毒 = monster-ai.tsv `areaRedPoison*`）；脚下特效按名字认（地钉、火雨、火柱，`MonsterLook.groundMarks`）。
-  - 三灵器炎龙刃/雷龙杖/青龙刺（53 级）、龙炎之刃、龙魂进 items.tsv（本机 weapon 图库只到外观 37，手持外观借开天/镇天/玄天/星王剑），装备档位星王档；火龙神必掉龙魂、三灵器各 1/40（初版）。本机 `?local&dragonkit` 新角色生在火龙将军旁、带 7 颗龙魂和门票钱。测试 `FireDragonSpec`。
+  - 三灵器炎龙刃/雷龙杖/青龙刺（53 级）、龙炎之刃、龙魂进 items.tsv（外观照私服表 104/103/102/109：外观 100 起画在 weapon2 图库的第 (外观−100)×2+性别 套，`Frames.weaponSet`，按图标逐件对过；weapon2 整库导出），装备档位星王档；火龙神必掉龙魂、三灵器各 1/40（初版）。本机 `?local&dragonkit` 新角色生在火龙将军旁、带 7 颗龙魂和门票钱。测试 `FireDragonSpec`。
 - [x] 行会（#1603）：见上面 `mir.social` 行会一条（不含攻城）。
 - [ ] 门（doorIndex）；按地图回城点（现在一律回比奇，回城点是地图表写「出生」的城，#1545）

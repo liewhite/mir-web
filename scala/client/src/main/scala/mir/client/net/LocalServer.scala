@@ -223,7 +223,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     d.copy(gold = Gold(200_000_000), place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down))))
 
   /**
-   * 地址带 &dragonkit（#1759，本机看火龙神殿用）：新建的角色 55 级、生在盟重火龙将军身边，包裹里放 7 颗龙魂（换龙炎之刃），金币够进一次神殿。
+   * 地址带 &dragonkit（#1759，本机看火龙神殿用）：新建的角色 55 级、生在盟重火龙将军身边，包裹里放 7 颗龙魂（换龙炎之刃）和火龙神掉的三灵器各一件，金币够进一次神殿。
    */
   private def dragonKit: Boolean = dom.window.location.search.contains("dragonkit")
 
@@ -231,11 +231,15 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     val npc   = catalog.data.merchants.find(m => mir.rules.ManorRules.venueOf(m.name).exists(_.map.value == "D2083"))
     val venue = npc.flatMap(m => mir.rules.ManorRules.venueOf(m.name))
     val soul  = mir.rules.Barter.offers(npc.fold("")(_.name)).headOption.toList.flatMap(o => catalog.item(o.give).toList.flatMap(it => List.fill(o.count)(mir.model.ItemInstance.fresh(uids.next(), it))))
+    // 神殿里的怪掉的装备各一件（看拿在手上的样子）
+    val drops = mir.tuning.Tuning.current.drops
+    val loot  = venue.toList.flatMap(v => mir.tuning.Tuning.current.spawns.on(v.map).map(_.monster).distinct.flatMap(drops.on(_, v.map))).map(_.item).distinct
+      .flatMap(catalog.item).filter(_.kind.isInstanceOf[mir.data.ItemKind.Equip]).map(it => mir.model.ItemInstance.fresh(uids.next(), it))
     val free  = d.bag.indices.filter(d.bag(_).isEmpty)
     d.copy(
       level = math.max(d.level, venue.fold(d.level)(_.minLevel) + 5),
       gold = venue.fold(d.gold)(v => Gold(v.fee.value + 100_000)),
-      bag = free.zip(soul).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
+      bag = free.zip(soul ++ loot).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
       place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down)))
     )
 

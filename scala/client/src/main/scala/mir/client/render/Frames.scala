@@ -22,6 +22,15 @@ object Frames:
   val HumanFrames = 600
 
   /**
+   * 武器外观（物品表「外观」）→ 图库和库里第几套（每套 600 帧，男女各一套）。外观 0～99 在 weapon（1.76 原版 GetWWeaponImg 只有这一个库）；
+   * 100 起在 weapon2（之后版本客户端的第二个武器库，100 对应它的第 0 套：火龙神殿三灵器 102–104、龙炎之刃 109，#1759 按图标逐件对过）。
+   */
+  def weaponSet(shape: Int, sex: Int): (String, Int) =
+    if shape >= Weapon2From then ("weapon2", (shape - Weapon2From) * 2 + sex) else ("weapon", shape * 2 + sex)
+
+  private val Weapon2From = 100
+
+  /**
    * 门那格补画的图（#1322）：(图库, 帧号)，按格子左上角加图自带偏移画（同原版 TClEvent.DrawEvent）。
    * 尸王的坑：原版 ClEvent.pas ET_DIGOUTZOMBI 画 WMon6 第 ZOMBIDIGUPDUSTBASE(420)+方向 帧，门上没有方向，固定用 0。
    */
