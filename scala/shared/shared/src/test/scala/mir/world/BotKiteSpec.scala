@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{BotTactics, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotMove, BotParams, BotPlay, BotRankTable, Builtin, Tables, Tuning}
+import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRankTable, Builtin, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -114,7 +114,8 @@ object BotKiteSpec extends ZIOSpecDefault:
         val manor = BotTactics.of("卧龙山庄")
         val trial = mir.rules.BotSquads.tactics("试炼赤月")
         assertTrue(
-          manor(BotParams.moves(Job.Wizard)) == Vector(BotMove.MagicShield, BotMove.Dodge, BotMove.IceStorm).map(BotPlay.any),
+          manor(BotParams.moves(Job.Wizard)) == Vector(BotPlay.any(BotMove.MagicShield), BotPlay.any(BotMove.Dodge), BotPlay.any(BotMove.HeavenFire),
+            BotPlay(BotMove.FrostPalm, Some(BotMark.Person)), BotPlay.any(BotMove.FireWall), BotPlay.any(BotMove.IceStorm)),
           manor(BotParams.moves(Job.Taoist)).map(_.move).indexOf(BotMove.Dodge) == manor(BotParams.moves(Job.Taoist)).map(_.move).indexOf(BotMove.Poisoning) - 1,
           manor(BotParams.shieldReflex), !BotTactics.standard(BotParams.shieldReflex),
           trial(BotParams.moves(Job.Taoist)).map(_.move).contains(BotMove.Dodge),
@@ -136,12 +137,14 @@ object BotKiteSpec extends ZIOSpecDefault:
       val report = results.map((j, s, k, std) => s"$j#$s 遛人 ${k.closePermille}‰（离站点最远 ${k.farthest} 格） 标准 ${std.closePermille}‰ 放了 ${k.casts.map(_.toString).mkString(",")} 发呆 ${k.stalls}")
       // 每场都比标准打法少（不出警戒圈后，追兵绕得过来，少得没原来多：12-07 15:14 前 35%～56%，之后 35%～78%），几场平均低于六成
       val bad = results.filter { (j, _, k, std) =>
-        val attack = if j == Job.Wizard then Skill.IceStorm else Skill.SoulFireBall
+        // 法师 #1772 起还有灭天火、寒冰掌（打人先寒冰掌减速），哪个攻击魔法放出来都算照常输出
+        val attacks = if j == Job.Wizard then Set(Skill.IceStorm, Skill.HeavenFire, Skill.FrostPalm) else Set(Skill.SoulFireBall)
         // 不被遛出警戒圈（12 格；用户 12-07 15:14 测到法师越跑越远）
-        k.closePermille * 100 > std.closePermille * 85 || !k.casts(attack) || k.stalls > 0 || k.farthest > 12
+        k.closePermille * 100 > std.closePermille * 85 || !k.casts.exists(attacks) || k.stalls > 0 || k.farthest > 12
       }
       val mean = results.map(_._3.closePermille).sum / results.size
-      assertTrue(bad.isEmpty, mean < 600) ?? report.mkString("\n")
+      // 平均：#1716 时 < 600；#1772 法师出招换成灭天火、寒冰掌、火墙、冰咆哮后四场平均 611（每场仍都低于标准的 85%），放宽到 650
+      assertTrue(bad.isEmpty, mean < 650) ?? report.mkString("\n")
     },
     test("单个道士（试炼房）绕着宝宝躲：被贴身的时间明显少于标准打法，照常下毒、放火符；单个法师（就算风格里有躲近战）不躲，和标准一举一动一样") {
       val withDodge = tables(setRank(good, "试炼赤月", "风格", "卧龙山庄"))
@@ -152,7 +155,7 @@ object BotKiteSpec extends ZIOSpecDefault:
       val noDodge = tables(setRank(
         good.updated(BotParams.File, good(BotParams.File).split("\n", -1).map { l =>
           val c = l.split("\t", -1)
-          if c.head == "wizardMoves" then c.updated(2, "魔法盾 冰咆哮").mkString("\t") else l
+          if c.head == "wizardMoves" then c.updated(2, "魔法盾 灭天火 寒冰掌@人 火墙 冰咆哮").mkString("\t") else l
         }.mkString("\n")),
         "试炼赤月", "风格", "卧龙山庄"))
       def trace(t: Tables): Vector[(Cell, Int)] = Tuning.withTables(t) {

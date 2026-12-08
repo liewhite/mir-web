@@ -201,7 +201,8 @@ object BotStyleSpec extends ZIOSpecDefault:
       assertTrue(
         both.botTactics("双").get(BotParams.wizardMoves) ==
           Vector(BotPlay(BotMove.IceStorm, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Beast)), BotPlay.any(BotMove.Thunder)),
-        merc == Vector(BotPlay.any(BotMove.MagicShield), BotPlay(BotMove.Thunder, Some(BotMark.Beast)), BotPlay(BotMove.IceStorm, Some(BotMark.Person))),
+        merc == Vector(BotPlay.any(BotMove.MagicShield), BotPlay(BotMove.Thunder, Some(BotMark.Beast)), BotPlay(BotMove.HeavenFire, Some(BotMark.Person)),
+          BotPlay(BotMove.FrostPalm, Some(BotMark.Person)), BotPlay(BotMove.FireWall, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Person))),
         support.exists(e => e.contains("「乱」") && e.contains("辅助招")),
         unknown.exists(e => e.contains("「乱」") && e.contains("狗")),
         twoAt.exists(e => e.contains("「乱」") && e.contains("只能有一个")),

@@ -272,7 +272,7 @@ object TrialSpec extends ZIOSpecDefault:
       assertTrue(
         s.where("甲").contains(room), foe.hp > 0,
         potions > 0,                // 没喝完（实测 9 分半喝掉约 160 瓶）
-        potions < 300 - 100,        // 一直在放冰咆哮、一直在喝
+        potions < 300 - 30,         // 一直在放魔法、一直在喝（#1772 起法师人机打人先寒冰掌减速，寒冰掌省蓝，9 分半约喝 50 瓶；之前约 160 瓶）
         foe.mp >= 42                // 还放得出冰咆哮
       )
     },
@@ -285,6 +285,8 @@ object TrialSpec extends ZIOSpecDefault:
       val r = s.cmd(me, GameCmd.UseItem(scroll.uid))
       s.run(500)
       me.skills += LearnedSkill(SkillId(21), 3, 0, None)
+      // 对手法师的灭天火打中会烧蓝（#1772 人机用上灭天火），这里只看瞬息移动被拒、不扣蓝，先拿掉它的灭天火
+      foes(room).foreach(f => f.skills.indexWhere(_.id == Skill.HeavenFire.id) match { case -1 => (); case i => f.skills.remove(i): Unit })
       me.mp = 1000
       val c = s.cmd(me, GameCmd.Cast(SkillId(21), None, me.cell))
       s.run(2000)
