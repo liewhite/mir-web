@@ -9,7 +9,7 @@
 #   deploy/jvm/staging.sh --stop     停测试服
 #   deploy/jvm/staging.sh --status   看在不在跑、跑的哪个提交、访问地址
 #
-# 造号（用户 12-07 定）：每次启动前按 SEED（默认 staging/seed.json）建测试账号和角色（mir176.jar seed，写法见 tools/TestSeed.scala），
+# 造号（用户 12-07 定）：每次启动前按 SEED（默认 staging/seed.json；可写几份、空格分开，一份一个账号）建测试账号和角色（mir176.jar seed，写法见 tools/TestSeed.scala），
 # 账号已在就重置密码、删掉它原有的角色再建。说明文件不在就不造号、只提醒。
 #
 # 测试服只听 127.0.0.1:MIR_STAGING_PORT（默认 18186）。tailscaled 跑在 userspace 模式时，tailnet 里连到本机 tailscale IP
@@ -93,12 +93,15 @@ pull_db() {
 assets_dir() { (cd "${MAIN}/public/assets" && pwd -P); }
 
 # 按造号说明建测试账号（测试服停着时跑，和开服一样用 app/tables 的数值表）
+# SEED 可写几份说明、空格分开（要几个账号同时在线对打时，一份一个账号，#1773）
 seed() {
-  local f=${SEED:-${DIR}/seed.json}
-  [[ -f ${f} ]] || { echo "== 没有造号说明 ${f}，这次不建测试账号"; return 0; }
-  echo "== 造号（${f}）"
-  env MIR_STAGING=1 DATA_DIR="${DATA}" ASSETS_DIR="$(assets_dir)" TABLES_DIR="${APP}/tables" \
-    "${JAVA_HOME}/bin/java" -Xmx512m -jar "${APP}/mir176.jar" seed "${f}" || { echo "造号失败，测试服没起"; exit 1; }
+  local f
+  for f in ${SEED:-${DIR}/seed.json}; do
+    [[ -f ${f} ]] || { echo "== 没有造号说明 ${f}，跳过"; continue; }
+    echo "== 造号（${f}）"
+    env MIR_STAGING=1 DATA_DIR="${DATA}" ASSETS_DIR="$(assets_dir)" TABLES_DIR="${APP}/tables" \
+      "${JAVA_HOME}/bin/java" -Xmx512m -jar "${APP}/mir176.jar" seed "${f}" || { echo "造号失败，测试服没起"; exit 1; }
+  done
 }
 
 start() {
