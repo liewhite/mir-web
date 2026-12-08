@@ -79,7 +79,7 @@ object ManorSpec extends ZIOSpecDefault:
         manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
         catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 2,
         Tables.check(Tables.builtin, catalog).isEmpty,
-        spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 8, "将军" -> 6, "护法" -> 4, "长老" -> 3, "庄主" -> 1),
+        spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 10, "将军" -> 13, "护法" -> 6, "长老" -> 3, "庄主" -> 1), // 12-09 #1810 路线外空地补 11 组
         spots.forall(_.beat match { case SpotBeat.Hold(_) => true; case _ => false }),
         rank("长老").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), rank("庄主").jobs == List(Job.Warrior, Job.Wizard, Job.Taoist), // 12-03 #1627 庄主和星王长老并成三个庄主
         BotSquads.outfit(rank("庄主"), Job.Wizard, Sex.Female).get(EquipSlot.Weapon).contains(ItemName("星王魔剑")),
@@ -133,7 +133,7 @@ object ManorSpec extends ZIOSpecDefault:
       val star   = bs.find(_.charName == "卧龙庄主【道】").get
       val bagged = elder.bag.flatten.map(_.name).toSet
       assertTrue(
-        bs.size == (8 + 6 + 4 + 3) * 3 + 3,
+        bs.size == (10 + 13 + 6 + 3) * 3 + 3,
         star.level == 80, star.worn.get(EquipSlot.Weapon).map(_.name).contains(ItemName("星王道剑")),
         lord.level == 80, lord.scalePct == 150, lord.gait.contains(Gait(450, 450)),
         lord.worn.get(EquipSlot.RingR).map(_.name).contains(ItemName("麻痹戒指")),
