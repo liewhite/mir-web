@@ -419,7 +419,7 @@ final class Vitals(w: World):
     @scala.annotation.tailrec def run(r: Refilling): Option[Refilling] =
       if r.next > w.now then Some(r)
       else
-        val s = Refill.step(r.pools, levelOf(a))
+        val s = Refill.step(r.pools, levelOf(a), paceOf(a))
         heal(a, s.hp, s.mp): Unit
         val mpFull = a match
           case p: Player => p.mp >= p.stats.maxMp
@@ -427,6 +427,11 @@ final class Vitals(w: World):
         val rest = Refill.settle(s.rest, a.hp >= a.maxHp, mpFull)
         if rest.isEmpty then None else run(Refilling(rest, r.next + Refill.tickMs(levelOf(a)).toLong))
     a.refill = if a.dead then None else a.refill.flatMap(run)
+
+  /** 喝药的人在不在打仗（#1760）；怪和宝宝只有治疗量、没有药池，照战斗中算 */
+  private def paceOf(a: Actor): Refill.Pace = a match
+    case p: Player => Refill.Pace.of(p.lastFight, w.now, p.stats.maxHp, p.stats.maxMp)
+    case _         => Refill.Pace.Fighting
 
   private def levelOf(a: Actor): Int = a match
     case p: Player  => p.level

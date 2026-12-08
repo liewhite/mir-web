@@ -22,6 +22,9 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   /** 普通药每拍从血池、蓝池各取 等级 ÷ potionPerTickLevelDiv + potionPerTickBase 点（#1728，节拍在 skills.tsv healTick*） */
   val potionPerTickBase     = int("potionPerTickBase", 1, 10_000)
   val potionPerTickLevelDiv = int("potionPerTickLevelDiv", 1, 10_000)
+  /** 本服改过（#1760）：这么多毫秒内没挨打也没出手算脱离战斗，普通药每拍至少回血（蓝）上限的 potionCalmPerTickPct% */
+  val potionCalmMs         = int("potionCalmMs", 0, 600_000)
+  val potionCalmPerTickPct = int("potionCalmPerTickPct", 0, 100)
   // ---------- 本服改过的回血（#1584 从 rates.tsv 搬来） ----------
   /** 野怪挨打后这么多毫秒内自然回血打折 */
   val struckRegenMs     = int("struckRegenMs", 0, 600_000)

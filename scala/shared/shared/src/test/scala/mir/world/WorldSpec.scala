@@ -934,6 +934,47 @@ object WorldSpec extends ZIOSpecDefault:
           p.hp == p.maxHp, p.refill.isEmpty
         )
       },
+      test("普通药分战斗中、脱离战斗（#1760）：5 秒内挨过打照原版每拍量，脱离战斗每拍至少回上限的 2%") {
+        val s   = sim()
+        val p   = join(s.w, "甲", Cell(30, 30), tough = false)
+        p.settings = p.settings.copy(autoHpPercent = 0, rescueHpPercent = 0)
+        p.lastRegen = Millis(Long.MaxValue / 2)
+        p.stats = p.stats.copy(maxHp = 10_000, maxMp = 10_000)
+        val (per, gap) = (mir.rules.Refill.drugPerTick(p.level), mir.rules.Refill.tickMs(p.level))
+        val fast = mir.rules.Refill.calmFloor(10_000)
+        p.hp = 1
+        p.mp = 0
+        s.w.vitals.drink(p, 5_000, 5_000)
+        s.run(gap + 20)
+        val calm = (p.hp, p.mp)
+        p.brawlAt = Some(s.w.now) // 刚挨了一下
+        val before = p.hp
+        s.run(gap)
+        val fighting = p.hp - before
+        s.run(mir.rules.Refill.calmMs)
+        val late = p.hp
+        s.run(gap)
+        val back = p.hp - late
+        p.engaged = Some(Engaged(p.id, s.w.now)) // 自己刚出了手
+        val swung = p.hp
+        s.run(gap)
+        assertTrue(
+          mir.rules.Refill.calmMs == 5_000, mir.rules.Refill.calmPct == 2, fast == 200, per < fast,
+          calm == (1 + fast, fast), fighting == per, back == fast, p.hp - swung == per
+        )
+      },
+      test("脱离战斗的下限不比原版每拍量少（#1760）：上限小的低等级照原版；最后一次打仗之后满 5 秒才算脱离战斗") {
+        import mir.rules.Refill
+        val lv = 30
+        assertTrue(
+          Refill.draw(lv, Refill.Pace.Calm(100, 100)) == Refill.Draw(Refill.drugPerTick(lv), Refill.drugPerTick(lv)),
+          Refill.draw(lv, Refill.Pace.Calm(10_000, 100)) == Refill.Draw(200, Refill.drugPerTick(lv)),
+          Refill.draw(lv, Refill.Pace.Fighting) == Refill.Draw(Refill.drugPerTick(lv), Refill.drugPerTick(lv)),
+          Refill.Pace.of(Some(Millis(1_000)), Millis(5_999), 1, 1) == Refill.Pace.Fighting,
+          Refill.Pace.of(Some(Millis(1_000)), Millis(6_000), 1, 1) == Refill.Pace.Calm(1, 1),
+          Refill.Pace.of(None, Millis(6_000), 1, 1) == Refill.Pace.Calm(1, 1)
+        )
+      },
       test("挑药（#1482）：只在本档里挑回得最多的，本档没有就不挑") {
         import mir.rules.{AutoRules, PotionTier}
         val pots = List[(String, ItemKind.Potion)]("红" -> ItemKind.Potion(90, 0, false), "蓝" -> ItemKind.Potion(0, 150, false),

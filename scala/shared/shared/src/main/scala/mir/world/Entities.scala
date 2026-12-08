@@ -166,6 +166,8 @@ sealed abstract class Player(
   private[world] def foe(now: Millis): Option[ActorId] = engaged.filter(_.freshAt(now)).map(_.target)
   /** 上次打架的时刻：自己（或宝宝）打中别的玩家、自己挨打（随身仓库据此限制，PocketStorage，#1487）；不存档，换图跟着走（Carried） */
   private[world] var brawlAt: Option[Millis] = None
+  /** 上次打仗的时刻：挨打（含自己打中别的玩家，brawlAt）、自己对能打的目标出手（engaged）取近的；喝药分战斗中、脱离战斗看它（Refill.Pace，#1760） */
+  private[world] def lastFight: Option[Millis] = (brawlAt.toList ++ engaged.map(_.at)).maxOption
   /** 上次复活戒指生效的时刻（Revival 冷却，#1735）：不存档，换图跟着走（Carried） */
   private[world] var revivedAt: Option[Millis] = None
   /** 进试炼房的凭证（#1515）：试炼使者收了门票后挂上，随 Carried 带进试炼房；在试炼房里一直带着（停服快照要），离开就没了 */

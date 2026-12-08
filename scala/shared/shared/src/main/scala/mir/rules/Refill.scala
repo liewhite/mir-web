@@ -1,7 +1,8 @@
 package mir.rules
 
+import mir.core.Millis
 import mir.data.DrugRule
-import mir.tuning.{CombatParams, SkillParams, Tuning}
+import mir.tuning.{CombatParams, Percent, SkillParams, Tuning}
 
 /**
  * 待回的血蓝（原版 ObjBase.pas 2335–2391 的回复节拍：m_nIncHealth / m_nIncSpell / m_nIncHealing）。
@@ -11,7 +12,9 @@ import mir.tuning.{CombatParams, SkillParams, Tuning}
  * 从待回治疗量取 healingPerTick 点。连喝几瓶只是攒在池里，不会回得更快（用户 12-07 #1728 定照原版，修狂按红药等于一口回满）。
  * 回完一拍血满了就清掉血池和待回治疗量、蓝满了就清掉蓝池（多喝的作废）；死了全清。
  * 原版按「这一拍晚到了多少（最多 200 毫秒）」再把下一拍往后推（dwC）；本服服务端按固定节拍补齐到点的拍，不照抄这个误差。
- * 数：节拍在 skills.tsv 的 healTick*（治愈术和药共用），每拍回多少在 combat.tsv 的 potionPerTick*、skills.tsv 的 healPerTick。
+ * 本服改过（用户 12-08 #1760 定）：脱离战斗（Pace.Calm，potionCalmMs 内没挨打也没出手）时普通药每拍至少回最大血（蓝）的 potionCalmPerTickPct%，
+ * 高等级站着喝药不用等半分钟以上；战斗中照原版。治愈术不分。
+ * 数：节拍在 skills.tsv 的 healTick*（治愈术和药共用），每拍回多少在 combat.tsv 的 potionPerTick*、potionCalm*、skills.tsv 的 healPerTick。
  */
 object Refill:
   /** 三个池子：普通药的血、蓝，治愈术的待回治疗量 */
@@ -20,6 +23,34 @@ object Refill:
 
   object Pools:
     val empty: Pools = Pools(0, 0, 0)
+
+  /** 喝药的人此刻的状态：战斗中照原版每拍回 drugPerTick；脱离战斗的另按血蓝上限算一个下限（#1760） */
+  enum Pace:
+    case Fighting
+    case Calm(maxHp: Int, maxMp: Int)
+
+  object Pace:
+    /** 上次挨打或出手在 lastFight（没有 = 这次上线以来没打过）：potionCalmMs 内算战斗中 */
+    def of(lastFight: Option[Millis], now: Millis, maxHp: Int, maxMp: Int): Pace =
+      if lastFight.exists(t => now - t < calmMs) then Fighting else Calm(maxHp, maxMp)
+
+  /** 多少毫秒没挨打也没出手算脱离战斗 */
+  def calmMs: Int = Tuning.current.combat(CombatParams.potionCalmMs)
+  /** 脱离战斗每拍至少回上限的百分之几（0 = 不加速） */
+  def calmPct: Int = Tuning.current.combat(CombatParams.potionCalmPerTickPct)
+
+  /** 一拍从血池、蓝池各最多取几点 */
+  final case class Draw(hp: Int, mp: Int)
+
+  /** 这一拍的取量：战斗中两样都是 drugPerTick；脱离战斗各取 drugPerTick 和 上限 × potionCalmPerTickPct% 的大者 */
+  def draw(level: Int, pace: Pace): Draw =
+    val d = drugPerTick(level)
+    pace match
+      case Pace.Fighting           => Draw(d, d)
+      case Pace.Calm(maxHp, maxMp) => Draw(math.max(d, calmFloor(maxHp)), math.max(d, calmFloor(maxMp)))
+
+  /** 脱离战斗每拍的下限：上限的 potionCalmPerTickPct%（四舍五入） */
+  def calmFloor(max: Int): Int = Percent.of(max, calmPct)
 
   /** 一拍回的血（药 + 治疗）、蓝，以及取走之后剩下的池子 */
   final case class Step(hp: Int, mp: Int, rest: Pools)
@@ -44,10 +75,10 @@ object Refill:
   def healingPerTick: Int = Tuning.current.skills(SkillParams.healPerTick)
 
   /** 到点的一拍：各池取走这一拍的量 */
-  def step(p: Pools, level: Int): Step =
-    val d    = drugPerTick(level)
-    val hp   = math.min(p.hp, d)
-    val mp   = math.min(p.mp, d)
+  def step(p: Pools, level: Int, pace: Pace): Step =
+    val d    = draw(level, pace)
+    val hp   = math.min(p.hp, d.hp)
+    val mp   = math.min(p.mp, d.mp)
     val heal = math.min(p.healing, healingPerTick)
     Step(hp + heal, mp, Pools(p.hp - hp, p.mp - mp, p.healing - heal))
 

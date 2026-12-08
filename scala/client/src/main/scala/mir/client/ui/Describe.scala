@@ -130,11 +130,15 @@ object Describe:
     if instant then List(Line(s"立即回复 ${what(identity)}"))
     else
       val per = Refill.drugPerTick(level)
-      List(
-        Line(s"慢慢回复 ${what(identity)}"),
-        Line(s"你 $level 级：每 ${sec(Refill.tickMs(level))}回 ${what(math.min(_, per))}（等级越高回得越快）"),
-        Line("连喝几瓶只是攒着接着回，不会回得更快；回满了没回完的作废", Tint.Dim)
+      val calm = Option.when(Refill.calmPct > 0)(
+        Line(s"脱离战斗（${sec(Refill.calmMs)}没挨打、没出手）回得更快：每拍至少回体力、魔法上限的 ${Refill.calmPct}%")
       )
+      List(
+        Some(Line(s"慢慢回复 ${what(identity)}")),
+        Some(Line(s"你 $level 级：战斗中每 ${sec(Refill.tickMs(level))}回 ${what(math.min(_, per))}（等级越高回得越快）")),
+        calm,
+        Some(Line("连喝几瓶只是攒着接着回，不会回得更快；回满了没回完的作废", Tint.Dim))
+      ).flatten
 
   private def amuletLines(poison: Option[PoisonKind], inst: Option[ItemInstance]): List[Line] =
     List(

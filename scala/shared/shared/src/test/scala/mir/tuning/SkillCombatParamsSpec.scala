@@ -62,6 +62,8 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "baseHit" -> 5, "warriorAgility" -> 15, "wizardAgility" -> 15, "taoistAgility" -> 18, "hitIntervalBaseMs" -> 900,
     "hitIntervalStepMs" -> 60, "hitIntervalMinMs" -> 300, "hitSpeedMaxLevel" -> 15, "hitSpeedDiv" -> 2, "luckOddsBase" -> 10,
     "playerRegenMs" -> 2000, "monsterRegenMs" -> 6000, "regenDiv" -> 75, "potionPerTickBase" -> 5, "potionPerTickLevelDiv" -> 10,
+    // #1760 新加（用户 12-08 定：脱离战斗喝药加速）
+    "potionCalmMs" -> 5000, "potionCalmPerTickPct" -> 2,
     "wearRollSize" -> 5, "wearRollBase" -> 2,
     // #1584 从 rates.tsv 搬来（数没变）
     "struckRegenMs" -> 5000, "struckRegenPct" -> 20, "petCalmMs" -> 5000, "petCalmRegenMs" -> 2000, "petCalmRegenPct" -> 10,
