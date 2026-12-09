@@ -1106,6 +1106,34 @@ object AutoPilotSpec extends ZIOSpecDefault:
           fp.cell == Cell(30, 30), thunders(fr, fm) == 0
         )
       },
+      test("施法距离外走不到的怪不发呆（#1854）：11 格外被围住的不挑，挑 10 格外走得到的；走到半路被堵死不站着：没进施法距离就放下换别的，已进了就隔着放（魔法不挡）") {
+        def thunders(r: Rig, m: Monster) = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.Thunder.id && t.contains(m.id); case _ => false }
+        def wizard(): (Rig, Player) =
+          val r = Rig()
+          val p = r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
+          r.settings(_.copy(autoHunt = true, autoPickup = false))
+          (r, p)
+        // 一开始就走不到：不挑它
+        val (r, p) = wizard()
+        val walled = r.sturdy(Cell(41, 30))
+        Dir.values.zipWithIndex.foreach((d, i) => r.other(s"围$i", walled.cell.step(d)))
+        val open = r.sturdy(Cell(30, 40))
+        r.deliver()
+        r.run(6000)
+        // 走到半路怪被围死：这一步已迈出、走进了 8 格，就隔着围的人放；总之一直在放雷电，不发呆
+        val (q, qp) = wizard()
+        val first = q.sturdy(Cell(41, 30))
+        val other = q.sturdy(Cell(30, 18))
+        q.run(400)
+        val chasing = q.chore == Chore.Tactic(first.id)
+        Dir.values.zipWithIndex.foreach((d, i) => q.other(s"堵$i", first.cell.step(d)))
+        q.deliver()
+        q.run(6000)
+        assertTrue(
+          thunders(r, walled) == 0, thunders(r, open) >= 3, r.chore == Chore.Tactic(open.id),
+          chasing, thunders(q, first) + thunders(q, other) >= 3
+        )
+      },
       test("低级法师只会火球术：站着放火球，不上去砍") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(Skill.FireBall.code), level = 10)
