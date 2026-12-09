@@ -234,5 +234,44 @@ object BotEscortSpec extends ZIOSpecDefault:
           healed
         )
       }
+    },
+    test("道士给同一主人的其他雇佣兵加血（次一档，#1848）：主人和自己满血时加它，别的雇主的不加") {
+      locally {
+        val w      = world()
+        val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
+        val boss2  = join(w, "另一个雇主", Cell(53, 50), AttackMode.Peace)
+        val tao    = hire(w, master, Tao, Job.Taoist)
+        val mate   = hire(w, master)
+        val other  = hire(w, boss2)
+        val crew   = w.bots.squadOf(tao).get.crew
+        run(w, 100)
+        mate.hp = mate.maxHp / 2
+        other.hp = other.maxHp / 3
+        val healed = (1 to 60).exists { _ =>
+          run(w, 50)
+          mate.mendingLeft > 0
+        }
+        assertTrue(
+          crew.wards(tao).map(_.id) == Vector(mate.id),
+          healed,
+          other.mendingLeft == 0
+        )
+      }
+    },
+    test("加血先后（#1848）：主人残血、另一个雇佣兵更残时先加主人") {
+      locally {
+        val w      = world()
+        val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
+        val tao    = hire(w, master, Tao, Job.Taoist)
+        val mate   = hire(w, master)
+        run(w, 100)
+        master.hp = master.maxHp / 2
+        mate.hp = mate.maxHp / 5
+        val first = (1 to 60).iterator.map { _ =>
+          run(w, 50)
+          (master.mendingLeft > 0, mate.mendingLeft > 0)
+        }.find((a, b) => a || b)
+        assertTrue(first == Some((true, false)))
+      }
     }
   )

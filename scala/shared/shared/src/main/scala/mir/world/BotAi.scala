@@ -229,10 +229,11 @@ object BotAi:
       // 宝宝死了补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）
       case BotMove.SummonSkeleton => have(SpellRules.SkeletonPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonSkeleton, None)
       case BotMove.SummonShinsu   => have(SpellRules.ShinsuPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonShinsu, None)
-      // 加血：没满血、也没在治愈回血的（用户 12-02 #1562），先加最残的
+      // 加血：没满血、也没在治愈回血的（用户 12-02 #1562），先加最残的；同伴里没有要加的才看次一档（组层的 wards，#1848）
       case BotMove.Healing =>
-        mates.filter(a => inRange(a) && a.mendingLeft == 0 && a.hp < a.maxHp).minByOption(a => a.hp.toDouble / a.maxHp)
-          .exists(a => cast(w, p, Skill.Healing, Some(a)))
+        def neediest(xs: Vector[Player]) =
+          xs.filter(a => inRange(a) && a.mendingLeft == 0 && a.hp < a.maxHp).minByOption(a => a.hp.toDouble / a.maxHp)
+        neediest(mates).orElse(neediest(crew.wards(p))).exists(a => cast(w, p, Skill.Healing, Some(a)))
       case BotMove.HolyArmor  => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.ArmorUp)).exists(a => cast(w, p, Skill.HolyArmor, Some(a)))
       case BotMove.SoulShield => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.MagicArmorUp)).exists(a => cast(w, p, Skill.SoulShield, Some(a)))
       case BotMove.UltEnhancer => !p.statuses.has(StatusKind.ScUp) && cast(w, p, Skill.UltEnhancer, None)

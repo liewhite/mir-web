@@ -48,12 +48,18 @@ final class Bots(w: World):
     case Origin.Drill(order)      => Band(order, members)
     // 房里只有它一个，不叫帮手
     case Origin.Foe(at)           => Solo(BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0)))
-    case Origin.Hired(_)          => Escort(masterOf)
-    case Origin.Tagalong          => Escort(masterOf)
+    case Origin.Hired(_)          => Escort(masterOf, fellowsOf)
+    case Origin.Tagalong          => Escort(masterOf, fellowsOf)
     case Origin.Hunter(chase)     => Pursue(() => w.players.find(p => p.charName == chase.target && !p.dead && w.present(p)), members)
 
   /** 跟着主人的人机的主人：此刻活着、在本图才算（#1710） */
   private def masterOf(me: Player): Option[Player] = me.master.flatMap(w.player).filter(m => !m.dead && w.present(m))
+
+  /** 和 me 同一个主人的其他人机（雇佣兵、跟来的随从）：活着、在本图的，不含自己（#1848） */
+  private def fellowsOf(me: Player): Vector[Player] =
+    me.master.toVector.flatMap { m =>
+      seats.iterator.flatMap(_.bot).filter(b => b.id != me.id && b.master.contains(m) && !b.dead && w.present(b)).toVector
+    }
 
   /** 新开一组（组号接着本图已有的往下编） */
   private def newSquad(rank: String, origin: Origin): Squad =

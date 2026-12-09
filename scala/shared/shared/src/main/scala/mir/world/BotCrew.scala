@@ -21,6 +21,13 @@ trait Crew:
   def allies(me: Player): Vector[Player]
 
   /**
+   * 加血的次一档对象（不含 allies 里的人；活着、在本图的）：allies 里都不用加（满血、在回血、够不着）时才在这里挑。
+   * 跟着主人的（Escort）：同一个主人的其他人机（用户 12-09 #1848「道士要给队伍里的其他雇佣兵回血，优先级在主人和自己之下」）；别的组层没有。
+   * 只管加血，加防仍只给 allies（用户只说回血）。
+   */
+  def wards(me: Player): Vector[Player] = Vector.empty
+
+  /**
    * 靠山的人选（#1716 遛人，用户 12-07 定）：被近战贴身时可以绕着谁躲（不含自己；活着、在本图的）。
    * 这里只给「有没有人帮忙输出」，挑哪几个职业是风格那一列的 coverJobs（个人层 BotAi）。
    * 成队的（Band）、追同一个人的（Pursue）：组里别的人；单人（Solo）、跟着主人的（Escort，用户这次没提，先不给）：没有。
@@ -179,13 +186,17 @@ final class Solo(initial: BotOrder) extends Formation(initial):
 
 /**
  * 跟着主人的人机（雇佣兵、跟着主人换图来的人机随从，#1710），挑目标用护主（Bodyguard）：没目标时离主人超过 followNear 格就走过去，否则原地；
- * 主人不在本图（或死了）原地不动。同伴是自己和主人（用户 12-07 #1708：道士治愈自己和主人、不治宝宝）。
- * leader：某个人机的主人此刻（按它的 master，活着、在本图的），由 Bots 给（#1738：主人只认 master 一处，组层不另存）。
+ * 主人不在本图（或死了）原地不动。同伴是自己和主人（用户 12-07 #1708：道士治愈自己和主人、不治宝宝）；
+ * 加血的次一档是同一个主人的其他人机（用户 12-09 #1848，主人和自己都不用加时才加它们）。
+ * leader：某个人机的主人此刻（按它的 master，活着、在本图的），由 Bots 给（#1738：主人只认 master 一处，组层不另存）；
+ * fellows：和它同一个主人的其他人机（活着、在本图的，不含自己），由 Bots 给。
  */
-final class Escort(leader: Player => Option[Player]) extends Crew:
+final class Escort(leader: Player => Option[Player], fellows: Player => Vector[Player]) extends Crew:
   def aim: Targeting = Bodyguard
 
   def allies(me: Player): Vector[Player] = (me +: leader(me).toVector).distinctBy(_.id)
+
+  override def wards(me: Player): Vector[Player] = fellows(me)
 
   /** 雇佣兵的靠山用户这次没提（#1716），先不给 */
   def cover(me: Player): Vector[Player] = Vector.empty
