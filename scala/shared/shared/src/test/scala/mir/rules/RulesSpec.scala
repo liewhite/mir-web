@@ -231,19 +231,19 @@ object RulesSpec extends ZIOSpecDefault:
         val none  = Leveling.gain(Progress(3, Exp(9L)), Exp(0L))
         assertTrue(need1 == 100L, p == Progress(3, Exp(7L)), none == Progress(3, Exp(9L)))
       },
-      test("不设等级上限：47 级起每级是上一级的 1.1 倍，写到 150 级、再往上按 150 级（#1335、#1651、#1859）") {
+      test("不设等级上限：47 级起每级是上一级的 1.2 倍，写到 125 级、再往上按 125 级（#1335、#1651、#1859）") {
         val at46 = Leveling.expToNext(46)
-        val p48  = Leveling.gain(Progress(48, Exp(0L)), Exp(580_800_000L + 638_880_000L + 702_768_000L + 5))
+        val p48  = Leveling.gain(Progress(48, Exp(0L)), Exp(691_200_000L + 829_440_000L + 995_328_000L + 5))
         // 以前攒下的经验，下次得经验时连升
-        val stuck = Leveling.gain(Progress(48, Exp(580_800_000L + 638_880_000L)), Exp(1L))
-        val ratios = (47 to 150).map(lv => Leveling.expToNext(lv).value.toDouble / Leveling.expToNext(lv - 1).value)
+        val stuck = Leveling.gain(Progress(48, Exp(691_200_000L + 829_440_000L)), Exp(1L))
+        val ratios = (47 to 125).map(lv => Leveling.expToNext(lv).value.toDouble / Leveling.expToNext(lv - 1).value)
         assertTrue(
           at46 == Exp(480_000_000L),
           Leveling.expToNext(45) == Exp(120_000_000L),
-          Leveling.expToNext(47) == Exp(528_000_000L),
-          Leveling.expToNext(50) == Exp(702_768_000L),
-          ratios.forall(r => math.abs(r - 1.1) < 1e-6),
-          List(151, 200, 1000).forall(lv => Leveling.expToNext(lv) == Leveling.expToNext(150)),
+          Leveling.expToNext(47) == Exp(576_000_000L),
+          Leveling.expToNext(50) == Exp(995_328_000L),
+          ratios.forall(r => math.abs(r - 1.2) < 1e-6),
+          List(151, 200, 1000).forall(lv => Leveling.expToNext(lv) == Leveling.expToNext(125)),
           p48 == Progress(51, Exp(5L)),
           stuck == Progress(50, Exp(1L))
         )
@@ -272,7 +272,7 @@ object RulesSpec extends ZIOSpecDefault:
         assertTrue(
           at10 == Exp(100L), at46 == Exp(460_000_000L), at77 == Exp(460_000_000L), at78 == Exp(1_800_000_000L), at200 == Exp(1_800_000_000L),
           p77 == Progress(79, Exp(3L)),
-          Leveling.expToNext(78) == Exp(10_134_612_838L) // 内置表（#1859：4.8 亿 × 1.1 的 32 次方）
+          Leveling.expToNext(78) == Exp(164_074_508_098L) // 内置表（#1859：4.8 亿 × 1.2 的 32 次方）
         )
       },
       test("经验表：第 1 级必须写，等级不许重复，经验至少 1（#1651）") {

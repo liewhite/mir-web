@@ -79,7 +79,7 @@ object DataMigrationsSpec extends ZIOSpecDefault:
       assertTrue(
         Leveling.total(h, Tuning.current.exp) == total112,
         h.exp.value < Tuning.current.exp.toNext(h.level).value,
-        h.level == 67, // 总经验约 339 亿：照 issue 里的算法另算的也是 67 级
+        h.level == 60, // 总经验约 339 亿：照 issue 里的算法（×1.2）另算的也是 60 级
         prog(mid) == Leveling.convert(Progress(50, Exp(100L)), old, Tuning.current.exp),
         prog(mid).level == 49,
         prog(low) == Progress(46, Exp(12_345L)),
