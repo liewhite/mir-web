@@ -45,7 +45,20 @@ final case class Carried(
     /** 跟着换图的人机随从（#1709）：新图上照原样放回主人身边（Bots.rejoin）；下线不带 */
     retainers: List[Retainer] = Nil,
     /** 上次复活戒指生效的时刻（#1735）：换图躲不掉冷却 */
-    revivedAt: Option[Millis] = None
+    revivedAt: Option[Millis] = None,
+    /** 战士剑术蓄力（#1833）：蓄好的烈火、逐日和攻杀计数，原版换图不丢 */
+    sword: SwordCharge = SwordCharge(),
+    /** 技能冷却：技能 → 可再用的时刻（#1833）：换图不清零，不然换个图就能马上再蓄烈火、逐日 */
+    cooldowns: Map[SkillId, Millis] = Map.empty
+)
+
+/** 战士剑术蓄力（#1833）：烈火、逐日蓄好没有，攻杀数到哪了（每 every 刀里第 point 刀出攻杀，Combat.resolveHit）。 */
+final case class SwordCharge(
+    fireReady: Boolean = false,
+    sunReady: Boolean = false,
+    powerHitReady: Boolean = false,
+    powerHitCount: Int = 0,
+    powerHitPoint: Int = 0
 )
 
 /**

@@ -141,6 +141,14 @@ sealed abstract class Player(
   private[world] var fireReady     = false
   /** 逐日剑法蓄好了（#1764）：下一刀朝面向打一条直线 */
   private[world] var sunReady      = false
+  /** 剑术蓄力整份取、放（换图、停服带着走，#1833） */
+  private[world] def swordCharge: SwordCharge = SwordCharge(fireReady, sunReady, powerHitReady, powerHitCount, powerHitPoint)
+  private[world] def swordCharge_=(c: SwordCharge): Unit =
+    fireReady = c.fireReady
+    sunReady = c.sunReady
+    powerHitReady = c.powerHitReady
+    powerHitCount = c.powerHitCount
+    powerHitPoint = c.powerHitPoint
   private[world] var longHitOn     = true
   private[world] var wideHitOn     = false
   /** 施毒术上次下的毒：下次换另一种（#1202，红绿交替）；不存档 */

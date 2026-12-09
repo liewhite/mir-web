@@ -55,6 +55,8 @@ final class Roster(w: World):
     p.petMode = carried.petMode
     p.brawlAt = carried.brawlAt
     p.revivedAt = carried.revivedAt
+    p.swordCharge = carried.sword
+    p.cooldown ++= carried.cooldowns.filter((_, until) => until > w.now)
     w.vitals.restore(p, data.hp, data.mp)
     w.enter(p)
     w.out.tell(p, ServerMsg.EnterMap(p.id, w.mapId, p.cell, p.dir, w.now))
@@ -205,14 +207,17 @@ final class Roster(w: World):
   /** 在线玩家不进存档、要跟着人走的东西（停服快照用，#1279）。 */
   def carriedOf(id: ActorId): Option[Carried] = w.player(id).map(carried)
 
-  /** 换图、停服时带走的：身上的限时状态、没回完的药和治疗量、下次降 PK 值的时刻、宝宝模式、上次打架的时刻、人机随从（宝宝在存档里，#1383）。 */
+  /** 换图、停服时带走的：身上的限时状态、没回完的药和治疗量、下次降 PK 值的时刻、宝宝模式、上次打架的时刻、人机随从（宝宝在存档里，#1383）、剑术蓄力和技能冷却（#1833）。 */
   private def carried(p: Player): Carried =
     // 下毒的人留在这张图：编号到了别的图（或重启后）不算数
     val statuses = p.statuses.all.map {
       case Timed(q: Status.Poisoned, until) => Timed(q.copy(by = None), until)
       case t                                 => t
     }
-    Carried(Nil, statuses, p.refill, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial, retainers(p, Place(w.mapId, p.cell)), p.revivedAt)
+    Carried(
+      Nil, statuses, p.refill, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial, retainers(p, Place(w.mapId, p.cell)), p.revivedAt,
+      p.swordCharge, p.cooldown.toMap.filter((_, until) => until > w.now)
+    )
 
   /** 换图跟着走的人机随从（#1709）：活着的，各自的存档（含它的宝宝）落到 to，交给新图的 Bots.rejoin 放回 */
   private def retainers(p: Player, to: Place): List[Retainer] =

@@ -521,6 +521,32 @@ object WorldSpec extends ZIOSpecDefault:
         val p2 = s2.w.player(s2.w.join(d.data.copy(place = Place(s2.w.mapId, Cell(20, 20))), d.carried)).get
         assertTrue(stayed, d.carried.petMode == PetMode.Rest, p2.petMode == PetMode.Rest, d.data.pets.nonEmpty)
       },
+      test("换图带着烈火、逐日蓄力和攻杀计数，技能冷却不清零（过期的不带）；旧快照缺这两项按没蓄、没冷却（#1833）") {
+        import zio.json.*
+        import FrozenCodecs.given
+        val s = sim()
+        s.w.tick(Millis(100_000))
+        val p = join(s.w, "甲", Cell(10, 30))
+        p.fireReady = true
+        p.sunReady = true
+        p.powerHitCount = 4
+        p.powerHitPoint = 2
+        p.cooldown(Skill.FireSword.id) = s.w.now + 9_000
+        p.cooldown(Skill.SunSword.id) = Millis(100_500)
+        s.cmd(p, GameCmd.Teleport(TeleportRef("城市", "盟重省")))
+        val d  = s.departures.find(_.player == p.id).get
+        val s2 = sim(testMap.copy(id = MapId("U")))
+        s2.w.tick(Millis(101_000))
+        val p2  = s2.w.player(s2.w.join(d.data.copy(place = Place(s2.w.mapId, Cell(20, 20))), d.carried)).get
+        val old = "{}".fromJson[Carried]
+        assertTrue(
+          d.carried.sword == SwordCharge(fireReady = true, sunReady = true, powerHitCount = 4, powerHitPoint = 2),
+          p2.fireReady, p2.sunReady, p2.powerHitCount == 4, p2.powerHitPoint == 2, !p2.powerHitReady,
+          p2.cooldown.toMap == Map(Skill.FireSword.id -> Millis(109_000)),
+          d.carried.toJson.fromJson[Carried] == Right(d.carried),
+          old.map(_.sword) == Right(SwordCharge()), old.map(_.cooldowns) == Right(Map.empty)
+        )
+      },
       test("宝宝离主人 20 格以内不瞬移，自己走回去（#1210）") {
         val s   = sim()
         val p   = join(s.w, "甲", Cell(10, 30))
