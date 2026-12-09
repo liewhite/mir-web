@@ -402,6 +402,8 @@ final class GameServer(
       case Some((p, w)) =>
         if p != data.landing then System.err.println(s"角色 ${o.id} 去不了 ${data.landing}，改到 $p")
         o.map = w.mapId
+        // 空着的图时钟停在最后有人那一刻：先对到现在再进，带来的剩余时长才不会被扣掉空着的那段（#1846）
+        w.catchUp(clock())
         o.actor = w.join(data.copy(place = p), carried, Some(o.conn.link.account.name))
         byActor((w.mapId, o.actor)) = o.id
         touched += w.mapId

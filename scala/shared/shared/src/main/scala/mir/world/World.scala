@@ -257,9 +257,17 @@ final class World(
 
   // ---------------- 时间推进 ----------------
 
+  /**
+   * 只把时钟对到 to（不会倒退），什么也不跑。服务端只推进有真人的图，空图的时钟停在最后有人那一刻；
+   * 有人进来之前先对到现在，进图时按「还剩多久」带来的东西（雇佣兵契约、冷却、蓄力）才从现在起算，
+   * 不会把这张图空着的那段时间当成已经过去（#1846）。
+   */
+  def catchUp(to: Millis): Unit =
+    if to > clock then clock = to
+
   /** 推进到 to（不会倒退）。没有玩家的图什么也不做（时钟照走）。 */
   def tick(to: Millis): Unit =
-    if to > clock then clock = to
+    catchUp(to)
     if awake then
       refreshGuilds()
       actorsNow.foreach(conditions.expire)

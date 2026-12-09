@@ -360,6 +360,34 @@ object GameServerSpec extends ZIOSpecDefault:
         alive.map(_.map) == Some(field.map)
       )
     },
+    test("进空了一阵的图（#1846）：上线、换图带来的雇佣兵剩余时长从现在起算，不扣掉那张图空着的时间") {
+      val f     = Fixture()
+      val field = Place(MapId("D601"), Cell(41, 24))
+      val town  = MapId("3") // 盟重（传送菜单「城市 盟重省」）
+      val hour  = 3_600_000L
+      val min   = 60_000L
+      // 两张图先开好（时钟停在现在），之后没人在，空 59 分钟
+      f.maps.get(field.map); f.maps.get(town)
+      f.advance(59 * min)
+      f.store.chars.save(f.char.id, f.char.data.copy(place = field, gold = Gold(1_000_000),
+        hires = List(mir.world.Hireling(1L, GearTier.Woma, Job.Warrior, hour))))
+      def left(map: MapId): List[Long] =
+        val w = f.maps.opened(map).get
+        w.players.find(_.charName == f.char.data.name).flatMap(p => w.snapshot(p.id)).toList.flatMap(_.hires.map(_.leftMs))
+      val a = f.connect(1)
+      def play(ms: Long): Unit = (1L to ms / 10_000).foreach { _ => f.advance(10_000); f.say(a, SessionCmd.Ping(0)) }
+      f.say(a, SessionCmd.EnterGame(f.char.id))
+      play(2 * min)
+      val afterLogin = left(field.map)
+      f.say(a, GameCmd.Teleport(TeleportRef("城市", "盟重省")))
+      f.advance(50)
+      play(2 * min)
+      val afterTravel = left(town)
+      assertTrue(
+        afterLogin.size == 1, afterLogin.forall(l => l > hour - 3 * min && l <= hour - 2 * min),
+        afterTravel.size == 1, afterTravel.forall(l => l > hour - 5 * min && l <= hour - 4 * min)
+      )
+    },
     test("管理命令 tables（#1452、#1529）：选人时发和内置不同的表；目录里的表整份校验过才换上，只把改了的表发给收过表的连接，坏表回原因、线上照旧") {
       import mir.tuning.{Builtin, TablePatch, Tuning}
       val f = Fixture()
