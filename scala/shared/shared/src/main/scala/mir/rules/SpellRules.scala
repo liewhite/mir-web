@@ -20,8 +20,9 @@ object PetBody:
 /**
  * 召唤宝宝的加成：主人这个召唤技能的等级、道术上限。宝宝换形态（神兽变身）时按新形态的数据表底数重算身板，
  * 跟着主人换图带走。
- * 用户 11-28 在 #1406 定：跟着主人现在的技能等级和道术上限变（换装、升级、技能升级时重算，涨跌都跟，血按比例保留），
- * 不再像 #1209 那样定死在召唤那一刻；见 Vitals.refreshPets。
+ * 用户 12-09 在 #1827 定：定死在召唤那一刻（同 #1209），之后换装、无极真气开或到期、升级、技能升级都不变，
+ * 换了好装备要重新召唤；推翻 11-28 #1406 的「跟着主人现在的技能等级和道术上限变」。换表、变身时按它和现在的成长表、
+ * 怪物表重算身板，见 Vitals.refreshPets。
  */
 final case class Summoning(level: Int, scMax: Int):
   def body(d: MonsterDef): PetBody = SpellRules.summonedBody(d, level, scMax)
@@ -125,7 +126,7 @@ object SpellRules:
   def breedOf(pet: MonsterName): Option[PetBreed] = Tuning.current.pets.breedOf(pet)
   /** 这个品种占哪个品种的名额（白虎占骷髅的），记成那个品种召出来的怪名 */
   def slotOf(b: PetBreed): MonsterName = petOf(Tuning.current.pets.row(b).slot)
-  /** 召出这个品种的技能（宝宝加成按主人这个技能现在的等级算，#1406） */
+  /** 召出这个品种的技能（宝宝加成按召唤时这个技能的等级算） */
   def skillOf(b: PetBreed): Skill = Tuning.current.pets.row(b).skill
   /** 召唤出来的宝宝占哪个名额（同种计数用；大神兽算神兽，白虎算骷髅），不是召唤的为 None */
   def summonedAs(pet: MonsterName): Option[MonsterName] = breedOf(pet).map(slotOf)

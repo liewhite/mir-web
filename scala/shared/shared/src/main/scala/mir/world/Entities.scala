@@ -281,7 +281,7 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
   /** 上次找最近目标的时刻（有目标时按 behavior.retarget 定时重找） */
   private[world] var lastSearch: Millis = Millis.zero
   private[world] var petLevel: Int = 0
-  /** 召唤出来的：现在的加成（跟着主人技能等级和道术变，#1406；变身时按它重算身板）；野怪、收服的为 None */
+  /** 召唤出来的：召唤那一刻定下的加成（之后不跟主人变，#1827；变身、换表时按它重算身板）；野怪、收服的为 None */
   private[world] var summoning: Option[Summoning] = None
   /** 尸体消失时刻 */
   private[world] var removeAt: Millis = Millis.zero

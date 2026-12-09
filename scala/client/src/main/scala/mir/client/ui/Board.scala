@@ -341,7 +341,7 @@ final class Board(ui: ClassicUi):
 
   /**
    * 信息卡的标题和文字行；野怪按怪物表显示攻防和经验，宝宝显示服务端发来的实际攻防（#1232，召唤的按技能等级和道术放大过），
-   * 自己召唤的再提醒属性跟着自己的道术和技能等级变（#1406）。
+   * 自己召唤的再提醒属性在召唤那一刻定下（#1827；#1406 时是跟着道术变）。
    */
   private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
     // 有主人的人机（雇佣兵）照宝宝（#1737：原来也写「主动打人」，实际打它会变灰、什么都不掉）
@@ -361,7 +361,7 @@ final class Board(ui: ClassicUi):
             TargetCard(
               s"${Renderer.petName(pet, kind)._1}  ${d.level} 级",
               friend = !look.botSide, // 人机的宝宝是敌人（#1445）
-              stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性跟着你的道术和技能等级变").toList
+              stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性按召唤时你的道术和技能等级定下，重新召唤才变").toList
             )
           case None =>
             val tag = if SpellRules.kindOf(d) == mir.model.MonsterKind.Undead then "（不死系）" else ""

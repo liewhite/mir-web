@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, Revival, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Summoning, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, Revival, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
@@ -477,7 +477,8 @@ final class Vitals(w: World):
   /**
    * 宝宝跟着现在的表和主人变，召唤的和诱惑来的同一套（用户 12-02 #1572、#1588 定：尽量一致、跟表走）：
    *  - 形态、行为现查怪物表（monsters.tsv）的那一行（#1586；宝宝身上存的是召出、收服或上次重算那一刻的那行），本领变了的重置本领状态；
-   *  - 身板：召唤的按主人现在的召唤技能等级和道术上限、成长表（pets.tsv）算（用户 11-28 #1406 定，涨跌都跟）；
+   *  - 身板：召唤的按召唤那一刻定下的技能等级和道术上限（`Monster.summoning`）、现在的成长表（pets.tsv）算
+   *    （用户 12-09 #1827 定：之后换装、无极真气、升级都不变，推翻 11-28 #1406 的跟着主人现在的道术变）；
    *    诱惑来的就是怪物表那一行的血攻防（#1588：存档里收服时的身板不再定死，旧档上线、换图时被纠正）。
    * 有变化才动：血按比例保留，走路出手节奏重定。属性重算（recalc，含换表后 World.retune）和宝宝跟主人进图时调。
    */
@@ -485,13 +486,9 @@ final class Vitals(w: World):
     w.retinue.petsOf(p).foreach {
       case m if !m.dead =>
         val defn = w.catalog.monster(m.defn.name).getOrElse(m.defn)
-        // 召唤的：现在的加成（品种查不到时保持原加成）；诱惑来的：None
-        val now = m.summoning.map { was =>
-          SpellRules.breedOf(m.defn.name).fold(was)(breed =>
-            Summoning(p.skill(SpellRules.skillOf(breed).id).fold(was.level)(_.level), p.stats.sc.hi))
-        }
-        val body = now.fold(PetBody.of(defn))(_.body(defn))
-        if now != m.summoning || body != m.body || defn != m.defn then
+        // 召唤的：召唤那一刻定下的加成；诱惑来的：None（就是怪物表那一行）
+        val body = m.summoning.fold(PetBody.of(defn))(_.body(defn))
+        if body != m.body || defn != m.defn then
           val ratio = m.hp.toDouble / math.max(1, m.maxHp)
           if defn != m.defn then
             val extrasChanged = defn.behavior.extras != m.behavior.extras
@@ -499,10 +496,6 @@ final class Vitals(w: World):
             if extrasChanged then
               given mir.rules.Rng = w.rngOf
               m.extras = m.behavior.extras.flatMap(ExtraState.initial(_, m.defn.name, w.now)).toVector
-          now.foreach { s =>
-            m.summoning = Some(s)
-            m.petLevel = s.level
-          }
           MonsterAi.petPace(m)
           shape(m, body, Some(math.max(1, math.round(body.hp * ratio).toInt)))
       case _ => ()

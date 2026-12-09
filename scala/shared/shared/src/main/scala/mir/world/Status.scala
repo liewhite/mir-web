@@ -51,7 +51,7 @@ enum Status(val kind: StatusKind):
   case ArmorUp(amount: Int) extends Status(StatusKind.ArmorUp)
   /** 幽灵盾：魔防上限 + amount */
   case MagicArmorUp(amount: Int) extends Status(StatusKind.MagicArmorUp)
-  /** 无极真气（#1766）：道术上限 + amount（召唤的宝宝跟着道术上限变，Vitals.refreshPets） */
+  /** 无极真气（#1766）：道术上限 + amount（开着时召唤的宝宝按加过的道术定下，到期不变，#1827） */
   case ScUp(amount: Int) extends Status(StatusKind.ScUp)
   /** 怪被定住（诱惑之光、困魔咒）：不动不打，挨打解除 */
   case Seized extends Status(StatusKind.Seized)

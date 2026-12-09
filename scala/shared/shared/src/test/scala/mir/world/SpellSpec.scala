@@ -532,48 +532,60 @@ object SpellSpec extends ZIOSpecDefault:
         b.ac.hi == 40 // 赤月档道士（道术上限约 50）的大神兽防御 49 → 40
       )
     },
-    test("召唤宝宝跟着主人现在的道术上限变（#1406）：换上加道术的武器变强、脱下变回，血按比例保留") {
+    test("召唤宝宝的道术加成定在召唤那一刻（#1827）：换上加道术的武器后已召出的不变；再召的、旧的死了重召的按新道术") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.w.vitals.recalc(p)
       val sc0 = p.stats.sc.hi
       s.cast(p, 17, None, p.cell); s.run(3000)
-      val m = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+      def pets = p.followers.flatMap(s.w.actor).collect { case m: Monster if !m.dead => m }.toList
+      val m     = pets.head
       val first = m.body
       m.hp = m.maxHp / 2
+      val hpHalf = m.hp
       p.worn(EquipSlot.Weapon) = ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000)
       s.w.vitals.recalc(p)
-      val sc1   = p.stats.sc.hi
-      val up    = SpellRules.summonedBody(m.defn, 3, sc1)
-      val upOk  = m.body == up && m.maxHp == up.hp && m.ac == up.ac && m.dc == up.dc && m.summoning.contains(Summoning(3, sc1))
-      val halfOk = math.abs(m.hp - up.hp / 2) <= 1
+      val sc1 = p.stats.sc.hi
+      val keptOk = m.body == first && m.summoning.contains(Summoning(3, sc0)) && m.hp == hpHalf
+      // 第二只（名额 2）按换装后的道术
+      p.cooldown.clear(); s.run(1000)
+      s.cast(p, 17, None, p.cell); s.run(3000)
+      val second = pets.find(_.id != m.id)
+      val up     = SpellRules.summonedBody(m.defn, 3, sc1)
+      // 第一只死了重召：也是新的
+      s.w.vitals.damage(m, 10_000_000, None)
+      s.run(100)
+      p.cooldown.clear(); s.run(1000)
+      s.cast(p, 17, None, p.cell); s.run(3000)
+      val third = pets.find(x => x.id != m.id && !second.exists(_.id == x.id))
+      // 脱下武器：都不变
       p.worn.remove(EquipSlot.Weapon)
       s.w.vitals.recalc(p)
       assertTrue(
         first == SpellRules.summonedBody(m.defn, 3, sc0),
         sc1 > sc0,
-        upOk,
         up.hp > first.hp,
-        halfOk,
-        m.body == first,
-        math.abs(m.hp - first.hp / 2) <= 1
+        keptOk,
+        m.dead,
+        second.exists(x => x.body == up && x.summoning.contains(Summoning(3, sc1))),
+        third.exists(x => x.body == up && x.summoning.contains(Summoning(3, sc1)))
       )
     },
-    test("召唤宝宝跟着主人现在的技能等级变（#1406）：技能等级降了，加成和节奏都按新等级") {
+    test("召唤宝宝不跟主人的技能等级变（#1827）：技能等级降了，加成和节奏都还是召唤时的") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.cast(p, 17, None, p.cell); s.run(3000)
       val m    = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
       val pace = m.walkInterval
+      val body = m.body
       val i    = p.skills.indexWhere(_.id == SkillId(17))
       p.skills(i) = p.skills(i).copy(level = 1)
       s.w.vitals.recalc(p)
       assertTrue(
-        m.summoning.exists(_.level == 1),
-        m.petLevel == 1,
-        m.body == SpellRules.summonedBody(m.defn, 1, p.stats.sc.hi),
-        m.walkInterval == SpellRules.skeletonWalkMs(1),
-        m.walkInterval != pace
+        m.summoning.exists(_.level == 3),
+        m.petLevel == 3,
+        m.body == body,
+        m.walkInterval == pace
       )
     },
     test("换宝宝成长表（#1476）：World.retune 后已召出的宝宝按新表重算身板，血按比例保留；换回来复原") {
@@ -722,7 +734,7 @@ object SpellSpec extends ZIOSpecDefault:
         pace == before
       )
     },
-    test("诱惑来的宝宝不跟主人道术变（#1406）") {
+    test("诱惑来的宝宝不跟主人道术变（#1406、#1827）") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       val cat = put(s, "多钩猫", Cell(33, 30))
@@ -733,7 +745,7 @@ object SpellSpec extends ZIOSpecDefault:
       s.w.vitals.recalc(p)
       assertTrue(cat.summoning.isEmpty, cat.body == before)
     },
-    test("下线期间道术变了，再上线带回来的召唤宝宝按现在的道术算（#1406）") {
+    test("下线期间道术变了，再上线带回来的召唤宝宝还是召唤时的加成（#1827）") {
       val s = sim()
       val p = caster(s, Job.Taoist, List(17), charm = true)
       s.w.vitals.recalc(p)
@@ -743,11 +755,12 @@ object SpellSpec extends ZIOSpecDefault:
       val id2  = s2.w.join(data.copy(worn = data.worn + (EquipSlot.Weapon -> ItemInstance(ItemUid(78L), ItemName("龙纹剑"), 22000, 22000))))
       val p2   = s2.w.player(id2).get
       val m    = p2.followers.flatMap(s2.w.actor).collectFirst { case m: Monster => m }.get
+      val was  = data.pets.head.summoning.get
       assertTrue(
         data.pets.size == 1,
-        p2.stats.sc.hi > data.pets.head.summoning.get.scMax,
-        m.summoning.contains(Summoning(3, p2.stats.sc.hi)),
-        m.body == SpellRules.summonedBody(m.defn, 3, p2.stats.sc.hi)
+        p2.stats.sc.hi > was.scMax,
+        m.summoning.contains(was),
+        m.body == SpellRules.summonedBody(m.defn, 3, was.scMax)
       )
     },
     test("客户端看到的宝宝带实际攻防（3 级召唤的骷髅攻击比怪物表大，#1232）；野怪不带") {

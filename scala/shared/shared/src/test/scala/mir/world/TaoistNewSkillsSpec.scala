@@ -130,25 +130,36 @@ object TaoistNewSkillsSpec extends ZIOSpecDefault:
           p.cooldown.get(Skill.UltEnhancer.id).exists(_ >= Millis(19_000))
         )
       },
-      test("召唤的宝宝跟着变强、到期变回；诱惑来的不变") {
+      test("开之前召的宝宝不变；开着时召的按加过的道术、到期也不变；诱惑来的不变（#1827）") {
         val s = sim()
         val p = taoist(s, List(Skill.UltEnhancer, Skill.SummonSkeleton), charm = true)
         s.cast(p, Skill.SummonSkeleton, None)
         s.run(3000)
-        val pet = p.followers.flatMap(s.w.actor).collectFirst { case m: Monster => m }.get
+        def pets = p.followers.flatMap(s.w.actor).collect { case m: Monster => m }.toList
+        val pet = pets.head
         val cat = s.w.spawner.spawnMonster(catalog.monster(MonsterName("多钩猫")).get, None, Cell(34, 30), 0).get
         cat.adopt(p)
         p.followers += cat.id
         val before    = pet.body
         val catBefore = cat.body
         s.cast(p, Skill.UltEnhancer, None)
-        val boosted = pet.body
-        val want    = SpellRules.summonedBody(pet.defn, 3, p.stats.sc.hi)
-        val catMid  = cat.body
+        val boostedSc = p.stats.sc.hi
+        val petMid    = pet.body
+        val catMid    = cat.body
+        p.cooldown.clear()
+        s.run(1000)
+        s.cast(p, Skill.SummonSkeleton, None)
+        s.run(1000)
+        val second = pets.find(m => m.id != pet.id && m.id != cat.id)
+        val want   = SpellRules.summonedBody(pet.defn, 3, boostedSc)
+        val secondMid = second.map(_.body)
         s.run(SpellRules.ultEnhancerMs(3) + 200)
         assertTrue(
-          boosted == want, boosted.dc.hi > before.dc.hi, boosted.hp > before.hp,
-          pet.body == before, catMid == catBefore, cat.body == catBefore
+          boostedSc > p.stats.sc.hi,
+          petMid == before, pet.body == before,
+          secondMid.contains(want), want.dc.hi > before.dc.hi, want.hp > before.hp,
+          second.map(_.body).contains(want),
+          catMid == catBefore, cat.body == catBefore
         )
       },
       test("2 级加 80%、持续 6 秒；再放（冷却过后）按没加时的道术重算，不叠加") {

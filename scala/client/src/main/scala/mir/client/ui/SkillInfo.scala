@@ -196,7 +196,7 @@ object SkillInfo:
 
     /** 身板怎么从基础值算出来；技能等级的血、攻击加成在各级对照里（手机上说明框放不了太多行，不重复写）。 */
     private def petRule(g: SummonGrowth): List[Line] =
-      note(s"道术加成（跟着你的道术变，不封顶；你道术上限 ${sc.hi}）：") ::
+      note(s"道术加成（召唤时定下，不封顶；你道术上限 ${sc.hi}）：") ::
         List("血" -> g.hp, "攻击" -> g.attack, "防御、魔防" -> g.guard).map((name, s) => petStat(name, s))
 
     /** 一项属性一行：「攻击：本服 ×0.65，每点道术 +1.2%，你现在 ×1.6」 */
@@ -287,7 +287,7 @@ object SkillInfo:
           say(s"加多少：道术 ${range(sc.lo, sc.hi)} 里随机一个数的 ${SpellRules.ultEnhancerPct(l)}%，你是 +${ultUp(l)}"),
           say("吃幸运：幸运高常取上限，有诅咒常取下限"),
           say(s"持续 ${sec(SpellRules.ultEnhancerMs(l))}"),
-          say("召唤的骷髅、神兽跟着你的道术上限变强，到期变回"),
+          say("开着时召唤的骷髅、神兽更强，到期不变"),
           note("正开着时这里的道术是加过的；再放一次按没加时的道术重算"),
           note("诱惑来的宝宝不受道术影响")
         )

@@ -68,7 +68,7 @@ final class Roster(w: World):
     p.parkedPets = parked
     if parked.nonEmpty then parkedNote(p, parked.size)
     pets.foreach(bring(p, _))
-    w.vitals.refreshPets(p) // 下线、换图期间道术变了、换了表的按现在算（#1406、#1588）
+    w.vitals.refreshPets(p) // 下线、换图期间换了表的按现在的表算（#1588；召唤的加成仍是召唤那一刻的，#1827）
     recall(p, data.hires, carried.retainers)
     p
 
