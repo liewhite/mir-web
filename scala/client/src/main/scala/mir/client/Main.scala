@@ -38,6 +38,7 @@ object Main:
   val FreshParam     = "r"
 
   def main(args: Array[String]): Unit =
+    BrowserCompat.install()
     val local = new dom.URLSearchParams(dom.window.location.search).has("local")
     cleanUrl()
     if !local then ErrorReport.install()
