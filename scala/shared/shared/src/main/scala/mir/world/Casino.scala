@@ -127,15 +127,27 @@ private[world] final class Casino(w: World, cards: Rng):
    * 正常停服前（GameServer.shutdown，在各人下线之前调，#1779）：在打的这一手作废，坐着的人回到这一手开局时的筹码（chips 本来就是），
    * 这一手里离开的人押着的待领原样放出（退回押进去的），掉线全押的离座。之后下线照常把开局筹码换回金币。
    */
-  def void(): Unit =
-    tables.values.foreach { t =>
-      t.hand.foreach { _ =>
-        t.hand = None
-        t.events += "停服，这一手作废，各人回到开局时的筹码"
-        t.releaseAll(_.chips)
-        w.out.chronicle(Chronicle.PokerHand(t.npc.defn.name, t.stakeName, t.handNo, t.names.map(_ -> 0L), "", t.events.toList))
-        t.dirty = true
-      }
+  def void(): Unit = tables.values.foreach(abandon(_, "停服"))
+
+  /**
+   * 换 NPC 表时这个 NPC 被拿掉（删了、挪了位置会换成新的一个，#1832）：它的牌桌同停服一样这一手作废，
+   * 再让坐着的人都离座、筹码换回金币，桌子撤掉（不然桌子跟着已不在图上的 NPC，走远离座按旧位置算）。
+   */
+  def closed(npc: Npc): Unit =
+    tables.values.filter(_.npc eq npc).toVector.foreach { t =>
+      abandon(t, "牌桌撤了")
+      t.all.filter(_.away.isEmpty).foreach(s => stand(s.p, Some("牌桌撤了，这一手作废，你回到开局时的筹码、离开了牌桌。")))
+      tables.remove((t.npc.id, t.stakeName))
+    }
+
+  /** 在打的这一手作废：坐着的人回到开局时的筹码，押着的原样放出，掉线全押的离座；why 记进日志 */
+  private def abandon(t: Table, why: String): Unit =
+    t.hand.foreach { _ =>
+      t.hand = None
+      t.events += s"$why，这一手作废，各人回到开局时的筹码"
+      t.releaseAll(_.chips)
+      w.out.chronicle(Chronicle.PokerHand(t.npc.defn.name, t.stakeName, t.handNo, t.names.map(_ -> 0L), "", t.events.toList))
+      t.dirty = true
     }
 
   private def feeText(st: PokerStake, amount: Long): String =

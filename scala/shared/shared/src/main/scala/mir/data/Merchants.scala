@@ -6,18 +6,20 @@ import mir.core.*
  * NPC 做什么（数值表 npcs.tsv 的「功能」列写 label）：卖东西、仓库、武器升级、试炼房（#1515，本服加）、花钱进的场所（卧龙笔记 #1570、火龙将军 #1759，本服加）、
  * 行会管理员（#1603，原版比奇国王 TGuildOfficial）、雇佣兵头领（#1712，本服加）、赏金使者（#1723，本服加，悬赏和公告板）、
  * 赌桌（#1774，本服加，德州扑克）、交易所（#1776，本服加，各城一个）。对话框里有哪些按钮、按了做什么由代码按功能定。
+ * greetingLines：开场白（连开头的「名字：」）最多占几行——对话框放 9 行，减去这种功能代码拼的按钮和说明最多占的行
+ * （商店按裁缝铺连修理算、交易所按有待领金币算）；客户端 ClientSpec 对着 MerchantPanel.talk 核这个数（#1832）。
  */
-enum MerchantService(val label: String):
-  case Shop          extends MerchantService("商店")
-  case Storage       extends MerchantService("仓库")
-  case WeaponUpgrade extends MerchantService("武器升级")
-  case Trial         extends MerchantService("试炼")
-  case Manor         extends MerchantService("门票场所")
-  case Guild         extends MerchantService("行会")
-  case Hire          extends MerchantService("雇佣")
-  case Bounty        extends MerchantService("悬赏")
-  case Poker         extends MerchantService("赌桌")
-  case Exchange      extends MerchantService("交易所")
+enum MerchantService(val label: String, val greetingLines: Int):
+  case Shop          extends MerchantService("商店", 2)
+  case Storage       extends MerchantService("仓库", 5)
+  case WeaponUpgrade extends MerchantService("武器升级", 7)
+  case Trial         extends MerchantService("试炼", 6)
+  case Manor         extends MerchantService("门票场所", 7)
+  case Guild         extends MerchantService("行会", 5)
+  case Hire          extends MerchantService("雇佣", 6)
+  case Bounty        extends MerchantService("悬赏", 6)
+  case Poker         extends MerchantService("赌桌", 5)
+  case Exchange      extends MerchantService("交易所", 6)
 
 /**
  * 开场白里的占位（npcs.tsv 写成 `{label}`，#1829）：由界面换成别的表里的数，免得文案和数值两处写。
@@ -58,12 +60,21 @@ final case class Greeting(parts: List[Greeting.Part]):
 
   def slots: List[TalkSlot] = parts.collect { case Greeting.Part.Slot(t) => t }
 
+  /** 拼上开头的「名字：」后最多占几行：原文里的「\\」各换一行，占位最多换几行由 breaks 给（占位的内容在别的表里） */
+  def maxLines(breaks: TalkSlot => Int): Int = 1 + parts.map {
+    case Greeting.Part.Text(s) => Greeting.breaksIn(s)
+    case Greeting.Part.Slot(t) => breaks(t)
+  }.sum
+
 object Greeting:
   enum Part:
     case Text(s: String)
     case Slot(t: TalkSlot)
 
   private val SlotRe = "\\{([^{}]*)\\}".r
+
+  /** 一段话里换几行（「\\」照原版 NPC 脚本是换行） */
+  def breaksIn(s: String): Int = s.count(_ == '\\')
 
   /** 读一格：占位要是 service 认得的；不认得的、属于别的功能的、花括号没配对的都列出来。 */
   def parse(raw: String, service: MerchantService): Either[List[String], Greeting] =
@@ -91,6 +102,8 @@ final case class MerchantDef(
     x: Int,
     y: Int,
     name: String,
+    /** 头顶、对话框、地图上写的名字（npcs.tsv「显示名」，#1832）；None 写 name。认 NPC 只用 name */
+    shown: Option[String],
     appearance: Int,
     service: MerchantService,
     /** 收购哪些种类（StdMode）的物品；空 = 什么都收（只有商店写） */
@@ -99,3 +112,5 @@ final case class MerchantDef(
 ):
   def at: Cell          = Cell(x, y)
   def ref: MerchantRef = MerchantRef(map, name)
+  /** 给玩家看的名字 */
+  def title: String    = shown.getOrElse(name)

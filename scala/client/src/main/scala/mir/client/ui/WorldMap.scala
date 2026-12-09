@@ -80,7 +80,7 @@ final class WorldMap(ui: ClassicUi) extends ToggleWindow:
     val marks =
       mates.map((n, c) => mark(c, s"$n ${c.x},${c.y}", Mates.Color)) ++
         bigExits.map((e, t, _) => mark(e.at, s"→$t", ExitColor)) ++
-        shops.map(d => mark(d.at, d.name, NpcColor)) ++
+        shops.map(d => mark(d.at, d.title, NpcColor)) ++
         roomExits.map((e, t, _) => mark(e.at, t, ExitColor))
     placeLabels(marks, fit.rect, t => g.width(t) * s, 14 * s, 6 * s).foreach((mk, r) => label(mk.text, r.x, r.y, mk.color))
     // 视野里的怪和人

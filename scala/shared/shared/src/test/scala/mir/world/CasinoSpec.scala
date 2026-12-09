@@ -296,6 +296,37 @@ object CasinoSpec extends ZIOSpecDefault:
         ps.filterNot(_ eq x).forall(p => s.view(p).exists(v => !v.playing && v.me.exists(_.stack == 50_000L)))
       )
     },
+    test("#1832 换 NPC 表挪了或删了牌桌 NPC：在打的这一手作废、都离座回到开局筹码，桌子撤掉；金币总数不变；新位置上的 NPC 照常能入座") {
+      val s     = Sim()
+      val ps    = List("甲", "乙", "丙").zipWithIndex.map((n, i) => s.join(n, dx = i))
+      ps.foreach(s.sit(_))
+      s.run(100)
+      val total = ps.map(s.worth).sum
+      val hand  = s.view(ps.head).get.hand
+      s.cmd(s.toAct(ps).get, GameCmd.PokerAct(hand, Move.Call))
+      val moved = Builtin.files(mir.tuning.NpcTable.File).split("\n", -1).map { l =>
+        val c = l.split("\t", -1)
+        if c.length > 4 && c(0) == Mengzhong.value && c(4) == s.npc.defn.name then c.updated(3, (s.npc.cell.y - 1).toString).mkString("\t") else l
+      }.mkString("\n")
+      val t = Tables.decode(Builtin.files.updated(mir.tuning.NpcTable.File, moved)).fold(e => throw new AssertionError(e.mkString("；")), identity)
+      val (seated, told, worth, again) = Tuning.withTables(t) {
+        s.w.retune()
+        s.flush()
+        val seated = ps.filter(s.w.casino.seated)
+        val told   = ps.forall(p => s.got(p.charName).exists { case ServerMsg.Poker(None) => true; case _ => false })
+        val worth  = ps.map(s.worth).sum
+        val fresh  = s.w.actorsNow.collectFirst { case n: Npc if n.defn.service == MerchantService.Poker => n }.get
+        val again  = s.cmd(ps.head, GameCmd.PokerSit(fresh.id, "小桌", 50_000))
+        (seated, told, worth, (fresh.cell, again))
+      }
+      assertTrue(
+        seated.isEmpty, told,
+        ps.tail.forall(_.gold == Gold(999_000)),
+        worth == total,
+        again == (Cell(s.npc.cell.x, s.npc.cell.y - 1), None),
+        s.log.exists { case Chronicle.PokerHand(_, _, _, _, "", ev) => ev.exists(_.contains("牌桌撤了")); case _ => false }
+      )
+    },
     test("#1779 坐着时交易所的钱先不到账，离座后到账；离座时身上放不下的筹码记待领，花掉一些后到账") {
       val s = Sim()
       val a = s.join("甲")

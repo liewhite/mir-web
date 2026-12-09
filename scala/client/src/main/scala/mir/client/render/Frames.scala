@@ -164,16 +164,5 @@ object Frames:
   def goldLook(n: Int): Int =
     if n >= 1000 then 116 else if n >= 500 then 115 else if n >= 300 then 114 else if n >= 100 then 113 else 112
 
-  /** NPC 外观 → npc 库起始帧（原版 GetNpcOffset）。 */
-  def npcOffset(appr: Int): Int = appr match
-    case a if a <= 22                     => a * 60
-    case 23                               => 1380
-    case 24 | 25                          => (appr - 24) * 60 + 1470
-    case 27 | 32                          => (appr - 26) * 60 + 1620 - 30
-    case a if a == 26 || (a >= 28 && a <= 41) => (a - 26) * 60 + 1620
-    case 42 | 43                          => 2580
-    case a if a >= 44 && a <= 47          => 2640
-    case a if a >= 48 && a <= 50          => (a - 48) * 60 + 2700
-    case 51                               => 2880
-    case 52                               => 2960
-    case _                                => 0
+  /** NPC 外观 → npc 库起始帧（原版 GetNpcOffset，对照在 mir.data.NpcLook）；认不得的号画第 0 个，同原版。 */
+  def npcOffset(appr: Int): Int = mir.data.NpcLook.offset(appr).getOrElse(0)

@@ -39,21 +39,35 @@ final class Board(ui: ClassicUi):
 
   def onChat(b: Button): Boolean = chatHits.contains(b.rect)
 
+  /** 叠在底栏上方的操作件的上沿（底栏上沿 40 像素是透明的装饰，往上再让 16 像素） */
+  private def controlsTop: Double = ui.H - Height - 16
+
+  /** 右边攻击键的中心 = 技能环的环心 */
+  private def ringCenter: Pt =
+    val s = ui.ctlScale
+    Pt(ui.W - ui.safe.right - AttackR * s - 30, controlsTop - AttackR * s)
+
+  /** 这一帧画不画技能环：触屏操作总画；原版鼠标操作看设置（用户 12-09 #1830：默认画、可关） */
+  private def ringShown: Boolean = ui.controls match
+    case ControlMode.Touch   => true
+    case ControlMode.Classic => ui.options.classicSkillRing
+
+  /** 这一帧技能环上各键占的地方（右上角小地图躲开它们，#1832） */
+  def ringRects: List[Rect] = if ringShown then layoutSkills(ringCenter).map(_.rect) else Nil
+
   def draw(m: Me): Unit =
     drawBottom(m)
-    // 叠在底栏上方：左边摇杆、右边攻击键（底栏上沿 40 像素是透明的装饰，往上再让 16 像素）
-    val top    = ui.H - Height - 16
     val s      = ui.ctlScale
-    val attack = Pt(ui.W - ui.safe.right - AttackR * s - 30, top - AttackR * s)
+    val attack = ringCenter
     drawTarget(m, ui.safe.top + 6)
     skillKeys = Nil
     ui.controls match
       case ControlMode.Touch =>
-        drawStick(Pt(ui.safe.left + Joystick.Radius * s + 30, top - Joystick.Radius * s))
+        drawStick(Pt(ui.safe.left + Joystick.Radius * s + 30, controlsTop - Joystick.Radius * s))
         drawAttack(attack)
-        drawSkills(m, attack)
-      // 原版鼠标操作：不画摇杆、攻击键；技能环看设置（用户 12-09 #1830：默认画、可关），环心空着
-      case ControlMode.Classic => if ui.options.classicSkillRing then drawSkills(m, attack)
+      // 原版鼠标操作：不画摇杆、攻击键，环心空着
+      case ControlMode.Classic => ()
+    if ringShown then drawSkills(m, attack)
     drawTopKeys(m)
     drawHirelings(m)
 
@@ -399,9 +413,10 @@ final class Board(ui: ClassicUi):
   /** 这一帧画出的技能键（电脑悬停说明用） */
   private var skillKeys = List.empty[SkillKey]
 
-  /** 鼠标下技能键的说明（电脑悬停，#1830） */
+  /** 鼠标下技能键的说明（电脑悬停，#1830）：只在鼠标下最上层的按钮就是这个技能键时给，被窗口盖住不给（#1832） */
   def hover(m: Me, p: Pt): Option[List[Line]] =
-    skillKeys.collectFirst { case SkillKey(_, ls, d, r) if r.contains(p.x, p.y) => Describe.skillLines(ui.catalog, d, ls, m.stats) }
+    val top = ui.hits.buttonAt(p.x, p.y, 0).map(_.rect)
+    skillKeys.collectFirst { case SkillKey(_, ls, d, r) if top.contains(r) => Describe.skillLines(ui.catalog, d, ls, m.stats) }
 
   /** F1–F8 设了快捷键的技能摆在环心（攻击键）左上的两圈：F1-F4 内圈、F5-F8 外圈；取消快捷键即消失（#1164）。 */
   private def layoutSkills(center: Pt): List[SkillKey] =
@@ -438,7 +453,7 @@ final class Board(ui: ClassicUi):
       else if m.stats.mp.value < SkillCost.mana(d, ls.level) then g.circle(cx, cy, sr, "rgba(0,0,80,.45)")
       g.text(s"F$k", r.x - 2, r.y - 4, "#ff0", bold = true)
       ui.area(r)
-      ui.button(Button(r, () => ui.ctl.castSkill(ls.id), onHold = Some(() =>
+      ui.button(Button(r, () => ui.ctl.castSkill(ls.id), leftOnly = true, onHold = Some(() =>
         ui.itemMenu.show(ItemMenu(Describe.skillLines(ui.catalog, d, ls, m.stats), Nil, r))
       )))
     }

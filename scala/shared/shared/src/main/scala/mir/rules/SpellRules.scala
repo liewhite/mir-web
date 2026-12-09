@@ -52,8 +52,10 @@ object SpellRules:
   def SkillCutMaxPct: Int = k(K.skillCutMaxPct)
   /** speed 档攻速把技能冷却缩短百分之几：负档不变慢，封顶 SkillCutMaxPct */
   def skillCutPct(speed: Int): Int = math.min(SkillCutMaxPct, math.max(0, speed) * SkillCutStepPct)
-  /** 一段施法间隔或技能冷却 ms 被攻速缩短 cutPct% 后：不低于 SpellIntervalMinMs（#1668，#1809 改按百分比） */
-  def spellCut(ms: Int, cutPct: Int): Int = math.max(SpellIntervalMinMs, Percent.of(ms, Percent.Whole - cutPct))
+  /** 一段时长 ms 被攻速缩短 cutPct% 后（四舍五入，不设下限） */
+  def skillCut(ms: Int, cutPct: Int): Int = Percent.of(ms, Percent.Whole - cutPct)
+  /** 一段施法间隔或魔法冷却 ms 被攻速缩短 cutPct% 后：不低于 SpellIntervalMinMs（#1668，#1809 改按百分比） */
+  def spellCut(ms: Int, cutPct: Int): Int = math.max(SpellIntervalMinMs, skillCut(ms, cutPct))
   /** 攻速缩短 cutPct% 后的施法间隔 */
   def spellInterval(cutPct: Int): Int = spellCut(SpellIntervalMs, cutPct)
   /** 爆裂火焰、冰咆哮：目标周围几格（FireBoomRage / SnowWindRange） */

@@ -439,7 +439,7 @@ final class Renderer(
 
   private def nameOf(a: ActorView, targeted: Boolean, o: ViewOptions): Option[(String, String)] = a.look match
     case h: Look.Human => Some(Renderer.humanName(h))
-    case Look.Npc(ref) => catalog.merchant(ref).map(_.name -> "#7fdcff")
+    case Look.Npc(ref) => catalog.merchant(ref).map(_.title -> "#7fdcff")
     case Look.Monster(kind, _, pet, mood) =>
       val base = catalog.displayName(kind).value
       // 名字颜色：宝宝绿（人机的宝宝跟主人用人机色，#1445）、发狂红（原版 0xF9）、被定住蓝紫（原版 0x7D，MonsterObject.GetChrColor）

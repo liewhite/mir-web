@@ -53,7 +53,19 @@ final class MiniMap(ui: ClassicUi):
       val left = math.max(0, math.min(s.w - 120, c.x * 48 / 32 - 60))
       val top  = math.max(0, math.min(s.h - 120, c.y - 60))
       val w    = math.min(120, s.w)
-      Mini(idx - 1, Rect(left, top, w, math.min(120, s.h)), ui.W - ui.safe.right - w, ui.safe.top)
+      val h    = math.min(120, s.h)
+      Mini(idx - 1, Rect(left, top, w, h), clearOfRing(ui.W - ui.safe.right - w, ui.safe.top, w, h), ui.safe.top)
+
+  /**
+   * 小地图左边缘：照原版贴右上角；屏幕矮（手机横屏）时技能环外圈的键会伸进这一块，就把小地图挪到这些键的左边
+   * （不然键盖在小地图上、点小地图点到的是技能，#1832）。
+   */
+  private def clearOfRing(x: Double, y: Double, w: Double, h: Double): Double =
+    val level = ui.board.ringRects.filter(r => r.y < y + h)
+    if level.exists(r => r.x + r.w > x) then math.min(x, level.map(_.x).min - RingGap - w) else x
+
+  /** 挪开时和技能键之间留多少（界面像素） */
+  private val RingGap = 6.0
 
   def draw(m: Me): Unit = if mode > 0 then mini(m).foreach { mm =>
     val box = Rect(mm.x, mm.y, mm.src.w, mm.src.h)

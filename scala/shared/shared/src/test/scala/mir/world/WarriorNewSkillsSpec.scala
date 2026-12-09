@@ -265,6 +265,37 @@ object WarriorNewSkillsSpec extends ZIOSpecDefault:
         assertTrue(got.sunReady, !got.fireReady)
       }
     ),
+    suite("攻速缩战士技能冷却（#1809、#1832）")(
+      test("全身攻速 16 点 = 8 档、封顶缩 40%：放出后烈火 10→6 秒、逐日 8→4.8 秒、冲撞 3→1.8 秒才能再放；不穿攻速装照表里的数") {
+        def cooled(speed: Int): List[Long] =
+          val s = sim()
+          val p = warrior(s, List(Skill.FireSword, Skill.SunSword, Skill.Rush))
+          if speed > 0 then
+            p.worn(EquipSlot.Weapon) = s.w.newItem(ItemName("木剑")).get.copy(bonus = Some(ItemBonus(attackSpeed = speed)))
+            s.w.vitals.recalc(p)
+          List(Skill.FireSword, Skill.SunSword, Skill.Rush).map { k =>
+            val t0 = s.w.now
+            s.cast(p, k, Cell(35, 30))
+            val left = p.cooldown.get(k.id).fold(-1L)(_.value - t0.value)
+            s.run(2000)
+            left
+          }
+        assertTrue(cooled(0) == List(10_000L, 8_000L, 3_000L), cooled(16) == List(6_000L, 4_800L, 1_800L))
+      },
+      test("表里冷却写 0 就没有冷却（原来会被抬到施法最短 600 毫秒）") {
+        val t = skillsWith("fireCooldownMs" -> "0", "rushCooldownMs" -> "0")
+        val (fire, rush) = Tuning.withTables(t) {
+          val s = sim()
+          val p = warrior(s, List(Skill.FireSword, Skill.Rush))
+          s.cast(p, Skill.FireSword)
+          val fire = p.cooldown.get(Skill.FireSword.id).filter(_ > s.w.now)
+          s.run(1000)
+          s.cast(p, Skill.Rush, Cell(35, 30))
+          (fire, p.cooldown.get(Skill.Rush.id).filter(_ > s.w.now))
+        }
+        assertTrue(fire.isEmpty, rush.isEmpty, Tuning.withTables(t)(SkillCost.cooldownMs(Skill.FireSword, catalog.skill(Skill.FireSword.id).get, 40)).isEmpty)
+      }
+    ),
     suite("近身出刀站位（逐日，#1764）")(
       test("蓄着逐日：一条线上 4 格内能出刀，第 5 格、不在线上、中间隔墙都不行") {
         val open: Cell => Boolean = _ => true

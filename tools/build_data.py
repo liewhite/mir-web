@@ -53,17 +53,33 @@ def fixed_routes(cat: dict) -> list[dict]:
 
 
 def shop_goods(cat: dict, maps: dict) -> list[dict]:
-    """商店的货单（#1829）：按「地图 + 名字」对上 tables/npcs.tsv 里功能是商店的 NPC，表里没有的（删了的店、不在游戏里的图）不要。"""
+    """商店的货单（#1829）：按「地图 + 名字」对上 tables/npcs.tsv 里功能是商店的 NPC。
+    对不上（改了店名/地图、删了店、图不在游戏里）就报错，不静默丢掉——丢了那家店就什么都不卖；
+    真要不要某份货单，写进 SHOP_GOODS_DROPPED 并写理由（#1832）。"""
     shops = {(n["map"], n["name"]) for n in cat["npcs"] if n["service"] == "商店"}
-    out, seen = [], set()
+    out, seen, orphan = [], set(), []
     for g in cat["shop_goods"]:
         key = (g["map"], g["name"])
         if key in seen:
             raise SystemExit(f"货单重复：图 {key[0]} 的「{key[1]}」")
         seen.add(key)
+        if key in SHOP_GOODS_DROPPED:
+            continue
         if key in shops and g["map"] in maps:
             out.append({"map": g["map"], "npc": g["name"], "goods": g["goods"]})
+        else:
+            why = "这张图不在游戏里" if g["map"] not in maps else "tables/npcs.tsv 里没有这家商店"
+            orphan.append(f"图 {key[0]} 的「{key[1]}」（{why}）")
+    if orphan:
+        raise SystemExit("货单对不上商店（改 npcs.tsv 的店名/地图、或把这份货单写进 SHOP_GOODS_DROPPED 并写理由）：\n  "
+                         + "\n  ".join(orphan))
+    if unused := set(SHOP_GOODS_DROPPED) - seen:
+        raise SystemExit(f"SHOP_GOODS_DROPPED 里有对不上任何货单的：{sorted(unused)}")
     return out
+
+
+# 有意不要的货单：(地图, NPC 名) → 理由。现在没有（#1832）。
+SHOP_GOODS_DROPPED: dict[tuple[str, str], str] = {}
 
 
 def main() -> None:

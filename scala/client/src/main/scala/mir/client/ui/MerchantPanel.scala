@@ -70,76 +70,12 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 
   private def origin: Pt = Pt(ui.safe.left, 0)
 
-  /**
-   * 对话框的字：「名字：」接开场白（npcs.tsv，#1829，占位换成表里的数，见 slot），后面按功能接按钮和随按钮的说明（代码定）。
-   * 一行一段（「\」换行），对话框高 176、行高 16，最多放得下 9 行。
-   */
-  private def text(d: MerchantDef): String =
-    val head = MerchantPanel.head(d)
-    d.service match
-      case MerchantService.Storage       => s"$head\\ \\<保管物品/@store>   <取回物品/@getback>\\ \\<离开/@exit>"
-      case MerchantService.WeaponUpgrade => s"$head\\ \\<强化武器/@forge>   <离开/@exit>"
-      case MerchantService.Shop if Forge.offeredBy(d) =>
-        s"$head\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
-      case MerchantService.Shop =>
-        s"$head\\ \\<购买物品/@buy>   <出售物品/@sell>${swapLinkText(d)}${repairText(d)}${swapNote(d)}\\ \\<离开/@exit>"
-      // 花钱进的场所（#1570 卧龙山庄、#1759 火龙神殿）：这个 NPC 收哪个场所的门票、介绍都在 manor.tsv 那一列
-      case MerchantService.Manor =>
-        ManorRules.venueOf(d.name).fold(s"${d.name}：\\现在不收门票。\\ \\<离开/@exit>") { v =>
-          // 对话框最多 9 行：有换物入口时省掉入口前的空行（#1775 火龙将军 10 行压边框）
-          val links = barterLinks(d)
-          val gap   = if links.isEmpty then "\\ " else ""
-          s"$head$gap\\<进入${v.name}/@manor>   <离开/@exit>$links"
-        }
-      // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
-      case MerchantService.Guild  => s"$head\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
-      case MerchantService.Hire   => HireInfo.talk(head, t => s"$HireLink${t.ordinal}")
-      case MerchantService.Bounty => BountyInfo.talk(head, t => s"$BountyLink${t.ordinal}", BoardLink)
-      case MerchantService.Poker  => PokerInfo.talk(head, i => s"$PokerLink$i")
-      case MerchantService.Exchange =>
-        mode match
-          case MerchantMode.Market  => ExchangeInfo.browse(d.name, market, filter, shownLots.size)
-          case MerchantMode.MyLots  => ExchangeInfo.mine(d.name, market, ui.me.fold("")(_.name))
-          case MerchantMode.Consign => ExchangeInfo.sell(d.name, ui.touch)
-          case _                    => ExchangeInfo.talk(head, market)
-      case MerchantService.Trial =>
-        // 只列 trial.tsv 开了的档（星王档没开，#1705）
-        val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
-        s"$head\\$tiers\\ \\<离开/@exit>"
-
-  /**
-   * 会修理的店在对话里加修理入口，并写清两种修理的差别（#1411）；不会修的为空。
-   * 一行一段，对话框高 176、行高 16，最多放得下 9 行。
-   */
-  private def repairText(d: MerchantDef): String = Repair.offered(d) match
-    case Nil => ""
-    case kinds =>
-      val links = kinds.map(k => s"<${k.label}/${linkOf(k)}>").mkString("   ")
-      val normal = s"修理：补满持久，持久上限减少缺口的 1/${Repair.MaxLossDivisor}"
-      val note = kinds match
-        case List(_) => normal
-        case _       => s"$normal\\特殊修理：价钱 ${Repair.SpecialPriceRate} 倍，持久上限不减"
-      s"\\$links\\$note"
-
-  /**
-   * 裁缝铺（#1703）：换性别入口跟在买卖后面，说明单占一行在修理说明下面（价钱范围查 dress-swap.tsv）；不是裁缝铺的为空。
-   * 服装店连修理一共 9 行，正好放得下。
-   */
-  /** 这个 NPC 那里能换的物品（兑换表 barter.tsv，#1759），一项一个链接 */
-  private def barterLinks(d: MerchantDef): String =
-    Barter.offers(d.name).zipWithIndex.map((o, i) => s"\\<${o.label}/$BarterLink$i>").mkString
-
-  private def swapLinkText(d: MerchantDef): String =
-    if DressSwap.offeredBy(d) then s"   <衣服换性别/$SwapLink>" else ""
-
-  private def swapNote(d: MerchantDef): String =
-    if !DressSwap.offeredBy(d) then ""
-    else
-      val price = DressSwap.prices.map(g => TrialInfo.wan(g.value.toLong)) match
-        case Vector()  => ""
-        case Vector(x) => s"，${x}金币"
-        case v         => s"，${v.head}～${v.last}金币"
-      s"\\衣服换性别：极品、持久不变$price"
+  /** 对话框的字：说话页是 MerchantPanel.talk（交易所的另外几页另拼）。一行一段（「\\」换行）。 */
+  private def text(d: MerchantDef): String = (d.service, mode) match
+    case (MerchantService.Exchange, MerchantMode.Market)  => ExchangeInfo.browse(d.title, market, filter, shownLots.size)
+    case (MerchantService.Exchange, MerchantMode.MyLots)  => ExchangeInfo.mine(d.title, market, ui.me.fold("")(_.name))
+    case (MerchantService.Exchange, MerchantMode.Consign) => ExchangeInfo.sell(d.title, ui.touch)
+    case _                                               => talk(d, market)
 
   def draw(m: Me): Unit = session.foreach { s =>
     // NPC 不在视野里了（走远、换图）：关掉
@@ -190,10 +126,6 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   private def lit(cmd: String): Boolean =
     modeOf(cmd).contains(mode) || (mode == MerchantMode.Market && ExchangeInfo.shelfOf(cmd).contains(filter.shelf))
 
-  /** 修理入口的链接命令（原版脚本标签 @repair / @s_repair） */
-  private def linkOf(k: RepairKind): String = k match
-    case RepairKind.Normal  => "@repair"
-    case RepairKind.Special => "@s_repair"
 
   private def runLink(cmd: String): Unit =
     sellSpot = None
@@ -544,8 +476,82 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       ui.askCount(it, s"卖出 ${RandomUpgrade.shownName(it)}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
 
 object MerchantPanel:
+  /** 对话框高 176、行高 16，最多放得下几行 */
+  val MaxLines = 9
+
+  /**
+   * 对话框的字：「名字：」接开场白（npcs.tsv，#1829，占位换成表里的数，见 slot），后面按功能接按钮和随按钮的说明（代码定）。
+   * 一行一段（「\」换行），对话框高 176、行高 16，最多放得下 9 行。
+   */
+  def talk(d: MerchantDef, market: Option[ExchangeView]): String =
+    val head = MerchantPanel.head(d)
+    d.service match
+      case MerchantService.Storage       => s"$head\\ \\<保管物品/@store>   <取回物品/@getback>\\ \\<离开/@exit>"
+      case MerchantService.WeaponUpgrade => s"$head\\ \\<强化武器/@forge>   <离开/@exit>"
+      case MerchantService.Shop if Forge.offeredBy(d) =>
+        s"$head\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
+      case MerchantService.Shop =>
+        s"$head\\ \\<购买物品/@buy>   <出售物品/@sell>${swapLinkText(d)}${repairText(d)}${swapNote(d)}\\ \\<离开/@exit>"
+      // 花钱进的场所（#1570 卧龙山庄、#1759 火龙神殿）：这个 NPC 收哪个场所的门票、介绍都在 manor.tsv 那一列
+      case MerchantService.Manor =>
+        ManorRules.venueOf(d.name).fold(s"${d.title}：\\现在不收门票。\\ \\<离开/@exit>") { v =>
+          // 对话框最多 9 行：有换物入口时省掉入口前的空行（#1775 火龙将军 10 行压边框）
+          val links = barterLinks(d)
+          val gap   = if links.isEmpty then "\\ " else ""
+          s"$head$gap\\<进入${v.name}/@manor>   <离开/@exit>$links"
+        }
+      // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
+      case MerchantService.Guild  => s"$head\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
+      case MerchantService.Hire   => HireInfo.talk(head, t => s"$HireLink${t.ordinal}")
+      case MerchantService.Bounty => BountyInfo.talk(head, t => s"$BountyLink${t.ordinal}", BoardLink)
+      case MerchantService.Poker  => PokerInfo.talk(head, i => s"$PokerLink$i")
+      case MerchantService.Exchange => ExchangeInfo.talk(head, market)
+      case MerchantService.Trial =>
+        // 只列 trial.tsv 开了的档（星王档没开，#1705）
+        val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
+        s"$head\\$tiers\\ \\<离开/@exit>"
+
+  /**
+   * 会修理的店在对话里加修理入口，并写清两种修理的差别（#1411）；不会修的为空。
+   * 一行一段，对话框高 176、行高 16，最多放得下 9 行。
+   */
+  private def repairText(d: MerchantDef): String = Repair.offered(d) match
+    case Nil => ""
+    case kinds =>
+      val links = kinds.map(k => s"<${k.label}/${linkOf(k)}>").mkString("   ")
+      val normal = s"修理：补满持久，持久上限减少缺口的 1/${Repair.MaxLossDivisor}"
+      val note = kinds match
+        case List(_) => normal
+        case _       => s"$normal\\特殊修理：价钱 ${Repair.SpecialPriceRate} 倍，持久上限不减"
+      s"\\$links\\$note"
+
+  /**
+   * 裁缝铺（#1703）：换性别入口跟在买卖后面，说明单占一行在修理说明下面（价钱范围查 dress-swap.tsv）；不是裁缝铺的为空。
+   * 服装店连修理一共 9 行，正好放得下。
+   */
+  /** 这个 NPC 那里能换的物品（兑换表 barter.tsv，#1759），一项一个链接 */
+  private def barterLinks(d: MerchantDef): String =
+    Barter.offers(d.name).zipWithIndex.map((o, i) => s"\\<${o.label}/$BarterLink$i>").mkString
+
+  private def swapLinkText(d: MerchantDef): String =
+    if DressSwap.offeredBy(d) then s"   <衣服换性别/$SwapLink>" else ""
+
+  private def swapNote(d: MerchantDef): String =
+    if !DressSwap.offeredBy(d) then ""
+    else
+      val price = DressSwap.prices.map(g => TrialInfo.wan(g.value.toLong)) match
+        case Vector()  => ""
+        case Vector(x) => s"，${x}金币"
+        case v         => s"，${v.head}～${v.last}金币"
+      s"\\衣服换性别：极品、持久不变$price"
+
+  /** 修理入口的链接命令（原版脚本标签 @repair / @s_repair） */
+  private def linkOf(k: RepairKind): String = k match
+    case RepairKind.Normal  => "@repair"
+    case RepairKind.Special => "@s_repair"
+
   /** 对话框开头：「名字：」接开场白（npcs.tsv，#1829），占位换成表里的数 */
-  def head(d: MerchantDef): String = s"${d.name}：${d.greeting.render(slot(d))}"
+  def head(d: MerchantDef): String = s"${d.title}：${d.greeting.render(slot(d))}"
 
   /** 开场白里的占位换成什么（#1829）：数都从别的表现算。每个占位只属于一种功能（表里校验过），门票场所不收门票时那几个为空。 */
   private def slot(d: MerchantDef)(t: TalkSlot): String =

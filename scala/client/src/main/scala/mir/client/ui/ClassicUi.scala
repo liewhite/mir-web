@@ -519,6 +519,7 @@ final class ClassicUi(
         if hits.stickAt(p.x, p.y) then Press.Stick
         else
           hits.buttonAt(p.x, p.y, slop) match
+            case Some(b) if button == 2 && b.leftOnly => Press.Ui
             case Some(b) =>
               pressed = Some(b)
               pressedAt = dom.window.performance.now()
@@ -570,7 +571,8 @@ final class ClassicUi(
         pressed = None
         val held = dom.window.performance.now() - pressedAt >= Button.HoldMs
         b.filter(_.rect.distTo(p.x, p.y) <= slop).foreach { b =>
-          b.onHold.filter(_ => held) match
+          // 长按只在触屏：电脑按住技能键久一点照样放技能（#1832）
+          b.onHold.filter(_ => held && touch) match
             case Some(hold) => hold()
             case None =>
               b.sound match

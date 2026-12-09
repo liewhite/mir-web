@@ -60,17 +60,21 @@ final class Spawner(w: World, start: Millis):
   /**
    * 换了 NPC 表（#1829）：按「地图 + 名字」认。还在、位置没变的就地换成新的一行（开场白、外观、功能、收购种类当场生效）；
    * 挪了位置的拿掉、在新格子放一个新的（编号变了，开着它对话框的页面看不到它就把对话框关掉）；删掉的拿掉；新加的放上。
+   * 拿掉的 NPC 的牌桌这一手作废、人都离座（#1832）。
    */
   private def retuneNpcs(): Unit =
     val fresh = w.catalog.merchantsOn(w.mapId).map(d => d.ref -> d).toMap
     val npcs  = w.actorsNow.collect { case n: Npc => n }
+    def drop(n: Npc): Unit =
+      w.casino.closed(n)
+      w.remove(n)
     npcs.foreach { n =>
       fresh.get(n.ref) match
         case Some(d) if d.at == n.defn.at => n.renew(d)
         case Some(d) =>
-          w.remove(n)
+          drop(n)
           placeNpc(d)
-        case None => w.remove(n)
+        case None => drop(n)
     }
     val had = npcs.map(_.ref).toSet
     w.catalog.merchantsOn(w.mapId).filterNot(d => had(d.ref)).foreach(placeNpc)

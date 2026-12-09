@@ -11,7 +11,9 @@ final case class Button(
     img: Option[Int] = None,
     always: Boolean = false,
     onHold: Option[() => Unit] = None,
-    sound: ClickSound = ClickSound.Glass
+    sound: ClickSound = ClickSound.Glass,
+    /** 只认左键：右键点上去什么都不做（技能环：原版操作里右键是跑，右键点到环上不该放技能，#1832） */
+    leftOnly: Boolean = false
 )
 
 /** 点下去出什么声：一般按钮是原版玻璃按钮声；物品格不出按钮声，由处理点击的地方按物品播（原版 ItemClickSound）。 */
@@ -19,7 +21,7 @@ enum ClickSound:
   case Glass, ItemSlot
 
 object Button:
-  /** 按住超过这么久（毫秒）再松开算长按：有 onHold 的按钮做 onHold（技能环长按看说明），不做 onClick */
+  /** 触屏上按住超过这么久（毫秒）再松开算长按：有 onHold 的按钮做 onHold（技能环长按看说明），不做 onClick；电脑没有长按（悬停看说明，#1832） */
   val HoldMs = 450.0
 
 /**
