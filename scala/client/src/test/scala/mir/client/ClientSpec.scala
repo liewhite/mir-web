@@ -446,7 +446,9 @@ object ClientSpec extends ZIOSpecDefault:
         swing == LeftClick.Swing, swung.contains(Dir.Up), swings >= 2, stopped,
         ControlMode.of(touch = false, ViewOptions()) == ControlMode.Classic,
         ControlMode.of(touch = true, ViewOptions()) == ControlMode.Touch,
-        ControlMode.of(touch = false, ViewOptions(classicControls = false)) == ControlMode.Touch
+        ControlMode.of(touch = false, ViewOptions(classicControls = false)) == ControlMode.Touch,
+        // 旧页面存的设置没有技能环这项（#1830）：读出来默认开，别的项照旧
+        zio.json.DecoderOps("""{"soundOn":false}""").fromJson[ViewOptions] == Right(ViewOptions(soundOn = false, classicSkillRing = true))
       )
     },
     test("原版走向照 GetNextDirection：离得远时差一格算正方向，同一格算下") {

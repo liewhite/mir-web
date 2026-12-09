@@ -11,7 +11,7 @@ import mir.rules.SkillCost
 
 /**
  * 常驻的 HUD：原版 800×251 底栏（照 FState.pas DBottom），
- * 叠在底栏上方的操作件（摇杆、攻击键、F1–F8 技能环；原版鼠标操作 #1353 不画摇杆和攻击键，技能环照画好看冷却 #1830）、
+ * 叠在底栏上方的操作件（摇杆、攻击键、F1–F8 技能环；原版鼠标操作 #1353 不画摇杆和攻击键，技能环默认画好看冷却、设置里可关 #1830）、
  * 锁定对象信息卡，左上角「传送」键。
  */
 final class Board(ui: ClassicUi):
@@ -46,13 +46,14 @@ final class Board(ui: ClassicUi):
     val s      = ui.ctlScale
     val attack = Pt(ui.W - ui.safe.right - AttackR * s - 30, top - AttackR * s)
     drawTarget(m, ui.safe.top + 6)
+    skillKeys = Nil
     ui.controls match
       case ControlMode.Touch =>
         drawStick(Pt(ui.safe.left + Joystick.Radius * s + 30, top - Joystick.Radius * s))
         drawAttack(attack)
-      case ControlMode.Classic => ()
-    // 技能环什么模式都画（用户 12-09 #1830：直观看冷却）；原版鼠标操作下环心空着、不画攻击键
-    drawSkills(m, attack)
+        drawSkills(m, attack)
+      // 原版鼠标操作：不画摇杆、攻击键；技能环看设置（用户 12-09 #1830：默认画、可关），环心空着
+      case ControlMode.Classic => if ui.options.classicSkillRing then drawSkills(m, attack)
     drawTopKeys(m)
     drawHirelings(m)
 

@@ -13,8 +13,10 @@ final case class ViewOptions(
     upgradeHint: Boolean = true,
     soundOn: Boolean = true,
     musicOn: Boolean = false,
-    /** 电脑上用原版鼠标操作（#1353，默认开）；关掉用摇杆、攻击键（技能环两种都有，#1830）。触屏设备不看它（见 ControlMode） */
+    /** 电脑上用原版鼠标操作（#1353，默认开）；关掉用摇杆、攻击键、技能环。触屏设备不看它（见 ControlMode） */
     classicControls: Boolean = true,
+    /** 原版鼠标操作下也画 F1–F8 技能环看冷却（用户 12-09 #1830：默认开、可关）；摇杆模式总画，不看它 */
+    classicSkillRing: Boolean = true,
     /** 队友位置（#1621，原版没有，默认开）：小地图、大地图画同图的队友，组队窗口旁写每人在哪 */
     showMates: Boolean = true
 )
