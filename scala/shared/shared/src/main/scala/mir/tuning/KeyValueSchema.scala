@@ -115,6 +115,19 @@ abstract class KeySchema(val file: String) extends TableDef:
       Either.cond(raw.nonEmpty && !raw.exists(_.isWhitespace), raw, s"$file 第 ${row.line} 行「${col}」：要写一个名字（不带空格），现在是「$raw」")
     )
 
+  /** 一个网址（https:// 开头、不带空格），或写 none 这个词表示没有（None；如游戏里通往排行榜、数值表页面的键，没填就不显示那个键，#1866） */
+  protected final def optUrl(name: String, none: String): Key[Option[String]] =
+    declare(name)((row, col) =>
+      val raw = row(col)
+      if raw == none then Right(None)
+      else
+        Either.cond(
+          raw.startsWith("https://") && !raw.exists(_.isWhitespace),
+          Some(raw),
+          s"$file 第 ${row.line} 行「${col}」：要写 https:// 开头的网址（不带空格）或「$none」，现在是「$raw」"
+        )
+    )
+
   /** 一段给玩家看的文字（不能空；#1759 花钱进的场所的介绍） */
   protected final def text(name: String): Key[String] =
     declare(name)((row, col) =>

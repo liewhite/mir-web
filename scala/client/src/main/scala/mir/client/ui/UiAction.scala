@@ -35,8 +35,13 @@ enum UiAction:
   case PetMode
   /** 攻击模式换下一档（#1438，原版 Ctrl+H） */
   case AttackMode
-  /** 在游戏画面上盖一层打开游戏外的网页（左上角「留言」#1280、「更新」键），游戏继续连着（#1306） */
+  /** 在游戏画面上盖一层打开游戏外的网页（左上角「留言」#1280、「更新日志」键），游戏继续连着（#1306） */
   case OpenPage(page: WebPage)
+  /**
+   * 新标签页打开别处的网页（#1866：小地图下面的排行榜、数值表，是 muliao 的分享页面）：不能像 OpenPage 那样盖在游戏上——
+   * 那边的页面不会发「回游戏」的消息，手机上没有 Esc 就收不回来。游戏这边一直连着。
+   */
+  case OpenUrl(url: String)
   case CloseAll
 
 /** 游戏外的独立网页（client/web 里的纯 HTML，不加载 main.js，和游戏同一个登录）。 */

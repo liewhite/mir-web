@@ -8,11 +8,12 @@ import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
 import mir.data.{SkillDef, Span}
 import mir.rules.{Rates, SpellRules}
 import mir.rules.SkillCost
+import mir.tuning.{LinkParams, Tuning}
 
 /**
  * 常驻的 HUD：原版 800×251 底栏（照 FState.pas DBottom），
- * 叠在底栏上方的操作件（摇杆、攻击键、F1–F8 技能环；原版鼠标操作 #1353 不画摇杆和攻击键，技能环默认画好看冷却、设置里可关 #1830）、
- * 锁定对象信息卡，左上角「传送」键。
+ * 叠在底栏上方的操作件（摇杆、攻击键、F1–F8 技能环；原版鼠标操作 #1353 不画摇杆和攻击键，F1–F8 改成贴右边的两列只看冷却 #1866、设置里可关 #1830）、
+ * 锁定对象信息卡，左上角两行键（传送、图鉴……），小地图下面一排键（排行榜、数值表，MiniMap 摆位置时叫 drawLinkKeys）。
  */
 final class Board(ui: ClassicUi):
   import Board.*
@@ -47,13 +48,18 @@ final class Board(ui: ClassicUi):
     val s = ui.ctlScale
     Pt(ui.W - ui.safe.right - AttackR * s - 30, controlsTop - AttackR * s)
 
-  /** 这一帧画不画技能环：触屏操作总画；原版鼠标操作看设置（用户 12-09 #1830：默认画、可关） */
-  private def ringShown: Boolean = ui.controls match
-    case ControlMode.Touch   => true
-    case ControlMode.Classic => ui.options.classicSkillRing
+  /**
+   * 这一帧 F1–F8 技能键怎么摆：触屏操作总画技能环（能点）；原版鼠标操作看设置（用户 12-09 #1830：默认画、可关），
+   * 画成贴屏幕右边的两列，只看冷却、不能点（用户 12-09 #1866）。
+   */
+  private def skillLayout: Option[SkillLayout] = ui.controls match
+    case ControlMode.Touch   => Some(SkillLayout.Ring)
+    case ControlMode.Classic => Option.when(ui.options.classicSkillRing)(SkillLayout.Columns)
 
-  /** 这一帧技能环上各键占的地方（右上角小地图躲开它们，#1832） */
-  def ringRects: List[Rect] = if ringShown then layoutSkills(ringCenter).map(_.rect) else Nil
+  /** 这一帧技能环上各键占的地方（右上角小地图躲开它们，#1832）；原版操作的两列不能点，不用躲 */
+  def ringRects: List[Rect] = skillLayout match
+    case Some(SkillLayout.Ring) => layoutRing(ringCenter).map(_.rect)
+    case _                      => Nil
 
   def draw(m: Me): Unit =
     drawBottom(m)
@@ -67,9 +73,13 @@ final class Board(ui: ClassicUi):
         drawAttack(attack)
       // 原版鼠标操作：不画摇杆、攻击键，环心空着
       case ControlMode.Classic => ()
-    if ringShown then drawSkills(m, attack)
-    drawTopKeys(m)
-    drawHirelings(m)
+    skillLayout.foreach {
+      case SkillLayout.Ring    => drawRing(m, layoutRing(attack))
+      case SkillLayout.Columns => layoutColumns.foreach(drawSkillFace(m, _))
+    }
+    val keys = topKeys(m)
+    drawTopKeys(keys)
+    drawHirelings(m, topKeysHeight(keys))
 
   // ---------------- 底栏 ----------------
 
@@ -204,43 +214,81 @@ final class Board(ui: ClassicUi):
   }
 
   /**
-   * 左上角一排键（TopKeys：传送菜单 #1139、怪物图鉴 #1384、留言板 #1280、更新日志）；按触屏操作件的倍数放大。
+   * 左上角的键（TopKeys：传送菜单 #1139、怪物图鉴 #1384、留言板 #1280、更新日志）。
    * 有宝宝时末尾再加一个宝宝模式键（#1386，原版 Ctrl+A，手机没键盘靠它）：写着现在的模式，点一下切换；休息时绿色。
    * 宝宝不在身边（设了休息人走远了）也要切得回来，所以休息时总显示。
    * 攻击模式键（#1438，原版 Ctrl+H，手机没键盘靠它）总在宝宝键前面：写着现在的模式，点一下换下一档；和平时绿色。
    */
-  private def drawTopKeys(m: Me): Unit =
-    val s       = ui.ctlScale
-    val mode    = m.view.petMode
-    val petKey  = Option.when(mode == PetMode.Rest || hasPet(m) || m.view.status.hirelings.nonEmpty)(TopKey(s"宝宝${mode.label}", UiAction.PetMode, mode == PetMode.Rest))
-    val attack  = m.view.attackMode
-    val atkKey  = TopKey(s"${attack.short}模式", UiAction.AttackMode, attack == AttackMode.Peace)
-    val keys    = TopKeys.map((label, action) => TopKey(label, action, lit = false)) ++ (atkKey +: petKey.toList)
-    keys.foldLeft(ui.safe.left + 6) { (x, k) =>
-      val w = math.max(TopKeyW, g.width(k.label) + 16)
-      val r = Rect(x, ui.safe.top + 6, w * s, TopKeyH * s)
-      val (bg, border, fg) =
-        if ui.isPressed(r) then ("rgba(90,70,30,.9)", "#c9a060", "#ffe08a")
-        else if k.lit then ("rgba(20,60,20,.75)", "#7ccf6a", "#b8ff9a")
-        else ("rgba(0,0,0,.6)", "#c9a060", "#ffe08a")
-      g.scaled(r.x, r.y, s) {
-        g.frame(Rect(0, 0, w, TopKeyH), bg, border)
-        g.text(k.label, (w - g.width(k.label)) / 2, 8, fg, bold = true)
+  private def topKeys(m: Me): List[TopKey] =
+    val mode   = m.view.petMode
+    val petKey = Option.when(mode == PetMode.Rest || hasPet(m) || m.view.status.hirelings.nonEmpty)(TopKey(s"宝宝${mode.label}", UiAction.PetMode, mode == PetMode.Rest))
+    val attack = m.view.attackMode
+    val atkKey = TopKey(s"${attack.short}模式", UiAction.AttackMode, attack == AttackMode.Peace)
+    TopKeys.map((label, action) => TopKey(label, action, lit = false)) ++ (atkKey +: petKey.toList)
+
+  /** 左上角的键一样宽（取最宽的字），每行 TopKeysPerRow 个（用户 12-09 #1866：6 个键分两行）；按触屏操作件的倍数放大 */
+  private def drawTopKeys(keys: List[TopKey]): Unit =
+    val s = ui.ctlScale
+    val w = keys.map(k => keyWidth(k.label)).max
+    keys.grouped(TopKeysPerRow).zipWithIndex.foreach { (row, j) =>
+      row.zipWithIndex.foreach { (k, i) =>
+        drawKey(Rect(ui.safe.left + 6 + i * (w + KeyGap) * s, ui.safe.top + 6 + j * (TopKeyH + KeyGap) * s, w * s, TopKeyH * s), k)
       }
-      ui.area(r)
-      ui.button(Button(r, () => ui.run(k.action)))
-      x + (w + 6) * s
+    }
+
+  /** 左上角那几行键一共多高（未放大） */
+  private def topKeysHeight(keys: List[TopKey]): Double =
+    val rows = (keys.size + TopKeysPerRow - 1) / TopKeysPerRow
+    rows * TopKeyH + (rows - 1) * KeyGap
+
+  /** 一个 HUD 键（左上角、小地图下面）的宽（未放大）：按字宽，不小于 TopKeyW */
+  private def keyWidth(label: String): Double = math.max(TopKeyW, g.width(label) + 16)
+
+  /** 画一个 HUD 键（r 是放大后的位置）并登记点击 */
+  private def drawKey(r: Rect, k: TopKey): Unit =
+    val s = ui.ctlScale
+    val w = r.w / s
+    val (bg, border, fg) =
+      if ui.isPressed(r) then ("rgba(90,70,30,.9)", "#c9a060", "#ffe08a")
+      else if k.lit then ("rgba(20,60,20,.75)", "#7ccf6a", "#b8ff9a")
+      else ("rgba(0,0,0,.6)", "#c9a060", "#ffe08a")
+    g.scaled(r.x, r.y, s) {
+      g.frame(Rect(0, 0, w, TopKeyH), bg, border)
+      g.text(k.label, (w - g.width(k.label)) / 2, 8, fg, bold = true)
+    }
+    ui.area(r)
+    ui.button(Button(r, () => ui.run(k.action)))
+
+  /** 小地图下面一排键（用户 12-09 #1866）：排行榜、数值表，网址在 links.tsv，写「无」的不显示 */
+  private def linkKeys: List[TopKey] =
+    val t = Tuning.current(LinkParams)
+    List("排行榜" -> t(LinkParams.rankPageUrl), "数值表" -> t(LinkParams.tablesPageUrl)).collect { case (label, Some(url)) =>
+      TopKey(label, UiAction.OpenUrl(url), lit = false)
+    }
+
+  /** 小地图下面那排键占的宽、高（放大后；没有键是 0×0），小地图按它和自己一起摆位置 */
+  def linkKeysSize: (Double, Double) = linkKeys match
+    case Nil  => (0, 0)
+    case keys => ((keys.map(k => keyWidth(k.label)).sum + (keys.size - 1) * KeyGap) * ui.ctlScale, TopKeyH * ui.ctlScale)
+
+  /** 画小地图下面那排键：右边对齐 right、上沿 top（放大后的坐标） */
+  def drawLinkKeys(right: Double, top: Double): Unit =
+    val s = ui.ctlScale
+    linkKeys.foldRight(right) { (k, x) =>
+      val w = keyWidth(k.label) * s
+      drawKey(Rect(x - w, top, w, TopKeyH * s), k)
+      x - w - KeyGap * s
     }: Unit
 
   /**
-   * 雇佣兵（#1712）：左上角一排键下面一个一行，名字、还剩多久、血条（在外面等的灰色、没血条）；按触屏操作件的倍数放大。
-   * 只是看的，不能点（攻击/休息跟宝宝一起用宝宝模式键切）。
+   * 雇佣兵（#1712）：左上角那几行键下面一个一行，名字、还剩多久、血条（在外面等的灰色、没血条）；按触屏操作件的倍数放大。
+   * 只是看的，不能点（攻击/休息跟宝宝一起用宝宝模式键切）。keysH 是左上角那几行键的高（未放大）。
    */
-  private def drawHirelings(m: Me): Unit =
+  private def drawHirelings(m: Me, keysH: Double): Unit =
     val s   = ui.ctlScale
     val now = ui.client.serverNow
     m.view.status.hirelings.zipWithIndex.foreach { (h, i) =>
-      val r = Rect(ui.safe.left + 6, ui.safe.top + 6 + (TopKeyH + 4 + i * (HireRowH + 3)) * s, HireRowW * s, HireRowH * s)
+      val r = Rect(ui.safe.left + 6, ui.safe.top + 6 + (keysH + 4 + i * (HireRowH + 3)) * s, HireRowW * s, HireRowH * s)
       val away = h.endsAt.isEmpty
       g.scaled(r.x, r.y, s) {
         g.frame(Rect(0, 0, HireRowW, HireRowH), "rgba(0,0,0,.6)", if away then "#666" else "#5a8a5a")
@@ -418,49 +466,87 @@ final class Board(ui: ClassicUi):
     val top = ui.hits.buttonAt(p.x, p.y, 0).map(_.rect)
     skillKeys.collectFirst { case SkillKey(_, ls, d, r) if top.contains(r) => Describe.skillLines(ui.catalog, d, ls, m.stats) }
 
-  /** F1–F8 设了快捷键的技能摆在环心（攻击键）左上的两圈：F1-F4 内圈、F5-F8 外圈；取消快捷键即消失（#1164）。 */
-  private def layoutSkills(center: Pt): List[SkillKey] =
-    val s  = ui.ctlScale
-    val sr = SkillR * s
-    for
+  /** 设了 F1–F8 快捷键的技能，按 F 几排（取消快捷键即消失，#1164） */
+  private def keyedSkills: List[(Int, LearnedSkill, SkillDef)] =
+    (for
       ls <- ui.ctl.activeSkills
       k  <- ls.key.filter(k => k >= 1 && k <= 8).toList
       d  <- ui.catalog.skill(ls.id).toList
-    yield
+    yield (k, ls, d)).sortBy(_._1)
+
+  /** 技能环：摆在环心（攻击键）左上的两圈，F1-F4 内圈、F5-F8 外圈 */
+  private def layoutRing(center: Pt): List[SkillKey] =
+    val s  = ui.ctlScale
+    val sr = SkillR * s
+    keyedSkills.map { (k, ls, d) =>
       val ring = Rings(if k <= 4 then 0 else 1) * s
       val ang  = Angles((k - 1) % 4) * math.Pi / 180
       val cx   = center.x + ring * math.cos(ang)
       val cy   = center.y + ring * math.sin(ang)
       SkillKey(k, ls, d, Rect(cx - sr, cy - sr, sr * 2, sr * 2))
+    }
 
   /**
-   * 画技能环：冷却读秒、蓝不够变暗。点一下同按那个 F 键、打锁定的（不往鼠标指，鼠标这时在环上）；
+   * 原版操作的两列（用户 12-09 #1866：只为看冷却、不用点）：贴屏幕右边、底下对齐操作件的上沿，
+   * 设了的键按 F 几挨个排、一行两个（F1 F2 / F3 F4 …），没设的不留空。
+   * 窗口矮、会叠到右上角小地图那一块时，整体挪到那一块的左边。
+   */
+  private def layoutColumns: List[SkillKey] =
+    val s     = ui.ctlScale
+    val d     = ColumnR * 2 * s
+    val keys  = keyedSkills
+    val rows  = (keys.size + 1) / 2
+    val width = d * 2 + ColumnGapX * s
+    val top   = controlsTop - rows * d - (rows - 1) * ColumnGapY * s
+    val edge  = ui.W - ui.safe.right - ColumnEdge * s
+    val block = ui.miniMap.block
+    val left  = if block.w > 0 && top < block.y + block.h + ColumnGapY * s then math.min(edge, block.x - ColumnEdge * s) - width else edge - width
+    keys.zipWithIndex.map { case ((k, ls, sd), i) =>
+      SkillKey(k, ls, sd, Rect(left + (i % 2) * (d + ColumnGapX * s), top + (i / 2) * (d + ColumnGapY * s), d, d))
+    }
+
+  /**
+   * 技能环：画法同 drawSkillFace，另外点一下同按那个 F 键、打锁定的（不往鼠标指，鼠标这时在环上）；
    * 按住看说明（触屏），电脑悬停也看说明（hover）。
    */
-  private def drawSkills(m: Me, center: Pt): Unit =
-    val now = ui.client.serverNow
-    skillKeys = layoutSkills(center)
-    skillKeys.foreach { case SkillKey(k, ls, d, r) =>
-      val (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2)
-      val sr       = r.w / 2
-      g.circle(cx, cy, sr, if ui.isPressed(r) then "rgba(90,70,30,.9)" else "rgba(0,0,0,.6)", Some("#8a6a3a"))
-      g.imgCenter("magicon", d.effect * 2, r)
-      val cd = m.view.cooldowns.get(ls.id).fold(0L)(t => t.value - now.value)
-      if cd > 0 then
-        g.circle(cx, cy, sr, "rgba(0,0,0,.6)")
-        val t = if cd < 10000 then f"${cd / 1000.0}%.1f" else (cd / 1000).toString
-        g.text(t, cx - g.width(t) / 2, cy - 6, "#fff", bold = true)
-      else if m.stats.mp.value < SkillCost.mana(d, ls.level) then g.circle(cx, cy, sr, "rgba(0,0,80,.45)")
-      g.text(s"F$k", r.x - 2, r.y - 4, "#ff0", bold = true)
+  private def drawRing(m: Me, keys: List[SkillKey]): Unit =
+    skillKeys = keys
+    keys.foreach { key =>
+      val SkillKey(_, ls, d, r) = key
+      drawSkillFace(m, key)
       ui.area(r)
       ui.button(Button(r, () => ui.ctl.castSkill(ls.id), leftOnly = true, onHold = Some(() =>
         ui.itemMenu.show(ItemMenu(Describe.skillLines(ui.catalog, d, ls, m.stats), Nil, r))
       )))
     }
 
+  /** 画一个技能键（只画，不登记点击）：图标、冷却读秒、蓝不够变暗、左上角写 F 几 */
+  private def drawSkillFace(m: Me, key: SkillKey): Unit =
+    val SkillKey(k, ls, d, r) = key
+    val (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2)
+    val sr       = r.w / 2
+    g.circle(cx, cy, sr, if ui.isPressed(r) then "rgba(90,70,30,.9)" else "rgba(0,0,0,.6)", Some("#8a6a3a"))
+    g.imgCenter("magicon", d.effect * 2, r)
+    val cd = m.view.cooldowns.get(ls.id).fold(0L)(t => t.value - ui.client.serverNow.value)
+    if cd > 0 then
+      g.circle(cx, cy, sr, "rgba(0,0,0,.6)")
+      val t = if cd < 10000 then f"${cd / 1000.0}%.1f" else (cd / 1000).toString
+      g.text(t, cx - g.width(t) / 2, cy - 6, "#fff", bold = true)
+    else if m.stats.mp.value < SkillCost.mana(d, ls.level) then g.circle(cx, cy, sr, "rgba(0,0,80,.45)")
+    g.text(s"F$k", r.x - 2, r.y - 4, "#ff0", bold = true)
+
 object Board:
   /** 一个画出来的技能键：F 几、哪个技能、在哪 */
   final case class SkillKey(key: Int, skill: LearnedSkill, d: SkillDef, rect: Rect)
+
+  /** F1–F8 技能键的摆法：Ring 攻击键左上的两圈、能点（触屏操作）；Columns 贴右边的两列、只看冷却（原版操作，#1866） */
+  enum SkillLayout:
+    case Ring, Columns
+  /** 原版操作两列里技能键的半径、离屏幕右边多远、左右和上下的间隔（未放大；左右宽些，留出右列键左上角写的 F 几） */
+  val ColumnR    = 16.0
+  val ColumnEdge = 8.0
+  val ColumnGapX = 10.0
+  val ColumnGapY = 8.0
   /** 锁定人机一边时、我或它在安全区里（Look.truce，#1740）：卡上加这一行 */
   val TruceLine = "安全区内停战：你或它在安全区里，互相打不着"
   val Width     = 800.0
@@ -477,15 +563,19 @@ object Board:
   val Rings  = Vector(92.0, 152.0)
   val Angles = Vector(180.0, 210.0, 240.0, 270.0)
   val TargetW = 210.0
-  /** 左上角一排键（原版没有）：「留言」「更新」新标签页打开网页，游戏不断 */
+  /** 左上角的键（原版没有）：「留言」「更新日志」盖在游戏上打开网页，游戏不断 */
   val TopKeys: List[(String, UiAction)] = List(
     "传送" -> UiAction.Teleport,
     "图鉴" -> UiAction.Bestiary,
     "留言" -> UiAction.OpenPage(WebPage.MessageBoard),
-    "更新" -> UiAction.OpenPage(WebPage.Changelog)
+    "更新日志" -> UiAction.OpenPage(WebPage.Changelog)
   )
+  /** 左上角一行几个键（用户 12-09 #1866：6 个分两行） */
+  val TopKeysPerRow = 3
   val TopKeyW = 52.0
   val TopKeyH = 28.0
+  /** HUD 键之间的空（未放大） */
+  val KeyGap = 6.0
   /** 雇佣兵一行（#1712）的宽高（未放大） */
   val HireRowW = 168.0
   val HireRowH = 24.0

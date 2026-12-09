@@ -41,7 +41,8 @@ final class MiniMap(ui: ClassicUi):
 
   def cycle(): Unit = mode = (mode + 1) % 3
 
-  private final case class Mini(idx: Int, src: Rect, x: Double, y: Double)
+  /** 小地图图库里的第几张、截哪一块（以自己为中心，最大 120×120） */
+  private final case class Mini(idx: Int, src: Rect)
 
   private def mini(m: Me): Option[Mini] =
     for
@@ -52,12 +53,10 @@ final class MiniMap(ui: ClassicUi):
       val c    = m.actor.cell
       val left = math.max(0, math.min(s.w - 120, c.x * 48 / 32 - 60))
       val top  = math.max(0, math.min(s.h - 120, c.y - 60))
-      val w    = math.min(120, s.w)
-      val h    = math.min(120, s.h)
-      Mini(idx - 1, Rect(left, top, w, h), clearOfRing(ui.W - ui.safe.right - w, ui.safe.top, w, h), ui.safe.top)
+      Mini(idx - 1, Rect(left, top, math.min(120, s.w), math.min(120, s.h)))
 
   /**
-   * 小地图左边缘：照原版贴右上角；屏幕矮（手机横屏）时技能环外圈的键会伸进这一块，就把小地图挪到这些键的左边
+   * 右上角一块的左边缘：照原版贴右上角；屏幕矮（手机横屏）时技能环外圈的键会伸进这一块，就把它挪到这些键的左边
    * （不然键盖在小地图上、点小地图点到的是技能，#1832）。
    */
   private def clearOfRing(x: Double, y: Double, w: Double, h: Double): Double =
@@ -67,16 +66,38 @@ final class MiniMap(ui: ClassicUi):
   /** 挪开时和技能键之间留多少（界面像素） */
   private val RingGap = 6.0
 
-  def draw(m: Me): Unit = if mode > 0 then mini(m).foreach { mm =>
-    val box = Rect(mm.x, mm.y, mm.src.w, mm.src.h)
+  /** 小地图和下面那排键之间留多少（界面像素）；小地图关着或这张图没有小地图时，键距屏幕上沿也留这么多 */
+  private val KeysGap = 4.0
+
+  /**
+   * 右上角一块：小地图（开着且这张图有）和紧贴它下面的一排键（排行榜、数值表，#1866），右边对齐、一起躲开技能环。
+   */
+  def draw(m: Me): Unit =
+    val shown      = Option.when(mode > 0)(mini(m)).flatten
+    val (kw, kh)   = ui.board.linkKeysSize
+    val (mw, mh)   = shown.fold((0.0, 0.0))(mm => (mm.src.w, mm.src.h))
+    val keysTop    = mh + KeysGap
+    val (bw, bh)   = (math.max(mw, kw), keysTop + kh)
+    val right      = clearOfRing(ui.W - ui.safe.right - bw, ui.safe.top, bw, bh) + bw
+    shown.foreach(drawMap(m, _, right - mw, ui.safe.top))
+    ui.board.drawLinkKeys(right, ui.safe.top + keysTop)
+    drawn = Rect(right - bw, ui.safe.top, bw, bh)
+
+  /** 这一帧右上角一块（小地图和下面那排键）占的地方：先于底栏画，原版操作右边的技能两列空间不够时躲开它（#1866） */
+  def block: Rect = drawn
+  private var drawn = Rect(0, 0, 0, 0)
+
+  /** 把小地图画在 (x, y)：图、活物标记、队友、自己和走路目的地；点一下打开全景地图 */
+  private def drawMap(m: Me, mm: Mini, x: Double, y: Double): Unit =
+    val box = Rect(x, y, mm.src.w, mm.src.h)
     g.ctx.globalAlpha = if mode == 1 then 0.7 else 1
-    g.imgPart("mmap", mm.idx, mm.x, mm.y, mm.src.x, mm.src.y, mm.src.w, mm.src.h)
+    g.imgPart("mmap", mm.idx, x, y, mm.src.x, mm.src.y, mm.src.w, mm.src.h)
     g.ctx.globalAlpha = 1
     ui.area(box)
     ui.hit(box)(ui.run(UiAction.WorldMap))
     // 手机上界面缩得很小，标记跟操作件一起放大（电脑上 ctlScale = 1）
     val k = ui.ctlScale
-    def pos(c: Cell): (Double, Double) = (mm.x + c.x * 48 / 32 - mm.src.x, mm.y + c.y - mm.src.y)
+    def pos(c: Cell): (Double, Double) = (x + c.x * 48 / 32 - mm.src.x, y + c.y - mm.src.y)
     def dot(c: Cell, color: String, size: Double): Unit =
       val (px, py) = pos(c)
       if box.contains(px, py) then g.rect(px, py, size * k, size * k, color)
@@ -109,5 +130,4 @@ final class MiniMap(ui: ClassicUi):
     ui.ctl.intent match
       case mir.client.game.Intent.GoTo(r) => dot(r.dest, "#ff0", 3)
       case _                              => ()
-  }
 

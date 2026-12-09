@@ -96,7 +96,7 @@ object SettingRow:
         "原版鼠标操作（左键走、右键跑、点怪打，F1-F8 技能放向鼠标；关掉换回摇杆、攻击键）",
         _.classicControls, (o, v) => o.copy(classicControls = v), desktopOnly = true),
       LocalToggle(
-        "原版操作也显示技能环（右下角 F1-F8，看冷却；点一下打锁定的，鼠标停上去看说明）",
+        "原版操作也在右边显示 F1-F8 技能（两列小图标，只看冷却，不能点）",
         _.classicSkillRing, (o, v) => o.copy(classicSkillRing = v), desktopOnly = true),
       GameToggle("点一下怪就一直打到死", _.stickyAttack, (s, v) => s.copy(stickyAttack = v)),
       GameToggle(
