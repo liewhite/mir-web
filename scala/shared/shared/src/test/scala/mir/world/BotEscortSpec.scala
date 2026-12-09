@@ -51,7 +51,7 @@ object BotEscortSpec extends ZIOSpecDefault:
   /** 照 rank 那档的风格，b 这一下想挑谁 */
   private def pickAs(w: World, b: Bot, rank: String): Option[ActorId] =
     given BotTactics = BotSquads.tactics(rank)
-    w.bots.squadOf(b).get.crew.aim.pick(w, b, w.bots.minds(b.id)).map(_.id)
+    w.bots.squadOf(b).get.crew.aim.pickNow(w, b, w.bots.minds(b.id)).map(_.id)
 
   /** 不经 Bots、没主人的人机（强盗、猎人这类人身子的人机） */
   private def loneBot(w: World, at: Cell): Bot =
@@ -121,6 +121,20 @@ object BotEscortSpec extends ZIOSpecDefault:
       val urgent = aim()
       assertTrue(first.contains(one.id), held.contains(one.id), still.contains(one.id), urgent.contains(mob.id))
     },
+    test("打主人的硬盖过打分（#1860，#1708「打主人的排第一、冷却里也马上回头」）：战士正贴身砍怪，5 格外有怪打主人马上回头，不被距离折扣压过") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50))
+      val b      = hire(w, master, Hired)
+      w.grid.teleportActor(b, Cell(50, 51))
+      val mob    = put(w, "半兽人", Cell(50, 52))
+      // 贴身的怪一直在打雇佣兵（威胁高、走过去不用时间）
+      (1 to 5).foreach(_ => w.vitals.strike(Some(mob), b, Blow(Defence.Pierce, 50)): Unit)
+      val first  = pickAs(w, b, Hired)
+      val bully  = put(w, "半兽人", Cell(55, 50))
+      w.vitals.strike(Some(bully), master, Blow(Defence.Pierce, 1)): Unit
+      val turned = pickAs(w, b, Hired)
+      assertTrue(first.contains(mob.id), turned.contains(bully.id))
+    },
     test("主人附近的怪只收怪身子（用户 12-07 #1737）：路过的人机不主动打；它打了主人才打") {
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))
@@ -141,7 +155,7 @@ object BotEscortSpec extends ZIOSpecDefault:
       val hunt = Hunt(() => marked)
       given BotTactics = BotTactics.standard
       val mind = BotMind(w.now)
-      def aim() = hunt.pick(w, hunter, mind).map(_.id)
+      def aim() = hunt.pickNow(w, hunter, mind).map(_.id)
       hunter.hitBy = Some(Grudge(a.id, w.now))
       val first = aim()
       hunter.hitBy = Some(Grudge(c.id, w.now))
@@ -160,7 +174,7 @@ object BotEscortSpec extends ZIOSpecDefault:
       val solo = Solo(BotOrder.Hold(Cell(50, 50), Watch(5, help = 0)))
       val mind = BotMind(w.now)
       w.vitals.strike(Some(merc), guard, Blow(Defence.Pierce, 5)): Unit
-      val far = solo.aim.pick(w, guard, mind).map(_.id)
+      val far = solo.aim.pickNow(w, guard, mind).map(_.id)
       val pool = solo.aim.pool(w, guard, mind).map(_.id)
       assertTrue(far.contains(merc.id), !pool.contains(master.id))
     },

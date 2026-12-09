@@ -104,12 +104,7 @@ final class Placement(w: World):
       val from = a.cell
       relocate(a, path.last)
       a.dir = dir
-      val base = a match
-        case b: Bot     => b.gait.fold(if run then Pace.RunMs else Pace.WalkMs)(g => if run then g.runMs else g.walkMs)
-        case _: Player  => if run then Pace.RunMs else Pace.WalkMs
-        case m: Monster => monsterMoveMs(m)
-        case _: Npc     => Pace.WalkMs
-      val dur = Pace.stepMs(base, a.statuses.has(StatusKind.Slowed)) // 寒冰掌减速（#1773）
+      val dur = stepMs(a, run)
       setAction(a, if run then ActKind.Run else ActKind.Walk, dur, from = Some(from))
       a.busyFor(w.now, dur)
       w.conditions.trodden(a)
@@ -122,6 +117,18 @@ final class Placement(w: World):
     vacate(a)
     a.cell = to
     occupy(a)
+
+  /**
+   * a 此刻走一步（run：跑一步两格）要多久：人机档表另写了走跑快慢的照它，怪按动作帧和走路间隔，寒冰掌减速了拉长（#1773）。
+   * 走路（move）和人机走位估「敌人多久追到我」（BotSteps）共用（#1860）。
+   */
+  private[world] def stepMs(a: Actor, run: Boolean): Int =
+    val base = a match
+      case b: Bot     => b.gait.fold(if run then Pace.RunMs else Pace.WalkMs)(g => if run then g.runMs else g.walkMs)
+      case _: Player  => if run then Pace.RunMs else Pace.WalkMs
+      case m: Monster => monsterMoveMs(m)
+      case _: Npc     => Pace.WalkMs
+    Pace.stepMs(base, a.statuses.has(StatusKind.Slowed))
 
   private def monsterMoveMs(m: Monster): Int =
     val anim = w.actTable(m).fold(MonsterAi.ActionFallbackMs)(t => t.walk.frames * t.walk.frameTime)

@@ -28,6 +28,11 @@ trait Sight:
   def spellReady: Boolean
   /** 能自己去打的（野怪等，和服务端 Look.hostile 同一条） */
   def isEnemy(a: ActorView): Boolean
+  /**
+   * 范围招打得到的（和服务端 Hostility.harms 同一口径）：敌人，加上攻击模式允许的玩家和宝宝（PK）。
+   * 智能挂机放范围招时，落点范围里有「打得到但不是敌人」的（路人、自己和队友的宝宝）就不放那里（#1860）。
+   */
+  def harms(a: ActorView): Boolean
   /** 能亲手打的（含守卫、PK 对象） */
   def canAttack(a: ActorView): Boolean
   /** 此刻能走进去的格子：地形能走、没站人 */

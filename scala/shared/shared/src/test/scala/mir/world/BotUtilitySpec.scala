@@ -126,6 +126,41 @@ object BotUtilitySpec extends ZIOSpecDefault:
       // 一直压在残血：治愈一直比加防、火符分高（救急另加价值），和攻击轮流放；只少 5 血：不治，加防、无极真气、打人
       assertTrue(low._1, low._2, !near._1, near._2, near._3, near._4) ?? s"残血 $low 少 5 血 $near"
     },
+    test("目标走不到不卡住（#1860）：战士盯上被墙围死的人，看门狗报发呆后放下他、去打走得到的那个") {
+      // 围住的人站在 (56,50)，周围 5 格内全是墙（逐日也砍不进去）
+      val stuckAt = Cell(56, 50)
+      val flags   = new Array[Byte](100 * 100)
+      for x <- 51 to 61; y <- 45 to 55 if Cell(x, y) != stuckAt do flags(y * 100 + x) = 1
+      val w     = World(catalog, field, Terrain.fromFlags(100, 100, flags), Rng.seeded(7), UidSource.counter(1_000_000), Millis(0))
+      w.monsters.filter(_.master.isEmpty).foreach(w.remove)
+      val b     = guard(w, Job.Warrior, Cell(50, 50))
+      val stuck = join(w, "围住的", stuckAt)
+      w.grid.teleportActor(stuck, stuckAt) // 上线落点会挪到墙外，放回墙里
+      val open  = join(w, "走得到", Cell(43, 50))
+      run(w, 1_000)()
+      val first = focus(w, b)
+      run(w, 13_000)()
+      assertTrue(first.contains(stuck.id), focus(w, b).contains(open.id), b.cell.chebyshev(open.cell) <= 1) ?? s"围住的 ${stuck.cell} 人机在 ${b.cell}"
+    },
+    test("道士放完辅助、目标在施法距离外时不挡着加血（#1860）：残血的同伴照样治") {
+      val w     = world(5)
+      w.bots.muster("试炼赤月", Cell(50, 50), Watch(15, help = 0), Some(45), Some(List(Job.Warrior, Job.Taoist)))
+      val war   = bots(w).find(_.job == Job.Warrior).get
+      val tao   = bots(w).find(_.job == Job.Taoist).get
+      val enemy = join(w, "来犯", Cell(50, 64))
+      w.vitals.recalc(enemy)
+      run(w, 1_000)()
+      // 刚放完辅助（该先攻击了），目标还在施法距离外
+      w.bots.minds(tao.id).owesAttack = true
+      var healed = false
+      run(w, 1_500) {
+        war.hp = math.min(war.hp, war.maxHp / 4)
+        enemy.busyUntil = w.now + 1_000
+        if enemy.cell != Cell(50, 64) then w.grid.teleportActor(enemy, Cell(50, 64))
+        healed = healed || war.mendingLeft > 0
+      }
+      assertTrue(focus(w, tao).contains(enemy.id), healed)
+    },
     test("「挂机」列的出招池只能写攻击招（#1852：玩家的辅助走设置里的自动开关），写了辅助整份不要") {
       val good = mir.tuning.Builtin.files
       val file = good(mir.tuning.BotParams.File)

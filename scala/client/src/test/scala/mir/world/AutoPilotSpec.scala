@@ -1156,6 +1156,81 @@ object AutoPilotSpec extends ZIOSpecDefault:
           strikes(closed, cm) == 0, cp.cell == Cell(30, 30), closed.chore == Chore.Idle
         )
       },
+      test("范围招不误伤（#1860）：开着全体攻击，怪堆边上站着别的玩家就不放冰咆哮（改放雷电）；和平模式照放") {
+        def ices(mode: AttackMode): (Int, Int) =
+          val r = Rig()
+          val p = r.join(Job.Wizard, List(Skill.Thunder.code, Skill.IceStorm.code), level = 53)
+          p.attackMode = mode
+          r.settings(_.copy(autoHunt = false, autoPickup = false))
+          // 原地不动的食人花（挨了打也不挣开走过来），打不死
+          List(Cell(35, 30), Cell(36, 30), Cell(35, 31)).foreach { c =>
+            val m = r.put("食人花", c)
+            r.w.vitals.setMaxHp(m, 100_000)
+            m.hp = 100_000
+          }
+          val by = r.other("路人", Cell(36, 31))
+          by.stats = by.stats.copy(maxHp = 100_000)
+          by.hp = 100_000
+          // 路人、攻击模式都传到页面上了再开挂机
+          r.run(300)
+          r.settings(_.copy(autoHunt = true))
+          r.run(4000)
+          def n(k: Skill) = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == k.id; case _ => false }
+          (n(Skill.IceStorm), n(Skill.Thunder))
+        val (allIce, allThunder) = ices(AttackMode.All)
+        val (peaceIce, _)        = ices(AttackMode.Peace)
+        assertTrue(allIce == 0, allThunder >= 3, peaceIce >= 3)
+      },
+      test("咬住正在打的那只（#1860）：两只一样的怪都在施法距离内，雷电只打正在打的那只，不来回切") {
+        val r  = Rig()
+        r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val one = r.sturdy(Cell(36, 30))
+        val two = r.sturdy(Cell(30, 36))
+        r.run(5000)
+        def thunders(m: Monster) = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.Thunder.id && t.contains(m.id); case _ => false }
+        val (held, other) = if r.chore == Chore.Tactic(one.id) then (one, two) else (two, one)
+        assertTrue(r.chore == Chore.Tactic(held.id), thunders(held) >= 3, thunders(other) == 0)
+      },
+      test("还手只瞄打我的那个（#1860）：被人机强盗打，身边有更近的小怪也照样打强盗") {
+        val r = Rig()
+        r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val d = CharacterData.newbie(catalog, "强盗", Job.Warrior, Sex.Male, UidSource.counter(626262)).copy(place = Place(r.w.mapId, Cell(36, 30)), level = 40)
+        val b = r.w.roster.place(d, Carried()) { (id, cell) =>
+          val b = Bot(id, d.name, d.job, d.sex, d.hair, cell, d.dir, r.w.now)
+          b.rank = Some("试炼祖玛")
+          b
+        }
+        b.stats = b.stats.copy(maxHp = 1_000_000)
+        b.hp = 1_000_000
+        b.statuses.put(Status.Seized, Millis(Long.MaxValue / 2))
+        b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+        b.lastRegen = Millis(Long.MaxValue / 2)
+        val small = r.sturdy(Cell(32, 30))
+        r.deliver()
+        def thunders(a: Actor) = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.Thunder.id && t.contains(a.id); case _ => false }
+        // 先打着小怪，挨了强盗一下就改打强盗（已发出去的那一下不算）
+        r.run(1500)
+        val before = (r.chore == Chore.Tactic(small.id), thunders(small))
+        r.w.vitals.strike(Some(b), r.player, Blow(Defence.Pierce, 10)): Unit
+        r.run(4000)
+        assertTrue(before._1, r.chore == Chore.Tactic(b.id), thunders(b) >= 3, thunders(small) <= before._2 + 1)
+      },
+      test("走近途中挨了别的怪的打先回头打它；施法距离里有能打的就先就地打（#1860）") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val far = r.sturdy(Cell(41, 30))
+        r.run(300)
+        val chasing = r.chore == Chore.Tactic(far.id)
+        val biter   = r.sturdy(Cell(29, 30))
+        r.deliver()
+        r.w.vitals.strike(Some(biter), p, Blow(Defence.Pierce, 10)): Unit
+        r.run(3000)
+        def thunders(m: Monster) = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.Thunder.id && t.contains(m.id); case _ => false }
+        assertTrue(chasing, r.chore == Chore.Tactic(biter.id), thunders(biter) >= 2)
+      },
       test("低级法师只会火球术：站着放火球，不上去砍") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(Skill.FireBall.code), level = 10)

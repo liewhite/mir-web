@@ -21,6 +21,11 @@ trait Board[A]:
   def canPoison(a: A): Boolean
   /** 身边看得见的敌人：范围招会波及的 */
   def foes: Iterable[A]
+  /**
+   * 范围招打得到、却不该打的（玩家挂机开全体、编组、行会模式时的路人、自己和队友的宝宝，#1860）：
+   * 落点范围里有它们，这个落点不算。人机的范围招波及谁按挑目标策略认（foes），这里为空。
+   */
+  def spared: Iterable[A]
   /** 能瞄的（foes 里挑目标策略认的：人机守点不瞄警戒圈外没惹它的人，挂机不瞄别人的怪） */
   def aims: Iterable[A]
   /** 这一格已经有地上法术（火墙等，谁放的都算） */
@@ -39,6 +44,8 @@ trait Board[A]:
   def ready(s: Skill): Boolean
   /** 放一次耗多少蓝 */
   def mana(s: Skill): Int
+  /** 放完多久才能再放这一招（毫秒，没有自己的冷却为 0）：分一样时先用省蓝、没冷却的（#1860） */
+  def cooldown(s: Skill): Int
   /** 抽签用的随机数（挑招锐度，#1851） */
   def rng: Rng
 
@@ -50,8 +57,6 @@ trait Board[A]:
   def level(a: A): Int
   /** 治愈术已经落到身上、还没回完的血 */
   def mending(a: A): Int
-  /** 自己人正在挨打加的价值（和敌人的威胁同一把尺子：这几秒挨掉血上限的百分之几 × threatPct ÷ 100） */
-  def peril(a: A): Int
   /** 身上已经有这个辅助加的防（神圣战甲术、幽灵盾） */
   def armored(s: Skill, a: A): Boolean
   /** 放一下治愈术预计回多少血 */
@@ -71,11 +76,13 @@ final case class Pick[A](move: BotMove, skill: Skill, target: Option[A], cell: C
  *   分 = 波及的每个对象「价值 × 对它的效果占它血上限的百分数」之和 − 蓝耗 × manaWorth（#1852 起按占血上限算，用户 12-09 17:51 定）；
  * 效果是预计伤害（不超过它剩下的血；预计打得死的再加 killBonusPct%），寒冰掌打没在减速的人另加 slowWorthPct%、下毒按毒的总伤害、噬血另加吸回的血、
  * 火墙按 fireWallTicks 跳、流星火雨按砸几下。放不出来的招（冷却、没蓝、没符、不在距离内）不参与。
- * 辅助招（#1852，用户 12-09 定「和攻击同一把尺子」）同样是「价值 × 效果」：自己人的价值是 worthAlly + 正在挨打的 peril（和敌人的威胁同一把尺子）（治愈残血的另加 worthLowHp），
+ * 辅助招（#1852，用户 12-09 定「和攻击同一把尺子」）同样是「价值 × 效果」：自己人的价值是 worthAlly（治愈残血的另加 worthLowHp）；
+ * 谁在打我方（敌人的威胁、自己人正在挨打）只用来决定打谁，不抬高出招的分（用户 12-09 18:5x #1860 定：两边一起涨，治愈永远追不上），
  * 治愈 = 回得上的血（扣掉待回的）× healWorthPct%、神圣战甲 / 幽灵盾 = 落点 DefenceRadius 格内没有这种防的每个自己人 加的防 × armorHits（都占那人血上限的百分数），
  * 无极真气 = 这一下最好的攻击招的分 × 多打的百分数 × enhanceHits 下、补召 = 多一个满血的自己人 × summonWorthPct%。
  * 再按这一列的锐度挑（像大模型的温度，用户 12-09 16:14）：只在分数不低于最高分 castShortlistPct% 的里面按分的 k 次方占比抽，
- * castSharpness 写「最高」= 固定选最高分。各招打谁、打多大一片见 options。
+ * castSharpness 写「最高」= 固定选最高分（分一样先选省蓝的、再选冷却短的，#1860：秒杀小怪时别拿流星火雨、灭天火去打）。
+ * 范围招的落点范围里有 Board.spared 的不算。各招打谁、打多大一片见 options。
  */
 object CastScore:
 
@@ -89,7 +96,7 @@ object CastScore:
 
   def decide[A](plays: Seq[BotPlay], b: Board[A])(using t: BotTactics): Decision[A] =
     val opts = scoredAll(plays, b, Stance(b.me, b.ready))
-    Decision(opts, choose(opts, b.rng))
+    Decision(opts, choose(opts, b))
 
   /**
    * 站在哪、哪些招到时放得出（#1853 走位打分）：at 是站的格子，ready 是到那时放得出的招。
@@ -105,13 +112,15 @@ object CastScore:
   private def scoredAll[A](plays: Seq[BotPlay], b: Board[A], stance: Stance)(using BotTactics): Seq[Pick[A]] =
     // 无极真气的分看这一下最好的攻击招（加了道术，往后几下都多打几成），所以先算别的
     val (enhance, rest) = plays.partition(_.move.spell.contains(Skill.UltEnhancer))
-    val others    = rest.flatMap(options(_, b, 0L, stance))
+    val spared    = b.spared.toVector
+    val others    = rest.flatMap(options(_, b, 0L, stance, spared))
     val strongest = others.filter(_.move.attackSpell).map(_.score).maxOption.getOrElse(0L)
-    (others ++ enhance.flatMap(options(_, b, strongest, stance))).filter(_.score > 0)
+    (others ++ enhance.flatMap(options(_, b, strongest, stance, spared))).filter(_.score > 0)
 
-  /** 按锐度挑（入围门槛外的永远抽不到） */
-  private def choose[A](opts: Seq[Pick[A]], rng: Rng)(using t: BotTactics): Option[Pick[A]] =
-    opts.maxByOption(_.score).flatMap { top =>
+  /** 按锐度挑（入围门槛外的永远抽不到）；最高分有几个时先取省蓝的、再取冷却短的 */
+  private def choose[A](opts: Seq[Pick[A]], b: Board[A])(using t: BotTactics): Option[Pick[A]] =
+    val rng = b.rng
+    opts.minByOption(o => (-o.score, b.mana(o.skill), b.cooldown(o.skill))).flatMap { top =>
       t(BotParams.castSharpness) match
         case None => Some(top)
         case Some(k) =>
@@ -122,8 +131,11 @@ object CastScore:
           shortlist.zip(upTo).find(_._2 > roll).map(_._1).orElse(shortlist.lastOption)
     }
 
-  /** 一招站成 stance 时所有的落点和分；strongest 是同一次里最好的攻击招的分（只有无极真气用） */
-  private def options[A](play: BotPlay, b: Board[A], strongest: Long, stance: Stance)(using t: BotTactics): Seq[Pick[A]] =
+  /**
+   * 一招站成 stance 时所有的落点和分；strongest 是同一次里最好的攻击招的分（只有无极真气用）；
+   * spared（Board.spared）在范围里的落点不算
+   */
+  private def options[A](play: BotPlay, b: Board[A], strongest: Long, stance: Stance, spared: Vector[A])(using t: BotTactics): Seq[Pick[A]] =
     val me = stance.at
     play.move.spell.filter(stance.ready).fold(Seq.empty[Pick[A]]) { s =>
       def dist(a: A): Int = b.cellOf(a).chebyshev(me)
@@ -131,16 +143,19 @@ object CastScore:
       val aims = b.aims.filter(a => counted(a) && dist(a) <= SpellRules.CastRange).toVector
       lazy val hurt = b.foes.filter(counted).toVector
       def around(c: Cell, r: Int) = hurt.filter(f => b.cellOf(f).chebyshev(c) <= r)
-      def cross(c: Cell)          = hurt.filter(f => manhattan(b.cellOf(f), c) <= 1)
+      def cross(c: Cell)          = hurt.filter(f => b.cellOf(f).manhattan(c) <= 1)
+      // 这一片里没有打得到却不该打的（#1860）
+      def clear(c: Cell, r: Int)  = !spared.exists(a => b.cellOf(a).chebyshev(c) <= r)
+      def clearCross(c: Cell)     = !spared.exists(a => b.cellOf(a).manhattan(c) <= 1)
       lazy val cost = b.mana(s).toLong * t(BotParams.manaWorth)
       def scored(tg: Option[A], at: Cell, value: Long) = Pick(play.move, s, tg, at, value - cost)
       def pick(tg: Option[A], at: Cell, victims: Vector[A], hits: Int, extra: Long = 0): Pick[A] =
         scored(tg, at, victims.map(gain(s, _, hits, b)).sum + extra)
       def single(a: A, extra: Long = 0) = pick(Some(a), b.cellOf(a), Vector(a), 1, extra)
       lazy val friends = b.allies.filter(dist(_) <= SpellRules.CastRange).toVector
-      // 自己人的价值：基础 + 正在挨打的（peril，和敌人的威胁对称）；治愈救急，残血的另加（加防是往后慢慢挡的，不另加）
+      // 自己人的价值：worthAlly（正在挨打不另加，#1860）；治愈救急，残血的另加（加防是往后慢慢挡的，不另加）
       def ally(a: A, hp: Long, urgent: Boolean = false) =
-        valued(t(BotParams.worthAlly).toLong + b.peril(a) + (if urgent then lowHpBonus(a, b) else 0), share(hp, b.maxHp(a)))
+        valued(t(BotParams.worthAlly).toLong + (if urgent then lowHp(b.hp(a), b.maxHp(a)) else 0), share(hp, b.maxHp(a)))
       s match
         // 治愈：回得上的血（少掉的血扣掉待回的）；allies 里没有要加的才看 wards（#1848 排在主人和自己之后）
         case Skill.Healing =>
@@ -162,11 +177,15 @@ object CastScore:
         // 补召：多一个满血的自己人（宝宝）× summonWorthPct%
         case Skill.SummonSkeleton | Skill.SummonShinsu =>
           Option.when(b.canSummon(s))(scored(None, me, valued(t(BotParams.worthAlly).toLong, share(t(BotParams.summonWorthPct).toLong, Percent.Whole)))).toSeq
-        case Skill.ThunderStorm => Seq(pick(None, me, around(me, SpellRules.ThunderStormRadius), 1))
-        case Skill.IceStorm | Skill.FireBang => aims.map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.BlastRadius), 1))
-        case Skill.MeteorRain => aims.map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.MeteorRadius), SpellRules.meteorHitsMs.size))
+        case Skill.ThunderStorm =>
+          Option.when(clear(me, SpellRules.ThunderStormRadius))(pick(None, me, around(me, SpellRules.ThunderStormRadius), 1)).toSeq
+        case Skill.IceStorm | Skill.FireBang =>
+          aims.filter(a => clear(b.cellOf(a), SpellRules.BlastRadius)).map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.BlastRadius), 1))
+        case Skill.MeteorRain =>
+          aims.filter(a => clear(b.cellOf(a), SpellRules.MeteorRadius))
+            .map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.MeteorRadius), SpellRules.meteorHitsMs.size))
         case Skill.FireWall =>
-          aims.filter(a => dist(a) <= t(BotParams.fireWallNear) && !b.burning(b.cellOf(a)))
+          aims.filter(a => !b.burning(b.cellOf(a)) && clearCross(b.cellOf(a)))
             .map(a => pick(Some(a), b.cellOf(a), cross(b.cellOf(a)), t(BotParams.fireWallTicks)))
         case Skill.Poisoning =>
           aims.filter(b.canPoison).map { a =>
@@ -205,14 +224,24 @@ object CastScore:
     val eff = if dmg >= hp then hp * (Percent.Whole + t(BotParams.killBonusPct)) / Percent.Whole else dmg
     valued(b.worth(v), share(eff, b.maxHp(v)))
 
-  /** 自己人残血（低于 switchLowHpPct）治愈另加的价值，和敌人残血同一条线、同一个数 */
-  private def lowHpBonus[A](a: A, b: Board[A])(using t: BotTactics): Int =
-    if b.hp(a).toLong * Percent.Whole < b.maxHp(a).toLong * t(BotParams.switchLowHpPct) then t(BotParams.worthLowHp) else 0
+  /** 打一片的招（落点范围里有 Board.spared 就不放的那些）：不分无差别乱放时（挂机打不动时站着放的那一下）要跳过 */
+  def splash(s: Skill): Boolean = s match
+    case Skill.ThunderStorm | Skill.IceStorm | Skill.FireBang | Skill.MeteorRain | Skill.FireWall => true
+    case _                                                                                    => false
 
-  private def manhattan(a: Cell, c: Cell): Int = math.abs(a.x - c.x) + math.abs(a.y - c.y)
+  /**
+   * 没锁定的敌人出招打分时的价值（#1860，用户 12-09 定「法术优先打正在打的那个」）：按 100 ÷（100 + focusEdgePct）折算，
+   * 锁定的目标和自己人不变，所以治愈、加防和打锁定目标的比法不变（人机 BotBoard、挂机 PilotBoard 共用）
+   */
+  def unfocused(worth: Int)(using t: BotTactics): Int =
+    (worth.toLong * Percent.Whole / (Percent.Whole + t(BotParams.focusEdgePct))).toInt
 
-  /** 取随机数的最小、最大两头的平均（公式对随机数单调，技能说明同法求上下限，#1165） */
-  private def mean(f: Rng ?=> Int): Int =
+  /** 残血（低于 switchLowHpPct）另加的价值 worthLowHp：打敌人（人机挑目标 Valuer）和治自己人同一条线、同一个数 */
+  def lowHp(hp: Int, maxHp: Int)(using t: BotTactics): Int =
+    if hp.toLong * Percent.Whole < maxHp.toLong * t(BotParams.switchLowHpPct) then t(BotParams.worthLowHp) else 0
+
+  /** 取随机数的最小、最大两头的平均（公式对随机数单调，技能说明同法求上下限，#1165；人机走位估挨打也用） */
+  def mean(f: Rng ?=> Int): Int =
     val ends = Seq(Rng.lowest, Rng.highest).map(r => f(using r))
     ends.sum / ends.size
 

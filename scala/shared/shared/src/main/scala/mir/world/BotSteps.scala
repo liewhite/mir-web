@@ -2,8 +2,8 @@ package mir.world
 
 import mir.core.*
 import mir.data.{Span, Strike}
-import mir.rules.{BotTactics, CastScore, Pace, SpellRules}
-import mir.tuning.{BotParams, BotPlay, Percent}
+import mir.rules.{BotTactics, CastScore, Pace, Rules, SpellRules}
+import mir.tuning.{BotParams, BotPlay, MonsterAiParams, Percent, Tuning}
 import scala.collection.mutable
 
 /**
@@ -11,16 +11,19 @@ import scala.collection.mutable
  * 法师道士有目标、在施法距离内时，把「留在原地」和走一格、跑一步能到的每个格子比分，只看这几步，不做全图搜索。
  *
  *   一个站位的分 = 站到那里后能放的最好一招（CastScore.top，挪步耽误的出手时间按施法间隔折掉）
- *                 − 那里预计挨的打（贴身的敌人、敲我的火墙）× safetyPct % × 自己的价值（worthAlly + 正在挨打的 peril）
+ *                 − 那里预计挨的打（贴身的敌人、敲我的火墙）× safetyPct % × 自己的价值 worthAlly
+ *                   （正在挨打不另加：谁在打我方只用来挑目标，用户 12-09 #1860 定）
  *
  * 挨的打和招的分是同一把尺子（CastScore.stake：价值 × 占血上限的多少）；算的时段是一个施法间隔（horizon）。
  *  - 近战的威胁（Menace）：dodgeFrom 职业、dodgeHitMs 内打过我或正盯着我的敌人，和盯着我打的近战怪（宝宝）。
  *    它走到能打我的地方（dodgeNear 格内，或一条直线上 dodgeLine 格内）要走几格（找路，挡路的人和宝宝要绕开），
- *    按它走一格多久折成时间，这个施法间隔剩下的时间按它出手快慢算挨几下，每下按它的攻击减我的防估。
+ *    按它走一格多久折成时间（减速了的慢），这个施法间隔剩下的时间按它出手快慢算挨几下，每下按它的攻击减我的防估
+ *    （物理打减防御、魔法打减魔防、教主类半物理半魔法各算各的、神兽喷吐算前方两格的魔法；我开着魔法盾再按盾挡掉的算，#1860）。
  *  - 火墙：站在敲我的火墙上，一个施法间隔里按火墙跳的快慢算挨几跳；走进去当下还要先挨一跳。
  * 于是「拉开」（离开够得着我的范围）、「躲到靠山」（让敌人得绕过同伴、宝宝才够得着）、「绕开火墙」、
  * 「靠近」（走近了才放得出更好的招，如火墙、地狱雷光、流星砸到更多人）都是同一个分算出来的，不各写一条规矩。
- * safetyPct 为 0（标准列，#1562「不退步不躲火墙」）时挨打不算分，只为放更好的招靠近。
+ * safetyPct 为 0（标准列，#1562「不退步不躲火墙」）时挨打不算分，只在原地没招可放时才为放得出招靠近（#1860：以前每放一招都完整比一遍站位）。
+ * 原地和挪步用同一个口径：原地也按挪步的等待时长和折扣算一遍（等冷却好了再放），取高的，冷却快好时不无故挪步（#1860）。
  *
  * 硬规矩（不打分）：不出施法距离（「拉开到施法距离」）、不出挑目标策略给的圈（守点的警戒圈，Targeting.arena；已在圈外只许往里）、
  * 走得了的格子（人机不进安全区、不踩传送点）；挪过一步后 dodgeGapMs 内不再挪（中间照常出手，防止一直跑不出手）。
@@ -58,10 +61,10 @@ private[world] object BotSteps:
   final case class Menace(id: ActorId, at: Cell, near: Int, line: Int, stride: Int, stepMs: Int, hitMs: Int, dmg: Int)
 
   /**
-   * 比一次：p 打 tg（施法距离内），出招池 plays、局面 board、价值 value（自己的 peril），圈 anchor。
+   * 比一次：p 打 tg（施法距离内），出招池 plays、局面 board，圈 anchor。
    * 返回原地和每个能挪去的格子的分。
    */
-  def weigh(w: World, p: Player, tg: Actor, plays: Seq[BotPlay], board: BotAi.BotBoard, value: Valuer, anchor: Option[(Cell, Int)], mates: Seq[Cell])(using
+  def weigh(w: World, p: Player, tg: Actor, plays: Seq[BotPlay], board: BotAi.BotBoard, anchor: Option[(Cell, Int)], mates: Seq[Cell])(using
       t: BotTactics,
       aim: Targeting
   ): Verdict =
@@ -74,7 +77,7 @@ private[world] object BotSteps:
     val threats = if safety > 0 then menaces(w, p) else Vector.empty
     val burns   = if safety > 0 then fires(w, p) else Map.empty[Cell, Int]
     val roads   = threats.map(m => m -> distances(w, p, m, ends, horizon)).toMap
-    val worth   = t(BotParams.worthAlly).toLong + value.peril(p)
+    val worth   = t(BotParams.worthAlly).toLong
 
     // 一个施法间隔里站在 c 预计挨掉的血：近战每个威胁走到够得着我后剩下的时间按出手间隔算几下；火墙按跳的快慢，走进去先挨一跳
     def bruise(c: Cell, entering: Boolean): Long =
@@ -90,14 +93,20 @@ private[world] object BotSteps:
 
     def near(c: Cell) = mates.map(_.chebyshev(c)).minOption.getOrElse(0)
 
-    val stay = Spot(Why.Stay, None, here, cast(here, readyIn), harm(here, entering = false), near(here))
-    // 此刻就放得出招、身边又没威胁、一步之内也没火墙时不比（挪步只会耽误出手，省得每次想事情都算十几个格子）
-    val calm  = readyIn == 0 && stay.cast > 0 && threats.isEmpty && !ends.exists(burns.contains)
+    // 等 delay 毫秒后在 c 能放的最好一招，耽误的出手时间（本来就要等 readyIn）按施法间隔折掉
+    def waited(c: Cell, delay: Long): Long = cast(c, delay) * math.max(0L, horizon - (delay - readyIn)) / horizon
+    def delayOf(run: Boolean): Long        = math.max(readyIn, w.grid.stepMs(p, run).toLong)
+    // 原地：此刻能放的，和等挪步那么久再放的（同样的折扣）取高的（#1860 口径一致）
+    val stayCast = (cast(here, readyIn) +: hops.map(h => delayOf(h.run)).distinct.map(waited(here, _))).max
+    val stay = Spot(Why.Stay, None, here, stayCast, harm(here, entering = false), near(here))
+    // 不比的时候（挪步只会耽误出手，省得每次想事情都算十几个格子）：
+    //  - 不管挨打（safetyPct 0）：原地有招可放；
+    //  - 管挨打：此刻就放得出招、身边又没威胁、一步之内也没火墙
+    val calm =
+      if safety == 0 then stay.cast > 0
+      else readyIn == 0 && stay.cast > 0 && threats.isEmpty && !ends.exists(burns.contains)
     val moves = if calm then Vector.empty else hops.map { h =>
-      val delay = math.max(readyIn, stepMs(p, h.run))
-      // 挪步耽误的出手时间（原地本来也要等 readyIn）按施法间隔折掉
-      val lost  = delay - readyIn
-      val c     = cast(h.to, delay) * math.max(0L, horizon - lost) / horizon
+      val c     = waited(h.to, delayOf(h.run))
       val hurt  = harm(h.to, entering = true)
       Spot(why(here, h.to, tg, threats, burns, stay.harm, hurt, w), Some(h), h.to, c, hurt, near(h.to))
     }
@@ -116,13 +125,6 @@ private[world] object BotSteps:
       if to.chebyshev(tg.cell) <= SpellRules.CastRange && inside(to)
     yield Hop(d, run, to)
 
-  /** 人机走一步（跑是两格）多久：档表另写了走跑快慢的照它，减速了拉长（同 Placement.move） */
-  private def stepMs(p: Player, run: Boolean): Long =
-    val base = p match
-      case b: Bot => b.gait.fold(if run then Pace.RunMs else Pace.WalkMs)(g => if run then g.runMs else g.walkMs)
-      case _      => if run then Pace.RunMs else Pace.WalkMs
-    Pace.stepMs(base, p.statuses.has(StatusKind.Slowed)).toLong
-
   /** 一步看着像为了什么（日志用）：出火 → 靠山（有人挡在我和威胁中间、挨的打少了）→ 拉开（挨的打少了）→ 靠近目标 → 挪步 */
   private def why(here: Cell, to: Cell, tg: Actor, threats: Vector[Menace], burns: Map[Cell, Int], hurtHere: Long, hurtThere: Long, w: World): Why =
     // 从 to 朝威胁那边的一格有人或宝宝站着
@@ -138,17 +140,13 @@ private[world] object BotSteps:
 
   // ---------------- 威胁 ----------------
 
+  /** 攻击、防御上下限的平均 */
   private def mean(s: Span): Int =
     val ends = Seq(s.lo, s.hi)
     ends.sum / ends.size
 
   /** 走一步几格（跑一次两格） */
   private def cells(run: Boolean): Int = if run then 2 else 1
-
-  private def inLine(a: Cell, b: Cell): Boolean =
-    val dx = b.x - a.x
-    val dy = b.y - a.y
-    dx == 0 || dy == 0 || math.abs(dx) == math.abs(dy)
 
   /**
    * 会追着我近战的：dodgeFrom 职业的敌人（角色，dodgeHitMs 内打过我或正盯着我打），和正把我当目标、贴身打的敌方怪（宝宝；钉在原地的不算）。
@@ -161,26 +159,37 @@ private[world] object BotSteps:
     val people = w.characters.filter { q =>
       q.id != p.id && jobs(q.job) && aim.foe(w, p, q) && (hitter.contains(q.id) || q.foe(w.now).contains(p.id))
     }.map { q =>
-      val run = q match
-        case b: Bot => b.gait.fold(Pace.RunMs)(_.runMs)
-        case _      => Pace.RunMs
-      Menace(q.id, q.cell, t(BotParams.dodgeNear), t(BotParams.dodgeLine), cells(run = true), run, Pace.hitBusyMs(q.stats.hitInterval), math.max(0, mean(q.stats.dc) - mean(p.ac)))
+      Menace(q.id, q.cell, t(BotParams.dodgeNear), t(BotParams.dodgeLine), cells(run = true), w.grid.stepMs(q, run = true),
+        Pace.hitBusyMs(q.stats.hitInterval), blow(p, mean(q.stats.dc), 0))
     }
     val beasts = w.monsters.filter(m => !m.dead && w.present(m) && m.target.contains(p.id) && !m.defn.behavior.rooted && aim.foe(w, p, m)).flatMap { m =>
-      val guard = m.defn.behavior.strike match
-        case Strike.Melee | Strike.Split(_) => Some(p.ac)
-        case Strike.Magic | Strike.Gas      => Some(p.mac)
-        case _                              => None
-      guard.map(g => Menace(m.id, m.cell, 1, 0, cells(run = false), m.walkInterval, m.attackInterval, math.max(0, mean(m.dc) - mean(g))))
+      val power = mean(m.dc)
+      // 够得着多远（贴身、直线）和一下的物理、魔法两部分（同 MonsterAi.attack 的算法）
+      val reach = m.defn.behavior.strike match
+        case Strike.Melee            => Some((0, power, 0))
+        case Strike.Split(ratio)     =>
+          val ph = math.round(power * ratio).toInt
+          Some((0, ph, power - ph))
+        case Strike.Magic | Strike.Gas => Some((0, 0, power))
+        case Strike.Spit(_)          => Some((Tuning.current.monsterAi(MonsterAiParams.spitReach), 0, power))
+        case _                       => None
+      // 怪走一格的节奏是走路间隔（MonsterAi.stepToward 走完忙到 walkInterval）
+      reach.map((line, phys, magic) => Menace(m.id, m.cell, 1, line, cells(run = false), m.walkInterval, m.attackInterval, blow(p, phys, magic)))
     }
     (people ++ beasts).toVector
 
-  /** 敲我的火墙：格子 → 一跳预计打掉我多少血（按我的魔防减） */
-  private[world] def fires(w: World, p: Player): Map[Cell, Int] =
+  /** 一下打到 p 预计掉多少血：物理部分减防御、魔法部分减魔防（Rules.afterArmor / afterMagicArmor 取两头平均），开着魔法盾再按盾挡掉的算（同 Vitals.shield） */
+  private def blow(p: Player, phys: Int, magic: Int): Int =
+    val raw = (if phys > 0 then CastScore.mean(Rules.afterArmor(phys, p.ac)) else 0) +
+      (if magic > 0 then CastScore.mean(Rules.afterMagicArmor(magic, p.mac)) else 0)
+    p.statuses.find { case s: Status.Shielded => s }.fold(raw)(s => SpellRules.shieldHit(s.level, s.absorbed, raw).taken)
+
+  /** 敲我的火墙（挑目标策略认的敌人放的）：格子 → 一跳预计打掉我多少血（按我的魔防、魔法盾减） */
+  private[world] def fires(w: World, p: Player)(using aim: Targeting): Map[Cell, Int] =
     w.activeFields.iterator.flatMap { f =>
       f.effect match
-        case FieldEffect.Fire(owner, dmg) if owner != p.id && w.actor(owner).exists(o => w.isEnemy(o, p)) =>
-          Some(f.cell -> math.max(0, dmg - mean(p.mac)))
+        case FieldEffect.Fire(owner, dmg) if owner != p.id && w.actor(owner).exists(aim.foe(w, p, _)) =>
+          Some(f.cell -> blow(p, 0, dmg))
         case _ => None
     }.toMap
 
@@ -209,7 +218,7 @@ private[world] object BotSteps:
   /** m 要多久才打得到站在 c 的我：已经够得着为 0；否则要走到离 c 还差 near 格，按它一步走几格、一步多久算（差一格也得迈一整步）；走不到为很久 */
   private def reachMs(m: Menace, c: Cell, road: Map[Cell, Int]): Long =
     val d = m.at.chebyshev(c)
-    if d <= m.near || (m.line > 0 && d <= m.line && inLine(m.at, c)) then 0L
+    if d <= m.near || (m.line > 0 && d <= m.line && m.at.aligned(c)) then 0L
     else road.get(c).fold(Long.MaxValue) { cells =>
       val walk = math.max(1, cells - m.near)
       ((walk + m.stride - 1) / m.stride).toLong * m.stepMs

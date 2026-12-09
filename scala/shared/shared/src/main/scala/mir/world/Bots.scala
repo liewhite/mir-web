@@ -740,6 +740,8 @@ final class BotMind(born: Millis):
   private[world] var lastStep: Millis = Millis.zero
   /** 上次想事情时身上有魔法盾（没了就马上再想一次，BotAi.think，#1716） */
   private[world] var shielded: Boolean = false
+  /** 看门狗报了发呆（走不到、找不到路）的目标和报的时刻：botStallMs 内不当目标，换别的打（BotAi.watchdog，#1860） */
+  private[world] var shunned: Map[ActorId, Millis] = Map.empty
 
   /** 放下目标 */
   private[world] def forget(): Unit =

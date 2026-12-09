@@ -128,12 +128,12 @@ object BotNewSkillsSpec extends ZIOSpecDefault:
       val r = bout(good, Job.Taoist, 40, Cell(56, 50))
       assertTrue(!r.cast(Skill.BloodBite), r.cast(Skill.SoulFireBall), r.cast(Skill.UltEnhancer))
     },
-    test("法师（标准）：灭天火、寒冰掌放得出，对方减速了就放冰咆哮；目标贴到 fireWallNear 格内就在他脚下铺火墙") {
+    test("法师（标准）：灭天火、寒冰掌放得出，对方减速了就放冰咆哮；火墙施法距离内就铺在他脚下（#1860 不再限 2 格内）") {
       // 标准风格（试炼档用「试炼」列，法师照标准）
       val files = good
       val far   = bout(files, Job.Wizard, 55, Cell(56, 50))
       // 木桩比法师等级高：3 级寒冰掌推不动他，一直贴在 2 格内
       val near  = bout(files, Job.Wizard, 55, Cell(52, 50), foeLevel = 60)
-      assertTrue(far.cast(Skill.HeavenFire), far.cast(Skill.FrostPalm), far.cast(Skill.IceStorm), far.slowed, !far.fireUnder, near.fireUnder, near.cast(Skill.FireWall))
+      assertTrue(far.cast(Skill.HeavenFire), far.cast(Skill.FrostPalm), far.cast(Skill.IceStorm), far.slowed, far.cast(Skill.FireWall), near.fireUnder, near.cast(Skill.FireWall))
     }
   )

@@ -76,11 +76,12 @@ object Path:
   /**
    * 走到第一个满足 isGoal 的格子：已经满足为 Some(Nil)，搜不到为 None（不像 find 那样退而走近）。
    * h 是到最近终点的步数下界（要不高估，才找得到最短路）。
+   * maxSteps：路最长几步，已走步数加 h 超过它的不再往下搜（走不到的目标不至于把 maxNodes 搜满，#1860）。
    */
-  def findAny(canEnter: Cell => Boolean, from: Cell, isGoal: Cell => Boolean, h: Cell => Int, maxNodes: Int): Option[List[Dir]] =
-    search(canEnter, from, isGoal, h, maxNodes).found.map(unwind)
+  def findAny(canEnter: Cell => Boolean, from: Cell, isGoal: Cell => Boolean, h: Cell => Int, maxNodes: Int, maxSteps: Int = Int.MaxValue): Option[List[Dir]] =
+    search(canEnter, from, isGoal, h, maxNodes, maxSteps).found.map(unwind)
 
-  private def search(canEnter: Cell => Boolean, from: Cell, isGoal: Cell => Boolean, h: Cell => Int, maxNodes: Int): Search =
+  private def search(canEnter: Cell => Boolean, from: Cell, isGoal: Cell => Boolean, h: Cell => Int, maxNodes: Int, maxSteps: Int = Int.MaxValue): Search =
     // 先挑估计总步数少的，一样少再挑拐弯少、开头直行长的，再挑走得远的（少搜浅处）；PriorityQueue 先出大的，所以取反
     val open    = mutable.PriorityQueue.empty[Node](using Ordering.by[Node, (Int, Int, Int, Int)](n => (n.f, n.cost.turns, -n.cost.lead, -n.cost.steps)).reverse)
     val zero    = Cost(0, 0, 0)
@@ -101,7 +102,7 @@ object Path:
           for dir <- Dir.values do
             val n    = cur.cell.step(dir)
             val cost = cur.next(dir)
-            if canEnter(n) && best.get(n).forall(b => summon[Ordering[Cost]].lt(cost, b)) then
+            if canEnter(n) && cost.steps + h(n) <= maxSteps && best.get(n).forall(b => summon[Ordering[Cost]].lt(cost, b)) then
               best(n) = cost
               open.enqueue(Node(n, cost, cost.steps + h(n), Some(dir), Some(cur)))
     Search(found, closest)
@@ -143,7 +144,7 @@ object MeleeReach:
    */
   def canStrike(reach: Reach, from: Cell, target: Cell, ground: Cell => Boolean): Boolean =
     val d = from.chebyshev(target)
-    d == 1 || (d > 1 && d <= reach.cells && inLine(from, target) && {
+    d == 1 || (d > 1 && d <= reach.cells && from.aligned(target) && {
       val dir = from.dirTo(target)
       (1 until d).forall(i => ground(from.step(dir, i)))
     })
@@ -169,11 +170,6 @@ object MeleeReach:
         Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), c => math.max(0, c.chebyshev(target) - reach.cells), maxNodes)
           .filter(_.nonEmpty)
           .orElse(close)
-
-  private def inLine(a: Cell, b: Cell): Boolean =
-    val dx = b.x - a.x
-    val dy = b.y - a.y
-    dx == 0 || dy == 0 || math.abs(dx) == math.abs(dy)
 
 /**
  * 远程出手的视线（用户 11-28 要求弓箭手不隔墙射，原版 DualAxeMonster 不看墙）：

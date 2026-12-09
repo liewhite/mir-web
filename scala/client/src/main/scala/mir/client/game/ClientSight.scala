@@ -17,6 +17,7 @@ final class ClientSight(client: GameClient, val me: ActorView, val now: Millis) 
   def ready: Boolean                   = client.canAct(me, now)
   def spellReady: Boolean              = client.canSpell(me, now)
   def isEnemy(a: ActorView): Boolean   = client.isEnemy(a)
+  def harms(a: ActorView): Boolean     = client.harms(a)
   def canAttack(a: ActorView): Boolean = client.canAttack(a)
   lazy val passable: Cell => Boolean   = client.passable
   def walkable: Cell => Boolean        = c => client.map.exists(_.terrain.walkable(c))

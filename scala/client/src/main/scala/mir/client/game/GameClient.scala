@@ -341,9 +341,19 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
    */
   def canAttack(a: ActorView): Boolean =
     !a.dead && self.exists { me =>
-      me.id != a.id && !truce(me, a) && (Look.attackable(me.look, a.look, catalog.isGuard) ||
-        view.map.exists(Look.duel(_, me.look, me.cell, a.look, a.cell)) && modeAllows(me, a))
+      me.id != a.id && !truce(me, a) && (Look.attackable(me.look, a.look, catalog.isGuard) || pk(me, a))
     }
+
+  /**
+   * 我的范围招会伤到的（服务端 Hostility.harms 同一口径：敌人，加上 PK 打得到的玩家和宝宝）。
+   * 不含守卫：范围攻击不会顺手打到守卫（Look.attackable 只管亲手选的单个目标）。
+   */
+  def harms(a: ActorView): Boolean =
+    !a.dead && self.exists(me => me.id != a.id && !truce(me, a) && (Look.hostile(me.look, a.look, catalog.isGuard) || pk(me, a)))
+
+  /** PK 打得到 a：双方在安全区外（Look.duel）、攻击模式允许（服务端 Justice.duel 同两条） */
+  private def pk(me: ActorView, a: ActorView): Boolean =
+    view.map.exists(Look.duel(_, me.look, me.cell, a.look, a.cell)) && modeAllows(me, a)
 
   /** 我和 a 之间此刻安全区停战（锁定卡上标一行，#1747） */
   def truced(a: ActorView): Boolean = self.exists(truce(_, a))

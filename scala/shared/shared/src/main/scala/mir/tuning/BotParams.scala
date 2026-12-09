@@ -14,8 +14,9 @@ enum MoveKind(val label: String):
 
 /**
  * 人机的一招（bot-tactics.tsv，#1707）。jobs 哪些职业的菜单里有它；kind 是哪一类（MoveKind）。
- * #1851 起法师道士分两层写：「先做的事」（wizardMoves / taoistMoves：辅助、躲近战、必放的攻击魔法，按先后试）和
- * 「攻击招池」（wizardSpells / taoistSpells：只写攻击魔法，按预计效果打分挑，mir.rules.CastScore）；战士照旧只有一串先后（warriorMoves）。
+ * #1851 起法师道士分两层写：「先做的事」（wizardMoves / taoistMoves：魔法盾这类硬规则、写在这里就必放的出招池招式，按先后试）和
+ * 「出招池」（wizardSpells / taoistSpells：攻击魔法，#1852 起还有道士的补召、治愈、加防、无极真气，按预计效果打分挑，mir.rules.CastScore）；
+ * 战士照旧只有一串先后（warriorMoves）。走位不在这里（#1853 BotSteps 打分）。
  * spell：这一招放的魔法；ranged：远程打目标的攻击魔法（法师道士兜底时看还有没有蓝放它们；火墙、地狱雷光、下毒只打身边或不伤血，不算）。
  * 菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
  */
@@ -41,7 +42,7 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
   case HeavenFire extends BotMove("灭天火", Set(Job.Wizard), MoveKind.Attack, Some(Skill.HeavenFire), ranged = true)
   /** 寒冰掌：只打人（#1773 为减速，#1775），对方没在减速时另算减速的分 */
   case FrostPalm extends BotMove("寒冰掌", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FrostPalm), ranged = true)
-  /** 火墙：铺在离自己 fireWallNear 格内、脚下没火的敌人脚下（#1772），按 fireWallTicks 跳算伤害 */
+  /** 火墙：铺在施法距离内、脚下没火的敌人脚下（用户 12-09 #1860 去掉 #1772 的「2 格内才铺」），按 fireWallTicks 跳算伤害 */
   case FireWall extends BotMove("火墙", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireWall))
   /** 地狱雷光：自己身边 thunderStormRadius 格（skills.tsv），打非不死系只有一成伤害（spell-vs.tsv） */
   case ThunderStorm extends BotMove("地狱雷光", Set(Job.Wizard), MoveKind.Attack, Some(Skill.ThunderStorm))
@@ -51,7 +52,7 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
   case GreatFireBall extends BotMove("大火球", Set(Job.Wizard), MoveKind.Attack, Some(Skill.GreatFireBall), ranged = true)
   /** 火球术 */
   case FireBall extends BotMove("火球术", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireBall), ranged = true)
-  /** 骷髅（48 级起白虎）不满就补召；进攻击招池时按召出那只的血算分（#1852） */
+  /** 骷髅（48 级起白虎）不满就补召；进出招池时按「多一个满血的自己人 × summonWorthPct%」算分（#1852） */
   case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support, Some(Skill.SummonSkeleton), pooled = true)
   /** 神兽不满就补召 */
   case SummonShinsu extends BotMove("补召神兽", Set(Job.Taoist), MoveKind.Support, Some(Skill.SummonShinsu), pooled = true)
@@ -61,7 +62,7 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
   case HolyArmor extends BotMove("神圣战甲", Set(Job.Taoist), MoveKind.Support, Some(Skill.HolyArmor), pooled = true)
   /** 施法距离内组里没幽灵盾的补上 */
   case SoulShield extends BotMove("幽灵盾", Set(Job.Taoist), MoveKind.Support, Some(Skill.SoulShield), pooled = true)
-  /** 自己身上没有无极真气就放（#1772，用户 12-08 定「自动无极真气」；只加自己，冷却中就算没放成）；进攻击招池时按加的道术 × enhanceHits 算（#1852） */
+  /** 自己身上没有无极真气就放（#1772，用户 12-08 定「自动无极真气」；只加自己，冷却中就算没放成）；进出招池时按「这一下最好的攻击招 × 多打几成 × enhanceHits」算（#1852） */
   case UltEnhancer extends BotMove("无极真气", Set(Job.Taoist), MoveKind.Support, Some(Skill.UltEnhancer), pooled = true)
   /** 下毒：目标还能中毒（带着它没中的药粉、不免疫），按毒的预计伤害算分 */
   case Poisoning extends BotMove("下毒", Set(Job.Taoist), MoveKind.Attack, Some(Skill.Poisoning))
@@ -126,7 +127,7 @@ object BotPlay:
 
 /**
  * 人机打法表 bot-tactics.tsv（#1575，#1572 第 3 批；#1743 只留「怎么打」；#1851 出招重做成分层 + 打分）：一个人机自己怎么打——反应快慢、
- * 对象价值（挑目标）、换目标、出招、喝药门槛、躲近战、学会的技能等级。挑目标时谁「能打」由来路定的策略管（mir.world.Crew.aim：守点警戒、护主、追杀），
+ * 对象价值（挑目标）、换目标、出招和打分、走位（#1853）、喝药门槛、学会的技能等级。挑目标时谁「能打」由来路定的策略管（mir.world.Crew.aim：守点警戒、护主、追杀），
  * 能打的里面先打谁按这张表的对象价值（#1851 代替原来的 targetOrder / escortOrder / huntOrder）。
  * 规则代码经 mir.rules.BotTactics（BotTactics.of(档) / standard 取一列，再 `t(BotParams.键)`）现查，换表后在场的人机下一次想事情就按新数
  * （技能等级只管换表后新刷出的人机）。
@@ -156,8 +157,6 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   /** 战士和目标隔这么多格（含两端）、在一条直线上时放野蛮冲撞 */
   val rushMinDist      = int("rushMinDist", 2, 20)
   val rushMaxDist      = int("rushMaxDist", 2, 20)
-  /** 火墙只铺在离自己这么多格内（含）的敌人脚下（#1772：贴上来的站着砍我就挨烧，远处跑动的人一走就白放） */
-  val fireWallNear     = int("fireWallNear", 1, 20)
   /** 有目标时多久没走动、没出手算发呆（毫秒）：打日志、强行走向目标（#1707 看门狗） */
   val botStallMs       = long("botStallMs", 1000, 600_000)
   /** 太阳水（一口回血回蓝）：血或蓝低于各自的百分比就喝（没带就不喝；带不带看 bot-supplies.tsv） */
@@ -182,6 +181,11 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val worthMasterTarget = int("worthMasterTarget", 0, 10_000)
   /** 追杀：要追杀的人另加 */
   val worthMark      = int("worthMark", 0, 10_000)
+  /**
+   * 出招打分时正锁定的目标比别的敌人值钱这么多 %（#1860，用户 12-09 定：法术先落在正在打的那个身上，咬住一个打到死再换）：
+   * 没锁定的敌人价值按 100 ÷（100 + 它）折算，锁定的和自己人不变（不把治愈压下去）；挂机列管挂机正在打的那只
+   */
+  val focusEdgePct   = int("focusEdgePct", 0, 10_000)
   /** 威胁：threatMs 内打掉我和同伴（组层的同伴、主人）的血，每打掉对方血上限的 1% 加 threatPct÷100 */
   val threatPct      = int("threatPct", 0, 100_000)
   /** 威胁算最近多久（毫秒；记录只留 world.tsv grudgeMs 那么久，写得更长也只算那么久） */
@@ -206,11 +210,11 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val worthAlly      = int("worthAlly", 0, 10_000)
   /** 神圣战甲、幽灵盾：加的防（防御/魔防上限）× 这个数 = 预计挡掉的血 */
   val armorHits      = int("armorHits", 0, 1_000)
-  /** 无极真气：加的道术上限 × 这个数 = 预计多打出的伤害（按打一只普通的怪算价值） */
+  /** 无极真气：这一下最好的攻击招的分 × 多打的百分数 × 这个数（往后几下攻击魔法都多打几成） */
   val enhanceHits    = int("enhanceHits", 0, 1_000)
-  /** 补召：召出那只的血 × 这么多 % 算效果（按一只普通的怪算价值） */
+  /** 补召：多一个满血的自己人（价值 worthAlly）× 这么多 % 算效果 */
   val summonWorthPct = int("summonWorthPct", 0, 10_000)
-  /** 省蓝：每耗一点蓝扣这么多分（价值 100 的对象打掉 1% 血算 10000 分；0 = 不管蓝耗） */
+  /** 省蓝：每耗一点蓝扣这么多分（价值 100 的对象打掉 1% 血算 10000 分，招的分在一万到百万，要写到上千才有感觉；0 = 不管蓝耗） */
   val manaWorth   = int("manaWorth", 0, 10_000)
   /** 火墙：预计每个站在火里的对象挨几跳 */
   val fireWallTicks  = int("fireWallTicks", 1, 100)
@@ -279,7 +283,7 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
 
   /**
    * 玩家智能挂机用的那一列（#1834，用户 12-09 定）：法师、道士开着自动打怪、被打还手时照这一列的 wizardSpells / taoistSpells 打分挑招，
-   * 打分的键（fireWallNear、fireWallTicks、killBonusPct、slowWorthPct、poisonWorthPct、healWorthPct、manaWorth、castSharpness、castShortlistPct）
+   * 打分的键（focusEdgePct、fireWallTicks、killBonusPct、slowWorthPct、poisonWorthPct、healWorthPct、manaWorth、castSharpness、castShortlistPct）
    * 也取这一列；别的键（含 wizardMoves / taoistMoves，挂机的辅助走设置里的自动开关）不管玩家。
    */
   val Autopilot = "挂机"

@@ -13,6 +13,8 @@ import mir.tuning.{BotParams, BotRuleParams, Percent}
  *  - 谁「能打」（拴绳）是各策略自己的规矩（pool）：守点的不追出警戒范围、护主的不离主人太远、追杀的整张图追；
  *  - 能打的里面先打谁按对象价值（Valuer，打法表的 worth* 键：职业、随从、野怪的基础价值 + 残血 + 威胁 + 策略另加的），
  *    分 = 价值 ÷（走过去 + 出手的时间），远处的打折，身边打我的优先；
+ *  - 硬规矩（urgent，#1860）：策略说「先打这几个」的（护主：打主人的；追杀：悬赏的目标）在 pool 里时只在它们里挑，
+ *    正打着的不是它们就马上换（不看冷却和粘性，#1708「打主人的排第一、冷却里也马上回头」），不被距离折扣压过；
  *  - 粘性（choose）：换目标冷却 switchCooldownMs 内只在新目标的分高出 switchNowPct% 时才换，过了冷却要高出 stickPct%，
  *    防止被轮流拉仇恨遛着走。
  * 攻击招打分（mir.rules.CastScore）瞄的也只是 pool 里的、价值也用这一份。
@@ -27,10 +29,6 @@ trait Targeting:
     settle(me, mind, picked)
     picked
 
-  /** 同上，pool 现算、威胁只算我和主人挨的打（测试里只看挑目标时用；BotAi 带上组层的同伴） */
-  final def pick(w: World, me: Player, mind: BotMind)(using BotTactics): Option[Actor] =
-    pick(w, me, mind, pool(w, me, mind), Valuer(w, me, this, Vector(me) ++ me.master.flatMap(w.player)))
-
   /** 挑完记下警戒中心（守点警戒定在开打时的地方，别的策略不用） */
   protected def settle(me: Player, mind: BotMind, picked: Option[Actor]): Unit = mind.ground = None
 
@@ -42,6 +40,9 @@ trait Targeting:
 
   /** 策略另加的价值（护主：打主人的、主人的目标；追杀：悬赏的目标） */
   def bonus(w: World, me: Player, a: Actor)(using BotTactics): Int = 0
+
+  /** 硬规矩先打的（#1860：护主打主人的、追杀悬赏的目标）：pool 里有就只在它们里挑，盖过打分 */
+  def urgent(w: World, me: Player, a: Actor): Boolean = false
 
   /**
    * 走位时不许挪出去的圈（中心、半径，#1716 躲近战起；#1853 走位打分）：守点警戒是警戒圈（守着的是站点，巡逻的是开打时站的地方）；
@@ -62,9 +63,12 @@ trait Targeting:
    */
   private def choose(w: World, me: Player, mind: BotMind, pool: Vector[Actor], value: Valuer)(using t: BotTactics): Option[Actor] =
     def score(a: Actor): Double = value(a).toDouble / Targeting.reachMs(me, a)
-    val best = pool.maxByOption(score)
-    val held = mind.focus.flatMap(id => pool.find(_.id == id))
+    val first = pool.filter(urgent(w, me, _))
+    val best  = (if first.nonEmpty then first else pool).maxByOption(score)
+    val held  = mind.focus.flatMap(id => pool.find(_.id == id))
     val picked = (held, best) match
+      // 有硬规矩先打的、正打着的不在其中：马上换
+      case (Some(h), Some(b)) if first.nonEmpty && !first.exists(_.id == h.id) => lock(w, mind, b)
       case (Some(h), Some(b)) if b.id != h.id =>
         val settled = w.now - mind.focusSince < t(BotParams.switchCooldownMs)
         val margin  = if settled then t(BotParams.switchNowPct) else t(BotParams.stickPct)
@@ -94,9 +98,17 @@ object Targeting:
  *  - 残血（血低于 switchLowHpPct）加 worthLowHp；
  *  - 威胁：threatMs 内打掉 guarded（我、同伴、主人和他们的宝宝）多少血，每打掉一人血上限的 1% 加 threatPct÷100；
  *  - 策略另加的（Targeting.bonus）。
+ * 威胁只用来挑目标（apply），出招打分用不含威胁的 worth（用户 12-09 18:5x #1860 定）。一次想事情内按对象缓存。
  */
 final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])(using t: BotTactics):
-  def apply(a: Actor): Int = base(a) + lowHp(a) + threat(a) + aim.bonus(w, me, a)
+  private val worths = scala.collection.mutable.HashMap.empty[ActorId, Int]
+  private val totals = scala.collection.mutable.HashMap.empty[ActorId, Int]
+
+  /** 挑目标用的价值：基础 + 残血 + 威胁 + 策略另加的 */
+  def apply(a: Actor): Int = totals.getOrElseUpdate(a.id, worth(a) + threat(a))
+
+  /** 出招打分用的价值：基础 + 残血 + 策略另加的（不含威胁，#1860） */
+  def worth(a: Actor): Int = worths.getOrElseUpdate(a.id, base(a) + mir.rules.CastScore.lowHp(a.hp, a.maxHp) + aim.bonus(w, me, a))
 
   private def base(a: Actor): Int = a match
     case _ if a.master.isDefined => t(BotParams.worthPet)
@@ -108,8 +120,6 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
     case _: Monster => t(BotParams.worthMonster)
     case _: Npc     => 0
 
-  private def lowHp(a: Actor): Int = if a.hp * Percent.Whole < a.maxHp * t(BotParams.switchLowHpPct) then t(BotParams.worthLowHp) else 0
-
   /**
    * 打掉的血 ÷ 血上限 × 100 是百分之几，再 × threatPct ÷ 100。玩家角色连他的随从（宝宝、雇佣兵）打掉的一起算（宝宝打的算主人，
    * 主人躲在后面放宝宝打，主人也是威胁）；随从只算它自己打的
@@ -120,13 +130,6 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
       case q: Player if a.master.isEmpty => q.id +: w.retinue.retinueOf(q).map(_.id)
       case _                             => Vector(a.id)
     guarded.map(g => hands.map(g.harms.from(_, since)).sum.toLong * t(BotParams.threatPct) / math.max(1, g.maxHp)).sum.toInt
-
-  /**
-   * 自己人正在挨打（#1852，用户 12-09 17:33 问「道士治法师不治战士」）：和敌人的威胁同一把尺子，threatMs 内 a 挨掉自己血上限的百分之几 × threatPct ÷ 100。
-   * 加在自己人的价值上（治愈、加防），被打得越狠越值得救。
-   */
-  def peril(a: Actor): Int =
-    (a.harms.total(w.now + (-t(BotParams.threatMs))).toLong * t(BotParams.threatPct) / math.max(1, a.maxHp)).toInt
 
 /**
  * 守点警戒（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：守点组层 Formation 的 watch、post；#1710 从 BotAi.watch 原样搬来）：
@@ -216,10 +219,17 @@ object Bodyguard extends Targeting:
 
   override def bonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
     me.master.flatMap(w.player).fold(0) { m =>
-      val hit = m.recentHitter(w.now).contains(a.id) || m.harms.from(a.id, w.now + (-Grudge.Ms)) > 0
-      (if hit then t(BotParams.worthHitMaster) else 0) +
+      (if hitsMaster(w, m, a) then t(BotParams.worthHitMaster) else 0) +
         (if m.foe(w.now).contains(a.id) then t(BotParams.worthMasterTarget) else 0)
     }
+
+  /** 打主人的排第一、冷却里也马上回头（#1708；pool 已限在主人 escortLeash 格内，#1860） */
+  override def urgent(w: World, me: Player, a: Actor): Boolean =
+    me.master.flatMap(w.player).exists(hitsMaster(w, _, a))
+
+  /** a 刚打过主人 m（Grudge.Ms 内） */
+  private def hitsMaster(w: World, m: Player, a: Actor): Boolean =
+    m.recentHitter(w.now).contains(a.id) || m.harms.from(a.id, w.now + (-Grudge.Ms)) > 0
 
   /** 不是别人的：没人归属，或归属者是主人这边（主人、他的队友，Hostility.allied） */
   private def free(w: World, me: Player, a: Actor): Boolean = a match
@@ -241,4 +251,7 @@ final class Hunt(target: () => Option[Player]) extends Targeting:
     (mark.toVector ++ (mind.focus.toVector ++ me.recentHitter(w.now)).flatMap(w.actor) ++ mark.toVector.flatMap(w.retinue.retinueOf)).filter(foe(w, me, _)).distinctBy(_.id)
 
   override def bonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
-    if target().exists(_.id == a.id) then t(BotParams.worthMark) else 0
+    if urgent(w, me, a) then t(BotParams.worthMark) else 0
+
+  /** 悬赏的目标排第一（用户 12-07 定的先后，#1860 写成硬规矩） */
+  override def urgent(w: World, me: Player, a: Actor): Boolean = target().exists(_.id == a.id)

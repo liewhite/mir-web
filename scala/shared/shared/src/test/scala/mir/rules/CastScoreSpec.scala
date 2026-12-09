@@ -14,7 +14,7 @@ import zio.test.*
 object CastScoreSpec extends ZIOSpecDefault:
   private final case class Thing(cell: Cell, hp: Int = 1000, person: Boolean = false, undead: Boolean = false,
                                  slowed: Boolean = false, poisonable: Boolean = true, worth: Int = 100,
-                                 level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty, peril: Int = 0, maxHp: Int = 1000)
+                                 level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty, maxHp: Int = 1000)
 
   /** 各招打一下的伤害（不死系雷电另 ×1.5，同 spell-vs.tsv） */
   private val dmg: Map[Skill, Int] = Map(
@@ -34,13 +34,15 @@ object CastScoreSpec extends ZIOSpecDefault:
       wards: Vector[Thing] = Vector.empty,
       healAmount: Int = 0,
       enhancePct: Int = 0,
-      pets: Set[Skill] = Set.empty
+      pets: Set[Skill] = Set.empty,
+      spared: Vector[Thing] = Vector.empty,
+      costs: Map[Skill, Int] = Map.empty,
+      cooldowns: Map[Skill, Int] = Map.empty
   ) extends Board[Thing]:
     def myMaxHp: Int                           = 1000
     def canSummon(s: Skill): Boolean           = pets(s)
     def level(a: Thing): Int                   = a.level
     def mending(a: Thing): Int                 = a.mending
-    def peril(a: Thing): Int                   = a.peril
     def armored(s: Skill, a: Thing): Boolean   = a.armor(s)
     def cellOf(a: Thing): Cell          = a.cell
     def isPerson(a: Thing): Boolean     = a.person
@@ -59,7 +61,8 @@ object CastScoreSpec extends ZIOSpecDefault:
     def poisonDamage: Int               = 300
     def bloodHeal: Int                  = 0
     def ready(s: Skill): Boolean        = !notReady(s)
-    def mana(s: Skill): Int             = manaCost
+    def mana(s: Skill): Int             = costs.getOrElse(s, manaCost)
+    def cooldown(s: Skill): Int         = cooldowns.getOrElse(s, 0)
     def rng: Rng                        = roll
 
   private val me = Cell(50, 50)
@@ -85,7 +88,7 @@ object CastScoreSpec extends ZIOSpecDefault:
   private def skillOf(p: Option[Pick[Thing]]): Option[Skill] = p.map(_.skill)
 
   def spec = suite("攻击招打分 CastScore（#1851）")(
-    test("走位用的「站到别处、过一会儿能放的最好一招」（#1853）：火墙只在站到离目标 fireWallNear 格内时有分；到那时还在冷却的招不算；不耗随机数") {
+    test("走位用的「站到别处、过一会儿能放的最好一招」（#1853）：火墙施法距离内都有分（#1860 去掉 fireWallNear），站出施法距离就没有；到那时还在冷却的招不算；不耗随机数") {
       val foe   = at(4, 0)
       val b     = Fake(me, Vector(foe))
       val plays = any(BotMove.FireWall, BotMove.HeavenFire)
@@ -93,11 +96,10 @@ object CastScoreSpec extends ZIOSpecDefault:
         given BotTactics = BotTactics.standard
         CastScore.top(plays, b, CastScore.Stance(stand, ready))
       }
-      val near = Tuning.withTables(tuned())(BotTactics.standard(BotParams.fireWallNear))
       val wallOnly: Skill => Boolean = _ == Skill.FireWall
       assertTrue(
-        top(me, wallOnly) == 0L,
-        top(Cell(foe.cell.x - near, 50), wallOnly) > 0L,
+        top(me, wallOnly) > 0L,
+        top(Cell(foe.cell.x - SpellRules.CastRange - 1, 50), wallOnly) == 0L,
         top(me, _ => true) > 0L, top(me, _ => false) == 0L
       )
     },
@@ -154,7 +156,7 @@ object CastScoreSpec extends ZIOSpecDefault:
         skillOf(best(frost, b.copy(foes = Vector(man.copy(slowed = true))))).contains(Skill.IceStorm)
       )
     },
-    test("火墙只铺在 fireWallNear 格内、脚下没火的敌人脚下，十字五格里的都算，按 fireWallTicks 跳") {
+    test("火墙铺在施法距离内、脚下没火的敌人脚下（#1860 不再限 2 格内），十字五格里的都算，按 fireWallTicks 跳") {
       val near  = at(1, 0)
       val side  = at(1, 1)
       val far   = at(4, 0)
@@ -164,8 +166,33 @@ object CastScoreSpec extends ZIOSpecDefault:
       assertTrue(
         p.flatMap(_.target).exists(t => t == near || t == side),
         p.map(_.score).contains(2L * 20 * 2 * 1000), // 两个在十字里 × 20 伤害 × 2 跳，各占血上限 1000 的 4% → 40000 分
-        best(wall, b.copy(fire = Set(near.cell, side.cell))).isEmpty,
-        best(wall, Fake(me, Vector(far))).isEmpty
+        best(wall, b.copy(fire = Set(near.cell, side.cell))).flatMap(_.target).contains(far),
+        best(wall, Fake(me, Vector(far))).flatMap(_.target).contains(far),
+        best(wall, Fake(me, Vector(at(SpellRules.CastRange + 1, 0)))).isEmpty
+      )
+    },
+    test("范围招落点范围里有打得到却不该打的（路人、自己的宝宝，#1860）：这个落点不算") {
+      val pack  = Vector(at(5, 0), at(5, 1), at(6, 0))
+      val lone  = at(-4, 0)
+      val by    = at(6, 1)
+      val b     = Fake(me, pack :+ lone, spared = Vector(by))
+      val ice   = best(any(BotMove.IceStorm), b)
+      val storm = best(any(BotMove.ThunderStorm), Fake(me, Vector(at(1, 0).copy(undead = true)), spared = Vector(at(0, 1))))
+      assertTrue(
+        // 怪堆旁边站着路人：冰咆哮只能落在炸不到他的地方（这里只剩单独那只）
+        ice.flatMap(_.target).contains(lone),
+        best(any(BotMove.IceStorm), b.copy(spared = Vector.empty)).flatMap(_.target).exists(pack.contains),
+        storm.isEmpty,
+        best(any(BotMove.FireWall), Fake(me, Vector(at(2, 0)), spared = Vector(at(3, 0)))).isEmpty
+      )
+    },
+    test("分一样（一下都打得死）先挑省蓝的、再挑冷却短的（#1860：秒杀小怪时别拿流星火雨、灭天火去打）") {
+      val b    = Fake(me, Vector(at(3, 0).copy(hp = 50)))
+      val cost = b.copy(costs = Map(Skill.HeavenFire -> 30, Skill.MeteorRain -> 40, Skill.IceStorm -> 20, Skill.Thunder -> 10))
+      val cd   = b.copy(cooldowns = Map(Skill.HeavenFire -> 3000, Skill.MeteorRain -> 10000))
+      assertTrue(
+        skillOf(best(wizard, cost)).contains(Skill.Thunder),
+        skillOf(best(wizard, cd)).exists(k => k == Skill.IceStorm || k == Skill.Thunder)
       )
     },
     test("下毒按毒的总伤害（不超过剩血）× poisonWorthPct；中不了毒的不瞄") {
@@ -201,22 +228,20 @@ object CastScoreSpec extends ZIOSpecDefault:
       val taoist = any(BotMove.Healing, BotMove.SoulFireBall)
       val foe    = at(5, 0)
       val hurt   = at(1, 0).copy(hp = 700)                  // 少 300
-      val scrape = at(1, 0).copy(hp = 980)                  // 少 20
+      val scrape = at(1, 0).copy(hp = 990)                  // 少 10
       val low    = at(-1, 0).copy(hp = 200)                 // 残血（低于 30%）
       val b      = Fake(me, Vector(foe), healAmount = 100)
       val ward   = at(2, 2).copy(hp = 500)
       assertTrue(
-        // 治愈 100 > 火符 50
+        // 治愈 100 × healWorthPct 300% > 火符 50
         best(taoist, b.copy(allies = Vector(hurt))).map(p => (p.skill, p.target)) == Some((Skill.Healing, Some(hurt))),
-        // 只少 20 血：治愈只算 20，火符 50 高
+        // 只少 10 血：治愈只算 10 × 300% = 30，火符 50 高
         skillOf(best(taoist, b.copy(allies = Vector(scrape)))).contains(Skill.SoulFireBall),
         // 待回的血已经够补上少掉的：不加
         skillOf(best(taoist, b.copy(allies = Vector(hurt.copy(mending = 300))))).contains(Skill.SoulFireBall),
-        // 正在挨打的自己人价值另加（和敌人的威胁对称，用户 12-09 17:33）：只少 20 血，但这几秒挨了重打（peril 300）→ 20 × 4 = 80 > 火符 50
-        skillOf(best(taoist, b.copy(allies = Vector(scrape.copy(peril = 300))))).contains(Skill.Healing),
         // 两个都少血且都回得满 100：残血的价值另加 worthLowHp，先加它
         best(any(BotMove.Healing), b.copy(allies = Vector(hurt, low))).flatMap(_.target).contains(low),
-        // allies 里有要加的（哪怕只少 20）就不看 wards；allies 都满血才加 wards
+        // allies 里有要加的（哪怕只少 10）就不看 wards；allies 都满血才加 wards
         best(any(BotMove.Healing), b.copy(allies = Vector(scrape), wards = Vector(ward))).flatMap(_.target).contains(scrape),
         best(any(BotMove.Healing), b.copy(allies = Vector(at(1, 0)), wards = Vector(ward))).flatMap(_.target).contains(ward),
         // 超出施法距离的不加

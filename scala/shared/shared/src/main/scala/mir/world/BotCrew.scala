@@ -17,7 +17,13 @@ trait Crew:
   /** 挑目标的策略 */
   def aim: Targeting
 
-  /** 加血、加防给谁（含自己；活着、在本图的） */
+  /**
+   * 组里的自己人（含自己；活着、在本图的）。个人层拿它当三样用（#1860 写明）：
+   *  - 加血、加防给谁（CastScore 的 Board.allies）；
+   *  - 威胁算谁挨的打（Valuer 的 guarded：这些人连他们的宝宝挨的打都算进打人者的价值）；
+   *  - 走位时的靠山（BotSteps 的 mates：分一样时挑离同伴近的格子，躲到同伴身后让敌人得绕路）。
+   * 改它的口径时三处一起变；哪天要分开，就拆成三个方法。
+   */
   def allies(me: Player): Vector[Player]
 
   /**

@@ -36,7 +36,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
   )
   /** 搬表前 AutoRules 里写死的数 */
   private val oldAuto = Map(
-    "castRetryMs" -> 3000, "healBelowPct" -> 70, "healRetryExtraMs" -> 400, "reHideAfterMs" -> 5000, "huntRadius" -> 8, "castHuntRadius" -> 12, "huntDetourSteps" -> 6,
+    "castRetryMs" -> 3000, "healBelowPct" -> 70, "healRetryExtraMs" -> 400, "reHideAfterMs" -> 5000, "huntRadius" -> 12, "castHuntRadius" -> 12, "huntDetourSteps" -> 6,
     "randomQuietMs" -> 3000, "fleeGapMs" -> 3000, "randomRetryMs" -> 60_000, "barrageRetryMs" -> 10_000, "poisonRetryMs" -> 1000,
     "autoPotionGapMs" -> 1500, "rescueGapMs" -> 1000,
     // #1582 从 Pilot 搬进来的
@@ -56,14 +56,14 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "dodgeFrom", "dodgeNear", "dodgeLine", "dodgeHitMs", "dodgeGapMs", "shieldReflex", "wizardSafetyPct", "taoistSafetyPct",
     // #1722 强盗的键（游荡、整图随机落点），在 BanditSpec 测（补齐浮动 #1743 挪到站点表）
     "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway", "castLog",
-    // #1772 法师「火墙」招铺火墙的距离，在 BotNewSkillsSpec 测
-    "fireWallNear",
     // #1851 出招重做（攻击招池、对象价值、打分），在 CastScoreSpec、BotUtilitySpec 测（switchNear、targetOrder、escortOrder、huntOrder 和 #1834 的挂机门槛删了）
     "wizardSpells", "taoistSpells", "worthWarrior", "worthWizard", "worthTaoist", "worthPetTaoist", "worthPet", "worthMonster", "worthLowHp",
     "worthHitMaster", "worthMasterTarget", "worthMark", "threatPct", "threatMs", "stickPct", "switchNowPct",
     "killBonusPct", "slowWorthPct", "poisonWorthPct", "healWorthPct", "manaWorth", "fireWallTicks", "castSharpness", "castShortlistPct",
     // #1852 道士辅助进出招池打分，在 CastScoreSpec、BotUtilitySpec 测
     "worthAlly", "armorHits", "enhanceHits", "summonWorthPct",
+    // #1860 出招打分时正锁定的目标另加，在 BotUtilitySpec、CastScoreSpec 测（#1772 的 fireWallNear 删了）
+    "focusEdgePct",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =
@@ -91,7 +91,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
           (2, 2, 3, 2, 2, 200, 2000, 6),
         r(BotRuleParams.homeLeash) == 8, t(BotParams.skillLevel) == 3,
         (AutoRules.CastRetryMs, AutoRules.HealBelowPercent, AutoRules.ReHideAfterMs, AutoRules.HuntRadius, AutoRules.RandomQuietMs) ==
-          (3000, 70, 5000, 8, 3000),
+          (3000, 70, 5000, 12, 3000),
         (AutoRules.FleeGapMs, AutoRules.RandomRetryMs, AutoRules.BarrageRetryMs, AutoRules.PoisonRetryMs, AutoRules.PotionGapMs, AutoRules.RescueGapMs) ==
           (3000, 60_000, 10_000, 1000, 1500, 1000),
         AutoRules.HealRetryMs == SpellRules.HealingDelayMs + 400,
@@ -112,7 +112,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before == (30, 3, 3000L, 3, 8, 400, 60_000),
+        before == (30, 3, 3000L, 3, 12, 400, 60_000),
         during == (40, 2, 5000L, 4, 10, 100, 30_000),
         snapshot == before
       )

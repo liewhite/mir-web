@@ -12,6 +12,12 @@ final case class Cell(x: Int, y: Int):
   /** 曼哈顿距离（原版怪找最近目标 SearchTarget 按它比远近）。 */
   def manhattan(o: Cell): Int = math.abs(x - o.x) + math.abs(y - o.y)
 
+  /** 和 o 在八方向的同一条直线上（横、竖、斜；同一格也算）。 */
+  def aligned(o: Cell): Boolean =
+    val dx = o.x - x
+    val dy = o.y - y
+    dx == 0 || dy == 0 || math.abs(dx) == math.abs(dy)
+
   /** 朝 o 的方向（同一格时为下）。 */
   def dirTo(o: Cell): Dir =
     val dx = Integer.signum(o.x - x)
