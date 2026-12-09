@@ -461,8 +461,9 @@ object Pilot:
     def peril(a: ActorView): Int                   = 0
     def armored(k: Skill, a: ActorView): Boolean   = false
     def healAmount: Int                            = 0
-    def enhanceAmount: Int                         = 0
-    def summonHp(k: Skill): Int                    = 0
+    def enhancePct: Int                            = 0
+    def canSummon(k: Skill): Boolean               = false
+    def myMaxHp: Int                               = stats.fold(1)(_.stats.maxHp)
 
     private def stats = s.view.stats
 

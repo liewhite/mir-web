@@ -242,20 +242,14 @@ object BotAi:
       case Skill.SoulShield => a.statuses.has(StatusKind.MagicArmorUp)
       case _                => false
     def healAmount: Int                 = power(Skill.Healing)
-    def enhanceAmount: Int              = if p.statuses.has(StatusKind.ScUp) then 0 else power(Skill.UltEnhancer)
-    /**
-     * 宝宝死了补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）：
-     * 召出哪种、占谁的名额照宝宝表（同 Taoist.Summon）；血按技能等级和道术上限加成（SpellRules.summonedBody）
-     */
-    def summonHp(s: Skill): Int         =
-      val breed = SpellRules.summonBreed(s, p.level)
-      val slot  = SpellRules.slotOf(breed)
-      if w.roster.summoned(p).count(_ == slot) >= SpellRules.SummonsEach then 0
-      else
-        (for
-          (_, lv) <- spell(s)
-          md      <- w.catalog.monster(SpellRules.petOf(breed))
-        yield SpellRules.summonedBody(md, lv, p.stats.sc.hi).hp).getOrElse(0)
+    def enhancePct: Int                 =
+      if p.statuses.has(StatusKind.ScUp) then 0
+      else spell(Skill.SoulFireBall).fold(0)((d, lv) => CastScore.boostPct(d, lv, p.stats.sc, p.stats.luck, power(Skill.UltEnhancer)))
+    def myMaxHp: Int                    = p.maxHp
+    /** 宝宝死了补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）：占谁的名额照宝宝表（同 Taoist.Summon） */
+    def canSummon(s: Skill): Boolean   =
+      val slot = SpellRules.slotOf(SpellRules.summonBreed(s, p.level))
+      p.knows(s) && w.roster.summoned(p).count(_ == slot) < SpellRules.SummonsEach
 
     /** 学会的这个技能：技能表那一行和等级 */
     private def spell(s: Skill): Option[(mir.data.SkillDef, Int)] =

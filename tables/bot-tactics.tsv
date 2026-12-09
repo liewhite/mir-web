@@ -6,7 +6,7 @@
 #   人机档表 bot-ranks.tsv「风格」写用哪一列（空着 = 标准）。换表时每一列都整份校验（招式属于该职业、风格名存在、数在范围内、rushMinDist ≤ rushMaxDist）。
 #   出招先后按职业分键，一列可以同时给三个职业用（档表一档能刷几种职业时，各职业照各自那一行）。
 # 出招（#1851 用户 12-09 定分层）：喝药（代码）→「先做的事」（warriorMoves、wizardMoves、taoistMoves：从左往右试，第一招放出去就停，只放硬规则如魔法盾、躲近战）→ 法师道士「出招池」打分（wizardSpells、taoistSpells；#1852 起道士的补召、治愈、加防、无极真气也在池里，和攻击招同一把尺子比，没目标时只看它们）→ 兜底。招式只能从「说明」列里那个职业的菜单挑（加新招要改代码）。
-#   出招池：此刻放得出的每招 × 每个落点算分 =「波及的每个对象 价值 × 预计效果（伤害不超过剩血，打得死加 killBonusPct%；寒冰掌减速、下毒、噬血吸血、火墙跳数另算）」之和 − 蓝耗；辅助是「自己人价值 worthAlly × 挡掉或回复的血」（armorHits、enhanceHits、summonWorthPct、healWorthPct）；再按 castSharpness / castShortlistPct 挑（代码 mir.rules.CastScore）；「先做的事」里写的池里的招 = 必放，盖过打分。战士暂不打分。
+#   出招池：此刻放得出的每招 × 每个落点算分 =「波及的每个对象 价值 × 预计效果占它血上限的百分数（#1852 起，用户 12-09 17:51 定：打血厚的人几百血不到 1%，给血少的同伴回几十血就是一成）（伤害不超过剩血，打得死加 killBonusPct%；寒冰掌减速、下毒、噬血吸血、火墙跳数另算）」之和 − 蓝耗；辅助是「自己人价值 worthAlly × 挡掉或回复的血」（armorHits、enhanceHits、summonWorthPct、healWorthPct）；再按 castSharpness / castShortlistPct 挑（代码 mir.rules.CastScore）；「先做的事」里写的池里的招 = 必放，盖过打分。战士暂不打分。
 #   对敌人的招可带条件（#1711）：写成「招式@人」「招式@怪」，只瞄、只算那一类（人 = 玩家和人机，怪 = 怪物含宝宝）；不写 = 不限。辅助招不能带条件。
 #   所有风格都有、不进表的兜底（代码里）：都没放成，有目标就「够得着砍、够不着走过去」（法师道士有蓝、两层里有对这个目标能放的远程攻击魔法（冰咆哮、雷电、灭天火、寒冰掌、流星火雨、火符、噬血）时在施法距离内等冷却）；
 #   道士有目标时放完一个辅助（补召、治愈、神圣战甲、幽灵盾），下一招必须是攻击（#1604）；菜单里没有「等一下」这类招。
@@ -23,7 +23,7 @@
 #   「强盗」（#1722，用户 12-07 定强盗玩法）：bot-ranks.tsv 雷霆强盗、终极强盗用它；道士在攻击招前加「躲近战」（单个的绕着自己的宝宝躲，同「试炼」）、法师魔法盾一破马上补（用户 12-07 16:48）。
 #   「赏金猎人」（#1723，用户 12-07 定赏金猎人）：bot-ranks.tsv 赏金各档用它；出招照标准（#1723 定的；道士不躲近战，#1743 时这里误写成「道士在攻击招前加躲近战」，表格一直是空的，#1852 更正说明）。
 #   「挂机」（#1834，用户 12-09 定智能挂机）：不给人机用，是玩家挂机的出招——法师、道士开着自动打怪（被打还手也算）时，照这一列的 wizardSpells / taoistSpells 打分挑（和人机共用 mir.rules.CastScore），
-#     没学会、冷却中、刚因没蓝没符放不出来的不参与；打分的键（fireWallNear、fireWallTicks、killBonusPct、slowWorthPct、poisonWorthPct、healWorthPct、manaWorthPct、castSharpness、castShortlistPct）和 worthMonster 也取这一列，别的键（含 wizardMoves / taoistMoves）不管玩家。
+#     没学会、冷却中、刚因没蓝没符放不出来的不参与；打分的键（fireWallNear、fireWallTicks、killBonusPct、slowWorthPct、poisonWorthPct、healWorthPct、manaWorth、castSharpness、castShortlistPct）和 worthMonster 也取这一列，别的键（含 wizardMoves / taoistMoves）不管玩家。
 #     辅助在设置里的自动开关，这一列必须有（换表时查）。池里的远程魔法全都没蓝、没符时走过去普通攻击；只是冷却没好就站着等。战士挂机不看这张表。
 #   躲近战（招式，法师道士的菜单都有）：dodgeFrom 职业的敌人 dodgeHitMs 内打过我或正盯着我、离我 dodgeNear 格内或直线 dodgeLine 格内时，跑一步躲到靠山（组里 coverJobs 职业的同伴，没有就自己的宝宝）coverLeash 格内、离开所有贴身敌人的范围的格子；
 #     没有靠山、找不到格子就算没放成，照常试下一招。两次躲至少隔 dodgeGapMs。

@@ -60,7 +60,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     // #1851 出招重做（攻击招池、对象价值、打分），在 CastScoreSpec、BotUtilitySpec 测（switchNear、targetOrder、escortOrder、huntOrder 和 #1834 的挂机门槛删了）
     "wizardSpells", "taoistSpells", "worthWarrior", "worthWizard", "worthTaoist", "worthPetTaoist", "worthPet", "worthMonster", "worthLowHp",
     "worthHitMaster", "worthMasterTarget", "worthMark", "threatPct", "threatMs", "stickPct", "switchNowPct",
-    "killBonusPct", "slowWorthPct", "poisonWorthPct", "healWorthPct", "manaWorthPct", "fireWallTicks", "castSharpness", "castShortlistPct",
+    "killBonusPct", "slowWorthPct", "poisonWorthPct", "healWorthPct", "manaWorth", "fireWallTicks", "castSharpness", "castShortlistPct",
     // #1852 道士辅助进出招池打分，在 CastScoreSpec、BotUtilitySpec 测
     "worthAlly", "armorHits", "enhanceHits", "summonWorthPct",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测

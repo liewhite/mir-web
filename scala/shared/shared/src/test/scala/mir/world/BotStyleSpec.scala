@@ -230,9 +230,10 @@ object BotStyleSpec extends ZIOSpecDefault:
         // 战士：蓄烈火（不冲撞：列里没有）；只一个敌人不开半月（#1746）
         !war(BotMark.Beast).wide, !war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
         Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(BotMove.SunSword, BotMove.FireSword, BotMove.Strike).map(BotPlay.any),
-        // 道士：宝宝开局带满，给主人加防、下毒、火符
-        tao(BotMark.Beast)(Skill.HolyArmor), tao(BotMark.Beast)(Skill.Poisoning), tao(BotMark.Beast)(Skill.SoulFireBall),
-        tao(BotMark.Person)(Skill.Poisoning), tao(BotMark.Person)(Skill.SoulFireBall),
+        // 道士：宝宝开局带满，下毒、火符；加防（#1852 起按占血上限打分：打怪那场的半兽人血被一直守住、每下都占它一大截血，
+        // 加防排不上，只看打人那场——对手血上限十万，打他一下不到 1%，加防先上）
+        tao(BotMark.Beast)(Skill.Poisoning), tao(BotMark.Beast)(Skill.SoulFireBall),
+        tao(BotMark.Person)(Skill.HolyArmor), tao(BotMark.Person)(Skill.Poisoning), tao(BotMark.Person)(Skill.SoulFireBall),
         of(Job.Taoist, BotMark.Beast).pets == 2 * mir.rules.SpellRules.SummonsEach
       )
     },

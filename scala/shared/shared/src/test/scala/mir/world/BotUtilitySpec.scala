@@ -111,6 +111,8 @@ object BotUtilitySpec extends ZIOSpecDefault:
         val war   = bots(w).find(_.job == Job.Warrior).get
         val tao   = bots(w).find(_.job == Job.Taoist).get
         val enemy = join(w, "来犯", Cell(56, 50))
+        // 来犯的照真属性算血（#1852 起按占血上限打分，血上限十万的假人打一下不到 1%）
+        w.vitals.recalc(enemy)
         var healed = false
         run(w, 6_000) {
           // 战士一直被压在这个血量（被打着），他自己喝药也回不上来

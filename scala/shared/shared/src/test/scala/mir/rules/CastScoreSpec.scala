@@ -14,7 +14,7 @@ import zio.test.*
 object CastScoreSpec extends ZIOSpecDefault:
   private final case class Thing(cell: Cell, hp: Int = 1000, person: Boolean = false, undead: Boolean = false,
                                  slowed: Boolean = false, poisonable: Boolean = true, worth: Int = 100,
-                                 level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty, peril: Int = 0)
+                                 level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty, peril: Int = 0, maxHp: Int = 1000)
 
   /** 各招打一下的伤害（不死系雷电另 ×1.5，同 spell-vs.tsv） */
   private val dmg: Map[Skill, Int] = Map(
@@ -33,14 +33,15 @@ object CastScoreSpec extends ZIOSpecDefault:
       allies: Vector[Thing] = Vector.empty,
       wards: Vector[Thing] = Vector.empty,
       healAmount: Int = 0,
-      enhanceAmount: Int = 0,
-      pets: Map[Skill, Int] = Map.empty
+      enhancePct: Int = 0,
+      pets: Set[Skill] = Set.empty
   ) extends Board[Thing]:
+    def myMaxHp: Int                           = 1000
+    def canSummon(s: Skill): Boolean           = pets(s)
     def level(a: Thing): Int                   = a.level
     def mending(a: Thing): Int                 = a.mending
     def peril(a: Thing): Int                   = a.peril
     def armored(s: Skill, a: Thing): Boolean   = a.armor(s)
-    def summonHp(s: Skill): Int                = pets.getOrElse(s, 0)
     def cellOf(a: Thing): Cell          = a.cell
     def isPerson(a: Thing): Boolean     = a.person
     def isSlowed(a: Thing): Boolean     = a.slowed
@@ -49,7 +50,7 @@ object CastScoreSpec extends ZIOSpecDefault:
     def burning(c: Cell): Boolean       = fire(c)
     def worth(a: Thing): Int            = a.worth
     def hp(a: Thing): Int               = a.hp
-    def maxHp(a: Thing): Int            = 1000
+    def maxHp(a: Thing): Int            = a.maxHp
     def damage(s: Skill, a: Thing): Int =
       val d = dmg.getOrElse(s, 0)
       if a.undead && (s == Skill.Thunder || s == Skill.ThunderStorm) then d * 3 / 2
@@ -146,7 +147,7 @@ object CastScoreSpec extends ZIOSpecDefault:
       val p     = best(wall, b)
       assertTrue(
         p.flatMap(_.target).exists(t => t == near || t == side),
-        p.map(_.score).contains(2L * 20 * 2), // 两个在十字里 × 20 伤害 × 2 跳
+        p.map(_.score).contains(2L * 20 * 2 * 1000), // 两个在十字里 × 20 伤害 × 2 跳，各占血上限 1000 的 4% → 40000 分
         best(wall, b.copy(fire = Set(near.cell, side.cell))).isEmpty,
         best(wall, Fake(me, Vector(far))).isEmpty
       )
@@ -165,8 +166,8 @@ object CastScoreSpec extends ZIOSpecDefault:
       val other  = at(4, 1).copy(worth = 0)
       val b      = Fake(me, Vector(mine, other))
       val ice    = best(any(BotMove.IceStorm), b)
-      val costly = best(any(BotMove.IceStorm), b.copy(manaCost = 100), "manaWorthPct" -> "100")
-      assertTrue(ice.map(_.score).contains(50L), costly.isEmpty)
+      val costly = best(any(BotMove.IceStorm), b.copy(manaCost = 100), "manaWorth" -> "1000")
+      assertTrue(ice.map(_.score).contains(50_000L), costly.isEmpty) // 50 伤害占血上限 1000 的 5% × 价值 100（1% 算 10000 分）
     },
     test("锐度（用户 12-09 16:14）：「最高」固定选最高分；写数字时只在入围门槛内按分的 k 次方抽，门槛外的一次都抽不到") {
       // 单体：灭天火 100、雷电 60、火球 10
@@ -213,7 +214,7 @@ object CastScoreSpec extends ZIOSpecDefault:
       val lone  = at(-1 - r - 1, 0)
       val armor = any(BotMove.HolyArmor)
       val b     = Fake(me, Vector.empty, allies = Vector(lone, a1, a2))
-      val per   = SpellRules.defenceUpAmount(49).toLong * BotTactics.standard(BotParams.armorHits) // 49 级加 8 点 × armorHits
+      val per   = SpellRules.defenceUpAmount(49).toLong * BotTactics.standard(BotParams.armorHits) * 1000 // 49 级加 8 点 × armorHits 挡掉的血，占血上限 1000 的百分数 × 100
       val p     = best(armor, b)
       assertTrue(
         p.flatMap(_.target).exists(t => t == a1 || t == a2), p.map(_.score).contains(2 * per),
@@ -223,15 +224,25 @@ object CastScoreSpec extends ZIOSpecDefault:
         best(armor, b, "armorHits" -> "0").isEmpty
       )
     },
-    test("补召、无极真气（#1852）：名额没满按召出那只的血 × summonWorthPct%，满了不放；无极真气按加的道术 × enhanceHits，身上有了不放") {
+    test("补召、无极真气（#1852）：补召按多一个满血自己人 × summonWorthPct%，名额满了不放；无极真气按这一下最好的攻击招 × 多打几成 × enhanceHits 下，身上有了、没攻击招可放时不放") {
       val all = any(BotMove.SummonSkeleton, BotMove.SummonShinsu, BotMove.UltEnhancer, BotMove.SoulFireBall)
       val b   = Fake(me, Vector(at(5, 0)))
+      val t   = BotTactics.standard
       assertTrue(
-        best(all, b.copy(pets = Map(Skill.SummonShinsu -> 800))).map(p => (p.skill, p.score)) == Some((Skill.SummonShinsu, 800L)),
+        best(all, b.copy(pets = Set(Skill.SummonShinsu))).map(p => (p.skill, p.score)) == Some((Skill.SummonShinsu, t(BotParams.worthAlly).toLong * t(BotParams.summonWorthPct) * 100)),
         skillOf(best(all, b)).contains(Skill.SoulFireBall),
-        best(all, b.copy(enhanceAmount = 30)).map(p => (p.skill, p.score)) == Some((Skill.UltEnhancer, 30L * BotTactics.standard(BotParams.enhanceHits))),
-        skillOf(best(all, b.copy(pets = Map(Skill.SummonSkeleton -> 300)), "summonWorthPct" -> "10")).contains(Skill.SoulFireBall)
+        // 火符 50 血占 5% = 50000 分；加 30% × enhanceHits 下
+        best(all, b.copy(enhancePct = 30)).map(p => (p.skill, p.score)) == Some((Skill.UltEnhancer, 50_000L * 30 * t(BotParams.enhanceHits) / 100)),
+        best(any(BotMove.UltEnhancer), b.copy(enhancePct = 30, foes = Vector.empty)).isEmpty,
+        skillOf(best(all, b.copy(pets = Set(Skill.SummonSkeleton)), "summonWorthPct" -> "4")).contains(Skill.SoulFireBall)
       )
+    },
+    test("按占血上限算（#1852，用户 12-09 17:51）：打血厚的人几百血不如给血少的同伴回几十血") {
+      val tank   = at(4, 0).copy(person = true, hp = 100_000, maxHp = 100_000, worth = 1000)
+      val buddy  = at(1, 0).copy(hp = 700)
+      val taoist = any(BotMove.Healing, BotMove.Poisoning, BotMove.SoulFireBall)
+      val b      = Fake(me, Vector(tank), allies = Vector(buddy), healAmount = 90)
+      assertTrue(skillOf(best(taoist, b)).contains(Skill.Healing))
     },
     test("伤害估算：期望威力取随机数两头的平均，扣平均魔防，再乘技能伤害比例") {
       val d    = Tuning.current.skillDefs.named("雷电术").get

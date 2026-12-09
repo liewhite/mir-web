@@ -216,8 +216,8 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val enhanceHits    = int("enhanceHits", 0, 1_000)
   /** 补召：召出那只的血 × 这么多 % 算效果（按一只普通的怪算价值） */
   val summonWorthPct = int("summonWorthPct", 0, 10_000)
-  /** 省蓝：每耗一点蓝扣这么多 % 点分（0 = 不管蓝耗） */
-  val manaWorthPct   = int("manaWorthPct", 0, 10_000)
+  /** 省蓝：每耗一点蓝扣这么多分（价值 100 的对象打掉 1% 血算 10000 分；0 = 不管蓝耗） */
+  val manaWorth   = int("manaWorth", 0, 10_000)
   /** 火墙：预计每个站在火里的对象挨几跳 */
   val fireWallTicks  = int("fireWallTicks", 1, 100)
   /**
@@ -277,7 +277,7 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
 
   /**
    * 玩家智能挂机用的那一列（#1834，用户 12-09 定）：法师、道士开着自动打怪、被打还手时照这一列的 wizardSpells / taoistSpells 打分挑招，
-   * 打分的键（fireWallNear、fireWallTicks、killBonusPct、slowWorthPct、poisonWorthPct、healWorthPct、manaWorthPct、castSharpness、castShortlistPct）
+   * 打分的键（fireWallNear、fireWallTicks、killBonusPct、slowWorthPct、poisonWorthPct、healWorthPct、manaWorth、castSharpness、castShortlistPct）
    * 也取这一列；别的键（含 wizardMoves / taoistMoves，挂机的辅助走设置里的自动开关）不管玩家。
    */
   val Autopilot = "挂机"
