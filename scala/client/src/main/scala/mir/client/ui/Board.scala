@@ -563,12 +563,15 @@ object Board:
   val Rings  = Vector(92.0, 152.0)
   val Angles = Vector(180.0, 210.0, 240.0, 270.0)
   val TargetW = 210.0
-  /** 左上角的键（原版没有）：「留言」「更新日志」盖在游戏上打开网页，游戏不断 */
+  /**
+   * 左上角的键（原版没有）：「留言」「更新日志」盖在游戏上打开网页，游戏不断。
+   * 排法（用户 12-09 22:50 #1866）：「更新日志」和「传送」对调，第一行放游戏外的，第二行起是传送、攻击模式、宝宝模式这些游戏内功能。
+   */
   val TopKeys: List[(String, UiAction)] = List(
-    "传送" -> UiAction.Teleport,
+    "更新日志" -> UiAction.OpenPage(WebPage.Changelog),
     "图鉴" -> UiAction.Bestiary,
     "留言" -> UiAction.OpenPage(WebPage.MessageBoard),
-    "更新日志" -> UiAction.OpenPage(WebPage.Changelog)
+    "传送" -> UiAction.Teleport
   )
   /** 左上角一行几个键（用户 12-09 #1866：6 个分两行） */
   val TopKeysPerRow = 3
