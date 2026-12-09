@@ -15,7 +15,7 @@ enum Side:
 /**
  * a 阵营对 b 阵营的态度（有方向）：
  *  - Hostile：见了就打（自动找目标、范围攻击都算）；
- *  - Provoked：平时不打，b 那边的谁 30 秒内打过 a 就还手（记仇，Hostility.isEnemy 看 Actor.hitBy）；
+ *  - Provoked：平时不打，结了仇就还手（Hostility.provoked：两边都有领头的人的按家算、30 秒内两家谁动过谁，#1865；野怪守卫认 30 秒内最后打它的）；
  *  - Peaceful：不打，挨了打也不还手。
  */
 enum Stance:

@@ -56,7 +56,7 @@ final class Justice(w: World):
   /**
    * 护主：随从 f（宝宝、有主人的人机，#1709）会不会去打 b（b 是别的玩家或别人的随从；原版 IsAttackTarget 有主人那一段）：
    * 两条任一条（#1542 用户 12-01 同意由四条减成两条）——
-   *  - 背后的主人或他的随从（含 f 自己）Grudge.Ms 内挨过 b 那边（b 背后的主人或他的随从）的打（Actor.hitBy）；
+   *  - 两家结了仇（Houses.feud，#1865：Grudge.Ms 内 f 这一家和 b 那一家谁动过谁，任一方向；之前只认每个成员最后挨的那下是 b 那边打的）；
    *  - 背后的主人正打着 b 或 b 背后的主人。
    * 去掉的是「b 只把主人、宝宝选成目标还没打中就先动手」。
    * b 在安全区里不打；主人的攻击模式不让打的也不打（#1438，如主人和平模式时宝宝不碍人、编组模式不碍队友）。
@@ -67,10 +67,8 @@ final class Justice(w: World):
       master <- ownerOf(f) if f.master.isDefined
       rival  <- ownerOf(b) if rival.id != master.id
     yield
-      val ours    = master +: w.retinue.retinueOf(master)
-      val wounded = ours.exists(_.recentHitter(w.now).flatMap(w.actor).flatMap(ownerOf).exists(_.id == rival.id))
-      val hunted  = master.foe(w.now).exists(t => t == b.id || t == rival.id)
-      !inSafeZone(b) && permits(master, b) && (wounded || hunted)
+      val hunted = master.foe(w.now).exists(t => t == b.id || t == rival.id)
+      !inSafeZone(b) && permits(master, b) && (hunted || w.houses.feud(f, b))
     ).getOrElse(false)
 
   /**

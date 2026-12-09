@@ -43,17 +43,15 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
   /** 身上的限时状态：中毒、魔法盾、隐身、麻痹、战甲、幽灵盾、定住、发狂 */
   private[world] val statuses: Statuses   = Statuses()
   /**
-   * 最近一次对我动手的对象和时刻（打中、打空、下毒都算，Vitals.noteAssault 记；原版 LastHiter）。对所有对象都记这一份（#1542）：
-   * 守卫还手、记仇的阵营还手（Hostility.isEnemy）、宝宝护主（Justice.defends、MonsterAi.inFight）、人机找回打它的人（BotAi）
-   * 都查它，Grudge.Ms 内算数。
+   * 挨打的账（#1865 把「谁最后打我」hitBy 和「谁打掉多少血」harms 两本合成这一本）：Grudge.Ms 内每一下谁打的、他是哪一家、
+   * 掉了多少血（下毒、打空守卫记 0），Houses.note 记。记仇（守卫、野怪认最后打它的那个，原版 LastHiter；有领头的人的按家结仇 Houses）、
+   * 威胁（人机挑目标）都从它读。
    */
-  private[world] var hitBy: Option[Grudge] = None
-  /** 最近挨的打（谁、什么时候、掉了多少血；Vitals.damage 记，留 Grudge.Ms）：人机按它算谁威胁大（#1851） */
-  private[world] val harms: Harms = Harms()
-  /** 这个对象 Grudge.Ms 内打过我 */
+  private[world] val assaults: Assaults = Assaults()
+  /** 这个对象 Grudge.Ms 内最后打我的就是它 */
   private[world] def hitRecentlyBy(by: ActorId, now: Millis): Boolean = recentHitter(now).contains(by)
   /** Grudge.Ms 内最后打我的是谁 */
-  private[world] def recentHitter(now: Millis): Option[ActorId] = hitBy.filter(_.freshAt(now)).map(_.by)
+  private[world] def recentHitter(now: Millis): Option[ActorId] = assaults.last(now)
   /** 待回的血蓝：喝下的普通药、治愈术还没回完的（Vitals.drink / mend / tickRefill，#1728） */
   private[world] var refill: Option[Refilling] = None
   /** 治愈术还没回完的血（头上显示、道士挑谁加血看它） */
@@ -329,27 +327,41 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
     else Mood.Calm
   def look: Look   = Look.Monster(defn.name, cover, liege.map(o => PetView(o.id, o.name, dc, ac, mac, o.camp)), mood)
 
-/**
- * 最近挨的打（Actor.harms，#1851）：一条一下，只留 Grudge.Ms 内的（记新的一条时顺手清掉旧的），
- * 人机挑目标算「威胁」（这几秒打了我和同伴多少血）用。
- */
-final class Harms:
-  private val log = scala.collection.mutable.ArrayDeque.empty[(ActorId, Millis, Int)]
+/** 挨的一下：谁（by）、他当时是哪一家（house）、什么时候、掉了多少血（没掉血的动手记 0） */
+final case class Assault(by: ActorId, house: House, at: Millis, hp: Int)
 
-  /** by 在 at 打掉了 hp 血 */
-  def note(by: ActorId, at: Millis, hp: Int): Unit =
-    while log.headOption.exists(h => at - h._2 > Grudge.Ms) do log.removeHead(): Unit
-    log += ((by, at, hp))
+/**
+ * 挨打的账（Actor.assaults，#1865）：一条一下，只留 Grudge.Ms 内的（记新的一条时顺手清掉旧的）。
+ * 查的几种：最后打我的（last，守卫、野怪还手）、某人打掉多少血（from，威胁）、一共挨掉多少（total，「正在挨打」）、
+ * 某几家打过我没有（byAny，按家结仇）。
+ */
+final class Assaults:
+  private val log = scala.collection.mutable.ArrayDeque.empty[Assault]
+
+  def note(a: Assault): Unit =
+    while log.headOption.exists(h => a.at - h.at > Grudge.Ms) do log.removeHead(): Unit
+    log += a
+
+  /** Grudge.Ms 内最后打我的 */
+  def last(now: Millis): Option[ActorId] = last(now, Grudge.Ms)
+
+  /** within 毫秒内最后打我的 */
+  def last(now: Millis, within: Long): Option[ActorId] = log.lastOption.filter(a => now - a.at <= within).map(_.by)
 
   /** by 从 since 起一共打掉了多少血 */
-  def from(by: ActorId, since: Millis): Int = log.iterator.collect { case (who, at, hp) if who == by && at >= since => hp }.sum
+  def from(by: ActorId, since: Millis): Int = log.iterator.collect { case a if a.by == by && a.at >= since => a.hp }.sum
 
   /** 从 since 起一共挨掉了多少血（不管谁打的；人机给自己人加血加防算「正在挨打」，#1852） */
-  def total(since: Millis): Int = log.iterator.collect { case (_, at, hp) if at >= since => hp }.sum
+  def total(since: Millis): Int = log.iterator.collect { case a if a.at >= since => a.hp }.sum
 
-/** 记的仇：谁、最后一次对它动手的时刻（Actor.hitBy）。 */
-final case class Grudge(by: ActorId, at: Millis):
-  def freshAt(now: Millis): Boolean = now - at <= Grudge.Ms
+  /** by 从 since 起动过我（掉没掉血都算） */
+  def struck(by: ActorId, since: Millis): Boolean = log.exists(a => a.by == by && a.at >= since)
+
+  /** 从 since 起 houses 里哪一家动过我 */
+  def byAny(houses: Set[House], since: Millis): Boolean = log.exists(a => a.at >= since && houses(a.house))
+
+  /** 从 since 起动过我的各家 */
+  def houses(since: Millis): Iterator[House] = log.iterator.collect { case a if a.at >= since => a.house }
 
 object Grudge:
   /** 记多久：最后一次挨打后 30 秒（原版 LastHiter 过 30 秒清掉，BaseObject.Base.cs；world.tsv 的 grudgeMs） */

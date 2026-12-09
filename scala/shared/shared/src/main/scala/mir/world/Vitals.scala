@@ -28,11 +28,10 @@ final class Vitals(w: World):
   private[world] def strike(by: Option[Actor], target: Actor, blow: Blow): StrikeResult =
     val reachable = !target.isInstanceOf[Npc] && !target.dead && w.present(target) &&
       by.forall(b => w.present(b) && w.canAttack(b, target))
-    if reachable then by.foreach(b => provokeGuard(target, b.id))
     if !reachable then StrikeResult.Ignored
     else if blow.accuracy.exists(acc => !Rules.hits(acc, target.agility)) ||
         (blow.defence == Defence.MagicArmor && Rules.evadesMagic(target.magicAvoid)) then
-      miss(target)
+      parried(target, by)
       StrikeResult.Dodged
     else
       val dmg = blow.defence match
@@ -41,7 +40,7 @@ final class Vitals(w: World):
         case Defence.Pierce     => blow.power
         case Defence.Blast      => Rules.afterArmor(blow.power / 2, target.ac) + Rules.afterMagicArmor(blow.power / 2, target.mac)
       if dmg <= 0 then
-        miss(target)
+        parried(target, by)
         StrikeResult.Blocked
       else
         damage(target, dmg, by.map(_.id), interrupt = blow.staggers)
@@ -60,10 +59,9 @@ final class Vitals(w: World):
           case p: Player => Wards.foldLeft(poisoned)((left, ward) => ward(p, left))
           case _         => poisoned
         target.hp -= dmg
-        source.filter(_ != target.id).foreach(target.harms.note(_, w.now, math.min(dmg, target.hp + dmg)))
         if struck then w.conditions.jolt(target)
         val src = source.flatMap(w.actor)
-        src.foreach(noteAssault(target, _))
+        src.foreach(noteAssault(target, _, math.min(dmg, target.hp + dmg)))
         markBrawl(target, src, struck)
         target match
           case m: Monster =>
@@ -102,18 +100,18 @@ final class Vitals(w: World):
    */
   private[world] def assailed(target: Actor, by: Actor): Unit =
     if !target.dead && target.id != by.id then
-      noteAssault(target, by)
+      noteAssault(target, by, 0)
       target match
         case m: Monster if !m.isGuard && w.isEnemy(m, by) => m.target = Some(by.id)
         case p: Player                                    => w.out.tell(p, ServerMsg.Assailed(by.id))
         case _                                            => ()
 
   /**
-   * 挨打（damage）和中毒（assailed）共用的记仇：记下谁动的手（Actor.hitBy，守卫还手、宝宝护主、人机找人都看它）、
-   * 守卫没目标就改打他、给人动手算先动手（变灰）、野怪和人机记下归属（stake）。怪换不换目标两边规则不同，各自处理。
+   * 挨打（damage，hp 是掉的血）和中毒（assailed，hp 0）共用的记仇：记进挨打的账（Actor.assaults，守卫还手、按家结仇、
+   * 威胁都看它，#1865）、守卫没目标就改打他、给人动手算先动手（变灰）、野怪和人机记下归属（stake）。怪换不换目标两边规则不同，各自处理。
    */
-  private def noteAssault(target: Actor, by: Actor): Unit =
-    if target.id != by.id then target.hitBy = Some(Grudge(by.id, w.now))
+  private def noteAssault(target: Actor, by: Actor, hp: Int): Unit =
+    w.houses.note(target, by, hp)
     provokeGuard(target, by.id)
     w.justice.assaulted(target, by)
     target match
@@ -132,16 +130,25 @@ final class Vitals(w: World):
           src.flatMap(w.retinue.ownerOf).filter(_.id != p.id).foreach(_.brawlAt = Some(w.now))
         case _ => ()
 
-  /**
-   * 打守卫就被它记仇（hitBy，Hostility.isEnemy），守卫手上没目标就改打他。打空、被防住也算（Vitals.strike 的打空分支也调）：
-   * 守卫敏捷 200、防御 100~200，大多数攻击打不动它，只认打出血的话用户要的「打它会还手」几乎看不到
-   * （#1205；原版只在打中时记 LastHiter）。
-   */
+  /** 守卫挨了 by 一下（账已记）：手上没目标就改打他 */
   private def provokeGuard(target: Actor, by: ActorId): Unit = target match
-    case m: Monster if m.isGuard && m.id != by =>
-      m.hitBy = Some(Grudge(by, w.now))
-      if m.target.isEmpty then m.target = Some(by)
-    case _ => ()
+    case m: Monster if m.isGuard && m.id != by => if m.target.isEmpty then m.target = Some(by)
+    case _                                     => ()
+
+  /**
+   * 打空、被防住（Vitals.strike）：飘「躲开」。守卫照样记仇（记进账、没目标就改打他）：守卫敏捷 200、防御 100~200，
+   * 大多数攻击打不动它，只认打出血的话用户要的「打它会还手」几乎看不到（#1205；原版只在打中时记 LastHiter）。
+   * 别的对象打空不记。
+   */
+  private def parried(target: Actor, by: Option[Actor]): Unit =
+    miss(target)
+    by.foreach { b =>
+      target match
+        case m: Monster if m.isGuard =>
+          w.houses.note(m, b, 0)
+          provokeGuard(m, b.id)
+        case _ => ()
+    }
 
   /**
    * 野怪、人机挨了 by 一下：照归属规则（Claim，先打者归属）记下经验和掉落归谁。宝宝动的手算主人；

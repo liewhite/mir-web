@@ -155,8 +155,8 @@ object BotUtilitySpec extends ZIOSpecDefault:
       b.followers += pet.id
       val x   = join(w, "砍宝宝", Cell(52, 52))
       val y   = join(w, "砍人机", Cell(48, 48))
-      pet.harms.note(x.id, w.now, pet.maxHp * 3 / 10)
-      b.harms.note(y.id, w.now, b.maxHp * 3 / 10)
+      w.houses.note(pet, x, pet.maxHp * 3 / 10)
+      w.houses.note(b, y, b.maxHp * 3 / 10)
       given t: mir.rules.BotTactics = mir.rules.BotTactics.standard
       val value  = Valuer(w, b, w.bots.squadOf(b).get.crew.aim, Vector(b, pet))
       val tx     = value(x) - value.worth(x)

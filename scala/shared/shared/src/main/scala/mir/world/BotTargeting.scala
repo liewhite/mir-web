@@ -10,7 +10,9 @@ import mir.tuning.{BotParams, BotRuleParams, Percent}
  * 用哪种由组层给（Crew.aim，#1743：按来路定）：守点的组守点警戒（Sentry）、跟着主人的护主（Bodyguard）、追人的追杀（Hunt）。
  *
  * #1851（用户 12-09 定）起分两步：
- *  - 谁「能打」（拴绳）是各策略自己的规矩（pool）：守点的不追出警戒范围、护主的不离主人太远、追杀的整张图追；
+ *  - 谁「能打」是各策略自己的规矩（wants / pool）：差事（#1865：守点是警戒圈里的真人一家、护主照主人那一家的差事、追杀是悬赏目标一家，
+ *    都另加和我们结了仇的人家，Houses）加拴绳（守点的不追出追打范围、护主的不离主人太远、追杀的整张图追）；
+ *    人机自己的宝宝也照它的 wants 找目标（Bots.wants）；
  *  - 能打的里面先打谁按对象价值（Valuer，打法表的 worth* 键：职业、随从、野怪的基础价值 + 残血 + 威胁 + 策略另加的），
  *    分 = 价值 ÷（走过去 + 出手的时间），远处的打折，身边打我的优先；
  *  - 硬规矩（urgent，#1860）：策略说「先打这几个」的（护主：打主人的；追杀：悬赏的目标）在 pool 里时只在它们里挑，
@@ -32,8 +34,22 @@ trait Targeting:
   /** 挑完记下警戒中心（守点警戒定在开打时的地方，别的策略不用） */
   protected def settle(me: Player, mind: BotMind, picked: Option[Actor]): Unit = mind.ground = None
 
+  /**
+   * 我此刻的差事加拴绳：一次想事情里先算好（和哪几家结了仇等），再对很多对象问。
+   * 只管「该不该打」，活着、在本图、是敌人也在里面（foe）。
+   */
+  protected def duty(w: World, me: Player, mind: BotMind): Actor => Boolean
+
+  /** 可能该打的（只为少扫几个），先后就是 pool 的先后（分一样时挑前面的） */
+  protected def candidates(w: World, me: Player, mind: BotMind): Iterator[Actor]
+
+  /** a 该不该打（我的宝宝找目标也问它，Bots.wants） */
+  final def wants(w: World, me: Player, mind: BotMind, a: Actor): Boolean = duty(w, me, mind)(a)
+
   /** 此刻能打的（打分时攻击招只瞄这些） */
-  def pool(w: World, me: Player, mind: BotMind)(using BotTactics): Vector[Actor]
+  final def pool(w: World, me: Player, mind: BotMind): Vector[Actor] =
+    val ok = duty(w, me, mind)
+    candidates(w, me, mind).filter(ok).toVector.distinctBy(_.id)
 
   /** a 算不算我的敌人（冲撞推得动、半月数人头、躲谁、范围招波及谁都按它） */
   def foe(w: World, me: Player, a: Actor): Boolean
@@ -130,7 +146,7 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
     val hands = a match
       case q: Player if a.master.isEmpty => q.id +: w.retinue.retinueOf(q).map(_.id)
       case _                             => Vector(a.id)
-    guarded.map(g => hands.map(g.harms.from(_, since)).sum.toLong * t(BotParams.threatPct) * weight(g) / Percent.Whole / math.max(1, g.maxHp)).sum.toInt
+    guarded.map(g => hands.map(g.assaults.from(_, since)).sum.toLong * t(BotParams.threatPct) * weight(g) / Percent.Whole / math.max(1, g.maxHp)).sum.toInt
 
   /**
    * 挨打的轻重（百分数，#1863 用户 12-09 定）：人（真人、人机）全算；宝宝按随从的价值 worthPet 折算——
@@ -142,10 +158,10 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
 
 /**
  * 守点警戒（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：守点组层 Formation 的 watch、post；#1710 从 BotAi.watch 原样搬来）：
- *  - 各自选，不按组共享：警戒中心 guard 格内的玩家都能打；自己或身边 help 格内同一边的人机挨打就记仇，追到离警戒中心 guard + 施法距离；
- *    #1542 起和守卫、宝宝护主共用 Actor.hitBy，30 秒内都记得；
- *  - 只打真人和真人的随从，不打怪；随从（宝宝，用户 12-07 #1737 起雇佣兵也当宝宝看）打我们才能打它（它先动手），
- *    #1851 起随从打我们时主人要在追打范围内才追（用户 12-09 16:08「道士躲在宝宝后面，人机不追出警戒范围」，代替 #1593 的主人站多远都追）；
+ *  - 各自选，不按组共享：领头的真人站在警戒中心 guard 格内，他一家（他和他的宝宝、雇佣兵）都能打；和自己或身边 help 格内同一边的人机
+ *    结了仇的人家（Houses，#1865：30 秒内两家谁动过谁）也能打；成员都要在离警戒中心 guard + 施法距离以内（追打范围）；
+ *  - 只打真人和真人的随从，不打怪；领头的人不在警戒圈里、也没结仇的一家不打（宝宝、雇佣兵自己走进圈也不打，用户 12-07 #1737）；
+ *    随从打了我们就结了仇，主人要在追打范围内才追（用户 12-09 16:08「道士躲在宝宝后面，人机不追出警戒范围」，#1851）；
  *  - 先打谁按对象价值和粘性（Targeting.choose，#1851 代替原来的 targetOrder）；
  *  - 目标出了上面的范围就放下，怎么收队是组层的事（Formation.disengage：守着的人在警戒圈外就瞬移回站点，用户 12-03 #1593）。
  */
@@ -163,26 +179,24 @@ final class Sentry(f: Formation) extends Targeting:
     case Post.Roving    => mind.ground.getOrElse(me.cell)
 
   /**
-   * 能打的（原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
-   *  - 警戒：离警戒中心 guard 格内的玩家；
-   *  - 仇恨：自己人（Formation.allies：自己和身边 help 格内同一边的人机，含他们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离警戒中心 guard + 施法距离以内；
-   *  - 打我们的随从本身也算（它先动手）；它的主人在 guard + 施法距离以内也算（上一条）。
-   *    #1851 起不再「主人站多远都追」（#1593）：用户 12-09 16:08 定「道士躲在宝宝后面，人机不追出警戒范围」，改成还手打随从；
-   *    随从打掉的血也算主人的威胁（Valuer），主人走近了先打主人。
+   * 能打的（原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑；#1865 按家算）：真人一家的成员，
+   * 离警戒中心 guard + 施法距离以内，而且这一家——
+   *  - 警戒：领头的真人离警戒中心 guard 格内；或
+   *  - 仇恨：和自己人（Formation.allies：自己和身边 help 格内同一边的人机，连他们的宝宝）结了仇（30 秒内谁动过谁）。
+   * 所以道士躲在圈外放宝宝打：宝宝在追打范围里就打宝宝，道士走进追打范围就打道士（随从打掉的血也算主人的威胁，Valuer）。
    */
-  def pool(w: World, me: Player, mind: BotMind)(using BotTactics): Vector[Actor] =
-    val at      = center(me, mind, f.post)
-    val guard   = f.watch.guard
-    val chase   = f.watch.chase
-    val hitters = Sentry.hitters(w, f.allies(w, me))
-    val grudge  = hitters.flatMap(w.retinue.ownerOf).map(_.id).toSet
-    def eligible(a: Actor): Boolean =
-      val d = at.chebyshev(a.cell)
-      foe(w, me, a) && (d <= guard || (d <= chase && w.retinue.ownerOf(a).exists(o => grudge(o.id))))
-    val people = w.players.filter(eligible).toVector
-    // 随从当宝宝看（用户 12-07 #1737：雇佣兵也是，它先动手才打它）
-    val pets = hitters.filter(a => a.master.isDefined && eligible(a))
-    (people ++ pets).distinctBy(_.id)
+  protected def duty(w: World, me: Player, mind: BotMind): Actor => Boolean =
+    val at     = center(me, mind, f.post)
+    val guard  = f.watch.guard
+    val chase  = f.watch.chase
+    val grudge = w.houses.feuds(f.allies(w, me))
+    a =>
+      at.chebyshev(a.cell) <= chase && foe(w, me, a) &&
+        w.retinue.personOf(a).exists(head => at.chebyshev(head.cell) <= guard || grudge(a))
+
+  /** 本图各个真人一家：领头的在前、随从跟在后面 */
+  protected def candidates(w: World, me: Player, mind: BotMind): Iterator[Actor] =
+    w.players.iterator.flatMap(p => w.houses.members(House(p.id)))
 
   override protected def settle(me: Player, mind: BotMind, picked: Option[Actor]): Unit =
     mind.ground = picked.map(_ => center(me, mind, f.post))
@@ -191,15 +205,11 @@ final class Sentry(f: Formation) extends Targeting:
     case Post.Fixed(at) => Some(at -> f.watch.guard)
     case Post.Roving    => mind.ground.map(_ -> f.watch.guard)
 
-object Sentry:
-  /** 30 秒内打过 bodies 里谁（含他们的随从）的：人或宝宝 */
-  private def hitters(w: World, bodies: Vector[Player]): Vector[Actor] =
-    (bodies ++ bodies.flatMap(w.retinue.retinueOf)).flatMap(_.recentHitter(w.now).flatMap(w.actor)).distinctBy(_.id)
-
 /**
  * 护主（#1710，雇佣兵用，#1708）：跟着主人打。
- *  - 能打的：打主人的、打自己的（Grudge.Ms 内最后动手的那个）、主人正在打的、主人 escortLeash 格内怪身子的野怪（别人已归属的不打），还有正打着的；
- *    人身子的人机（猎人、强盗、卧龙）只在打了主人或自己、或主人在打它时才打（用户 12-07 #1737）；都要离主人 escortLeash 格内、是敌人
+ *  - 能打的：照主人那一家的差事（Houses.PersonDuty，#1865）——和这一家（主人、他的宝宝、所有雇佣兵和它们的宝宝）结了仇的、
+ *    主人正在打的那一家、野怪（别人已归属的不打），还有正打着的；
+ *    人身子的人机（猎人、强盗、卧龙）只在结了仇、或主人在打它时才打（用户 12-07 #1737）；都要离主人 escortLeash 格内、是敌人
  *    （打人看护主那套：Hostility.isEnemy → Justice.defends，主人和平模式就不碰路人，#1438）；
  *  - 先打谁按对象价值（用户 12-07 定的仇恨顺序 打主人的 → 打自己的 → 主人的目标 → 附近的怪，#1851 起写成价值：
  *    打主人的加 worthHitMaster、主人的目标加 worthMasterTarget，打自己和主人掉的血算威胁）；#1860 起打主人的是硬规矩 urgent，
@@ -214,13 +224,19 @@ object Bodyguard extends Targeting:
     val leash = botRule(BotRuleParams.escortLeash)
     me.master.flatMap(w.player).filter(m => !m.dead && w.present(m) && me.cell.chebyshev(m.cell) <= leash)
 
-  def pool(w: World, me: Player, mind: BotMind)(using BotTactics): Vector[Actor] =
+  protected def duty(w: World, me: Player, mind: BotMind): Actor => Boolean =
     val leash = botRule(BotRuleParams.escortLeash)
-    master(w, me).fold(Vector.empty[Actor]) { m =>
-      def ok(a: Actor): Boolean = a.id != m.id && m.cell.chebyshev(a.cell) <= leash && foe(w, me, a)
-      val wild = w.monsters.filter(a => a.master.isEmpty && free(w, me, a)).toVector
-      (mind.focus.toVector ++ m.recentHitter(w.now) ++ me.recentHitter(w.now) ++ m.foe(w.now)).flatMap(w.actor).++(wild).filter(ok).distinctBy(_.id)
+    master(w, me).fold[Actor => Boolean](_ => false) { m =>
+      val house = w.houses.PersonDuty(m)
+      a =>
+        a.id != m.id && m.cell.chebyshev(a.cell) <= leash && foe(w, me, a) &&
+          (mind.focus.contains(a.id) || house.provoked(a) || (!w.houses.headed(a) && free(w, me, a)))
     }
+
+  /** 正打着的、打主人和打自己的、主人的目标在前，再是本图全部 */
+  protected def candidates(w: World, me: Player, mind: BotMind): Iterator[Actor] =
+    val m = me.master.flatMap(w.player)
+    (mind.focus.iterator ++ m.flatMap(_.recentHitter(w.now)) ++ me.recentHitter(w.now) ++ m.flatMap(_.foe(w.now))).flatMap(w.actor) ++ w.eachActor
 
   override def bonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
     me.master.flatMap(w.player).fold(0) { m =>
@@ -234,7 +250,7 @@ object Bodyguard extends Targeting:
 
   /** a 刚打过主人 m（Grudge.Ms 内） */
   private def hitsMaster(w: World, m: Player, a: Actor): Boolean =
-    m.recentHitter(w.now).contains(a.id) || m.harms.from(a.id, w.now + (-Grudge.Ms)) > 0
+    m.assaults.struck(a.id, w.now + (-Grudge.Ms))
 
   /** 不是别人的：没人归属，或归属者是主人这边（主人、他的队友，Hostility.allied） */
   private def free(w: World, me: Player, a: Actor): Boolean = a match
@@ -243,7 +259,8 @@ object Bodyguard extends Targeting:
 
 /**
  * 追杀（#1723，赏金猎人用）：追着组层给的目标（追人组层 Pursue 给的 target：赏金猎人是悬赏的目标，活着、在本图才算）打。
- *  - 能打的：目标、打自己的（Grudge.Ms 内最后动手的）、目标带着的宝宝和雇佣兵（连它们的宝宝），还有正打着的；都要是敌人（人机一边不打安全区里的），不限距离；
+ *  - 能打的：目标一家（他和他带着的宝宝、雇佣兵、雇佣兵的宝宝）、和我这一家（我和我的宝宝）结了仇的（Houses，#1865），还有正打着的；
+ *    都要是敌人（人机一边不打安全区里的），不限距离；
  *  - 先打谁按对象价值（用户 12-07 定的先后 目标 → 打自己的 → 目标的随从，#1851 起写成价值：目标加 worthMark，打自己掉的血算威胁）；
  *    #1860 起目标是硬规矩 urgent，worthMark 在挑目标里不起作用，只抬高范围招落在他身上的分；
  *  - 都没有就没目标，照组层的差事走（走向目标，他在安全区里就走到离他最近的安全区外等）。
@@ -252,9 +269,15 @@ final class Hunt(target: () => Option[Player]) extends Targeting:
 
   def foe(w: World, me: Player, a: Actor): Boolean = Targeting.fair(w, me, a)
 
-  def pool(w: World, me: Player, mind: BotMind)(using BotTactics): Vector[Actor] =
-    val mark = target()
-    (mark.toVector ++ (mind.focus.toVector ++ me.recentHitter(w.now)).flatMap(w.actor) ++ mark.toVector.flatMap(w.retinue.retinueOf)).filter(foe(w, me, _)).distinctBy(_.id)
+  protected def duty(w: World, me: Player, mind: BotMind): Actor => Boolean =
+    val mark   = target().map(w.houses.of)
+    val grudge = w.houses.feuds(List(me))
+    a => foe(w, me, a) && (mark.contains(w.houses.of(a)) || mind.focus.contains(a.id) || grudge(a))
+
+  /** 目标一家、正打着的、打我的在前，再是本图全部 */
+  protected def candidates(w: World, me: Player, mind: BotMind): Iterator[Actor] =
+    target().iterator.flatMap(t => w.houses.members(w.houses.of(t))) ++
+      (mind.focus.iterator ++ me.recentHitter(w.now)).flatMap(w.actor) ++ w.eachActor
 
   override def bonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
     if urgent(w, me, a) then t(BotParams.worthMark) else 0

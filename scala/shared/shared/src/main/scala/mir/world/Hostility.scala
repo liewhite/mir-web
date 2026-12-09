@@ -7,7 +7,9 @@ import mir.rules.Side
 
 /**
  * 敌我：谁能打谁，以及给怪找最近的敌人。#1542 起由三块拼成：阵营对阵营查表（Side.stance，按外观判断、和客户端共用
- * Look.hostile）+ 记仇（Actor.hitBy）+ 攻击模式（PK，Justice）；守卫和宝宝、宝宝护主是按原版补的两条（guardVsPet、petDefends）。
+ * Look.hostile）+ 记仇（#1865 起有领头的人的按家结仇 Houses，野怪守卫认最后打它的）+ 攻击模式（PK，Justice）；
+ * 守卫和宝宝、宝宝护主是按原版补的两条（guardVsPet、petDefends）。
+ * 能打（isEnemy）和主动去找着打（seeks）分开：随从主动找谁跟着领头的人的差事（Houses.followerWants），野怪守卫照原版见了敌人就打。
  */
 final class Hostility(w: World):
   /**
@@ -23,9 +25,10 @@ final class Hostility(w: World):
     prey = w.eachActor.filter(a => side(a).contains(Side.Players)).toVector
 
   /**
-   * a 会不会打 b（自动找目标、范围攻击、挨打还手都按它，有方向）：都活着、不是同一个、a 的阵营见了 b 的阵营就打
+   * a 能不能打 b（自动找目标、范围攻击、挨打还手都按它，有方向；随从主动去找着打另看 seeks）：都活着、不是同一个、a 的阵营见了 b 的阵营就打
    * （敌我表 Side.stance：野怪不打守卫，所以挨了守卫的打也不还手，同原版 AnimalObject.Struck → IsProperTarget），埋着的、石像打不到；
-   * 表里「挨打才还手」的（守卫对玩家、人机），b Grudge.Ms 内打过 a 就是敌人（Actor.hitBy，原版 GuardUnit.IsProperTarget 认 LastHiter）；
+   * 表里「挨打才还手」的（守卫对玩家、人机）结了仇就是敌人（provoked：守卫认 Grudge.Ms 内最后打它的，原版 GuardUnit.IsProperTarget 认 LastHiter；
+   * 有领头的人的两家之间按家结仇，#1865）；
    * 守卫和宝宝之间另看 guardVsPet（#1216）；守卫砍红名在 Look.hostile；宝宝护主打别的玩家和他的宝宝看 Justice.defends（#1225）。
    * 玩家之间不算敌人（自动还手、自动找怪不会去打人），PK 算在 harms 里。同一个人的（kin：主人和它的宝宝、兄弟宝宝）一律不是敌人；
    * 队友之间看主人的攻击模式（#1438，宝宝护主 Justice.defends 里算）。
@@ -73,12 +76,9 @@ final class Hostility(w: World):
       ob <- w.retinue.ownerOf(b)
     yield oa.id == ob.id || w.company.mates(oa.charName).contains(ob.charName)).getOrElse(false)
 
-  /** 同一个人的：背后的玩家是同一个（主人和它的随从、同一主人的随从）。 */
+  /** 一家人（Houses，#1865）：有领头的人、而且是同一个（主人和它的随从、同一主人的随从）。 */
   private def kin(a: Actor, b: Actor): Boolean =
-    (for
-      oa <- w.retinue.ownerOf(a)
-      ob <- w.retinue.ownerOf(b)
-    yield oa.id == ob.id).getOrElse(false)
+    w.houses.headed(a) && w.houses.of(a) == w.houses.of(b)
 
   /**
    * a 能不能亲手打选中的 b：harms，或者是玩家打守卫（Look.attackable）；安全区停战（spares）的一律不行。
@@ -93,20 +93,30 @@ final class Hostility(w: World):
 
   private def alive(a: Actor, b: Actor): Boolean = !a.dead && !b.dead && a.id != b.id
 
-  /** b 刚打过 a，而且 a 的阵营挨了 b 的阵营的打会还手（Side.retaliates） */
+  /**
+   * a 的阵营挨了 b 的阵营的打会还手（Side.retaliates），而且结了仇：两边都有领头的人的按家算（Houses.feud，#1865：
+   * Grudge.Ms 内两家谁动过谁）；野怪、守卫照原版只认最后打它的那个（LastHiter）。
+   */
   private def provoked(a: Actor, b: Actor): Boolean =
-    a.hitRecentlyBy(b.id, w.now) &&
-      (for sa <- side(a); sb <- side(b) yield Side.retaliates(sa, sb)).getOrElse(false)
+    (for sa <- side(a); sb <- side(b) yield Side.retaliates(sa, sb)).getOrElse(false) &&
+      (if w.houses.headed(a) && w.houses.headed(b) then w.houses.feud(a, b) else a.hitRecentlyBy(b.id, w.now))
 
-  /** range 格以内最近的敌人（怪看不见隐身的，除非能看穿隐身）；远近按曼哈顿距离比（原版 SearchTarget）。 */
+  /**
+   * m 会不会主动去找 t 打（找目标、追着旧目标都看，在 isEnemy 之外）：随从跟着领头的人的差事（Houses.followerWants，#1865：
+   * 玩家的宝宝不再见了人机就打、结了仇才打；人机的宝宝只打主人能打的）；没主人的（野怪、守卫）照原版见了敌人就打。
+   */
+  private[world] def seeks(m: Actor, t: Actor): Boolean =
+    m.master.isEmpty || w.houses.followerWants(m, t)
+
+  /** range 格以内最近的、会主动去打的敌人（怪看不见隐身的，除非能看穿隐身）；远近按曼哈顿距离比（原版 SearchTarget）。 */
   private[world] def nearestEnemy(m: Actor, range: Int): Option[Actor] =
     val seesInvisible = m match
       case mon: Monster => mon.defn.seesInvisible
       case _            => true
     val candidates = if side(m).exists(Side.huntsPlayersOnly) then prey.iterator.filter(w.present) else w.eachActor
     candidates
-      .filter(a => isEnemy(m, a) && (seesInvisible || !a.statuses.has(StatusKind.Invisible)) && !ignoredByGuard(m, a))
       .filter(a => m.cell.chebyshev(a.cell) <= range)
+      .filter(a => isEnemy(m, a) && (seesInvisible || !a.statuses.has(StatusKind.Invisible)) && !ignoredByGuard(m, a) && seeks(m, a))
       .minByOption(a => m.cell.manhattan(a.cell))
 
   /**

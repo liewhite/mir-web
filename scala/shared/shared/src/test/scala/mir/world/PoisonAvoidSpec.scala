@@ -69,7 +69,7 @@ object PoisonAvoidSpec extends ZIOSpecDefault:
     test("躲开的毒也算对他动手（记下谁下的毒）") {
       val s = Sim(); val p = s.join("甲", Cell(30, 30)); val q = s.join("乙", Cell(31, 30)); avoiding(p, 200)
       val landed = s.w.conditions.poison(p, PoisonKind.Green, 60_000, 1, q.id)
-      assertTrue(!landed, !p.statuses.has(StatusKind.poison(PoisonKind.Green)), p.hitBy.exists(_.by == q.id))
+      assertTrue(!landed, !p.statuses.has(StatusKind.poison(PoisonKind.Green)), p.recentHitter(s.w.now).contains(q.id))
     },
     test("魔法躲避不挡毒，毒物躲避不挡魔法") {
       val s = Sim(); val p = s.join("甲", Cell(30, 30)); val q = s.join("乙", Cell(31, 30))

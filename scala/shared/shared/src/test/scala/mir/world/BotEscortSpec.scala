@@ -141,7 +141,7 @@ object BotEscortSpec extends ZIOSpecDefault:
       val b      = hire(w, master, Hired)
       val bandit = loneBot(w, Cell(53, 50))
       val idle   = pickAs(w, b, Hired)
-      master.hitBy = Some(Grudge(bandit.id, w.now))
+      w.houses.note(master, bandit, 0)
       val hit    = pickAs(w, b, Hired)
       assertTrue(idle.isEmpty, hit.contains(bandit.id))
     },
@@ -156,9 +156,9 @@ object BotEscortSpec extends ZIOSpecDefault:
       given BotTactics = BotTactics.standard
       val mind = BotMind(w.now)
       def aim() = hunt.pickNow(w, hunter, mind).map(_.id)
-      hunter.hitBy = Some(Grudge(a.id, w.now))
+      w.houses.note(hunter, a, 0)
       val first = aim()
-      hunter.hitBy = Some(Grudge(c.id, w.now))
+      w.houses.note(hunter, c, 0)
       val held = aim()
       marked = Some(target)
       val urgent = aim()
@@ -184,7 +184,7 @@ object BotEscortSpec extends ZIOSpecDefault:
         val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
         val other  = join(w, "路人", Cell(52, 52))
         val b      = hire(w, master)
-        master.hitBy = Some(Grudge(other.id, w.now))
+        w.houses.note(master, other, 0)
         val peace = pick(w, b)
         master.attackMode = AttackMode.All
         val all = pick(w, b)
@@ -213,8 +213,7 @@ object BotEscortSpec extends ZIOSpecDefault:
         val leash  = Tuning.current.botRules(BotRuleParams.escortLeash)
         val mob    = put(w, "半兽人", Cell(50 + leash + 6, 50))
         w.grid.teleportActor(b, Cell(50 + leash + 5, 50))
-        mob.hitBy = None
-        b.hitBy = Some(Grudge(mob.id, w.now))
+        w.houses.note(b, mob, 0)
         val far = pick(w, b)
         run(w, 4000)
         assertTrue(far.isEmpty, b.cell.chebyshev(master.cell) <= Tuning.current.botRules(BotRuleParams.followNear) + 1)

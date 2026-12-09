@@ -199,7 +199,7 @@ private[world] object BotSteps:
    */
   private def menaces(w: World, p: Player)(using t: BotTactics, aim: Targeting): Vector[Menace] =
     val jobs   = t(BotParams.dodgeFrom).toSet
-    val hitter = p.hitBy.filter(g => w.now - g.at <= t(BotParams.dodgeHitMs)).map(_.by)
+    val hitter = p.assaults.last(w.now, t(BotParams.dodgeHitMs))
     // 真人和人机都算（玩家雇的战士雇佣兵追着卧龙法师砍也是贴身的威胁）
     val people = w.characters.filter { q =>
       q.id != p.id && jobs(q.job) && aim.foe(w, p, q) && (hitter.contains(q.id) || q.foe(w.now).contains(p.id))

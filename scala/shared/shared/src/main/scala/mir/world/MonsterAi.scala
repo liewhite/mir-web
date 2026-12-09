@@ -86,7 +86,7 @@ object MonsterAi:
 
   private def chase(w: World, m: Monster, b: Behavior, master: Option[Actor]): Unit =
     val kept = m.target.flatMap(w.actor).filter { t =>
-      !t.dead && w.isEnemy(m, t) && m.cell.chebyshev(t.cell) <= ai(Ai.keepTargetRange) && !t.statuses.has(StatusKind.Invisible)
+      !t.dead && w.isEnemy(m, t) && w.hostility.seeks(m, t) && m.cell.chebyshev(t.cell) <= ai(Ai.keepTargetRange) && !t.statuses.has(StatusKind.Invisible)
     }
     // 没目标时每回合找；有目标时按 retarget 定时重找，找到更近的就换，没找到继续追原来的（原版 SearchTarget 只在找到时 SetTargetCreat）
     val seeks = !(b.passive && master.isEmpty)
@@ -586,7 +586,7 @@ object MonsterAi:
 
   /**
    * 有没有仗打：自己有活着的目标，或主人正按住攻击打着谁、Grudge.Ms 内挨过别的真人（或他的宝宝）打（原版 Master.TargetCret / LastHiter；
-   * 主人挨打查 Actor.hitBy，#1542 起和守卫、人机共用一份；只认真人和他的宝宝打的，怪、人机打的不算）。
+   * 主人挨打查挨打的账 Actor.assaults，#1542 起和守卫、人机共用一份；只认真人和他的宝宝打的，怪、人机打的不算）。
    */
   private def inFight(w: World, m: Monster): Boolean =
     def alive(id: ActorId) = w.actor(id).exists(!_.dead)

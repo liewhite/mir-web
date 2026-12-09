@@ -328,6 +328,9 @@ object BotSpec extends ZIOSpecDefault:
       forget()
       run(w, 1000)
       val back = focus
+      // #1865 起仇按家记、任一方向：人机自己打他也算结仇，所以这 30 秒让他躲远（两边都没再动手）
+      w.bots.minds.get(b.id).foreach(_.forget())
+      w.grid.teleportActor(p, Cell(10, 10))
       run(w, Grudge.Ms)
       forget()
       run(w, 1000)

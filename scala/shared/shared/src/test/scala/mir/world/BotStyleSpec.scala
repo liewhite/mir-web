@@ -124,7 +124,7 @@ object BotStyleSpec extends ZIOSpecDefault:
           m
         case BotMark.Person =>
           val q = dummy(w, Cell(56, 50), "对手", 9_000_000)
-          master.hitBy = Some(Grudge(q.id, w.now))
+          w.houses.note(master, q, 0)
           q
       val b = w.bots.enlist(rank, job, master, Some(45)).get
       b.arrivedAt = Millis(-Pk.ArrivalGraceMs)
@@ -137,7 +137,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         // 木桩守住血，只看有没有掉
         if foe.hp < 1000 then foe.hp = foe.maxHp
         // 主人一直锁着它、一直记着仇（不过 30 秒）
-        if prey == BotMark.Beast then master.engaged = Some(Engaged(foe.id, w.now)) else master.hitBy = Some(Grudge(foe.id, w.now))
+        if prey == BotMark.Beast then master.engaged = Some(Engaged(foe.id, w.now)) else w.houses.note(master, foe, 0)
         // pinned：野怪都一直忙着、不走不打，站位固定
         if pinned then w.monsters.filter(_.master.isEmpty).foreach(_.busyUntil = w.now + 1_000)
         w.tick(w.now + 50)

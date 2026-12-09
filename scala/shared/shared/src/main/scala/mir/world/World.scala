@@ -163,6 +163,7 @@ final class World(
   private[world] val hostility: Hostility       = Hostility(this)
   private[world] val justice: Justice           = Justice(this)
   private[world] val retinue: Retinue           = Retinue(this)
+  private[world] val houses: Houses             = Houses(this)
   private[world] val roster: Roster             = Roster(this)
   private[world] val spawner: Spawner           = Spawner(this, start)
   private[world] val visibility: Visibility     = Visibility(this)

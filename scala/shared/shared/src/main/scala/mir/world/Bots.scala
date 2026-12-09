@@ -323,6 +323,16 @@ final class Bots(w: World):
   private def mates(q: Squad): Vector[Bot] =
     seats.iterator.filter(_.squad eq q).flatMap(_.bot).filter(b => !b.dead && w.present(b)).toVector
 
+  /**
+   * 人机一家的差事（#1865）：领头的人机 p 此刻该不该打 a，照它挑目标的策略（Targeting.wants：守点是警戒圈里的真人一家、追杀是悬赏目标一家，
+   * 都另加结了仇的）。它的宝宝找目标问这里（Houses.followerWants），所以宝宝只打主人能打的。不归 Bots 管的人机为否。
+   */
+  private[world] def wants(p: Bot, a: Actor): Boolean =
+    (for
+      seat <- byBot.get(p.id)
+      mind <- minds.get(p.id)
+    yield seat.squad.crew.aim.wants(w, p, mind, a)).getOrElse(false)
+
   /** 人机正在打谁（各自选，BotAi.watch） */
   private[world] def targetOf(p: Player): Option[ActorId] = minds.get(p.id).flatMap(_.focus)
 
