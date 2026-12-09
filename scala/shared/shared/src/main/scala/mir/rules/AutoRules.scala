@@ -56,12 +56,14 @@ object AutoRules:
   /** 自动施毒两次尝试之间至少隔多久（绿毒下完接着下红毒，不用等 CastRetryMs） */
   def PoisonRetryMs: Int = k(AutoParams.poisonRetryMs)
 
-  /** 设置窗「自动打怪」说明里的智能挂机出招（#1834）：bot-tactics.tsv「挂机」列法师、道士各一行，照表现写 */
-  def autopilotText: String =
-    val t = BotTactics.of(mir.tuning.BotParams.Autopilot)
-    List(mir.model.Job.Wizard, mir.model.Job.Taoist)
-      .map(j => s"${j.label}${t(mir.tuning.BotParams.moves(j)).map(_.move.label).mkString("→")}")
-      .mkString("，")
+  /**
+   * 设置窗挂机页底部写的这个职业的智能挂机出招先后（#1834，#1839 从「自动打怪」说明挪出来）：bot-tactics.tsv「挂机」列这个职业那一行，
+   * 照表现写、带条件（如「冰咆哮@群」）；只有法师、道士有，战士没有。
+   */
+  def autopilotOrder(job: mir.model.Job): Option[String] =
+    Option.when(job == mir.model.Job.Wizard || job == mir.model.Job.Taoist)(
+      BotTactics.of(mir.tuning.BotParams.Autopilot)(mir.tuning.BotParams.moves(job)).map(_.label).mkString("→")
+    )
 
   /** 战士自动打怪配持续施法时，还没亲手放过攻击技能就按这个顺序用学会的第一个（法师道士 #1834 起按出招表） */
   val DefaultBarrage: List[Skill] = List(Skill.SoulFireBall, Skill.Thunder, Skill.GreatFireBall, Skill.FireBall)

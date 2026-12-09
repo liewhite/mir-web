@@ -889,6 +889,21 @@ object ClientSpec extends ZIOSpecDefault:
         shown("自动打怪（", s0)
       )
     },
+    test("设置（#1839）：开关说明一行放得下（窗宽 608、从 52 起画，12px 字约 46 字）；出招先后只给法师道士、放挂机页底部、不压关闭按钮") {
+      import mir.client.ui.SettingRow
+      val toggles = SettingRow.all.collect {
+        case SettingRow.GameToggle(l, _, _, _)  => l
+        case SettingRow.LocalToggle(l, _, _, _) => l
+      }
+      /** 粗算占几个中文字宽：半角字符算半个 */
+      def wide(s: String): Double = s.map(c => if c < 128 then 0.5 else 1.0).sum
+      val long = toggles.filter(wide(_) > 46)
+      val wiz  = SettingRow.autoPlayOrder(Job.Wizard)
+      assertTrue(
+        long.isEmpty, wiz.exists(o => o.contains("@群") && wide(o) <= 40), SettingRow.autoPlayOrder(Job.Taoist).isDefined,
+        SettingRow.autoPlayOrder(Job.Warrior).isEmpty
+      )
+    },
     test("设置：百分比每次 5，卡在 0–95；每一行改的是自己那一项") {
       import mir.client.render.ViewOptions
       import mir.client.ui.SettingRow

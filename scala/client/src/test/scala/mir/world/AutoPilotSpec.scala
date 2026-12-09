@@ -1132,6 +1132,38 @@ object AutoPilotSpec extends ZIOSpecDefault:
           casts.headOption.contains(Skill.Poisoning.id), casts.count(_ == Skill.Poisoning.id) == 1, casts.count(_ == Skill.SoulFireBall.id) >= 3,
           p.cell == Cell(30, 30), w.chore == Chore.Hunt(m2.id), m2.hp < 100_000
         )
+      },
+      test("走不到的怪不站桩（#1839）：道士只会下毒、法师蓝耗光，施法范围内那只被围住走不到，就换走得到的那只去砍") {
+        /** 近处 4 格一只被别的玩家围住（走不到身边），远处 6 格一只走得到 */
+        def field(r: Rig): (Monster, Monster) =
+          val walled = r.sturdy(Cell(34, 30))
+          Dir.values.zipWithIndex.foreach((d, i) => r.other(s"围$i", walled.cell.step(d)))
+          val open = r.sturdy(Cell(30, 36))
+          r.deliver()
+          (walled, open)
+        def strikes(r: Rig, m: Monster) = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        // 道士：下毒不算远程打法，挑怪按走不走得到算
+        val t = Rig()
+        val tp = t.join(Job.Taoist, List(Skill.Poisoning.code), charm = true)
+        val slot = tp.bag.indices.find(tp.bag(_).isEmpty).get
+        tp.bag(slot) = Some(charges(81L, "灰色药粉(少量)", 10))
+        t.settings(_.copy(autoHunt = true, autoPickup = false, autoPoison = false))
+        val (tw, to) = field(t)
+        t.run(6000)
+        // 法师：先站着对近处那只放雷电，蓝耗光后放下它、换走得到的那只
+        val w = Rig()
+        val wp = w.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
+        noRegen(wp)
+        w.settings(_.copy(autoHunt = true, autoPickup = false))
+        val (ww, wo) = field(w)
+        w.run(1500)
+        val zapped = ww.hp < 100_000
+        wp.mp = 0
+        w.run(6000)
+        assertTrue(
+          t.chore == Chore.Tactic(to.id), strikes(t, to) > 0, strikes(t, tw) == 0,
+          zapped, w.chore == Chore.Tactic(wo.id), strikes(w, wo) > 0
+        )
       }
     ),
     suite("接近目标能跑就跑（#1622）")(

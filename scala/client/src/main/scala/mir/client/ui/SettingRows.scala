@@ -54,6 +54,12 @@ enum SettingRow(val label: String):
 final case class SettingCheck(label: String, get: CharSettings => Boolean, set: (CharSettings, Boolean) => CharSettings)
 
 object SettingRow:
+  /**
+   * 挂机页底部的出招先后（#1839：放进「自动打怪」那行会超出窗口）：法师、道士开自动打怪时从左往右挑放得出的招，
+   * 都没蓝没符才上去砍；战士没有这行。
+   */
+  def autoPlayOrder(job: Job): Option[String] = AutoRules.autopilotOrder(job).map(o => s"出招先后：$o")
+
   /** 挂机页底下的说明（#1483：挂机在页面里算，用户 11-30 定不支持脱机挂机） */
   val AutoPlayNote = "挂机要游戏页面开着：电脑切到后台照常挂，手机锁屏、电脑睡眠、断线时停下（喝药也停）"
 
@@ -94,12 +100,12 @@ object SettingRow:
         _.classicSkillRing, (o, v) => o.copy(classicSkillRing = v), desktopOnly = true),
       GameToggle("点一下怪就一直打到死", _.stickyAttack, (s, v) => s.copy(stickyAttack = v)),
       GameToggle(
-        "持续施法（法师、道士：亲手对怪放一次攻击技能就一直放到它死；走动、普攻、没蓝没符就停；自动打怪时按挂机页的出招，不看这个）",
+        "持续施法（亲手对怪放一次攻击技能就一直放到它死；走动、普攻、没蓝没符就停）",
         _.sustainCast, (s, v) => s.copy(sustainCast = v))
     ),
     SettingTab.AutoPlay -> List(
       GameToggle(
-        s"自动打怪（闲着就打 ${AutoRules.HuntRadius} 格内最近的野怪，别人在打的不抢；被打会还手；法师、道士按先后挑放得出的技能——${AutoRules.autopilotText}；都没蓝没符就上去砍；动摇杆就停）",
+        s"自动打怪（打 ${AutoRules.HuntRadius} 格内最近的野怪，被打还手，动摇杆就停；出招见底部）",
         _.autoHunt, (s, v) => s.copy(autoHunt = v)),
       GameToggle(
         s"自动随机（要开自动打怪：附近没怪、停手 ${AutoRules.RandomQuietMs / 1000} 秒就用随机传送卷飞走，有怪停下打；安全区不飞）",
@@ -139,7 +145,7 @@ object SettingRow:
         s"逐日冷却好了自动蓄上，攻击的目标在面前 ${SwordRules.SunReach} 格直线内就打出去（学会逐日剑法才生效）",
         _.autoSunSword, (s, v) => s.copy(autoSunSword = v)),
       GameToggle(
-        s"身边有 ${SwordRules.SmartWideHitMin} 只以上怪就自动用半月（学会半月弯刀才生效，1 只时普通砍不耗蓝；正前方没怪时照常刺杀）",
+        s"身边有 ${SwordRules.SmartWideHitMin} 只以上怪就自动用半月（学会半月弯刀才生效，1 只时普通砍不耗蓝；正前方没怪照常刺杀）",
         _.smartWideHit, (s, v) => s.copy(smartWideHit = v))
     ),
     SettingTab.Wizard -> List(
@@ -159,7 +165,7 @@ object SettingRow:
         s"自动隐身术（安全区外隐身没了就补；打怪、放技能会现身，停手 ${AutoRules.ReHideAfterMs / 1000} 秒后再隐；要学会、带护身符）",
         _.autoInvisible, (s, v) => s.copy(autoInvisible = v)),
       GameToggle(
-        "自动施毒（亲手持续施法打的目标缺绿毒或红毒就补上，已中的不重复下；要学会施毒术、带灰/黄药粉；自动打怪时下不下毒按挂机页的出招）",
+        "自动施毒（亲手持续施法的目标缺哪种毒补哪种；要学会施毒术、带药粉）",
         _.autoPoison, (s, v) => s.copy(autoPoison = v))
     )
   )

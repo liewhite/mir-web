@@ -96,7 +96,9 @@ final case class Pilot(
     /** 刚发出的自动技能和发出时刻：等自己进施法动作的回音，确认服务端放出来了（#1489） */
     castSent: Option[(Skill, Millis)] = None,
     /** 上一次发出后没等到回音的自动技能（服务端正忙丢掉了，或没符等静默不行）：再没回音就照原间隔重试 */
-    unechoed: Set[Skill] = Set.empty
+    unechoed: Set[Skill] = Set.empty,
+    /** 智能挂机放下的走不到的怪（没招可放、要上去砍却没路）和放下的时刻：BarrageRetryMs 内自动打怪不再挑它（#1839） */
+    shunned: Map[ActorId, Millis] = Map.empty
 ):
   /** 玩家亲手走动、亲手打：挂机手上的事放下，静下 ManualQuietMs 前不自动走动（自动技能不等，见 step） */
   def handMoved(now: Millis): Pilot = copy(chore = Chore.Idle, manualUntil = now + Pilot.ManualQuietMs, awaiting = None, retort = None)
@@ -105,7 +107,7 @@ final case class Pilot(
   def struck(by: ActorId): Pilot = copy(hitBy = Some(by))
 
   /** 换了图（含同图传送）、死了：手上的事都放下 */
-  def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, retort = None, collecting = Map.empty, awaiting = None, castSent = None)
+  def reset: Pilot = copy(chore = Chore.Idle, hitBy = None, retort = None, collecting = Map.empty, awaiting = None, castSent = None, shunned = Map.empty)
 
 /**
  * 一口救急药：什么时刻喝的、喝下去预计到多少血（当时的血 + 药量）。
@@ -318,11 +320,14 @@ object Pilot:
   private def hunt(s: Sight, t: Turn, id: ActorId): Turn =
     actor(s, id).filter(s.canAttack).fold(idleNow(t))(melee(s, t, _))
 
-  /** 普通攻击 a 一下：贴身，或开着刺杀时隔一格直线、蓄着逐日时一条线上，就地出刀；都不是才走（#1264、#1764） */
-  private def melee(s: Sight, t: Turn, a: ActorView): Turn =
+  /**
+   * 普通攻击 a 一下：贴身，或开着刺杀时隔一格直线、蓄着逐日时一条线上，就地出刀；都不是才走（#1264、#1764）。
+   * 没路时交给 unreachable（默认原地等，下一步再算；智能挂机放下这只，#1839）。
+   */
+  private def melee(s: Sight, t: Turn, a: ActorView, unreachable: Turn => Turn = identity): Turn =
     val r = reach(s)
     if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(chargeFirst(s) :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
-    else if free(s, t.m) then walk(t, MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes))
+    else if free(s, t.m) then MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes).fold(unreachable(t))(p => walk(t, Some(p)))
     else t
 
   /**
@@ -365,7 +370,15 @@ object Pilot:
           case Some((k, tg, cell)) =>
             t.act(Order.Cast(k, tg.map(_.id), cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Tactic(a.id, k) -> s.now)))
           case None if picks.nonEmpty => t
-          case None                   => melee(s, t, a)
+          // 没招可放只能上去砍，却砍不到也没路（隔水隔墙）：放下它、一阵子不再挑，免得站着不动（#1839）
+          case None => melee(s, t, a, unreachable = shun(s, _, a))
+
+  /** 放下走不到的目标 a，BarrageRetryMs 内自动打怪不再挑它（#1839）；顺手清掉过期的 */
+  private def shun(s: Sight, t: Turn, a: ActorView): Turn =
+    idleNow(t).mind(m => m.copy(shunned = m.shunned.filter((_, at) => s.now - at < AutoRules.BarrageRetryMs).updated(a.id, s.now)))
+
+  private def shunning(s: Sight, m: Pilot, a: ActorView): Boolean =
+    m.shunned.get(a.id).exists(s.now - _ < AutoRules.BarrageRetryMs)
 
   /** 刚才没因缺东西（没蓝、没符）放不出来过：BarrageRetryMs 内不再挑它 */
   private def fresh(s: Sight, m: Pilot, k: Skill): Boolean = m.tried.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs)
@@ -379,12 +392,12 @@ object Pilot:
   private def smart(s: Sight): Boolean = autopilotPlays(s).nonEmpty
 
   /**
-   * 当前打法站着用魔法打（挑怪、还手改打主人时按施法范围算够不够得着）：智能挂机看出招表里有没有学会、有蓝有符的魔法，
-   * 否则看有没有持续施法用的技能。
+   * 当前打法站着用魔法打（挑怪、还手改打主人时按施法范围算够不够得着）：智能挂机看出招表里有没有学会、有蓝有符的远程攻击魔法
+   * （BotMove.ranged，同人机 BotAi.shot 的口径：下毒、火墙、地狱雷光只打身边或不伤血，不算，#1839），否则看有没有持续施法用的技能。
    */
   private def ranged(s: Sight, m: Pilot): Boolean =
     if smart(s) then
-      autopilotPlays(s).flatMap(_.move.spell).exists(k => knows(s, k) && fresh(s, m, k) && (readiness(s, k) match { case Readiness.Blocked(_) => false; case _ => true }))
+      autopilotPlays(s).map(_.move).filter(_.ranged).flatMap(_.spell).exists(k => knows(s, k) && fresh(s, m, k) && (readiness(s, k) match { case Readiness.Blocked(_) => false; case _ => true }))
     else barrageSpell(s, m).isDefined
 
   /** 玩家挂机看到的局面（#1834）：视野里的东西，给和人机共用的出招判断 CastPlan */
@@ -474,7 +487,7 @@ object Pilot:
       val set   = s.view.settings
       val fight = engage(s, t1.m)
       val loot  = () => Option.when(set.autoPickup)(nearestLoot(s, t1.m)).flatten.map(g => Chore.Fetch(g.id))
-      val prey  = () => Option.when(set.autoHunt)(nearestPrey(s, ranged(s, t1.m))).flatten.map(fight)
+      val prey  = () => Option.when(set.autoHunt)(nearestPrey(s, t1.m, ranged(s, t1.m))).flatten.map(fight)
       val chores = if set.pickupFirst then List(loot, prey) else List(prey, loot)
       hitter.map(fight).orElse(chores.iterator.flatMap(_()).nextOption()) match
         case Some(next) => chore(s, t1.mind(_.copy(chore = next)))
@@ -520,9 +533,9 @@ object Pilot:
 
   /**
    * 自动打怪（#1307）挑的怪：附近看得见的野怪（不是宝宝、没钻地或变石像），不归别人（别人正在打的不抢，队友的可以），
-   * 打得着（用技能打时在施法范围内，普通攻击时走得到身边）；取最近的。
+   * 打得着（用技能打时在施法范围内，普通攻击时走得到身边）、不是刚放下的走不到的（#1839）；取最近的。
    */
-  private def nearestPrey(s: Sight, ranged: Boolean): Option[ActorView] =
+  private def nearestPrey(s: Sight, m: Pilot, ranged: Boolean): Option[ActorView] =
     val me = s.me.cell
     val r  = reach(s)
     def reachable(a: ActorView): Boolean =
@@ -532,7 +545,7 @@ object Pilot:
       case Look.Monster(_, Cover.Open, None, _) => true
       case _                                    => false
     s.actors.iterator
-      .filter(a => wild(a) && s.isEnemy(a) && me.chebyshev(a.cell) <= AutoRules.HuntRadius && a.claim.forall(ours(s, _)))
+      .filter(a => wild(a) && s.isEnemy(a) && me.chebyshev(a.cell) <= AutoRules.HuntRadius && a.claim.forall(ours(s, _)) && !shunning(s, m, a))
       .toVector.sortBy(a => me.chebyshev(a.cell)).iterator.take(HuntTries)
       .find(reachable)
 

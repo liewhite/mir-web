@@ -37,8 +37,10 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
       ui.hit(r) { tab = t }
     }
     val rows = SettingRow.tabs.collectFirst { case (t, rows) if t == tab => rows }.getOrElse(Nil).filter(_.shown(m.view.settings, ui.touch))
+    // 挂机页底部多一行本职业的出招先后（#1839），画在其他页键位说明第一行的位置（框内黑底上）
+    val order = Option.when(tab == SettingTab.AutoPlay)(SettingRow.autoPlayOrder(m.job)).flatten
     // 行高最多 19；挂机页行多（#1628 加了小极品，14 行）时压小一点，最后一行不压底下的说明和关闭按钮
-    val rowH = math.min(19.0, (sh - 40 - 34) / rows.size.max(1))
+    val rowH = math.min(19.0, (sh - 40 - 34 - order.fold(0)(_ => 24)) / rows.size.max(1))
     val mid  = (rowH - 14) / 2
     rows.zipWithIndex.foreach { (row, i) =>
       val ly = o.y + 40 + i * rowH
@@ -122,5 +124,6 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
     // 挂机页换成挂机的前提（#1483：挂机在页面里算，用户 11-30 定不支持脱机挂机）
     val foot = if tab == SettingTab.AutoPlay then SettingRow.AutoPlayNote else s"去过的地图存在本机$stored，再进不用重下（全部地图约 4GB）"
     g.text(foot, o.x + 30, o.y + sh - 24, "#909090")
+    order.foreach(g.text(_, o.x + 30, o.y + sh - 56, "#c0c0c0"))
     ui.button(Button(Rect(o.x + 514, o.y + 287, 80, 34), () => close(), img = Some(361)))
     ui.button(Button(Rect(o.x + 584, o.y + 6, 16, 23), () => close(), img = Some(64)))
