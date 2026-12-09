@@ -36,7 +36,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
   )
   /** 搬表前 AutoRules 里写死的数 */
   private val oldAuto = Map(
-    "castRetryMs" -> 3000, "healBelowPct" -> 70, "healRetryExtraMs" -> 400, "reHideAfterMs" -> 5000, "huntRadius" -> 14,
+    "castRetryMs" -> 3000, "healBelowPct" -> 70, "healRetryExtraMs" -> 400, "reHideAfterMs" -> 5000, "huntRadius" -> 8,
     "randomQuietMs" -> 3000, "fleeGapMs" -> 3000, "randomRetryMs" -> 60_000, "barrageRetryMs" -> 10_000, "poisonRetryMs" -> 1000,
     "autoPotionGapMs" -> 1500, "rescueGapMs" -> 1000,
     // #1582 从 Pilot 搬进来的
@@ -88,7 +88,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
           (2, 2, 3, 2, 2, 200, 2000, 6),
         r(BotRuleParams.homeLeash) == 8, t(BotParams.skillLevel) == 3,
         (AutoRules.CastRetryMs, AutoRules.HealBelowPercent, AutoRules.ReHideAfterMs, AutoRules.HuntRadius, AutoRules.RandomQuietMs) ==
-          (3000, 70, 5000, 14, 3000),
+          (3000, 70, 5000, 8, 3000),
         (AutoRules.FleeGapMs, AutoRules.RandomRetryMs, AutoRules.BarrageRetryMs, AutoRules.PoisonRetryMs, AutoRules.PotionGapMs, AutoRules.RescueGapMs) ==
           (3000, 60_000, 10_000, 1000, 1500, 1000),
         AutoRules.HealRetryMs == SpellRules.HealingDelayMs + 400,
@@ -109,7 +109,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before == (2, 3, 3000L, 3, 14, 400, 60_000),
+        before == (2, 3, 3000L, 3, 8, 400, 60_000),
         during == (3, 2, 5000L, 4, 10, 100, 30_000),
         snapshot == before
       )
