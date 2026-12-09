@@ -37,7 +37,7 @@ import mir.world.skills.Amulets
  *     退不退步、躲不躲火墙由走位打分和这一列的 safetyPct 定（标准列 0 = 照 #1562 不退不躲）；走过去的路 safetyPct 大于 0 时绕开火墙；
  *     没目标照组层的差事走（idle）。
  *  - 道士有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（用户 12-03 #1604）；
- *  - 看门狗（watchdog）：有目标、botStallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
+ *  - 看门狗（watchdog）：有目标、botStallMs 内没走动没出手就打一条「人机发呆」日志、强行走向目标，并把这个目标放下 botStallMs（#1860，BotMind.shunned）。
  * 喝药照这一列的门槛一条条看（见 Sips）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
  * 人机不踩传送点；阵营不碰安全区的不进安全区，有主人的跟主人站一边（主人在城里它跟进城，同宝宝，#1712）（allowed）。
  */
@@ -395,8 +395,8 @@ object BotAi:
     else Charge.Waiting
 
   /**
-   * 看门狗（#1707，用户担心人机发呆罚站）：有目标、botStallMs 内没走动没出手，就报一条「人机发呆」（服务端日志）并强行走向目标；
-   * 报过后重新计时（一直发呆就每 botStallMs 报一次）。没目标、或这一下做了事就重新计时。
+   * 看门狗（#1707，用户担心人机发呆罚站）：有目标、botStallMs 内没走动没出手，就报一条「人机发呆」（服务端日志）、强行走向目标，
+   * 并把它放下：botStallMs 内不当目标（mind.shunned，#1860），下次想事情重挑；报过后重新计时。没目标、或这一下做了事就重新计时。
    */
   private def watchdog(w: World, p: Bot, mind: BotMind, focus: Option[Actor], step: Step)(using t: BotTactics): Unit =
     (focus, step) match
