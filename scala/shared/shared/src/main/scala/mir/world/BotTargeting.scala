@@ -198,7 +198,8 @@ object Sentry:
  *    人身子的人机（猎人、强盗、卧龙）只在打了主人或自己、或主人在打它时才打（用户 12-07 #1737）；都要离主人 escortLeash 格内、是敌人
  *    （打人看护主那套：Hostility.isEnemy → Justice.defends，主人和平模式就不碰路人，#1438）；
  *  - 先打谁按对象价值（用户 12-07 定的仇恨顺序 打主人的 → 打自己的 → 主人的目标 → 附近的怪，#1851 起写成价值：
- *    打主人的加 worthHitMaster、主人的目标加 worthMasterTarget，打自己和主人掉的血算威胁）；
+ *    打主人的加 worthHitMaster、主人的目标加 worthMasterTarget，打自己和主人掉的血算威胁）；#1860 起打主人的是硬规矩 urgent，
+ *    worthHitMaster 在挑目标里不起作用，只抬高范围招落在他们身上的分；
  *  - 自己离主人超过 escortLeash 格（bot-rules.tsv）就没目标（组层带着走回主人身边）；主人不在本图、死了也没目标。
  */
 object Bodyguard extends Targeting:
@@ -240,6 +241,7 @@ object Bodyguard extends Targeting:
  * 追杀（#1723，赏金猎人用）：追着组层给的目标（追人组层 Pursue 给的 target：赏金猎人是悬赏的目标，活着、在本图才算）打。
  *  - 能打的：目标、打自己的（Grudge.Ms 内最后动手的）、目标带着的宝宝和雇佣兵（连它们的宝宝），还有正打着的；都要是敌人（人机一边不打安全区里的），不限距离；
  *  - 先打谁按对象价值（用户 12-07 定的先后 目标 → 打自己的 → 目标的随从，#1851 起写成价值：目标加 worthMark，打自己掉的血算威胁）；
+ *    #1860 起目标是硬规矩 urgent，worthMark 在挑目标里不起作用，只抬高范围招落在他身上的分；
  *  - 都没有就没目标，照组层的差事走（走向目标，他在安全区里就走到离他最近的安全区外等）。
  */
 final class Hunt(target: () => Option[Player]) extends Targeting:

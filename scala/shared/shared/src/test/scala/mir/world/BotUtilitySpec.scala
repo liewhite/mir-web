@@ -161,6 +161,34 @@ object BotUtilitySpec extends ZIOSpecDefault:
       }
       assertTrue(focus(w, tao).contains(enemy.id), healed)
     },
+    test("道士放完辅助、攻击都 0 分时不卡住（#1862）：目标已中毒、火符打不穿魔防，残血的同伴照样治") {
+      val w     = world(5)
+      w.bots.muster("试炼赤月", Cell(50, 50), Watch(15, help = 0), Some(45), Some(List(Job.Warrior, Job.Taoist)))
+      val war   = bots(w).find(_.job == Job.Warrior).get
+      val tao   = bots(w).find(_.job == Job.Taoist).get
+      val enemy = join(w, "来犯", Cell(54, 50))
+      w.vitals.recalc(enemy)
+      // 两种毒都中着（下毒 0 分），魔防高得火符打不进（火符 0 分）；45 级还没学噬血
+      def numb(): Unit =
+        enemy.stats = enemy.stats.copy(mac = Span(10_000, 10_000))
+        PoisonKind.values.foreach(k => enemy.statuses.put(Status.Poisoned(k, 0, Millis(Long.MaxValue / 2), None), Millis(Long.MaxValue / 2)))
+      numb()
+      run(w, 1_000) { numb(); enemy.busyUntil = w.now + 1_000 }
+      // 刚放完辅助（该先攻击了），目标就在施法距离内
+      w.bots.minds(tao.id).owesAttack = true
+      var healed = false
+      val acts = scala.collection.mutable.ArrayBuffer.empty[String]
+      run(w, 3_000) {
+        numb()
+        war.hp = math.min(war.hp, war.maxHp / 4)
+        enemy.busyUntil = w.now + 1_000
+        if enemy.cell != Cell(54, 50) then w.grid.teleportActor(enemy, Cell(54, 50))
+        healed = healed || war.mendingLeft > 0
+        val a = tao.action
+        if a.kind == ActKind.Spell then acts += s"${a.startedAt.value}:${a.spellEffect}"
+      }
+      assertTrue(focus(w, tao).contains(enemy.id), tao.cell.chebyshev(enemy.cell) <= mir.rules.SpellRules.CastRange, healed) ?? s"${acts.distinct} owes=${w.bots.minds(tao.id).owesAttack} mac=${enemy.mac} st=${enemy.statuses} tao=${tao.cell} enemy=${enemy.cell} hp=${enemy.hp}/${enemy.maxHp}"
+    },
     test("「挂机」列的出招池只能写攻击招（#1852：玩家的辅助走设置里的自动开关），写了辅助整份不要") {
       val good = mir.tuning.Builtin.files
       val file = good(mir.tuning.BotParams.File)

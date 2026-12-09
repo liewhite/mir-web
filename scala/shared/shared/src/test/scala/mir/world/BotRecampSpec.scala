@@ -20,7 +20,7 @@ object BotRecampSpec extends ZIOSpecDefault:
   /** 阵营表加一行「山贼」，试炼赤月那档改站山贼 */
   private lazy val bandits: Tables =
     val f     = Builtin.files
-    val camps = f(CampTable.File).stripSuffix("\n") + "\n山贼\t敌对\t敌对\t互不相干\t不进\t\n"
+    val camps = f(CampTable.File).stripSuffix("\n") + "\n山贼\t敌对\t互不相干\t互不相干\t不进\t\n"
     val ranks = f(BotRankTable.File).split("\n", -1).map { l =>
       if l.startsWith("试炼赤月\t") then l.replace("\t人机\t", "\t山贼\t") else l
     }.mkString("\n")

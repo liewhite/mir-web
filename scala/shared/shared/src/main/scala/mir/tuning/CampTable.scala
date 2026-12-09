@@ -66,7 +66,22 @@ object CampTable extends TableOf[CampTable]:
     if rows.isEmpty then r.fail(s"$File：至少要写一行")
     r.result(CampTable(rows))
 
-  override def verify(t: Tables, catalog: Catalog): List[String] = Nil
+  /**
+   * 守点、巡逻、游荡的站点人机和试炼房对手（挑目标用守点警戒 mir.world.Sentry）只认玩家一边、挨了野怪的打也不还手（#1862）；
+   * 而「野怪」列的态度两边对称，写成敌对、挨打还手会让野怪打它们、它们站着挨打。所以这些人机用的阵营「野怪」只许「互不相干」；
+   * 真要人机打怪得另改挑目标的代码。
+   */
+  override def verify(t: Tables, catalog: Catalog): List[String] =
+    val users = t.botSpots.rows.map(sp => sp.rank -> s"${BotSpotTable.File} 的站点人机").distinct ++
+      t.trials.rows.values.map(tr => tr.foe -> s"${TrialTable.File} 的试炼对手").toVector.distinct
+    val held = users.flatMap { case (rank, where) => t.botRanks(rank).map(rk => rk.camp -> s"$where「$rank」") }
+    t(this).rows.toList.filter(_.wild != CampAttitude.Peaceful).flatMap { c =>
+      held.filter(_._1 == c.name).map(_._2).distinct match
+        case Vector() => Nil
+        case who =>
+          List(s"$File：阵营「${c.name}」的「$WildCol」只能写「${CampAttitude.Peaceful.label}」：${who.mkString("、")}用这个阵营，" +
+            s"它们挑目标只认玩家一边、挨了野怪的打也不还手，写「${c.wild.label}」会让野怪打它们、它们站着挨打（#1862）")
+    }
 
   /** 线上换表不许删、改名已有的阵营（#1747）：在场的人机（站点、试炼对手、赏金猎人）和它们的宝宝认阵营名，删了就查不到 */
   override def swapErrors(current: Tables, next: Tables): List[String] =

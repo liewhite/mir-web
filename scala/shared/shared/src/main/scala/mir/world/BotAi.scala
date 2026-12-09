@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{Arsenal, BotSquads, BotTactics, Caster, CastScore, Charge, Guard, Rng, SafeZone, SpellRules, SupportBoard, Worth}
+import mir.rules.{Arsenal, BotSquads, BotTactics, Caster, CastScore, Charge, Guard, Rng, SafeZone, Score, SpellRules, SupportBoard, Worth}
 import mir.model.Skill
 import mir.terrain.{Approach, MeleeReach, Reach, Stride, Striking}
 import mir.tuning.{BotMove, BotParams, BotPlay, BotRuleParams, Drill, Percent, PoolMove, SupplyUse, Tuning, WorldParams}
@@ -166,7 +166,8 @@ object BotAi:
     val alternates = BotSquads.alternates(p.job)
     val mates = crew.allies(p)
     lazy val board = BotBoard(w, p, scene, mates, crew.wards(p))
-    // 放完辅助下一招要先攻击（#1604）：只在此刻真有攻击魔法能对目标放时才跳过辅助（#1860：目标在施法距离外、攻击在冷却时以前一直挡着加血）
+    // 放完辅助下一招要先攻击（#1604）：只在此刻真有攻击魔法能对目标放时才跳过辅助（#1860：目标在施法距离外、攻击在冷却时以前一直挡着加血；
+    // #1862：攻击都 0 分（目标已中毒、火符打不穿魔防）时也不跳过，不然辅助跳过、攻击也不放，站着等看门狗报发呆）
     val skipSupport = alternates && mind.owesAttack && focus.exists(tg => attackReady(w, p, tg, board))
     def open(m: BotMove) = !(m.support && skipSupport)
     lazy val pool  = BotParams.spells(p.job).fold(Vector.empty[BotPlay[PoolMove]])(t(_)).filter(pl => open(pl.move) && (focus.isDefined || pl.move.support))
@@ -232,10 +233,13 @@ object BotAi:
       val tries = d.picked.toSeq ++ d.options.filterNot(o => d.picked.contains(o)).sortBy(s => -s.score.value)
       tries.find(pk => cast(w, p, pk.skill, pk.target)).map(_.move)
 
-  /** 此刻有攻击魔法能对 tg 放：在施法距离内，先做的事和出招池里对得上它（@人/@怪）的攻击魔法有一个放得出 */
+  /**
+   * 此刻有攻击魔法能对 tg 放：在施法距离内，先做的事和出招池里对得上它（@人/@怪）的攻击魔法里，此刻放得出、有分大于 0 的落点（#1862）。
+   * 用不抽签的 CastScore.top，不耗随机数。
+   */
   private def attackReady(w: World, p: Player, tg: Actor, board: BotBoard)(using t: BotTactics): Boolean =
     p.cell.chebyshev(tg.cell) <= SpellRules.CastRange &&
-      BotPlay.attacks(allPlays(p)).filter(fits(_, tg)).map(_.move.skill).exists(board.ready)
+      CastScore.top(BotPlay.attacks(allPlays(p)).filter(fits(_, tg)), board, CastScore.Stance(board.me, board.ready)) > Score.zero
 
   /** 这一列这个职业写的全部招：先做的事和出招池 */
   private def allPlays(p: Player)(using t: BotTactics): Vector[BotPlay[BotMove]] =
