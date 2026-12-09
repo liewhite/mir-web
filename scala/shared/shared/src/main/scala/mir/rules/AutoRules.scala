@@ -27,6 +27,9 @@ object AutoRules:
   /** 自动打怪找怪的范围（格，#1307） */
   def HuntRadius: Int = k(AutoParams.huntRadius)
 
+  /** 智能挂机用魔法打的（法师、道士）找怪的范围（格，#1854）：施法范围外的走近再放 */
+  def CastHuntRadius: Int = k(AutoParams.castHuntRadius)
+
   /**
    * 自动随机（#1350）：落地、上次出手、亲手走动之后都静下来这么久，附近还是没怪可打才飞（给掉落、宝宝跟上、玩家看一眼留时间，
    * 也免得一秒飞几次）。

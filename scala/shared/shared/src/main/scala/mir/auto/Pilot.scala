@@ -353,14 +353,18 @@ object Pilot:
   /**
    * 智能挂机打一下（#1834，用户 12-09 定；#1851 起按分挑）：bot-tactics.tsv「挂机」列这个职业的攻击招池里，学会了、刚才没因缺东西放不出来过、
    * 此刻放得出的每一招 × 每个落点按预计伤害打分（CastScore，和人机共用），放分最高的那一下（落点可以不是当前这只，比如流星火雨砸在怪堆中间）。
-   *  - 目标死了、没了、出了施法范围：放下，闲着再挑（同持续施法）；
+   *  - 目标死了、没了、跑出找怪范围（auto.tsv castHuntRadius）：放下，闲着再挑；
+   *  - 用魔法打、目标在施法范围外（#1854，用户 12-09 定）：走近到施法范围内就停下放，没路就放下它；
    *  - 没招可放，但池里有远程攻击魔法只是冷却、施法间隔没到：站着等；
    *  - 都放不了（没蓝没符、没学会）：照以前一样走过去普通攻击，有蓝了再放回技能。
    */
   private def tactic(s: Sight, t: Turn, id: ActorId): Turn =
     actor(s, id).filter(s.canAttack) match
       case None => idleNow(t)
-      case Some(a) if s.me.cell.chebyshev(a.cell) > SpellRules.CastRange && ranged(s, t.m) => idleNow(t)
+      case Some(a) if s.me.cell.chebyshev(a.cell) > SpellRules.CastRange && ranged(s, t.m) =>
+        if s.me.cell.chebyshev(a.cell) > AutoRules.CastHuntRadius then idleNow(t)
+        else if !free(s, t.m) then t
+        else approach(s, a).fold(shun(s, t, a))(p => walk(t, Some(p)))
       case Some(a) =>
         given BotTactics = BotTactics.of(BotParams.Autopilot)
         val plays = autopilotPlays(s)
@@ -370,6 +374,13 @@ object Pilot:
           case None if waiting(s, t.m, plays) => t
           // 没招可放只能上去砍，却砍不到也没路（隔水隔墙）：放下它、一阵子不再挑，免得站着不动（#1839）
           case None => melee(s, t, a, unreachable = shun(s, _, a))
+
+  /**
+   * 用魔法打的走近 a 的路（#1854）：走到 a 身边的路；每走一步重新看，一进施法范围就停下放（tactic），
+   * 所以只走到施法范围边上、不会贴身钻进怪堆。
+   */
+  private def approach(s: Sight, a: ActorView): Option[List[Dir]] =
+    Path.find(roam(s), s.me.cell, a.cell, PathNodes, adjacent = true)
 
   /** 池里有学会了、有蓝有符的远程攻击魔法，只是冷却或施法间隔没到：站着等它 */
   private def waiting(s: Sight, m: Pilot, plays: Vector[BotPlay]): Boolean =
@@ -522,7 +533,7 @@ object Pilot:
       val set   = s.view.settings
       val fight = engage(s, t1.m)
       val loot  = () => Option.when(set.autoPickup)(nearestLoot(s, t1.m)).flatten.map(g => Chore.Fetch(g.id))
-      val prey  = () => Option.when(set.autoHunt)(nearestPrey(s, t1.m, ranged(s, t1.m))).flatten.map(fight)
+      val prey  = () => Option.when(set.autoHunt)(nearestPrey(s, t1.m, aim(s, t1.m))).flatten.map(fight)
       val chores = if set.pickupFirst then List(loot, prey) else List(prey, loot)
       hitter.map(fight).orElse(chores.iterator.flatMap(_()).nextOption()) match
         case Some(next) => chore(s, t1.mind(_.copy(chore = next)))
@@ -566,18 +577,31 @@ object Pilot:
       knows(s, k) && m.tried.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs)
     }).flatten
 
+  /** 自动打怪怎么够着怪：走过去砍；站着放魔法（持续施法，只打施法范围内的）；放魔法，施法范围外的走近再放（智能挂机，#1854） */
+  private enum Aim:
+    case Strike, Stand, Approach
+
+  private def aim(s: Sight, m: Pilot): Aim =
+    if !ranged(s, m) then Aim.Strike
+    else if smart(s) then Aim.Approach
+    else Aim.Stand
+
   /**
    * 自动打怪（#1307）挑的怪：附近看得见的野怪（不是宝宝、没钻地或变石像），不归别人（别人正在打的不抢，队友的可以），
-   * 打得着（用技能打时在施法范围内，普通攻击时走得到身边）、不是刚放下的走不到的（#1839）；取最近的。
+   * 打得着、不是刚放下的走不到的（#1839）；取最近的。打得着：普通攻击走得到身边；持续施法在施法范围内；
+   * 智能挂机放魔法的在找怪范围 castHuntRadius 内，施法范围内或走得过去（#1854）。
    */
-  private def nearestPrey(s: Sight, m: Pilot, ranged: Boolean): Option[ActorView] =
+  private def nearestPrey(s: Sight, m: Pilot, aim: Aim): Option[ActorView] =
     val me = s.me.cell
     val r  = reach(s)
-    def reachable(a: ActorView): Boolean =
-      if ranged then me.chebyshev(a.cell) <= SpellRules.CastRange
-      else MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, roam(s), s.walkable, me, a.cell, PathNodes).isDefined
+    def inCast(a: ActorView): Boolean = me.chebyshev(a.cell) <= SpellRules.CastRange
+    val (radius, reachable) = aim match
+      case Aim.Strike =>
+        (AutoRules.HuntRadius, (a: ActorView) => MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, roam(s), s.walkable, me, a.cell, PathNodes).isDefined)
+      case Aim.Stand    => (AutoRules.HuntRadius, inCast)
+      case Aim.Approach => (AutoRules.CastHuntRadius, (a: ActorView) => inCast(a) || approach(s, a).isDefined)
     s.actors.iterator
-      .filter(a => prey(s, m)(a) && me.chebyshev(a.cell) <= AutoRules.HuntRadius)
+      .filter(a => prey(s, m)(a) && me.chebyshev(a.cell) <= radius)
       .toVector.sortBy(a => me.chebyshev(a.cell)).iterator.take(HuntTries)
       .find(reachable)
 

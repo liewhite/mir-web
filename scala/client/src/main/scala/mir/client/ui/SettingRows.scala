@@ -105,7 +105,7 @@ object SettingRow:
     ),
     SettingTab.AutoPlay -> List(
       GameToggle(
-        s"自动打怪（打 ${AutoRules.HuntRadius} 格内最近的野怪，被打还手，动摇杆就停；出招见底部）",
+        s"自动打怪（打 ${AutoRules.HuntRadius} 格内最近的野怪，法师道士 ${AutoRules.CastHuntRadius} 格走近再放；被打还手，动摇杆停；出招见底部）",
         _.autoHunt, (s, v) => s.copy(autoHunt = v)),
       GameToggle(
         s"自动随机（要开自动打怪：附近没怪、停手 ${AutoRules.RandomQuietMs / 1000} 秒就用随机传送卷飞走，有怪停下打；安全区不飞）",

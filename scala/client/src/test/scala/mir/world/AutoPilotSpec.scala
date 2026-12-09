@@ -1089,6 +1089,23 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val (oneIce, oneThunder)   = ices(List(Cell(35, 30)))
         assertTrue(packIce >= 3, packThunder == 0, oneThunder >= 3, oneIce < oneThunder)
       },
+      test("施法距离外的怪（#1854）：12 格内的走到 8 格内就停下放雷电，不贴身；12 格外的不管") {
+        def chase(at: Cell): (Player, Monster, Rig) =
+          val r = Rig()
+          val p = r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
+          r.settings(_.copy(autoHunt = true, autoPickup = false))
+          val m = r.sturdy(at)
+          r.run(6000)
+          (p, m, r)
+        def thunders(r: Rig, m: Monster) = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.Thunder.id && t.contains(m.id); case _ => false }
+        val (p, m, r)    = chase(Cell(41, 30))
+        val gap          = p.cell.chebyshev(Cell(41, 30)) // 怪后来会自己挪近，按它原来的位置量人停在哪
+        val (fp, fm, fr) = chase(Cell(43, 30))
+        assertTrue(
+          gap <= SpellRules.CastRange, gap >= SpellRules.CastRange - 2, thunders(r, m) >= 3, r.chore == Chore.Tactic(m.id),
+          fp.cell == Cell(30, 30), thunders(fr, fm) == 0
+        )
+      },
       test("低级法师只会火球术：站着放火球，不上去砍") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(Skill.FireBall.code), level = 10)
