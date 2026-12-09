@@ -203,9 +203,10 @@ object BotStyleSpec extends ZIOSpecDefault:
         both.botTactics("双").get(BotParams.wizardMoves) ==
           Vector(BotPlay(AttackSpell.IceStorm, Some(BotMark.Person)), BotPlay(AttackSpell.IceStorm, Some(BotMark.Beast)), BotPlay.any(AttackSpell.Thunder)),
         merc(BotParams.wizardMoves) == Vector(BotPlay.any(Drill.MagicShield)),
-        merc(BotParams.wizardSpells) == Vector(BotPlay(AttackSpell.Thunder, Some(BotMark.Beast)), BotPlay(AttackSpell.HeavenFire, Some(BotMark.Person)),
-          BotPlay(AttackSpell.FrostPalm, Some(BotMark.Person)), BotPlay(AttackSpell.FireWall, Some(BotMark.Person)), BotPlay(AttackSpell.IceStorm, Some(BotMark.Person)),
-          BotPlay(AttackSpell.MeteorRain, Some(BotMark.Person))),
+        // #1867（用户 12-09 定）：打怪打人都按分挑，只有寒冰掌照旧只打人
+        merc(BotParams.wizardSpells) == Vector(BotPlay.any(AttackSpell.Thunder), BotPlay.any(AttackSpell.HeavenFire),
+          BotPlay(AttackSpell.FrostPalm, Some(BotMark.Person)), BotPlay.any(AttackSpell.FireWall), BotPlay.any(AttackSpell.IceStorm),
+          BotPlay.any(AttackSpell.MeteorRain)),
         support.exists(e => e.contains("「乱」") && e.contains("辅助招")),
         unknown.exists(e => e.contains("「乱」") && e.contains("狗")),
         twoAt.exists(e => e.contains("「乱」") && e.contains("只能有一个")),
@@ -224,9 +225,10 @@ object BotStyleSpec extends ZIOSpecDefault:
       val tao  = (m: BotMark) => of(Job.Taoist, m).casts
       assertTrue(
         idle == Nil,
-        // 法师：开盾；打怪只用雷电，打人只用冰咆哮
-        mage(BotMark.Beast)(Skill.MagicShield), mage(BotMark.Beast)(Skill.Thunder), !mage(BotMark.Beast)(Skill.IceStorm),
-        mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.IceStorm), !mage(BotMark.Person)(Skill.Thunder),
+        // 法师：开盾；打怪不止雷电（#1867 按分挑），寒冰掌只打人
+        mage(BotMark.Beast)(Skill.MagicShield), mage(BotMark.Beast)(Skill.Thunder), (mage(BotMark.Beast) - Skill.MagicShield - Skill.Thunder).nonEmpty,
+        !mage(BotMark.Beast)(Skill.FrostPalm),
+        mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.IceStorm),
         // 战士：蓄烈火（不冲撞：列里没有）；只一个敌人不开半月（#1746）
         !war(BotMark.Beast).wide, !war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
         Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(Drill.SunSword, Drill.FireSword, Drill.Strike).map(BotPlay.any),
