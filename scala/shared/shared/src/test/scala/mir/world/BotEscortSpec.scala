@@ -226,9 +226,11 @@ object BotEscortSpec extends ZIOSpecDefault:
         val other  = hire(w, boss2)
         val crew   = w.bots.squadOf(tao).get.crew
         run(w, 100)
+        // 主人照真属性算血（join 改大的血上限会在加防重算属性时回落、血跟着封顶成满血）
+        w.vitals.recalc(master)
         master.hp = master.maxHp / 2
-        // 治愈术是慢慢回的：看期间主人身上有没有挂上治愈回血
-        val healed = (1 to 60).exists { _ =>
+        // 治愈术是慢慢回的：看期间主人身上有没有挂上治愈回血（#1852 起辅助按分挑，主人不残血时先加防再加血）
+        val healed = (1 to 120).exists { _ =>
           run(w, 50)
           (master.mendingLeft > 0)
         }
@@ -251,7 +253,7 @@ object BotEscortSpec extends ZIOSpecDefault:
         run(w, 100)
         mate.hp = mate.maxHp / 2
         other.hp = other.maxHp / 3
-        val healed = (1 to 60).exists { _ =>
+        val healed = (1 to 120).exists { _ =>
           run(w, 50)
           mate.mendingLeft > 0
         }
@@ -269,9 +271,10 @@ object BotEscortSpec extends ZIOSpecDefault:
         val tao    = hire(w, master, Tao, Job.Taoist)
         val mate   = hire(w, master)
         run(w, 100)
+        w.vitals.recalc(master)
         master.hp = master.maxHp / 2
         mate.hp = mate.maxHp / 5
-        val first = (1 to 60).iterator.map { _ =>
+        val first = (1 to 120).iterator.map { _ =>
           run(w, 50)
           (master.mendingLeft > 0, mate.mendingLeft > 0)
         }.find((a, b) => a || b)

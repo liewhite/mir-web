@@ -453,6 +453,15 @@ object Pilot:
     def ready(k: Skill): Boolean         = knows(s, k) && fresh(s, m, k) && readiness(s, k) == Readiness.Ready
     def mana(k: Skill): Int              = spell(k).fold(0)((d, lv) => SkillCost.mana(d, lv))
     lazy val rng: Rng                    = Rng.seeded(s.now - Millis.zero)
+    // 挂机的辅助走设置里的自动开关（AutoCast），不打分；「挂机」列的出招池换表时查过只有攻击招（BotParams.check，#1852）
+    def allies: Iterable[ActorView]                = Nil
+    def wards: Iterable[ActorView]                 = Nil
+    def level(a: ActorView): Int                   = 0
+    def mending(a: ActorView): Int                 = 0
+    def armored(k: Skill, a: ActorView): Boolean   = false
+    def healAmount: Int                            = 0
+    def enhanceAmount: Int                         = 0
+    def summonHp(k: Skill): Int                    = 0
 
     private def stats = s.view.stats
 

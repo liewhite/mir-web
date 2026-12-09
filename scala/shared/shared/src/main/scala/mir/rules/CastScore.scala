@@ -3,7 +3,7 @@ package mir.rules
 import mir.core.Cell
 import mir.data.{SkillDef, Span}
 import mir.model.{PoisonKind, Skill}
-import mir.tuning.{BotParams, BotPlay, Percent, Versus}
+import mir.tuning.{BotMove, BotParams, BotPlay, Percent, Versus}
 
 /**
  * 局面（#1834；#1851 起给攻击招打分）：挑攻击魔法要看的东西。A 是「一个对象」在这一边的样子：人机在服务端用世界里的 Actor，
@@ -42,14 +42,34 @@ trait Board[A]:
   /** 抽签用的随机数（挑招锐度，#1851） */
   def rng: Rng
 
-/** 一招放在哪：放 skill，对 target（空 = 对自己脚下），落点 cell；score 是这一下的分 */
-final case class Pick[A](skill: Skill, target: Option[A], cell: Cell, score: Long)
+  // ---- 辅助招要看的（#1852；玩家挂机的辅助走设置里的自动开关、不打分，那边全给空和 0） ----
+  /** 加血加防给谁（含自己；活着、在本图的） */
+  def allies: Iterable[A]
+  /** 加血的次一档：allies 里没有要加的才看（同一主人的其他雇佣兵，#1848） */
+  def wards: Iterable[A]
+  def level(a: A): Int
+  /** 治愈术已经落到身上、还没回完的血 */
+  def mending(a: A): Int
+  /** 身上已经有这个辅助加的防（神圣战甲术、幽灵盾） */
+  def armored(s: Skill, a: A): Boolean
+  /** 放一下治愈术预计回多少血 */
+  def healAmount: Int
+  /** 此刻放无极真气预计加多少道术上限（身上已有为 0） */
+  def enhanceAmount: Int
+  /** 补召这一种（召唤骷髅 / 召唤神兽）：名额没满时召出来那只的血，满了为 0 */
+  def summonHp(s: Skill): Int
+
+/** 一招放在哪：招式 move 放 skill，对 target（空 = 对自己脚下），落点 cell；score 是这一下的分 */
+final case class Pick[A](move: BotMove, skill: Skill, target: Option[A], cell: Cell, score: Long)
 
 /**
  * 攻击招打分（#1851，用户 12-09 定，人机和玩家智能挂机共用）：攻击招池里此刻放得出的每一招 × 每个落点算一个分，
  *   分 = 波及的每个对象「价值 × 对它的效果 ÷ 100」之和 − 蓝耗 × manaWorthPct ÷ 100；
  * 效果是预计伤害（不超过它剩下的血；预计打得死的再加 killBonusPct%），寒冰掌打没在减速的人另加 slowWorthPct%、下毒按毒的总伤害、噬血另加吸回的血、
  * 火墙按 fireWallTicks 跳、流星火雨按砸几下。放不出来的招（冷却、没蓝、没符、不在距离内）不参与。
+ * 辅助招（#1852，用户 12-09 定「和攻击同一把尺子」）同样是「价值 × 效果」：自己人的价值是 worthAlly（治愈残血的另加 worthLowHp），
+ * 治愈 = 回得上的血（扣掉待回的）× healWorthPct%、神圣战甲 / 幽灵盾 = 落点 DefenceRadius 格内没有这种防的每个自己人 加的防 × armorHits，
+ * 无极真气 = 加的道术 × enhanceHits、补召 = 召出那只的血 × summonWorthPct%（这两样按一只普通的怪算价值）。
  * 再按这一列的锐度挑（像大模型的温度，用户 12-09 16:14）：只在分数不低于最高分 castShortlistPct% 的里面按分的 k 次方占比抽，
  * castSharpness 写「最高」= 固定选最高分。各招打谁、打多大一片见 options。
  */
@@ -89,10 +109,33 @@ object CastScore:
       lazy val hurt = b.foes.filter(counted).toVector
       def around(c: Cell, r: Int) = hurt.filter(f => b.cellOf(f).chebyshev(c) <= r)
       def cross(c: Cell)          = hurt.filter(f => manhattan(b.cellOf(f), c) <= 1)
+      lazy val cost = b.mana(s).toLong * t(BotParams.manaWorthPct) / Percent.Whole
+      def scored(tg: Option[A], at: Cell, value: Long) = Pick(play.move, s, tg, at, value - cost)
       def pick(tg: Option[A], at: Cell, victims: Vector[A], hits: Int, extra: Long = 0): Pick[A] =
-        Pick(s, tg, at, victims.map(gain(s, _, hits, b)).sum + extra - b.mana(s).toLong * t(BotParams.manaWorthPct) / Percent.Whole)
+        scored(tg, at, victims.map(gain(s, _, hits, b)).sum + extra)
       def single(a: A, extra: Long = 0) = pick(Some(a), b.cellOf(a), Vector(a), 1, extra)
+      lazy val friends = b.allies.filter(dist(_) <= SpellRules.CastRange).toVector
+      // 自己人的价值；治愈救急，残血的另加（加防是往后慢慢挡的，不另加）
+      def ally(a: A, effect: Long, urgent: Boolean = false) = (t(BotParams.worthAlly) + (if urgent then lowHpBonus(a, b) else 0)) * effect / Percent.Whole
+      def plain(effect: Long)      = t(BotParams.worthMonster) * effect / Percent.Whole
       s match
+        // 治愈：回得上的血（少掉的血扣掉待回的）；allies 里没有要加的才看 wards（#1848 排在主人和自己之后）
+        case Skill.Healing =>
+          def mend(xs: Vector[A]) = xs.map { a =>
+            val gap = math.max(0, b.maxHp(a) - b.hp(a) - b.mending(a))
+            a -> math.min(b.healAmount, gap).toLong * t(BotParams.healWorthPct) / Percent.Whole
+          }.filter(_._2 > 0)
+          val first = mend(friends)
+          val heals = if first.nonEmpty then first else mend(b.wards.filter(dist(_) <= SpellRules.CastRange).toVector)
+          heals.map((a, eff) => scored(Some(a), b.cellOf(a), ally(a, eff, urgent = true)))
+        // 神圣战甲、幽灵盾：落在哪个自己人身上，周围 DefenceRadius 格内没有这种防的都加上
+        case Skill.HolyArmor | Skill.SoulShield =>
+          friends.map { c =>
+            val covered = friends.filter(a => b.cellOf(a).chebyshev(b.cellOf(c)) <= SpellRules.DefenceRadius && !b.armored(s, a))
+            scored(Some(c), b.cellOf(c), covered.map(a => ally(a, SpellRules.defenceUpAmount(b.level(a)).toLong * t(BotParams.armorHits))).sum)
+          }
+        case Skill.UltEnhancer                           => Seq(scored(None, b.me, plain(b.enhanceAmount.toLong * t(BotParams.enhanceHits))))
+        case Skill.SummonSkeleton | Skill.SummonShinsu => Seq(scored(None, b.me, plain(b.summonHp(s).toLong * t(BotParams.summonWorthPct) / Percent.Whole)))
         case Skill.ThunderStorm => Seq(pick(None, b.me, around(b.me, SpellRules.ThunderStormRadius), 1))
         case Skill.IceStorm | Skill.FireBang => aims.map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.BlastRadius), 1))
         case Skill.MeteorRain => aims.map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.MeteorRadius), SpellRules.meteorHitsMs.size))
@@ -102,7 +145,7 @@ object CastScore:
         case Skill.Poisoning =>
           aims.filter(b.canPoison).map { a =>
             val eff = math.min(b.poisonDamage, b.hp(a)).toLong * t(BotParams.poisonWorthPct) / Percent.Whole
-            Pick(s, Some(a), b.cellOf(a), b.worth(a) * eff / Percent.Whole - b.mana(s).toLong * t(BotParams.manaWorthPct) / Percent.Whole)
+            scored(Some(a), b.cellOf(a), b.worth(a) * eff / Percent.Whole)
           }
         // 寒冰掌为的是减速（#1773 只减玩家）：只打人（#1775）；没在减速的另算减速的分
         case Skill.FrostPalm =>
@@ -121,6 +164,10 @@ object CastScore:
     val eff = if dmg >= hp then hp * (Percent.Whole + t(BotParams.killBonusPct)) / Percent.Whole else dmg
     b.worth(v) * eff / Percent.Whole
 
+  /** 自己人残血（低于 switchLowHpPct）治愈另加的价值，和敌人残血同一条线、同一个数 */
+  private def lowHpBonus[A](a: A, b: Board[A])(using t: BotTactics): Int =
+    if b.hp(a).toLong * Percent.Whole < b.maxHp(a).toLong * t(BotParams.switchLowHpPct) then t(BotParams.worthLowHp) else 0
+
   private def manhattan(a: Cell, c: Cell): Int = math.abs(a.x - c.x) + math.abs(a.y - c.y)
 
   /** 取随机数的最小、最大两头的平均（公式对随机数单调，技能说明同法求上下限，#1165） */
@@ -128,9 +175,11 @@ object CastScore:
     val ends = Seq(Rng.lowest, Rng.highest).map(r => f(using r))
     ends.sum / ends.size
 
-  /** 法师、道士攻击魔法一下的预计威力（扣魔防前；人物属性 mc、sc、luck，技能 level 级） */
+  /** 法师、道士魔法一下的预计威力（攻击魔法是扣魔防前的伤害，治愈术是回的血，无极真气是加的道术上限；人物属性 mc、sc、luck，技能 level 级） */
   def power(s: Skill, d: SkillDef, level: Int, mc: Span, sc: Span, luck: Int): Int = s match
     case Skill.SoulFireBall => mean(SpellRules.scDamage(d, level, sc, luck))
+    case Skill.Healing      => mean(SpellRules.heal(d, level, sc, luck))
+    case Skill.UltEnhancer  => mean(SpellRules.ultEnhancerAmount(level, sc, luck))
     case Skill.BloodBite    => mean(SpellRules.bloodBiteDamage(d, level, sc, luck))
     case _                  => mean(SpellRules.mcDamage(d, level, mc, luck))
 

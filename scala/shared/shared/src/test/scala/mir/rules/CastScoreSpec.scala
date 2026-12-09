@@ -13,7 +13,8 @@ import zio.test.*
  */
 object CastScoreSpec extends ZIOSpecDefault:
   private final case class Thing(cell: Cell, hp: Int = 1000, person: Boolean = false, undead: Boolean = false,
-                                 slowed: Boolean = false, poisonable: Boolean = true, worth: Int = 100)
+                                 slowed: Boolean = false, poisonable: Boolean = true, worth: Int = 100,
+                                 level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty)
 
   /** 各招打一下的伤害（不死系雷电另 ×1.5，同 spell-vs.tsv） */
   private val dmg: Map[Skill, Int] = Map(
@@ -28,8 +29,17 @@ object CastScoreSpec extends ZIOSpecDefault:
       fire: Set[Cell] = Set.empty,
       manaCost: Int = 0,
       roll: Rng = Rng.lowest,
-      aimable: Thing => Boolean = _ => true
+      aimable: Thing => Boolean = _ => true,
+      allies: Vector[Thing] = Vector.empty,
+      wards: Vector[Thing] = Vector.empty,
+      healAmount: Int = 0,
+      enhanceAmount: Int = 0,
+      pets: Map[Skill, Int] = Map.empty
   ) extends Board[Thing]:
+    def level(a: Thing): Int                   = a.level
+    def mending(a: Thing): Int                 = a.mending
+    def armored(s: Skill, a: Thing): Boolean   = a.armor(s)
+    def summonHp(s: Skill): Int                = pets.getOrElse(s, 0)
     def cellOf(a: Thing): Cell          = a.cell
     def isPerson(a: Thing): Boolean     = a.person
     def isSlowed(a: Thing): Boolean     = a.slowed
@@ -167,6 +177,57 @@ object CastScoreSpec extends ZIOSpecDefault:
         draws.toSet == Set(Skill.HeavenFire, Skill.Thunder),
         draws.count(_ == Skill.HeavenFire) > draws.count(_ == Skill.Thunder),
         top.toSet == Set(Skill.HeavenFire)
+      )
+    },
+    test("治愈（#1852）：按回得上的血（扣掉待回的）× 自己人价值，和攻击同一把尺子比；残血的另加（加防不加）；allies 里没有要加的才看 wards") {
+      val taoist = any(BotMove.Healing, BotMove.SoulFireBall)
+      val foe    = at(5, 0)
+      val hurt   = at(1, 0).copy(hp = 700)                  // 少 300
+      val scrape = at(1, 0).copy(hp = 980)                  // 少 20
+      val low    = at(-1, 0).copy(hp = 200)                 // 残血（低于 30%）
+      val b      = Fake(me, Vector(foe), healAmount = 100)
+      val ward   = at(2, 2).copy(hp = 500)
+      assertTrue(
+        // 治愈 100 > 火符 50
+        best(taoist, b.copy(allies = Vector(hurt))).map(p => (p.skill, p.target)) == Some((Skill.Healing, Some(hurt))),
+        // 只少 20 血：治愈只算 20，火符 50 高
+        skillOf(best(taoist, b.copy(allies = Vector(scrape)))).contains(Skill.SoulFireBall),
+        // 待回的血已经够补上少掉的：不加
+        skillOf(best(taoist, b.copy(allies = Vector(hurt.copy(mending = 300))))).contains(Skill.SoulFireBall),
+        // 两个都少血且都回得满 100：残血的价值另加 worthLowHp，先加它
+        best(any(BotMove.Healing), b.copy(allies = Vector(hurt, low))).flatMap(_.target).contains(low),
+        // allies 里有要加的（哪怕只少 20）就不看 wards；allies 都满血才加 wards
+        best(any(BotMove.Healing), b.copy(allies = Vector(scrape), wards = Vector(ward))).flatMap(_.target).contains(scrape),
+        best(any(BotMove.Healing), b.copy(allies = Vector(at(1, 0)), wards = Vector(ward))).flatMap(_.target).contains(ward),
+        // 超出施法距离的不加
+        best(any(BotMove.Healing), b.copy(allies = Vector(at(SpellRules.CastRange + 1, 0).copy(hp = 100)))).isEmpty
+      )
+    },
+    test("神圣战甲、幽灵盾（#1852）：落在哪个自己人身上，周围几格内还没有的都算；加的防 × armorHits；都有了就不放") {
+      val r     = SpellRules.DefenceRadius
+      val a1    = at(1, 0)
+      val a2    = at(1 + r, 0)
+      val lone  = at(-1 - r - 1, 0)
+      val armor = any(BotMove.HolyArmor)
+      val b     = Fake(me, Vector.empty, allies = Vector(lone, a1, a2))
+      val per   = SpellRules.defenceUpAmount(49).toLong * BotTactics.standard(BotParams.armorHits) // 49 级加 8 点 × armorHits
+      val p     = best(armor, b)
+      assertTrue(
+        p.flatMap(_.target).exists(t => t == a1 || t == a2), p.map(_.score).contains(2 * per),
+        best(armor, b.copy(allies = b.allies.map(_.copy(armor = Set(Skill.HolyArmor))))).isEmpty,
+        // 幽灵盾只看有没有幽灵盾
+        best(any(BotMove.SoulShield), b.copy(allies = b.allies.map(_.copy(armor = Set(Skill.HolyArmor))))).map(_.score).contains(2 * per),
+        best(armor, b, "armorHits" -> "0").isEmpty
+      )
+    },
+    test("补召、无极真气（#1852）：名额没满按召出那只的血 × summonWorthPct%，满了不放；无极真气按加的道术 × enhanceHits，身上有了不放") {
+      val all = any(BotMove.SummonSkeleton, BotMove.SummonShinsu, BotMove.UltEnhancer, BotMove.SoulFireBall)
+      val b   = Fake(me, Vector(at(5, 0)))
+      assertTrue(
+        best(all, b.copy(pets = Map(Skill.SummonShinsu -> 800))).map(p => (p.skill, p.score)) == Some((Skill.SummonShinsu, 800L)),
+        skillOf(best(all, b)).contains(Skill.SoulFireBall),
+        best(all, b.copy(enhanceAmount = 30)).map(p => (p.skill, p.score)) == Some((Skill.UltEnhancer, 30L * BotTactics.standard(BotParams.enhanceHits))),
+        skillOf(best(all, b.copy(pets = Map(Skill.SummonSkeleton -> 300)), "summonWorthPct" -> "10")).contains(Skill.SoulFireBall)
       )
     },
     test("伤害估算：期望威力取随机数两头的平均，扣平均魔防，再乘技能伤害比例") {

@@ -52,7 +52,7 @@ object BotUtilitySpec extends ZIOSpecDefault:
 
   def spec = suite("人机出招重做（#1851）")(
     test("雇佣兵打人机、道士在远处（警戒圈里）：人机还手打雇佣兵（或它的主人：雇佣兵打掉的血算主人的威胁），不一直追道士（用户 12-09 16:08）") {
-      val results = for job <- List(Job.Warrior, Job.Wizard) yield
+      val results = for job <- List(Job.Warrior, Job.Wizard, Job.Taoist) yield
         val w      = world()
         val b      = guard(w, job, Cell(50, 50), range = 6)
         val taoist = join(w, "道长", Cell(55, 50), Job.Taoist)
@@ -103,6 +103,38 @@ object BotUtilitySpec extends ZIOSpecDefault:
         !at45.contains(Skill.MeteorRain), at50.contains(Skill.MeteorRain),
         mir.rules.BotTactics.standard(mir.tuning.BotParams.wizardSpells).exists(_.move == mir.tuning.BotMove.MeteorRain)
       )
+    },
+    test("道士辅助和攻击同一把尺子（#1852）：同伴战士被打成残血就治愈他（和攻击轮流）；只掉一点血不加，加防、无极真气、打人照常") {
+      def scene(left: Player => Int): (Boolean, Boolean, Boolean, Boolean) =
+        val w     = world(5)
+        w.bots.muster("试炼赤月", Cell(50, 50), Watch(12, help = 0), Some(45), Some(List(Job.Warrior, Job.Taoist)))
+        val war   = bots(w).find(_.job == Job.Warrior).get
+        val tao   = bots(w).find(_.job == Job.Taoist).get
+        val enemy = join(w, "来犯", Cell(56, 50))
+        var healed = false
+        run(w, 6_000) {
+          // 战士一直被压在这个血量（被打着），他自己喝药也回不上来
+          war.hp = math.min(war.hp, left(war))
+          enemy.busyUntil = w.now + 1_000
+          healed = healed || war.mendingLeft > 0
+        }
+        (healed, enemy.hp < enemy.maxHp, tao.statuses.has(StatusKind.ArmorUp) || war.statuses.has(StatusKind.ArmorUp), tao.statuses.has(StatusKind.ScUp) || tao.cooldown.contains(Skill.UltEnhancer.id))
+      val low  = scene(_.maxHp / 4)
+      val near = scene(a => a.maxHp - 5)
+      // 一直压在残血：治愈一直比加防、火符分高（救急另加价值），和攻击轮流放；只少 5 血：不治，加防、无极真气、打人
+      assertTrue(low._1, low._2, !near._1, near._2, near._3, near._4) ?? s"残血 $low 少 5 血 $near"
+    },
+    test("「挂机」列的出招池只能写攻击招（#1852：玩家的辅助走设置里的自动开关），写了辅助整份不要") {
+      val good = mir.tuning.Builtin.files
+      val file = good(mir.tuning.BotParams.File)
+      val cols = file.split("\n").find(_.startsWith("键\t")).get.split("\t", -1)
+      val at   = cols.indexOf(mir.tuning.BotParams.Autopilot)
+      val bad  = file.split("\n", -1).map { l =>
+        val c = l.split("\t", -1)
+        if c.head == "taoistSpells" then c.updated(at, "治愈 下毒 火符").mkString("\t") else l
+      }.mkString("\n")
+      val errs = mir.tuning.Tables.load(good.updated(mir.tuning.BotParams.File, bad), catalog).left.getOrElse(Nil)
+      assertTrue(errs.exists(e => e.contains("taoistSpells") && e.contains("治愈")), mir.tuning.Tables.load(good, catalog).isRight) ?? errs.mkString("；")
     },
     test("50 级法师人机打挤在一起的一群人会放流星火雨") {
       val w = world(3)

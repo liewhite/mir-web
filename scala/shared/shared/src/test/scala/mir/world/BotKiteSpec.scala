@@ -132,7 +132,8 @@ object BotKiteSpec extends ZIOSpecDefault:
       val kite = Tables.builtin
       val results = for
         job  <- List(Job.Wizard, Job.Taoist)
-        seed <- List(3L, 7L)
+        // 每种职业 4 个种子（#1852 前 2 个）：一场差得多（道士 120‰～812‰），2 个种子的平均随出招时机的随机数走法跳得太厉害
+        seed <- List(3L, 7L, 11L, 13L)
       yield (job, seed, bandChase(kite, job, seed), bandChase(manorStandard, job, seed))
       val report = results.map((j, s, k, std) => s"$j#$s 遛人 ${k.closePermille}‰（离站点最远 ${k.farthest} 格） 标准 ${std.closePermille}‰ 放了 ${k.casts.map(_.toString).mkString(",")} 发呆 ${k.stalls}")
       // 每场都比标准打法少（不出警戒圈后，追兵绕得过来，少得没原来多：12-07 15:14 前 35%～56%，之后 35%～78%），几场平均低于六成
@@ -144,7 +145,7 @@ object BotKiteSpec extends ZIOSpecDefault:
         k.closePermille * 100 > std.closePermille * 90 || !k.casts.exists(attacks) || k.stalls > 0 || k.farthest > 12
       }
       val mean = results.map(_._3.closePermille).sum / results.size
-      // 平均：#1716 时 < 600；#1772 法师出招换成灭天火、寒冰掌、火墙、冰咆哮后四场平均 611（每场仍都低于标准的 85%），放宽到 650；#1851 攻击招改按分挑后四场平均 653（法师 647、635，道士 520、812，标准都是 940），放宽到 680
+      // 平均：#1716 时 < 600；#1772 法师出招换成灭天火、寒冰掌、火墙、冰咆哮后四场平均 611（每场仍都低于标准的 85%），放宽到 650；#1851 攻击招改按分挑后四场平均 653（法师 647、635，道士 520、812，标准都是 940），放宽到 680；#1852 道士辅助进打分后两个种子的平均 697（道士#3 520→767），另跑 24 个种子道士平均 575→558 没变差，是随机数走法变了，改成每职业 4 个种子（这次 565，改前 583）
       assertTrue(bad.isEmpty, mean < 680) ?? report.mkString("\n")
     },
     test("单个道士（试炼房）绕着宝宝躲：被贴身的时间明显少于标准打法，照常下毒、放火符；单个法师（就算风格里有躲近战）不躲，和标准一举一动一样") {

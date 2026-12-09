@@ -61,6 +61,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "wizardSpells", "taoistSpells", "worthWarrior", "worthWizard", "worthTaoist", "worthPetTaoist", "worthPet", "worthMonster", "worthLowHp",
     "worthHitMaster", "worthMasterTarget", "worthMark", "threatPct", "threatMs", "stickPct", "switchNowPct",
     "killBonusPct", "slowWorthPct", "poisonWorthPct", "healWorthPct", "manaWorthPct", "fireWallTicks", "castSharpness", "castShortlistPct",
+    // #1852 道士辅助进出招池打分，在 CastScoreSpec、BotUtilitySpec 测
+    "worthAlly", "armorHits", "enhanceHits", "summonWorthPct",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =

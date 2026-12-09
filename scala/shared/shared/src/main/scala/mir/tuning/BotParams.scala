@@ -20,7 +20,7 @@ enum MoveKind(val label: String):
  * spell：这一招放的魔法；ranged：远程打目标的攻击魔法（法师道士兜底时看还有没有蓝放它们；火墙、地狱雷光、下毒只打身边或不伤血，不算）。
  * 菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
  */
-enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spell: Option[Skill] = None, val ranged: Boolean = false):
+enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spell: Option[Skill] = None, val ranged: Boolean = false, val pooled: Boolean = false):
   /**
    * 逐日剑法（#1772，用户 12-08 定「好了就放」）：目标在面前一条直线上逐日够得着的格子里（skills.tsv sunSwordReach），
    * 没蓄就蓄上（冷却好了才蓄得上），蓄好了朝目标出一刀（不用贴身）
@@ -52,18 +52,18 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
   case GreatFireBall extends BotMove("大火球", Set(Job.Wizard), MoveKind.Attack, Some(Skill.GreatFireBall), ranged = true)
   /** 火球术 */
   case FireBall extends BotMove("火球术", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireBall), ranged = true)
-  /** 骷髅（48 级起白虎）不满就补召 */
-  case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support)
+  /** 骷髅（48 级起白虎）不满就补召；进攻击招池时按召出那只的血算分（#1852） */
+  case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support, Some(Skill.SummonSkeleton), pooled = true)
   /** 神兽不满就补召 */
-  case SummonShinsu extends BotMove("补召神兽", Set(Job.Taoist), MoveKind.Support)
-  /** 施法距离内组里（试炼房只有自己）没满血、没在回血的，给最残的加血 */
-  case Healing extends BotMove("治愈", Set(Job.Taoist), MoveKind.Support)
-  /** 施法距离内组里没神圣战甲术的补上 */
-  case HolyArmor extends BotMove("神圣战甲", Set(Job.Taoist), MoveKind.Support)
+  case SummonShinsu extends BotMove("补召神兽", Set(Job.Taoist), MoveKind.Support, Some(Skill.SummonShinsu), pooled = true)
+  /** 施法距离内组里（试炼房只有自己）没满血、没在回血的，给最残的加血；进攻击招池时按回得上的血算分（#1852） */
+  case Healing extends BotMove("治愈", Set(Job.Taoist), MoveKind.Support, Some(Skill.Healing), pooled = true)
+  /** 施法距离内组里没神圣战甲术的补上；进攻击招池时按加的防 × armorHits 算挡掉的血（#1852） */
+  case HolyArmor extends BotMove("神圣战甲", Set(Job.Taoist), MoveKind.Support, Some(Skill.HolyArmor), pooled = true)
   /** 施法距离内组里没幽灵盾的补上 */
-  case SoulShield extends BotMove("幽灵盾", Set(Job.Taoist), MoveKind.Support)
-  /** 自己身上没有无极真气就放（#1772，用户 12-08 定「自动无极真气」；只加自己，冷却中就算没放成） */
-  case UltEnhancer extends BotMove("无极真气", Set(Job.Taoist), MoveKind.Support)
+  case SoulShield extends BotMove("幽灵盾", Set(Job.Taoist), MoveKind.Support, Some(Skill.SoulShield), pooled = true)
+  /** 自己身上没有无极真气就放（#1772，用户 12-08 定「自动无极真气」；只加自己，冷却中就算没放成）；进攻击招池时按加的道术 × enhanceHits 算（#1852） */
+  case UltEnhancer extends BotMove("无极真气", Set(Job.Taoist), MoveKind.Support, Some(Skill.UltEnhancer), pooled = true)
   /** 下毒：目标还能中毒（带着它没中的药粉、不免疫），按毒的预计伤害算分 */
   case Poisoning extends BotMove("下毒", Set(Job.Taoist), MoveKind.Attack, Some(Skill.Poisoning))
   /** 灵魂火符 */
@@ -79,8 +79,11 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
   /** 辅助招（道士放完辅助下一招要先攻击，#1604） */
   def support: Boolean = kind == MoveKind.Support
 
-  /** 攻击魔法招：攻击招池（wizardSpells / taoistSpells）只能写这种 */
+  /** 攻击魔法招 */
   def attackSpell: Boolean = kind == MoveKind.Attack && spell.isDefined
+
+  /** 能进出招池（wizardSpells / taoistSpells）按分挑的：攻击魔法，和会算分的辅助（道士的补召、治愈、加防、无极真气，#1852；魔法盾仍只在「先做的事」） */
+  def scored: Boolean = attackSpell || pooled
 
 /**
  * 出招的条件（#1711）：瞄谁才放。人 = 玩家角色（真人和人机），怪 = 怪物（含宝宝）。
@@ -201,8 +204,18 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val slowWorthPct   = int("slowWorthPct", 0, 10_000)
   /** 下毒：毒的预计总伤害按这么多 % 算效果 */
   val poisonWorthPct = int("poisonWorthPct", 0, 10_000)
-  /** 噬血术吸回自己的血（不超过少掉的血）按这么多 % 算效果 */
+  /** 噬血术吸回自己的血、治愈术回的血（都不超过少掉的血）按这么多 % 算效果 */
   val healWorthPct   = int("healWorthPct", 0, 10_000)
+
+  // ---------- 辅助招打分（#1852）：和攻击招同一把尺子，「对象价值 × 挡掉或回复的血」 ----------
+  /** 自己人（自己、组里的同伴、主人、同一主人的其他雇佣兵）的价值；治愈残血（低于 switchLowHpPct）的另加 worthLowHp */
+  val worthAlly      = int("worthAlly", 0, 10_000)
+  /** 神圣战甲、幽灵盾：加的防（防御/魔防上限）× 这个数 = 预计挡掉的血 */
+  val armorHits      = int("armorHits", 0, 1_000)
+  /** 无极真气：加的道术上限 × 这个数 = 预计多打出的伤害（按打一只普通的怪算价值） */
+  val enhanceHits    = int("enhanceHits", 0, 1_000)
+  /** 补召：召出那只的血 × 这么多 % 算效果（按一只普通的怪算价值） */
+  val summonWorthPct = int("summonWorthPct", 0, 10_000)
   /** 省蓝：每耗一点蓝扣这么多 % 点分（0 = 不管蓝耗） */
   val manaWorthPct   = int("manaWorthPct", 0, 10_000)
   /** 火墙：预计每个站在火里的对象挨几跳 */
@@ -222,11 +235,11 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   // #1711 起一招可带条件：「雷电@怪」只在瞄的是怪时放
   private def movesOf(job: Job): Seq[BotMove] = BotMove.values.toSeq.filter(_.jobs(job))
   private def plays(name: String, job: Job, min: Int): Key[Vector[BotPlay]] = tokens(name, min)(BotPlay.parse(movesOf(job)))
-  private def pool(name: String, job: Job): Key[Vector[BotPlay]] = tokens(name, 0)(BotPlay.parse(movesOf(job).filter(_.attackSpell)))
+  private def pool(name: String, job: Job): Key[Vector[BotPlay]] = tokens(name, 0)(BotPlay.parse(movesOf(job).filter(_.scored)))
   val warriorMoves = plays("warriorMoves", Job.Warrior, 0)
   val wizardMoves  = plays("wizardMoves", Job.Wizard, 0)
   val taoistMoves  = plays("taoistMoves", Job.Taoist, 0)
-  /** 攻击招池（#1851）：只写攻击魔法，按分挑 */
+  /** 出招池（#1851 攻击魔法；#1852 道士的辅助也进）：按分挑 */
   val wizardSpells = pool("wizardSpells", Job.Wizard)
   val taoistSpells = pool("taoistSpells", Job.Taoist)
 
@@ -269,11 +282,17 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
    */
   val Autopilot = "挂机"
 
-  /** 挂机那一列要有 */
+  /** 挂机那一列要有，它的出招池只写攻击魔法（玩家的辅助走设置里的自动开关，#1852） */
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.botTactics)
 
   def check(s: Styles): List[String] =
-    s(Autopilot).fold(List(s"$file：要有「$Autopilot」一列（玩家智能挂机的出招，#1834）"))(_ => Nil)
+    s(Autopilot).fold(List(s"$file：要有「$Autopilot」一列（玩家智能挂机的出招，#1834）")) { v =>
+      Job.values.toList.flatMap(spells).flatMap { k =>
+        v(k).filterNot(_.move.attackSpell).map(_.label) match
+          case Vector() => Nil
+          case bad      => List(s"$file：「$Autopilot」列 ${k.name} 只能写攻击招，${bad.mkString("、")} 走设置里的自动开关（#1852）")
+      }
+    }
 
 
 /**
