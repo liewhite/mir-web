@@ -11,6 +11,7 @@ object AutoParams extends KeyValueSchema("auto.tsv"):
   val reHideAfterMs    = int("reHideAfterMs", 0, 600_000)
   val huntRadius       = int("huntRadius", 1, 30)
   val castHuntRadius   = int("castHuntRadius", 1, 30) // #1854
+  val huntDetourSteps  = int("huntDetourSteps", 0, 100) // #1854
   val randomQuietMs    = int("randomQuietMs", 0, 600_000)
   val fleeGapMs        = int("fleeGapMs", 0, 600_000)
   val randomRetryMs    = int("randomRetryMs", 1_000, 3_600_000)

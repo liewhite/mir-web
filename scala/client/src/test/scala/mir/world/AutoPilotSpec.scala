@@ -1106,18 +1106,18 @@ object AutoPilotSpec extends ZIOSpecDefault:
           fp.cell == Cell(30, 30), thunders(fr, fm) == 0
         )
       },
-      test("施法距离外走不到的怪不发呆（#1854）：11 格外被围住的不挑，挑 10 格外走得到的；走到半路被堵死不站着：没进施法距离就放下换别的，已进了就隔着放（魔法不挡）") {
+      test("施法距离外走不到的怪不发呆（#1854）：要绕远才进得了施法距离的不挑，挑走得到的；走到半路被堵死不站着：没进施法距离就放下换别的，已进了就隔着放（魔法不挡）") {
         def thunders(r: Rig, m: Monster) = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.Thunder.id && t.contains(m.id); case _ => false }
         def wizard(): (Rig, Player) =
           val r = Rig()
           val p = r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
           r.settings(_.copy(autoHunt = true, autoPickup = false))
           (r, p)
-        // 一开始就走不到：不挑它
+        // 一开始就要绕远（x=33 一堵 21 人的人墙挡在中间，绕过去远超 6 步）：不挑它，挑同样远、走得到的
         val (r, p) = wizard()
+        (20 to 40).foreach(y => r.other(s"墙$y", Cell(33, y)))
         val walled = r.sturdy(Cell(41, 30))
-        Dir.values.zipWithIndex.foreach((d, i) => r.other(s"围$i", walled.cell.step(d)))
-        val open = r.sturdy(Cell(30, 40))
+        val open = r.sturdy(Cell(30, 41))
         r.deliver()
         r.run(6000)
         // 走到半路怪被围死：这一步已迈出、走进了 8 格，就隔着围的人放；总之一直在放雷电，不发呆
@@ -1132,6 +1132,28 @@ object AutoPilotSpec extends ZIOSpecDefault:
         assertTrue(
           thunders(r, walled) == 0, thunders(r, open) >= 3, r.chore == Chore.Tactic(open.id),
           chasing, thunders(q, first) + thunders(q, other) >= 3
+        )
+      },
+      test("绕路上限（#1854，三个职业一样）：战士隔一堵墙，绕过去比直走多 6 步以内就去砍，绕更远、被围死的不挑也不站墙边") {
+        /** 在 x=33 竖一堵人墙（y 从 30-half 到 30+half），怪在墙后 (36,30) */
+        def behind(half: Int, walledIn: Boolean = false): (Rig, Player, Monster) =
+          val r = Rig()
+          val p = r.join(Job.Warrior)
+          r.settings(_.copy(autoHunt = true, autoPickup = false))
+          (30 - half to 30 + half).foreach(y => r.other(s"墙$y", Cell(33, y)))
+          val m = r.sturdy(Cell(36, 30))
+          if walledIn then Dir.values.zipWithIndex.foreach((d, i) => r.other(s"围$i", m.cell.step(d)))
+          r.deliver()
+          r.run(5000)
+          (r, p, m)
+        def strikes(r: Rig, m: Monster) = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        val (near, _, nm)     = behind(half = 2)
+        val (far, fp, fm)     = behind(half = 8)
+        val (closed, cp, cm)  = behind(half = 0, walledIn = true)
+        assertTrue(
+          strikes(near, nm) > 0,
+          strikes(far, fm) == 0, fp.cell == Cell(30, 30), far.chore == Chore.Idle,
+          strikes(closed, cm) == 0, cp.cell == Cell(30, 30), closed.chore == Chore.Idle
         )
       },
       test("低级法师只会火球术：站着放火球，不上去砍") {

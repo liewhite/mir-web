@@ -323,13 +323,28 @@ object Pilot:
 
   /**
    * 普通攻击 a 一下：贴身，或开着刺杀时隔一格直线、蓄着逐日时一条线上，就地出刀；都不是才走（#1264、#1764）。
-   * 没路时交给 unreachable（默认原地等，下一步再算；智能挂机放下这只，#1839）。
+   * 走不到出刀的位置、或要绕太远（route）就放下这只（#1839；#1854 起战士也一样，以前站在墙边等）。
    */
-  private def melee(s: Sight, t: Turn, a: ActorView, unreachable: Turn => Turn = identity): Turn =
-    val r = reach(s)
-    if MeleeReach.canStrike(r, s.me.cell, a.cell, s.walkable) then t.act(chargeFirst(s) :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
-    else if free(s, t.m) then MeleeReach.path(r, roam(s), s.walkable, s.me.cell, a.cell, PathNodes).fold(unreachable(t))(p => walk(t, Some(p)))
+  private def melee(s: Sight, t: Turn, a: ActorView): Turn =
+    if MeleeReach.canStrike(reach(s), s.me.cell, a.cell, s.walkable) then t.act(chargeFirst(s) :+ Order.Strike(s.me.cell.dirTo(a.cell), a.id)*)
+    else if free(s, t.m) then route(s, a, Aim.Strike).fold(shun(s, t, a))(p => walk(t, Some(p)))
     else t
+
+  /**
+   * 自动打怪走去打 a 的路（#1854，用户 12-09 定，三个职业一样）：走到能打到它的地方——砍的走到出刀的格子，放魔法的走到施法范围内。
+   * 要真能走到（不像 Path.find 走不到就走近，那样会站在墙边），而且比直着走多绕不超过 auto.tsv huntDetourSteps 步；否则 None。
+   * 每走一步重算，一到能打的地方就停下打，所以放魔法的只走到施法范围边上。
+   */
+  private def route(s: Sight, a: ActorView, aim: Aim): Option[List[Dir]] =
+    val r = reach(s)
+    val (goal, cells) = aim match
+      case Aim.Strike => ((c: Cell) => MeleeReach.canStrike(r, c, a.cell, s.walkable), r.cells)
+      case _          => ((c: Cell) => c.chebyshev(a.cell) <= SpellRules.CastRange, SpellRules.CastRange)
+    // 离能打到的地方至少还要几步（不高估，寻路才找得到最短路）；也就是直着走的步数
+    def direct(c: Cell): Int = math.max(0, c.chebyshev(a.cell) - cells)
+    val roads = roam(s)
+    Path.findAny(c => roads(c) && c != a.cell, s.me.cell, goal, direct, PathNodes)
+      .filter(_.length <= direct(s.me.cell) + AutoRules.HuntDetourSteps)
 
   /**
    * 持续施法（#1308）：站着对目标接着放，目标死了、没了、超出施法范围就停；蓝不够也停并告诉玩家，
@@ -364,7 +379,7 @@ object Pilot:
       case Some(a) if s.me.cell.chebyshev(a.cell) > SpellRules.CastRange && ranged(s, t.m) =>
         if s.me.cell.chebyshev(a.cell) > AutoRules.CastHuntRadius then idleNow(t)
         else if !free(s, t.m) then t
-        else approach(s, a).fold(shun(s, t, a))(p => walk(t, Some(p)))
+        else route(s, a, Aim.Approach).fold(shun(s, t, a))(p => walk(t, Some(p)))
       case Some(a) =>
         given BotTactics = BotTactics.of(BotParams.Autopilot)
         val plays = autopilotPlays(s)
@@ -373,14 +388,7 @@ object Pilot:
             t.act(Order.Cast(pk.skill, pk.target.map(_.id), pk.cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Tactic(a.id, pk.skill) -> s.now)))
           case None if waiting(s, t.m, plays) => t
           // 没招可放只能上去砍，却砍不到也没路（隔水隔墙）：放下它、一阵子不再挑，免得站着不动（#1839）
-          case None => melee(s, t, a, unreachable = shun(s, _, a))
-
-  /**
-   * 用魔法打的走近 a 的路（#1854）：走到 a 身边的路；每走一步重新看，一进施法范围就停下放（tactic），
-   * 所以只走到施法范围边上、不会贴身钻进怪堆。
-   */
-  private def approach(s: Sight, a: ActorView): Option[List[Dir]] =
-    Path.find(roam(s), s.me.cell, a.cell, PathNodes, adjacent = true)
+          case None => melee(s, t, a)
 
   /** 池里有学会了、有蓝有符的远程攻击魔法，只是冷却或施法间隔没到：站着等它 */
   private def waiting(s: Sight, m: Pilot, plays: Vector[BotPlay]): Boolean =
@@ -588,18 +596,17 @@ object Pilot:
 
   /**
    * 自动打怪（#1307）挑的怪：附近看得见的野怪（不是宝宝、没钻地或变石像），不归别人（别人正在打的不抢，队友的可以），
-   * 打得着、不是刚放下的走不到的（#1839）；取最近的。打得着：普通攻击走得到身边；持续施法在施法范围内；
-   * 智能挂机放魔法的在找怪范围 castHuntRadius 内，施法范围内或走得过去（#1854）。
+   * 打得着、不是刚放下的走不到的（#1839）；取最近的。打得着：普通攻击能出刀或 route 走得到出刀的位置；持续施法在施法范围内；
+   * 智能挂机放魔法的在找怪范围 castHuntRadius 内，施法范围内或 route 走得到施法范围内（#1854；绕太远的不挑）。
    */
   private def nearestPrey(s: Sight, m: Pilot, aim: Aim): Option[ActorView] =
     val me = s.me.cell
     val r  = reach(s)
     def inCast(a: ActorView): Boolean = me.chebyshev(a.cell) <= SpellRules.CastRange
     val (radius, reachable) = aim match
-      case Aim.Strike =>
-        (AutoRules.HuntRadius, (a: ActorView) => MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, roam(s), s.walkable, me, a.cell, PathNodes).isDefined)
+      case Aim.Strike   => (AutoRules.HuntRadius, (a: ActorView) => MeleeReach.canStrike(r, me, a.cell, s.walkable) || route(s, a, aim).isDefined)
       case Aim.Stand    => (AutoRules.HuntRadius, inCast)
-      case Aim.Approach => (AutoRules.CastHuntRadius, (a: ActorView) => inCast(a) || approach(s, a).isDefined)
+      case Aim.Approach => (AutoRules.CastHuntRadius, (a: ActorView) => inCast(a) || route(s, a, aim).isDefined)
     s.actors.iterator
       .filter(a => prey(s, m)(a) && me.chebyshev(a.cell) <= radius)
       .toVector.sortBy(a => me.chebyshev(a.cell)).iterator.take(HuntTries)
