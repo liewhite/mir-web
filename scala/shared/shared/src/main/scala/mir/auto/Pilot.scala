@@ -4,13 +4,13 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind, SwordState}
-import mir.rules.{Board, BotTactics, CastScore, Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Refill, Rng, Room, SpellRules, SwordRules}
-import mir.tuning.{BotParams, BotPlay, Versus}
+import mir.rules.{Arsenal, AttackBoard, BotTactics, Caster, CastScore, Charge, Drugs, AutoRules, GearTiers, Guard, PickupClass, PotionTier, Refill, Rng, Room, SpellRules, SwordRules, Worth}
+import mir.tuning.{AttackSpell, BotParams, BotPlay, Versus}
 import mir.data.Span
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
-import mir.terrain.{MeleeReach, Path, Reach, Stride}
+import mir.terrain.{Approach, MeleeReach, Path, Reach, Stride, Striking}
 import mir.rules.SkillCost
 
 /** 挂机这一刻要发的指令：客户端照着发和手动操作同一条 GameCmd，服务端照常校验执行。 */
@@ -350,15 +350,11 @@ object Pilot:
    * 每走一步重算，一到能打的地方就停下打，所以放魔法的只走到施法范围边上。
    */
   private def route(s: Sight, a: ActorView, aim: Aim): Option[List[Dir]] =
-    val r = reach(s)
-    val (goal, cells) = aim match
-      case Aim.Strike => ((c: Cell) => MeleeReach.canStrike(r, c, a.cell, s.walkable), r.cells)
-      case _          => ((c: Cell) => c.chebyshev(a.cell) <= SpellRules.CastRange, SpellRules.CastRange)
-    // 离能打到的地方至少还要几步（不高估，寻路才找得到最短路）；也就是直着走的步数
-    def direct(c: Cell): Int = math.max(0, c.chebyshev(a.cell) - cells)
-    val roads = roam(s)
+    val striking = aim match
+      case Aim.Strike => Striking.Blade(reach(s), s.walkable)
+      case _          => Striking.Spell(SpellRules.CastRange)
     // 超过「直走 + huntDetourSteps」的路不搜（#1860：走不到的怪以前要把 PathNodes 格搜满）
-    Path.findAny(c => roads(c) && c != a.cell, s.me.cell, goal, direct, PathNodes, maxSteps = direct(s.me.cell) + AutoRules.HuntDetourSteps)
+    Approach.exact(striking, roam(s), s.me.cell, a.cell, PathNodes, maxSteps = striking.gap(s.me.cell, a.cell) + AutoRules.HuntDetourSteps)
 
   /**
    * 持续施法（#1308）：站着对目标接着放，目标死了、没了、超出施法范围就停；蓝不够也停并告诉玩家，
@@ -414,7 +410,7 @@ object Pilot:
     def cast(skill: Skill, target: ActorView, cell: Cell): Turn =
       t.act(Order.Cast(skill, Some(target.id), cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Tactic(target.id, skill) -> s.now)))
     def fire(pk: mir.rules.Pick[ActorView]): Turn = cast(pk.skill, pk.target.getOrElse(a), pk.cell)
-    if s.me.cell.chebyshev(a.cell) > SpellRules.CastRange && ranged(s, t.m) then
+    if s.me.cell.chebyshev(a.cell) > SpellRules.CastRange && ranged(s, t.m, person(a)) then
       if s.me.cell.chebyshev(a.cell) > AutoRules.CastHuntRadius then idleNow(t)
       else
         CastScore.best(plays, PilotBoard(s, t.m, a)) match
@@ -427,17 +423,17 @@ object Pilot:
         case None =>
           plainShot(s, t.m, plays, a) match
             case Some(k)                        => cast(k, a, a.cell)
-            case None if waiting(s, t.m, plays) => t
+            case None if arsenal(s, t.m, plays, person(a)).waiting => t
             // 没招可放只能上去砍，却砍不到也没路（隔水隔墙）：放下它、一阵子不再挑，免得站着不动（#1839）
             case None => melee(s, t, a)
 
   /**
    * 打分都不值（打不动、预计伤害为 0）时站着放的：池里此刻放得出、对得上 a（@人/@怪）的远程单体攻击魔法里最省蓝的（#1860：以前这时上去砍）。
-   * 打一片的不算：它们没分可能是因为落点范围里有路人（Board.spared），不能绕过打分硬放
+   * 打一片的不算：它们没分可能是因为落点范围里有路人（AttackBoard.spared），不能绕过打分硬放
    */
-  private def plainShot(s: Sight, m: Pilot, plays: Vector[BotPlay], a: ActorView): Option[Skill] =
-    plays.filter(p => p.move.ranged && p.admits(person(a))).flatMap(_.move.spell).filterNot(CastScore.splash)
-      .filter(k => knows(s, k) && fresh(s, m, k) && readiness(s, k) == Readiness.Ready)
+  private def plainShot(s: Sight, m: Pilot, plays: Vector[BotPlay[AttackSpell]], a: ActorView): Option[Skill] =
+    plays.filter(p => p.move.ranged && !p.move.shape.splash && p.admits(person(a))).map(_.move.skill)
+      .filter(k => charge(s, m)(k) == Charge.Ready)
       .minByOption(k => manaOf(s, k))
 
   /** 放一次 k 耗多少蓝（没学会为 0） */
@@ -447,11 +443,21 @@ object Pilot:
       d <- s.catalog.skill(k.id)
     yield SkillCost.mana(d, l.level)).getOrElse(0)
 
-  /** 池里有学会了、有蓝有符的远程攻击魔法，只是冷却或施法间隔没到：站着等它 */
-  private def waiting(s: Sight, m: Pilot, plays: Vector[BotPlay]): Boolean =
-    plays.map(_.move).filter(_.ranged).flatMap(_.spell).exists { k =>
-      knows(s, k) && fresh(s, m, k) && (readiness(s, k) match { case Readiness.Busy | Readiness.Cooling => true; case _ => false })
-    }
+  /**
+   * 池里对得上目标（是不是人，表里写的「@人/@怪」，#1861 起挂机也看）的远程攻击魔法各自的状态（和人机共用 Arsenal）：
+   * 都缺东西就上去砍，有只在等冷却、施法间隔的就站着等
+   */
+  private def arsenal(s: Sight, m: Pilot, plays: Vector[BotPlay[AttackSpell]], isPerson: Boolean): Arsenal =
+    Arsenal.of(plays, isPerson, charge(s, m))
+
+  /** 一个攻击魔法此刻的状态：没学会、刚因缺东西放不出来过、没蓝没符算缺东西；施法间隔、冷却没到是等 */
+  private def charge(s: Sight, m: Pilot)(k: Skill): Charge =
+    if !knows(s, k) || !fresh(s, m, k) then Charge.Lacking
+    else
+      readiness(s, k) match
+        case Readiness.Blocked(_)              => Charge.Lacking
+        case Readiness.Busy | Readiness.Cooling => Charge.Waiting
+        case Readiness.Ready                   => Charge.Ready
 
   /** 放下走不到的目标 a，BarrageRetryMs 内自动打怪不再挑它（#1839） */
   private def shun(s: Sight, t: Turn, a: ActorView): Turn =
@@ -468,31 +474,32 @@ object Pilot:
   private def fresh(s: Sight, m: Pilot, k: Skill): Boolean = m.starved.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs)
 
   /** 智能挂机的攻击招池（#1834、#1851）：法师、道士取 bot-tactics.tsv「挂机」列那一行；战士没有（沿用原来的挂机） */
-  private def autopilotPlays(s: Sight): Vector[BotPlay] =
-    myJob(s).flatMap(BotParams.spells).fold(Vector.empty[BotPlay])(BotTactics.of(BotParams.Autopilot)(_))
+  private def autopilotPlays(s: Sight): Vector[BotPlay[AttackSpell]] =
+    myJob(s).flatMap(BotParams.spells).fold(Vector.empty[BotPlay[AttackSpell]])(k => BotPlay.attacks(BotTactics.of(BotParams.Autopilot)(k)))
 
   /** 这个角色挂机按职业出招表打（法师、道士，#1834） */
   private def smart(s: Sight): Boolean = autopilotPlays(s).nonEmpty
 
   /**
-   * 当前打法站着用魔法打（挑怪、还手改打主人时按施法范围算够不够得着）：智能挂机看出招表里有没有学会、有蓝有符的远程攻击魔法
-   * （BotMove.ranged，同人机 BotAi.shot 的口径：下毒、火墙、地狱雷光只打身边或不伤血，不算，#1839），否则看有没有持续施法用的技能。
+   * 当前打法站着用魔法打 isPerson（是不是人）这类目标（挑怪、还手改打主人时按施法范围算够不够得着）：
+   * 智能挂机看出招表里对得上它的远程攻击魔法不是全缺东西（Arsenal，同人机 BotAi.spent 的口径：下毒、火墙、地狱雷光只打身边或不伤血，不算，#1839），
+   * 否则看有没有持续施法用的技能。
    */
-  private def ranged(s: Sight, m: Pilot): Boolean =
-    if smart(s) then
-      autopilotPlays(s).map(_.move).filter(_.ranged).flatMap(_.spell).exists(k => knows(s, k) && fresh(s, m, k) && (readiness(s, k) match { case Readiness.Blocked(_) => false; case _ => true }))
+  private def ranged(s: Sight, m: Pilot, isPerson: Boolean): Boolean =
+    if smart(s) then !arsenal(s, m, autopilotPlays(s), isPerson).spent
     else barrageSpell(s, m).isDefined
 
   /**
-   * 玩家挂机看到的局面（#1834；#1851 打分）：视野里的东西，给和人机共用的挑招 CastScore。
+   * 玩家挂机看到的局面（#1834；#1851 打分；#1861 只填原始数据，伤害、蓝耗由 CastScore 算）：视野里的东西，给和人机共用的挑招 CastScore。
+   * 只有攻击局面：挂机的辅助走设置里的自动开关（AutoCast），不打分，出招池类型上就只有攻击招（BotPlay.attacks）。
    * 能瞄的：正打着的这只，加上自动打怪会挑的（野怪、没归别人、不是刚放下的）；价值都是「挂机」列的 worthMonster，别的（别人的怪、路人）为 0，
    * 范围招顺带打到不加分；范围里有打得到却不是敌人的（开全体、编组、行会模式时的路人、自己的宝宝，spared）不放那里（#1860）。
-   * 别的玩家魔防看不到，按 0 算。
+   * 别的玩家魔防看不到，按 0 算；自己的减冷却看不到，按 0 算。
    */
-  private final class PilotBoard(s: Sight, m: Pilot, tg: ActorView)(using t: BotTactics) extends Board[ActorView]:
+  private final class PilotBoard(s: Sight, m: Pilot, tg: ActorView)(using t: BotTactics) extends AttackBoard[ActorView]:
     def me: Cell                         = s.me.cell
     def cellOf(a: ActorView): Cell       = a.cell
-    def isPerson(a: ActorView): Boolean  = a.look.isInstanceOf[Look.Human]
+    def isPerson(a: ActorView): Boolean  = person(a)
     def isSlowed(a: ActorView): Boolean  = a.afflictions(Affliction.Slowed)
     def canPoison(a: ActorView): Boolean = !poisonProof(s, a) && powders(s).exists(k => !a.afflictions(poisonMark(k)))
     lazy val foes: Iterable[ActorView]   = s.actors.filter(a => !a.dead && a.id != s.me.id && s.isEnemy(a)).toVector
@@ -503,50 +510,25 @@ object Pilot:
     private lazy val aimIds              = aims.map(_.id).toSet
     def burning(c: Cell): Boolean        = s.view.fields.values.exists(_.cell == c)
     // 正在打的那只比别的值钱 focusEdgePct%（#1860：咬住一只打到死再换）
-    def worth(a: ActorView): Int         =
-      if !aimIds(a.id) then 0
-      else if a.id == tg.id then t(BotParams.worthMonster)
-      else CastScore.unfocused(t(BotParams.worthMonster))
+    def worth(a: ActorView): Worth       =
+      val base = Worth(t(BotParams.worthMonster))
+      if !aimIds(a.id) then Worth.zero
+      else if a.id == tg.id then base
+      else CastScore.unfocused(base)
     def hp(a: ActorView): Int            = a.hp.value
     def maxHp(a: ActorView): Int         = a.maxHp.value
-    def damage(k: Skill, a: ActorView): Int =
-      val (vs, mac) = a.look match
-        case l: Look.Monster => s.catalog.monster(l.kind).fold((Versus.Common, Span.zero))(d => (SpellRules.versusOf(d), d.mac))
-        case _               => (Versus.Human, Span.zero)
-      spell(k).fold(0)((d, _) => CastScore.hit(d, power(k), vs, mac))
-    lazy val poisonDamage: Int           =
-      (spell(Skill.Poisoning), stats) match
-        case (Some((d, lv)), Some(st)) => CastScore.poisonTotal(d, lv, st.stats.sc)
-        case _                         => 0
-    lazy val bloodHeal: Int              = stats.fold(0)(st => math.max(0, math.min(st.stats.maxHp - st.hp.value, CastScore.drain(power(Skill.BloodBite)))))
-    def ready(k: Skill): Boolean         = knows(s, k) && fresh(s, m, k) && readiness(s, k) == Readiness.Ready
-    def mana(k: Skill): Int              = spell(k).fold(0)((d, lv) => SkillCost.mana(d, lv))
-    def cooldown(k: Skill): Int          = spell(k).flatMap((d, _) => SkillCost.cooldownMs(k, d, 0)).getOrElse(0)
-    lazy val rng: Rng                    = Rng.seeded(s.now - Millis.zero)
-    // 挂机的辅助走设置里的自动开关（AutoCast），不打分；「挂机」列的出招池换表时查过只有攻击招（BotParams.check，#1852）
-    def allies: Iterable[ActorView]                = Nil
-    def wards: Iterable[ActorView]                 = Nil
-    def level(a: ActorView): Int                   = 0
-    def mending(a: ActorView): Int                 = 0
-    def armored(k: Skill, a: ActorView): Boolean   = false
-    def healAmount: Int                            = 0
-    def enhancePct: Int                            = 0
-    def canSummon(k: Skill): Boolean               = false
-    def myMaxHp: Int                               = stats.fold(1)(_.stats.maxHp)
-
-    private def stats = s.view.stats
-
-    /** 学会的这个技能：技能表那一行和等级 */
-    private def spell(k: Skill): Option[(mir.data.SkillDef, Int)] =
+    def guard(a: ActorView): Guard       = a.look match
+      case l: Look.Monster => s.catalog.monster(l.kind).fold(Guard(Versus.Common, Span.zero))(d => Guard(SpellRules.versusOf(d), d.mac))
+      case _               => Guard(Versus.Human, Span.zero)
+    def learned(k: Skill): Option[(mir.data.SkillDef, Int)] =
       for
         l <- s.view.skills.find(_.id == k.id)
         d <- s.catalog.skill(k.id)
       yield (d, l.level)
-
-    private def power(k: Skill): Int =
-      (spell(k), stats) match
-        case (Some((d, lv)), Some(st)) => CastScore.power(k, d, lv, st.stats.mc, st.stats.sc, st.stats.luck)
-        case _                         => 0
+    lazy val caster: Option[Caster]      =
+      s.view.stats.map(st => Caster(st.stats.mc, st.stats.sc, st.stats.luck, st.hp.value, st.stats.maxHp, skillCutPct = 0))
+    def ready(k: Skill): Boolean         = charge(s, m)(k) == Charge.Ready
+    lazy val rng: Rng                    = Rng.seeded(s.now - Millis.zero)
 
   /** main 冷却时拿来补的攻击技能（#1770）：DefaultBarrage 里学会了、此刻放得出、刚才没因缺东西放不出来过的第一个 */
   private def fillIn(s: Sight, m: Pilot, main: Skill): Option[Skill] =
@@ -593,8 +575,8 @@ object Pilot:
    */
   private def masterToHit(s: Sight, m: Pilot, a: ActorView): Option[ActorView] =
     def hittable(o: ActorView): Boolean =
-      if ranged(s, m) then s.me.cell.chebyshev(o.cell) <= SpellRules.CastRange
-      else MeleeReach.canReach(reach(s), roam(s), s.walkable, s.me.cell, o.cell, PathNodes)
+      if ranged(s, m, person(o)) then s.me.cell.chebyshev(o.cell) <= SpellRules.CastRange
+      else Approach.reachable(Striking.Blade(reach(s), s.walkable), roam(s), s.me.cell, o.cell, PathNodes)
     a.look.master.flatMap(actor(s, _)).filter(o => fightable(s)(o) && hittable(o))
 
   /**
@@ -676,7 +658,7 @@ object Pilot:
     case Strike, Stand, Approach
 
   private def aim(s: Sight, m: Pilot): Aim =
-    if !ranged(s, m) then Aim.Strike
+    if !ranged(s, m, isPerson = false) then Aim.Strike
     else if smart(s) then Aim.Approach
     else Aim.Stand
 

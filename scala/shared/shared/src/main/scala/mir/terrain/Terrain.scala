@@ -149,27 +149,55 @@ object MeleeReach:
       (1 until d).forall(i => ground(from.step(dir, i)))
     })
 
+/**
+ * 站在哪儿才打得到目标（#1861 收拢「走到能打到它的地方」：人机、玩家挂机、点怪走过去都用 Approach）。
+ */
+enum Striking:
+  /** 出刀：站的格子能出刀打到目标（MeleeReach.canStrike，ground 是地形能走） */
+  case Blade(reach: Reach, ground: Cell => Boolean)
+  /** 放魔法：目标在 range 格内 */
+  case Spell(range: Int)
+
+  /** 站在 c 打得到 target */
+  def from(c: Cell, target: Cell): Boolean = this match
+    case Blade(reach, ground) => MeleeReach.canStrike(reach, c, target, ground)
+    case Spell(range)         => c.chebyshev(target) <= range
+
+  /** 站在 c 离能打到 target 的格子至少还差几步（不高估，寻路才找得到最短路）：也就是直着走的步数 */
+  def gap(c: Cell, target: Cell): Int = math.max(0, c.chebyshev(target) - cells)
+
+  private def cells: Int = this match
+    case Blade(reach, _) => reach.cells
+    case Spell(range)    => range
+
+object Striking:
+  /** 贴身一刀（人机法师道士走过去、看门狗强行走向目标） */
+  val Beside: Striking = Blade(Reach.Adjacent, _ => true)
+
+/**
+ * 走到能打到目标的地方（#1861 收拢：以前人机兜底、人机绕火、人机走过去、挂机走去打怪各写一套）。canEnter 是能走进的格子（目标那格不进）。
+ */
+object Approach:
   /**
-   * 真能走到出刀的位置打到 target（不像 path 那样到不了就退而走近）：站的地方就能出刀，或在 maxNodes 格内搜得到一条
-   * 走到能出刀的格子的路。挂机还手挑不挑人机宝宝的主人用（#1751：隔墙、被围住的主人不去打）。
+   * 真能走到（不像 toward 那样到不了就走近，那样会站在墙边）：已经打得到为 Some(Nil)，搜不到为 None。
+   * maxSteps：路最长几步（挂机比直走多绕超过 huntDetourSteps 的不追，#1854）。
    */
-  def canReach(reach: Reach, canEnter: Cell => Boolean, ground: Cell => Boolean, from: Cell, target: Cell, maxNodes: Int): Boolean =
-    canStrike(reach, from, target, ground) ||
-      Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), _.chebyshev(target), maxNodes).isDefined
+  def exact(s: Striking, canEnter: Cell => Boolean, from: Cell, target: Cell, maxNodes: Int, maxSteps: Int = Int.MaxValue): Option[List[Dir]] =
+    Path.findAny(c => canEnter(c) && c != target, from, s.from(_, target), s.gap(_, target), maxNodes, maxSteps)
+
+  /** 真能走到能打到的地方（exact 有路，含已经打得到） */
+  def reachable(s: Striking, canEnter: Cell => Boolean, from: Cell, target: Cell, maxNodes: Int): Boolean =
+    s.from(from, target) || exact(s, canEnter, from, target, maxNodes).isDefined
 
   /**
-   * 去打 target 的路：Adjacent 同 Path.find(adjacent = true)；Long、Line 走到最近的「能出刀」（canStrike）的格子，
-   * 那些格子都到不了时退回 Path.find 走近。canEnter 是能走进的格子，ground 是地形能走。
+   * 去打 target 的路，到不了就走近（人机兜底、亲手点怪）：贴身一刀同 Path.find(adjacent = true)；
+   * 刺杀、逐日、放魔法走到最近的能打到的格子，那些格子都到不了时退回 Path.find 走近。
    */
-  def path(reach: Reach, canEnter: Cell => Boolean, ground: Cell => Boolean, from: Cell, target: Cell, maxNodes: Int): Option[List[Dir]] =
+  def toward(s: Striking, canEnter: Cell => Boolean, from: Cell, target: Cell, maxNodes: Int): Option[List[Dir]] =
     def close = Path.find(canEnter, from, target, maxNodes, adjacent = true)
-    reach match
-      case Reach.Adjacent => close
-      case _ =>
-        // 终点都在目标 reach.cells 格以内，离目标的距离减它不会高估步数
-        Path.findAny(c => canEnter(c) && c != target, from, canStrike(reach, _, target, ground), c => math.max(0, c.chebyshev(target) - reach.cells), maxNodes)
-          .filter(_.nonEmpty)
-          .orElse(close)
+    s match
+      case Striking.Blade(Reach.Adjacent, _) => close
+      case _                                 => exact(s, canEnter, from, target, maxNodes).filter(_.nonEmpty).orElse(close)
 
 /**
  * 远程出手的视线（用户 11-28 要求弓箭手不隔墙射，原版 DualAxeMonster 不看墙）：

@@ -101,7 +101,7 @@ object BotUtilitySpec extends ZIOSpecDefault:
       val at50 = BotSquads.learned(Job.Wizard, 50, 3, defs).toMap
       assertTrue(
         !at45.contains(Skill.MeteorRain), at50.contains(Skill.MeteorRain),
-        mir.rules.BotTactics.standard(mir.tuning.BotParams.wizardSpells).exists(_.move == mir.tuning.BotMove.MeteorRain)
+        mir.rules.BotTactics.standard(mir.tuning.BotParams.wizardSpells).exists(_.move == mir.tuning.AttackSpell.MeteorRain)
       )
     },
     test("道士辅助和攻击同一把尺子（#1852）：同伴战士被打成残血就治愈他（和攻击轮流）；只掉一点血不加，加防、无极真气、打人照常") {

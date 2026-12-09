@@ -6,7 +6,7 @@ import mir.protocol.{ActorView, GameCmd, GroundView, Look, Tone}
 import mir.model.LearnedSkill
 import mir.rules.Pace
 import mir.model.{Skill, SkillAim, SkillUse}
-import mir.terrain.{MeleeReach, Path, Reach, Stride}
+import mir.terrain.{Approach, MeleeReach, Path, Reach, Stride, Striking}
 
 /** 玩家想做的事：输入只改意图，每帧在自己空闲时推进一步。 */
 enum Intent:
@@ -333,7 +333,7 @@ final class Controller(client: GameClient):
               client.attack(me.cell.dirTo(a.cell), Some(t))
               // 服务端「按住攻击」关着时只打一下
               if !client.view.settings.stickyAttack then intent = Intent.Idle
-          case Some(a) => follow(MeleeReach.path(reach, client.passable, ground, me.cell, a.cell, PathNodes))
+          case Some(a) => follow(Approach.toward(Striking.Blade(reach, ground), client.passable, me.cell, a.cell, PathNodes))
       // 被挤开、自动捡物走开了、换了武器：这个方向不再是矿壁就停
       case Intent.Dig(dir) if !client.rocksAround.contains(dir) => intent = Intent.Idle
       case Intent.Dig(dir) =>

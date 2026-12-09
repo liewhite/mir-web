@@ -3,82 +3,123 @@ package mir.tuning
 import mir.model.{Job, Skill}
 
 /**
- * 一招是哪一类：
- *  - Attack 对目标出手（可带「@人/@怪」条件，#1711）；
- *  - Support 辅助（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）。
- * 走位不是招：#1853 起法师道士有目标时按分挑站位（mir.world.BotSteps），原「躲近战」招（#1716）并进去了。
- */
-enum MoveKind(val label: String):
-  case Attack   extends MoveKind("攻击招")
-  case Support  extends MoveKind("辅助招")
-
-/**
- * 人机的一招（bot-tactics.tsv，#1707）。jobs 哪些职业的菜单里有它；kind 是哪一类（MoveKind）。
+ * 人机的一招（bot-tactics.tsv，#1707）。label 是表里写的名字，jobs 哪些职业的菜单里有它。#1861 起分三种（以前用几个布尔开关拼）：
+ *  - Drill：不打分的招（战士招、魔法盾），只能写在「先做的事」里，由 BotAi 按各自的规矩放；
+ *  - AttackSpell：攻击魔法，进出招池按分挑（mir.rules.CastScore），打分方式见 Shape；
+ *  - SupportSpell：道士的辅助魔法（#1852 起进出招池），打分方式见 Aid。
  * #1851 起法师道士分两层写：「先做的事」（wizardMoves / taoistMoves：魔法盾这类硬规则、写在这里就必放的出招池招式，按先后试）和
- * 「出招池」（wizardSpells / taoistSpells：攻击魔法，#1852 起还有道士的补召、治愈、加防、无极真气，按预计效果打分挑，mir.rules.CastScore）；
- * 战士照旧只有一串先后（warriorMoves）。走位不在这里（#1853 BotSteps 打分）。
- * spell：这一招放的魔法；ranged：远程打目标的攻击魔法（法师道士兜底时看还有没有蓝放它们；火墙、地狱雷光、下毒只打身边或不伤血，不算）。
- * 菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
+ * 「出招池」（wizardSpells / taoistSpells：AttackSpell 和 SupportSpell，按预计效果打分挑）；战士照旧只有一串先后（warriorMoves）。
+ * 走位不是招（#1853 BotSteps 打分）。菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
  */
-enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spell: Option[Skill] = None, val ranged: Boolean = false, val pooled: Boolean = false):
+sealed trait BotMove:
+  def label: String
+  def jobs: Set[Job]
+
+  /** 辅助招（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）：魔法盾和 SupportSpell */
+  def support: Boolean = this match
+    case Drill.MagicShield => true
+    case _: SupportSpell   => true
+    case _                 => false
+
+object BotMove:
+  /** 全部招：表里认得的名字 */
+  val values: Seq[BotMove] = Drill.values.toSeq ++ AttackSpell.values ++ SupportSpell.values
+
+/** 进出招池按分挑的魔法（攻击魔法、道士的辅助） */
+sealed trait PoolMove extends BotMove:
+  def skill: Skill
+
+/** 不打分的招：战士招、魔法盾（BotAi.performOwn） */
+enum Drill(val label: String, val jobs: Set[Job]) extends BotMove:
   /**
    * 逐日剑法（#1772，用户 12-08 定「好了就放」）：目标在面前一条直线上逐日够得着的格子里（skills.tsv sunSwordReach），
    * 没蓄就蓄上（冷却好了才蓄得上），蓄好了朝目标出一刀（不用贴身）
    */
-  case SunSword extends BotMove("逐日", Set(Job.Warrior), MoveKind.Attack)
+  case SunSword extends Drill("逐日", Set(Job.Warrior))
   /** 贴身、烈火没蓄好时蓄上烈火再砍 */
-  case FireSword extends BotMove("烈火", Set(Job.Warrior), MoveKind.Attack)
+  case FireSword extends Drill("烈火", Set(Job.Warrior))
   /** 砍得到就砍（身边敌人够 wideHitFoes 个开半月，刺杀位出刀） */
-  case Strike extends BotMove("砍", Set(Job.Warrior), MoveKind.Attack)
+  case Strike extends Drill("砍", Set(Job.Warrior))
   /** 和目标在一条直线上、隔 rushMinDist～rushMaxDist 格、面前冲得过去时野蛮冲撞 */
-  case Rush extends BotMove("冲撞", Set(Job.Warrior), MoveKind.Attack)
+  case Rush extends Drill("冲撞", Set(Job.Warrior))
   /** 自己没有魔法盾就开 */
-  case MagicShield extends BotMove("魔法盾", Set(Job.Wizard), MoveKind.Support)
-  /** 冰咆哮：目标周围 blastRadius 格 */
-  case IceStorm extends BotMove("冰咆哮", Set(Job.Wizard), MoveKind.Attack, Some(Skill.IceStorm), ranged = true)
+  case MagicShield extends Drill("魔法盾", Set(Job.Wizard))
+
+/**
+ * 攻击魔法怎么算分（CastScore 按它穷举）：打谁、打多大一片、效果除了伤害还算什么
+ */
+enum Shape:
+  /** 打一个：伤害 */
+  case Single
+  /** 寒冰掌：只打人（#1773 为减速，#1775），对方没在减速时另算减速的分 slowWorthPct */
+  case Frost
+  /** 噬血术：伤害之外吸回自己的血也算分 */
+  case Bite
+  /** 下毒：目标还能中毒（带着它没中的药粉、不免疫），按毒的预计总伤害 × poisonWorthPct */
+  case Poison
+  /** 炸目标周围 blastRadius 格（冰咆哮） */
+  case Blast
+  /** 自己身边 thunderStormRadius 格（地狱雷光） */
+  case Storm
+  /** 砸目标周围 meteorRadius 格、砸几下（流星火雨） */
+  case Meteor
+  /** 铺在施法距离内、脚下没火的敌人脚下，十字五格，按 fireWallTicks 跳（火墙） */
+  case Wall
+
+  /** 打一片：落点范围里有 AttackBoard.spared（不该打的）就不放；挂机打不动时站着放的那一下要跳过它们 */
+  def splash: Boolean = this match
+    case Blast | Storm | Meteor | Wall => true
+    case Single | Frost | Bite | Poison => false
+
+/**
+ * 攻击魔法（进出招池按分挑）：skill 放的魔法，shape 怎么算分；
+ * ranged：远程打目标（法师道士兜底时看还有没有蓝放它们；火墙、地狱雷光、下毒只打身边或不伤血，不算）
+ */
+enum AttackSpell(val label: String, val jobs: Set[Job], val skill: Skill, val shape: Shape, val ranged: Boolean) extends PoolMove:
+  case IceStorm extends AttackSpell("冰咆哮", Set(Job.Wizard), Skill.IceStorm, Shape.Blast, ranged = true)
   /** 雷电术（打不死系加成在 spell-vs.tsv） */
-  case Thunder extends BotMove("雷电", Set(Job.Wizard), MoveKind.Attack, Some(Skill.Thunder), ranged = true)
+  case Thunder extends AttackSpell("雷电", Set(Job.Wizard), Skill.Thunder, Shape.Single, ranged = true)
   /** 灭天火（冷却 3 秒、38 级起才学会） */
-  case HeavenFire extends BotMove("灭天火", Set(Job.Wizard), MoveKind.Attack, Some(Skill.HeavenFire), ranged = true)
-  /** 寒冰掌：只打人（#1773 为减速，#1775），对方没在减速时另算减速的分 */
-  case FrostPalm extends BotMove("寒冰掌", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FrostPalm), ranged = true)
-  /** 火墙：铺在施法距离内、脚下没火的敌人脚下（用户 12-09 #1860 去掉 #1772 的「2 格内才铺」），按 fireWallTicks 跳算伤害 */
-  case FireWall extends BotMove("火墙", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireWall))
-  /** 地狱雷光：自己身边 thunderStormRadius 格（skills.tsv），打非不死系只有一成伤害（spell-vs.tsv） */
-  case ThunderStorm extends BotMove("地狱雷光", Set(Job.Wizard), MoveKind.Attack, Some(Skill.ThunderStorm))
-  /** 流星火雨：砸目标周围 meteorRadius 格，砸几下（冷却 10 秒、47 级起才学会，#1849 人机照等级学） */
-  case MeteorRain extends BotMove("流星火雨", Set(Job.Wizard), MoveKind.Attack, Some(Skill.MeteorRain), ranged = true)
-  /** 大火球 */
-  case GreatFireBall extends BotMove("大火球", Set(Job.Wizard), MoveKind.Attack, Some(Skill.GreatFireBall), ranged = true)
-  /** 火球术 */
-  case FireBall extends BotMove("火球术", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireBall), ranged = true)
-  /** 骷髅（48 级起白虎）不满就补召；进出招池时按「多一个满血的自己人 × summonWorthPct%」算分（#1852） */
-  case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support, Some(Skill.SummonSkeleton), pooled = true)
-  /** 神兽不满就补召 */
-  case SummonShinsu extends BotMove("补召神兽", Set(Job.Taoist), MoveKind.Support, Some(Skill.SummonShinsu), pooled = true)
-  /** 施法距离内组里（试炼房只有自己）没满血、没在回血的，给最残的加血；进攻击招池时按回得上的血算分（#1852） */
-  case Healing extends BotMove("治愈", Set(Job.Taoist), MoveKind.Support, Some(Skill.Healing), pooled = true)
-  /** 施法距离内组里没神圣战甲术的补上；进攻击招池时按加的防 × armorHits 算挡掉的血（#1852） */
-  case HolyArmor extends BotMove("神圣战甲", Set(Job.Taoist), MoveKind.Support, Some(Skill.HolyArmor), pooled = true)
-  /** 施法距离内组里没幽灵盾的补上 */
-  case SoulShield extends BotMove("幽灵盾", Set(Job.Taoist), MoveKind.Support, Some(Skill.SoulShield), pooled = true)
-  /** 自己身上没有无极真气就放（#1772，用户 12-08 定「自动无极真气」；只加自己，冷却中就算没放成）；进出招池时按「这一下最好的攻击招 × 多打几成 × enhanceHits」算（#1852） */
-  case UltEnhancer extends BotMove("无极真气", Set(Job.Taoist), MoveKind.Support, Some(Skill.UltEnhancer), pooled = true)
-  /** 下毒：目标还能中毒（带着它没中的药粉、不免疫），按毒的预计伤害算分 */
-  case Poisoning extends BotMove("下毒", Set(Job.Taoist), MoveKind.Attack, Some(Skill.Poisoning))
+  case HeavenFire extends AttackSpell("灭天火", Set(Job.Wizard), Skill.HeavenFire, Shape.Single, ranged = true)
+  case FrostPalm extends AttackSpell("寒冰掌", Set(Job.Wizard), Skill.FrostPalm, Shape.Frost, ranged = true)
+  /** 火墙（用户 12-09 #1860 去掉 #1772 的「2 格内才铺」） */
+  case FireWall extends AttackSpell("火墙", Set(Job.Wizard), Skill.FireWall, Shape.Wall, ranged = false)
+  /** 地狱雷光：打非不死系只有一成伤害（spell-vs.tsv） */
+  case ThunderStorm extends AttackSpell("地狱雷光", Set(Job.Wizard), Skill.ThunderStorm, Shape.Storm, ranged = false)
+  /** 流星火雨（冷却 10 秒、47 级起才学会，#1849 人机照等级学） */
+  case MeteorRain extends AttackSpell("流星火雨", Set(Job.Wizard), Skill.MeteorRain, Shape.Meteor, ranged = true)
+  case GreatFireBall extends AttackSpell("大火球", Set(Job.Wizard), Skill.GreatFireBall, Shape.Single, ranged = true)
+  case FireBall extends AttackSpell("火球术", Set(Job.Wizard), Skill.FireBall, Shape.Single, ranged = true)
+  case Poisoning extends AttackSpell("下毒", Set(Job.Taoist), Skill.Poisoning, Shape.Poison, ranged = false)
   /** 灵魂火符 */
-  case SoulFireBall extends BotMove("火符", Set(Job.Taoist), MoveKind.Attack, Some(Skill.SoulFireBall), ranged = true)
-  /** 噬血术（冷却 3 秒、47 级起才学会）：伤害之外吸回的血也算分 */
-  case BloodBite extends BotMove("噬血", Set(Job.Taoist), MoveKind.Attack, Some(Skill.BloodBite), ranged = true)
+  case SoulFireBall extends AttackSpell("火符", Set(Job.Taoist), Skill.SoulFireBall, Shape.Single, ranged = true)
+  /** 噬血术（冷却 3 秒、47 级起才学会） */
+  case BloodBite extends AttackSpell("噬血", Set(Job.Taoist), Skill.BloodBite, Shape.Bite, ranged = true)
 
-  /** 辅助招（道士放完辅助下一招要先攻击，#1604） */
-  def support: Boolean = kind == MoveKind.Support
+/** 辅助魔法怎么算分（CastScore 按它穷举，都是「自己人价值 worthAlly × 挡掉或回复的血」，#1852） */
+enum Aid:
+  /** 治愈：回得上的血（少掉的血扣掉待回的）× healWorthPct%，残血的另加 worthLowHp */
+  case Heal
+  /** 神圣战甲、幽灵盾：落在哪个自己人身上，周围 DefenceRadius 格内没有这种防的都加，加的防 × armorHits */
+  case Armor
+  /** 无极真气：自己没有时，这一下最好的攻击招的分 × 多打几成 × enhanceHits */
+  case Enhance
+  /** 补召：名额没满时，多一个满血的自己人 × summonWorthPct% */
+  case Summon
 
-  /** 攻击魔法招 */
-  def attackSpell: Boolean = kind == MoveKind.Attack && spell.isDefined
+/** 道士的辅助魔法（#1852 起进出招池，和攻击招同一把尺子比） */
+enum SupportSpell(val label: String, val skill: Skill, val aid: Aid) extends PoolMove:
+  /** 骷髅（48 级起白虎）不满就补召 */
+  case SummonSkeleton extends SupportSpell("补召骷髅", Skill.SummonSkeleton, Aid.Summon)
+  case SummonShinsu extends SupportSpell("补召神兽", Skill.SummonShinsu, Aid.Summon)
+  /** 施法距离内组里（试炼房只有自己）回得上的血；雇佣兵道士自己和主人都不用加才看同一主人的其他雇佣兵（#1848） */
+  case Healing extends SupportSpell("治愈", Skill.Healing, Aid.Heal)
+  case HolyArmor extends SupportSpell("神圣战甲", Skill.HolyArmor, Aid.Armor)
+  case SoulShield extends SupportSpell("幽灵盾", Skill.SoulShield, Aid.Armor)
+  /** 无极真气（#1772，用户 12-08 定「自动无极真气」；只加自己） */
+  case UltEnhancer extends SupportSpell("无极真气", Skill.UltEnhancer, Aid.Enhance)
 
-  /** 能进出招池（wizardSpells / taoistSpells）按分挑的：攻击魔法，和会算分的辅助（道士的补召、治愈、加防、无极真气，#1852；魔法盾仍只在「先做的事」） */
-  def scored: Boolean = attackSpell || pooled
+  def jobs: Set[Job] = Set(Job.Taoist)
 
 /**
  * 出招的条件（#1711）：瞄谁才放。人 = 玩家角色（真人和人机），怪 = 怪物（含宝宝）。
@@ -94,10 +135,10 @@ enum BotMark(val label: String):
     case Beast  => !isPerson
 
 /**
- * 出招里的一项（#1711）：一招，可带条件 on（空 = 不限）。表里写「招式」或「招式@条件」，如「雷电@怪 冰咆哮@人」。
- * 只有对敌人的招（攻击招）能带条件。
+ * 出招里的一项（#1711）：一招 move（M 是哪一种招，#1861：挂机的出招池只能是 AttackSpell），可带条件 on（空 = 不限）。
+ * 表里写「招式」或「招式@条件」，如「雷电@怪 冰咆哮@人」。只有对敌人的招（不是辅助）能带条件。
  */
-final case class BotPlay(move: BotMove, on: Option[BotMark]):
+final case class BotPlay[+M <: BotMove](move: M, on: Option[BotMark]):
   def label: String = move.label + on.fold("")(c => s"${BotPlay.At}${c.label}")
   override def toString: String = label
 
@@ -109,10 +150,14 @@ object BotPlay:
   val At = "@"
 
   /** 不带条件的一招 */
-  def any(m: BotMove): BotPlay = BotPlay(m, None)
+  def any[M <: BotMove](m: M): BotPlay[M] = BotPlay(m, None)
+
+  /** 攻击魔法那几项（挂机的出招池，#1861） */
+  def attacks(plays: Seq[BotPlay[BotMove]]): Vector[BotPlay[AttackSpell]] =
+    plays.collect { case BotPlay(a: AttackSpell, on) => BotPlay(a, on) }.toVector
 
   /** 读一项：招式要是菜单里的（menu），条件要认得，辅助招不带条件 */
-  def parse(menu: Seq[BotMove])(raw: String): Either[String, BotPlay] =
+  def parse[M <: BotMove](menu: Seq[M])(raw: String): Either[String, BotPlay[M]] =
     def move(m: String) = menu.find(_.label == m).toRight(s"「$m」要是 ${menu.map(_.label).mkString("、")} 之一")
     def mark(c: String) = BotMark.values.find(_.label == c).toRight(s"「$raw」的条件「$c」要是 ${BotMark.values.map(_.label).mkString("、")} 之一")
     raw.split(At, -1).toList match
@@ -121,7 +166,7 @@ object BotPlay:
         for
           mv <- move(m)
           on <- mark(c)
-          _  <- Either.cond(mv.kind == MoveKind.Attack, (), s"「$raw」：${mv.label}是${mv.kind.label}，不对敌人，不能带条件")
+          _  <- Either.cond(!mv.support, (), s"「$raw」：${mv.label}是辅助招，不对敌人，不能带条件")
         yield BotPlay(mv, Some(on))
       case _ => Left(s"「$raw」只能有一个 ${At}（写成「招式」或「招式${At}条件」）")
 
@@ -231,9 +276,10 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
 
   // ---------- 出招（#1707；#1851 分层）：战士一串先后；法师道士「先做的事」+「攻击招池」 ----------
   // #1711 起一招可带条件：「雷电@怪」只在瞄的是怪时放
-  private def movesOf(job: Job): Seq[BotMove] = BotMove.values.toSeq.filter(_.jobs(job))
-  private def plays(name: String, job: Job, min: Int): Key[Vector[BotPlay]] = tokens(name, min)(BotPlay.parse(movesOf(job)))
-  private def pool(name: String, job: Job): Key[Vector[BotPlay]] = tokens(name, 0)(BotPlay.parse(movesOf(job).filter(_.scored)))
+  private def movesOf(job: Job): Seq[BotMove] = BotMove.values.filter(_.jobs(job))
+  private def plays(name: String, job: Job, min: Int): Key[Vector[BotPlay[BotMove]]] = tokens(name, min)(BotPlay.parse(movesOf(job)))
+  private def pool(name: String, job: Job): Key[Vector[BotPlay[PoolMove]]] =
+    tokens(name, 0)(BotPlay.parse(movesOf(job).collect { case m: PoolMove => m }))
   val warriorMoves = plays("warriorMoves", Job.Warrior, 0)
   val wizardMoves  = plays("wizardMoves", Job.Wizard, 0)
   val taoistMoves  = plays("taoistMoves", Job.Taoist, 0)
@@ -242,13 +288,13 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val taoistSpells = pool("taoistSpells", Job.Taoist)
 
   /** 这个职业「先做的事」（战士是全部出招先后） */
-  def moves(job: Job): Key[Vector[BotPlay]] = job match
+  def moves(job: Job): Key[Vector[BotPlay[BotMove]]] = job match
     case Job.Warrior => warriorMoves
     case Job.Wizard  => wizardMoves
     case Job.Taoist  => taoistMoves
 
-  /** 这个职业的攻击招池；战士没有 */
-  def spells(job: Job): Option[Key[Vector[BotPlay]]] = job match
+  /** 这个职业的出招池；战士没有 */
+  def spells(job: Job): Option[Key[Vector[BotPlay[PoolMove]]]] = job match
     case Job.Warrior => None
     case Job.Wizard  => Some(wizardSpells)
     case Job.Taoist  => Some(taoistSpells)
@@ -288,13 +334,16 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
    */
   val Autopilot = "挂机"
 
-  /** 挂机那一列要有，它的出招池只写攻击魔法（玩家的辅助走设置里的自动开关，#1852） */
+  /**
+   * 挂机那一列要有，它的出招池只写攻击魔法（玩家的辅助走设置里的自动开关，#1852）。
+   * 挂机只取池里的 AttackSpell（BotPlay.attacks，#1861 类型上就只有攻击招），写了辅助会被悄悄略过，所以换表时仍报出来
+   */
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.botTactics)
 
   def check(s: Styles): List[String] =
     s(Autopilot).fold(List(s"$file：要有「$Autopilot」一列（玩家智能挂机的出招，#1834）")) { v =>
       Job.values.toList.flatMap(spells).flatMap { k =>
-        v(k).filterNot(_.move.attackSpell).map(_.label) match
+        v(k).filterNot(_.move.isInstanceOf[AttackSpell]).map(_.label) match
           case Vector() => Nil
           case bad      => List(s"$file：「$Autopilot」列 ${k.name} 只能写攻击招，${bad.mkString("、")} 走设置里的自动开关（#1852）")
       }

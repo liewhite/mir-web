@@ -2,8 +2,8 @@ package mir.world
 
 import mir.core.*
 import mir.data.{Span, Strike}
-import mir.rules.{BotTactics, CastScore, Pace, Rules, SpellRules}
-import mir.tuning.{BotParams, BotPlay, MonsterAiParams, Percent, Tuning}
+import mir.rules.{BotTactics, CastScore, Hp, Pace, Rules, Score, SpellRules, Worth}
+import mir.tuning.{BotParams, BotPlay, MonsterAiParams, Percent, PoolMove, Tuning}
 import scala.collection.mutable
 
 /**
@@ -46,13 +46,13 @@ private[world] object BotSteps:
    * 一个站位：cast 站到那里后最好一招的分（已按耽误的时间折过），harm 那里预计挨的打折成的分；
    * mates 离最近的同伴（组里别的人、自己的宝宝）几格，分一样时靠同伴近的好（躲在同伴身边，敌人追过来同伴打得着）
    */
-  final case class Spot(why: Why, hop: Option[Hop], to: Cell, cast: Long, harm: Long, mates: Int):
-    def score: Long = cast - harm
+  final case class Spot(why: Why, hop: Option[Hop], to: Cell, cast: Score, harm: Score, mates: Int):
+    def score: Score = cast - harm
 
   /** 比过的全部站位：stay 留在原地，moves 能挪去的；best 分最高的，一样高不挪，再一样挑离同伴近的、走的（少跑） */
   final case class Verdict(stay: Spot, moves: Vector[Spot]):
     def best: Spot =
-      moves.filter(_.score > stay.score).minByOption(s => (-s.score, s.mates, s.hop.exists(_.run))).getOrElse(stay)
+      moves.filter(_.score > stay.score).minByOption(s => (-s.score.value, s.mates, s.hop.exists(_.run))).getOrElse(stay)
 
   /**
    * 会追着我近战的一个敌人：站在 at，near / line 是它够得着我多远（贴身格数、直线格数），一步走 stride 格、要 stepMs（人跑一步两格，怪走一格），
@@ -61,54 +61,104 @@ private[world] object BotSteps:
   final case class Menace(id: ActorId, at: Cell, near: Int, line: Int, stride: Int, stepMs: Int, hitMs: Int, dmg: Int)
 
   /**
+   * 走位打分要的全部数（weigh 从世界里取好，judge 只做算术；#1861 拆开，测试不用起整个 World）：
+   *  - here 站的格子、target 目标的格子、hops 能挪去的；
+   *  - safety 挨打算几成（safetyPct，0 = 不管挨打）、horizon 一个施法间隔多长、readyIn 还要等多久才能出手、stepMs 走（false）/ 跑（true）一步多久；
+   *  - threats 近战的威胁和 roads 它们走到各个落脚格要几格（走不到的不在里面）、burns 敲我的火墙格 → 一跳打掉我多少血；
+   *  - worth 自己的价值、maxHp 自己的血上限（挨的打折成分，和招同一把尺子）；
+   *  - mates 同伴站的格子；screened(to) 站到 to 后朝每个威胁那边的一格有人或宝宝挡着（只给日志的 Why 用）
+   */
+  final case class Field(
+      here: Cell,
+      target: Cell,
+      hops: Vector[Hop],
+      safety: Int,
+      horizon: Long,
+      readyIn: Long,
+      stepMs: Boolean => Long,
+      threats: Vector[Menace],
+      roads: Map[ActorId, Map[Cell, Int]],
+      burns: Map[Cell, Int],
+      worth: Worth,
+      maxHp: Int,
+      mates: Seq[Cell],
+      screened: Cell => Boolean
+  )
+
+  /**
    * 比一次：p 打 tg（施法距离内），出招池 plays、局面 board，圈 anchor。
    * 返回原地和每个能挪去的格子的分。
    */
-  def weigh(w: World, p: Player, tg: Actor, plays: Seq[BotPlay], board: BotAi.BotBoard, anchor: Option[(Cell, Int)], mates: Seq[Cell])(using
+  def weigh(w: World, p: Player, tg: Actor, plays: Seq[BotPlay[PoolMove]], board: BotAi.BotBoard, anchor: Option[(Cell, Int)], mates: Seq[Cell])(using
       t: BotTactics,
       aim: Targeting
   ): Verdict =
     val here    = p.cell
     val safety  = BotParams.safety(p.job).fold(0)(t(_))
     val horizon = math.max(1, p.stats.spellInterval).toLong
-    val readyIn = math.max(0L, math.max(p.busyUntil - w.now, p.spellUntil - w.now))
     val hops    = reachable(w, p, here, tg, anchor)
     val ends    = (here +: hops.map(_.to)).toSet
     val threats = if safety > 0 then menaces(w, p) else Vector.empty
-    val burns   = if safety > 0 then fires(w, p) else Map.empty[Cell, Int]
-    val roads   = threats.map(m => m -> distances(w, p, m, ends, horizon)).toMap
-    val worth   = t(BotParams.worthAlly).toLong
+    // 从 to 朝威胁那边的一格有人或宝宝站着
+    def screened(to: Cell) = threats.nonEmpty && threats.forall { m =>
+      val front = to.step(to.dirTo(m.at))
+      front != here && w.grid.occupants(front).exists(_.id != m.id)
+    }
+    val field = Field(
+      here = here,
+      target = tg.cell,
+      hops = hops,
+      safety = safety,
+      horizon = horizon,
+      readyIn = math.max(0L, math.max(p.busyUntil - w.now, p.spellUntil - w.now)),
+      stepMs = run => w.grid.stepMs(p, run).toLong,
+      threats = threats,
+      roads = threats.map(m => m.id -> distances(w, p, m, ends, horizon)).toMap,
+      burns = if safety > 0 then fires(w, p) else Map.empty,
+      worth = Worth(t(BotParams.worthAlly)),
+      maxHp = p.maxHp,
+      mates = mates,
+      screened = screened
+    )
+    judge(field, (c, delay) => CastScore.top(plays, board, CastScore.Stance(c, board.readyWithin(_, delay))))
 
+  /**
+   * 走位打分的算术（纯计算）：cast(c, delay) 是等 delay 毫秒后站在 c 能放的最好一招的分。
+   *
+   *   一个站位的分 = 站到那里后能放的最好一招（挪步耽误的出手时间按施法间隔折掉）− 那里预计挨的打 × safety% × 自己的价值
+   */
+  def judge(f: Field, cast: (Cell, Long) => Score): Verdict =
+    import f.*
     // 一个施法间隔里站在 c 预计挨掉的血：近战每个威胁走到够得着我后剩下的时间按出手间隔算几下；火墙按跳的快慢，走进去先挨一跳
     def bruise(c: Cell, entering: Boolean): Long =
       val melee = threats.map { m =>
-        val wait = reachMs(m, c, roads(m))
+        val wait = reachMs(m, c, roads.getOrElse(m.id, Map.empty))
         if wait >= horizon then 0L else m.dmg.toLong * (horizon - wait) / math.max(1, m.hitMs)
       }.sum
       val fire = burns.get(c).fold(0L)(d => d.toLong * horizon / math.max(1, SpellRules.FireWallTickMs) + (if entering then d else 0))
       melee + fire
-    def harm(c: Cell, entering: Boolean): Long =
-      if safety == 0 then 0L else CastScore.stake(worth, bruise(c, entering) * safety / Percent.Whole, p.maxHp)
-    def cast(c: Cell, delay: Long): Long = CastScore.top(plays, board, CastScore.Stance(c, board.readyWithin(_, delay)))
+    def harm(c: Cell, entering: Boolean): Score =
+      if safety == 0 then Score.zero else CastScore.stake(worth, Hp(bruise(c, entering) * safety / Percent.Whole), maxHp)
 
     def near(c: Cell) = mates.map(_.chebyshev(c)).minOption.getOrElse(0)
 
     // 等 delay 毫秒后在 c 能放的最好一招，耽误的出手时间（本来就要等 readyIn）按施法间隔折掉
-    def waited(c: Cell, delay: Long): Long = cast(c, delay) * math.max(0L, horizon - (delay - readyIn)) / horizon
-    def delayOf(run: Boolean): Long        = math.max(readyIn, w.grid.stepMs(p, run).toLong)
+    def waited(c: Cell, delay: Long): Score = cast(c, delay) * math.max(0L, horizon - (delay - readyIn)) / horizon
+    def delayOf(run: Boolean): Long         = math.max(readyIn, stepMs(run))
     // 原地：此刻能放的，和等挪步那么久再放的（同样的折扣）取高的（#1860 口径一致）
     val stayCast = (cast(here, readyIn) +: hops.map(h => delayOf(h.run)).distinct.map(waited(here, _))).max
     val stay = Spot(Why.Stay, None, here, stayCast, harm(here, entering = false), near(here))
     // 不比的时候（挪步只会耽误出手，省得每次想事情都算十几个格子）：
     //  - 不管挨打（safetyPct 0）：原地有招可放；
     //  - 管挨打：此刻就放得出招、身边又没威胁、一步之内也没火墙
+    val ends = here +: hops.map(_.to)
     val calm =
-      if safety == 0 then stay.cast > 0
-      else readyIn == 0 && stay.cast > 0 && threats.isEmpty && !ends.exists(burns.contains)
+      if safety == 0 then stay.cast > Score.zero
+      else readyIn == 0 && stay.cast > Score.zero && threats.isEmpty && !ends.exists(burns.contains)
     val moves = if calm then Vector.empty else hops.map { h =>
-      val c     = waited(h.to, delayOf(h.run))
-      val hurt  = harm(h.to, entering = true)
-      Spot(why(here, h.to, tg, threats, burns, stay.harm, hurt, w), Some(h), h.to, c, hurt, near(h.to))
+      val c    = waited(h.to, delayOf(h.run))
+      val hurt = harm(h.to, entering = true)
+      Spot(why(f, h.to, stay.harm, hurt), Some(h), h.to, c, hurt, near(h.to))
     }
     Verdict(stay, moves)
 
@@ -126,16 +176,11 @@ private[world] object BotSteps:
     yield Hop(d, run, to)
 
   /** 一步看着像为了什么（日志用）：出火 → 靠山（有人挡在我和威胁中间、挨的打少了）→ 拉开（挨的打少了）→ 靠近目标 → 挪步 */
-  private def why(here: Cell, to: Cell, tg: Actor, threats: Vector[Menace], burns: Map[Cell, Int], hurtHere: Long, hurtThere: Long, w: World): Why =
-    // 从 to 朝威胁那边的一格有人或宝宝站着
-    def screened = threats.nonEmpty && threats.forall { m =>
-      val front = to.step(to.dirTo(m.at))
-      front != here && w.grid.occupants(front).exists(_.id != m.id)
-    }
-    if burns.contains(here) && !burns.contains(to) then Why.OffFire
-    else if hurtThere < hurtHere && screened then Why.Cover
+  private def why(f: Field, to: Cell, hurtHere: Score, hurtThere: Score): Why =
+    if f.burns.contains(f.here) && !f.burns.contains(to) then Why.OffFire
+    else if hurtThere < hurtHere && f.screened(to) then Why.Cover
     else if hurtThere < hurtHere then Why.Back
-    else if to.chebyshev(tg.cell) < here.chebyshev(tg.cell) then Why.Close
+    else if to.chebyshev(f.target) < f.here.chebyshev(f.target) then Why.Close
     else Why.Shift
 
   // ---------------- 威胁 ----------------

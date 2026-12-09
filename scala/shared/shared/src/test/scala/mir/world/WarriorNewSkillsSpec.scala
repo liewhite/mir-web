@@ -5,7 +5,7 @@ import mir.data.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.{Pk, Rng, SkillCost, SpellRules, SwordRules}
-import mir.terrain.{MeleeReach, Reach, Terrain}
+import mir.terrain.{Approach, MeleeReach, Reach, Striking, Terrain}
 import mir.testkit.TestFiles
 import mir.tuning.{Builtin, SkillParams, Tables, Tuning}
 import zio.test.*
@@ -312,7 +312,7 @@ object WarriorNewSkillsSpec extends ZIOSpecDefault:
       test("走过去打：停在离目标 4 格的直线上") {
         val open: Cell => Boolean = _ => true
         val from = Cell(20, 30)
-        val path = MeleeReach.path(Reach.Line(4), open, open, from, Cell(30, 30), 3000)
+        val path = Approach.toward(Striking.Blade(Reach.Line(4), open), open, from, Cell(30, 30), 3000)
         val end  = path.map(_.foldLeft(from)(_.step(_)))
         assertTrue(end.exists(c => c.chebyshev(Cell(30, 30)) == 4 && MeleeReach.canStrike(Reach.Line(4), c, Cell(30, 30), open)))
       }

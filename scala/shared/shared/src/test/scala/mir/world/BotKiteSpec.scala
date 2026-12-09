@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{BotTactics, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotMove, BotParams, BotPlay, BotRankTable, Builtin, Tables, Tuning}
+import mir.tuning.{BotParams, BotPlay, Drill, BotRankTable, Builtin, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -112,7 +112,7 @@ object BotKiteSpec extends ZIOSpecDefault:
         val trial = mir.rules.BotSquads.tactics("试炼赤月")
         val std   = BotTactics.standard
         assertTrue(
-          manor(BotParams.moves(Job.Wizard)) == Vector(BotPlay.any(BotMove.MagicShield)),
+          manor(BotParams.moves(Job.Wizard)) == Vector(BotPlay.any(Drill.MagicShield)),
           manor(BotParams.moves(Job.Taoist)).isEmpty, trial(BotParams.moves(Job.Taoist)).isEmpty,
           (manor(BotParams.wizardSafetyPct), manor(BotParams.taoistSafetyPct)) == (400, 400),
           (trial(BotParams.wizardSafetyPct), trial(BotParams.taoistSafetyPct)) == (0, 400),

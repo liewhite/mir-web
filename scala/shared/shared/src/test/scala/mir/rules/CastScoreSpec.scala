@@ -3,16 +3,16 @@ package mir.rules
 import mir.core.Cell
 import mir.data.Span
 import mir.model.Skill
-import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, Builtin, Tables, Tuning, Versus}
+import mir.tuning.{AttackSpell, BotMark, BotParams, BotPlay, Builtin, PoolMove, SupportSpell, Tables, Tuning, Versus}
 import zio.test.*
 
 /**
- * 攻击招打分（#1851，人机和玩家智能挂机共用的 CastScore）：用一个假局面直接算，不跑世界。
- * 每招打一个对象的伤害由假局面给（dmg 表，不死系另乘 undeadPct），只看打分和挑法对不对；
- * 伤害公式本身（期望威力、扣魔防）在最后一条对着 SpellRules 核。
+ * 出招打分（#1851，人机和玩家智能挂机共用的 CastScore）：用一个假局面直接算，不跑世界。
+ * 每招打一个对象的伤害由假局面直接给（换掉 AttackBoard.estimate，dmg 表，不死系另乘 undeadPct），只看打分和挑法对不对；
+ * 伤害公式本身（期望威力、扣魔防）和局面原始数据到预计数（Estimate）在最后两条对着 SpellRules 核。
  */
 object CastScoreSpec extends ZIOSpecDefault:
-  private final case class Thing(cell: Cell, hp: Int = 1000, person: Boolean = false, undead: Boolean = false,
+  final case class Thing(cell: Cell, hp: Int = 1000, person: Boolean = false, undead: Boolean = false,
                                  slowed: Boolean = false, poisonable: Boolean = true, worth: Int = 100,
                                  level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty, maxHp: Int = 1000)
 
@@ -38,37 +38,48 @@ object CastScoreSpec extends ZIOSpecDefault:
       spared: Vector[Thing] = Vector.empty,
       costs: Map[Skill, Int] = Map.empty,
       cooldowns: Map[Skill, Int] = Map.empty
-  ) extends Board[Thing]:
-    def myMaxHp: Int                           = 1000
+  ) extends SupportBoard[Thing]:
+    self =>
     def canSummon(s: Skill): Boolean           = pets(s)
     def level(a: Thing): Int                   = a.level
     def mending(a: Thing): Int                 = a.mending
     def armored(s: Skill, a: Thing): Boolean   = a.armor(s)
+    def enhanced: Boolean                      = enhancePct == 0
     def cellOf(a: Thing): Cell          = a.cell
     def isPerson(a: Thing): Boolean     = a.person
     def isSlowed(a: Thing): Boolean     = a.slowed
     def canPoison(a: Thing): Boolean    = a.poisonable
     def aims: Iterable[Thing]           = foes.filter(aimable)
     def burning(c: Cell): Boolean       = fire(c)
-    def worth(a: Thing): Int            = a.worth
+    def worth(a: Thing): Worth          = Worth(a.worth)
     def hp(a: Thing): Int               = a.hp
     def maxHp(a: Thing): Int            = a.maxHp
-    def damage(s: Skill, a: Thing): Int =
-      val d = dmg.getOrElse(s, 0)
-      if a.undead && (s == Skill.Thunder || s == Skill.ThunderStorm) then d * 3 / 2
-      else if !a.undead && s == Skill.ThunderStorm then d / 10
-      else d
-    def poisonDamage: Int               = 300
-    def bloodHeal: Int                  = 0
+    def guard(a: Thing): Guard          = Guard(Versus.Common, Span.zero)
+    def learned(s: Skill): Option[(mir.data.SkillDef, Int)] = None
+    def caster: Option[Caster]          = None
     def ready(s: Skill): Boolean        = !notReady(s)
-    def mana(s: Skill): Int             = costs.getOrElse(s, manaCost)
-    def cooldown(s: Skill): Int         = cooldowns.getOrElse(s, 0)
     def rng: Rng                        = roll
+    // 伤害、蓝耗这些直接给，只测打分
+    override private[rules] lazy val estimate: Effects[Thing] = new Effects[Thing]:
+      def damage(s: Skill, a: Thing): Hp =
+        val d = dmg.getOrElse(s, 0)
+        Hp(
+          if a.undead && (s == Skill.Thunder || s == Skill.ThunderStorm) then d * 3 / 2
+          else if !a.undead && s == Skill.ThunderStorm then d / 10
+          else d
+        )
+      def poison: Hp                         = Hp(300)
+      def bloodHeal: Hp                      = Hp.zero
+      def heal: Hp                           = Hp(self.healAmount.toLong)
+      def myMaxHp: Int                       = 1000
+      def mana(s: Skill): Int                = costs.getOrElse(s, manaCost)
+      def cooldown(s: Skill): Int            = cooldowns.getOrElse(s, 0)
+      def enhancePct(enhanced: Boolean): Int = if enhanced then 0 else self.enhancePct
 
   private val me = Cell(50, 50)
   private def at(dx: Int, dy: Int): Thing = Thing(Cell(50 + dx, 50 + dy))
-  private def any(ms: BotMove*): Vector[BotPlay] = ms.toVector.map(BotPlay.any)
-  private val wizard = any(BotMove.HeavenFire, BotMove.MeteorRain, BotMove.IceStorm, BotMove.Thunder, BotMove.FireWall, BotMove.ThunderStorm, BotMove.FireBall)
+  private def any(ms: PoolMove*): Vector[BotPlay[PoolMove]] = ms.toVector.map(BotPlay.any)
+  private val wizard = any(AttackSpell.HeavenFire, AttackSpell.MeteorRain, AttackSpell.IceStorm, AttackSpell.Thunder, AttackSpell.FireWall, AttackSpell.ThunderStorm, AttackSpell.FireBall)
 
   /** 标准列改几个键后的打法（固定选最高分，免得抽签干扰） */
   private def tuned(kv: (String, String)*): Tables =
@@ -79,22 +90,23 @@ object CastScoreSpec extends ZIOSpecDefault:
     }.mkString("\n")
     Tables.decode(Builtin.files.updated(BotParams.File, file)).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
-  private def best(plays: Vector[BotPlay], b: Fake, kv: (String, String)*): Option[Pick[Thing]] =
+  private def best(plays: Vector[BotPlay[PoolMove]], b: Fake, kv: (String, String)*): Option[Pick[Thing]] =
     Tuning.withTables(tuned(kv*)) {
       given BotTactics = BotTactics.standard
-      CastScore.best(plays, b)
+      CastScore.decide(plays, b).picked
     }
 
   private def skillOf(p: Option[Pick[Thing]]): Option[Skill] = p.map(_.skill)
+
 
   def spec = suite("攻击招打分 CastScore（#1851）")(
     test("走位用的「站到别处、过一会儿能放的最好一招」（#1853）：火墙施法距离内都有分（#1860 去掉 fireWallNear），站出施法距离就没有；到那时还在冷却的招不算；不耗随机数") {
       val foe   = at(4, 0)
       val b     = Fake(me, Vector(foe))
-      val plays = any(BotMove.FireWall, BotMove.HeavenFire)
+      val plays = any(AttackSpell.FireWall, AttackSpell.HeavenFire)
       def top(stand: Cell, ready: Skill => Boolean) = Tuning.withTables(tuned()) {
         given BotTactics = BotTactics.standard
-        CastScore.top(plays, b, CastScore.Stance(stand, ready))
+        CastScore.top(plays, b, CastScore.Stance(stand, ready)).value
       }
       val wallOnly: Skill => Boolean = _ == Skill.FireWall
       assertTrue(
@@ -119,7 +131,7 @@ object CastScoreSpec extends ZIOSpecDefault:
       val far = Fake(me, Vector(at(SpellRules.CastRange + 1, 0)))
       val cd  = Fake(me, Vector(at(3, 0)), notReady = Set(Skill.HeavenFire, Skill.MeteorRain))
       assertTrue(
-        best(wizard.filter(_.move != BotMove.ThunderStorm), far).isEmpty,
+        best(wizard.filter(_.move != AttackSpell.ThunderStorm), far).isEmpty,
         skillOf(best(wizard, cd)).contains(Skill.Thunder),
         best(wizard, Fake(me, Vector(at(3, 0)), notReady = Skill.values.toSet)).isEmpty
       )
@@ -134,7 +146,7 @@ object CastScoreSpec extends ZIOSpecDefault:
       val weak  = at(3, 0).copy(hp = 50)
       val tough = at(-3, 0).copy(hp = 5000)
       val b     = Fake(me, Vector(weak, tough))
-      val single = any(BotMove.Thunder)
+      val single = any(AttackSpell.Thunder)
       // 雷电打 60：残血那只只算 50 血，加 killBonusPct（打得死）；默认 50% → 75 > 60
       assertTrue(
         best(single, b).flatMap(_.target).contains(weak),
@@ -145,12 +157,12 @@ object CastScoreSpec extends ZIOSpecDefault:
       val man   = at(3, 0).copy(person = true)
       val beast = at(-3, 0)
       val b     = Fake(me, Vector(man, beast))
-      val merc  = Vector(BotPlay(BotMove.Thunder, Some(BotMark.Beast)), BotPlay(BotMove.IceStorm, Some(BotMark.Person)))
-      val frost = any(BotMove.FrostPalm, BotMove.IceStorm)
+      val merc  = Vector(BotPlay(AttackSpell.Thunder, Some(BotMark.Beast)), BotPlay(AttackSpell.IceStorm, Some(BotMark.Person)))
+      val frost = any(AttackSpell.FrostPalm, AttackSpell.IceStorm)
       assertTrue(
         best(merc, b.copy(foes = Vector(man))).map(p => (p.skill, p.target)) == Some((Skill.IceStorm, Some(man))),
         best(merc, b.copy(foes = Vector(beast))).map(p => (p.skill, p.target)) == Some((Skill.Thunder, Some(beast))),
-        skillOf(best(any(BotMove.FrostPalm), b.copy(foes = Vector(beast)))).isEmpty,
+        skillOf(best(any(AttackSpell.FrostPalm), b.copy(foes = Vector(beast)))).isEmpty,
         // 寒冰掌 30 + 减速（这一下 × slowWorthPct 200%）= 90 > 冰咆哮 50；已在减速就只有 30
         skillOf(best(frost, b.copy(foes = Vector(man)))).contains(Skill.FrostPalm),
         skillOf(best(frost, b.copy(foes = Vector(man.copy(slowed = true))))).contains(Skill.IceStorm)
@@ -160,12 +172,12 @@ object CastScoreSpec extends ZIOSpecDefault:
       val near  = at(1, 0)
       val side  = at(1, 1)
       val far   = at(4, 0)
-      val wall  = any(BotMove.FireWall)
+      val wall  = any(AttackSpell.FireWall)
       val b     = Fake(me, Vector(near, side, far))
       val p     = best(wall, b)
       assertTrue(
         p.flatMap(_.target).exists(t => t == near || t == side),
-        p.map(_.score).contains(2L * 20 * 2 * 1000), // 两个在十字里 × 20 伤害 × 2 跳，各占血上限 1000 的 4% → 40000 分
+        p.map(_.score.value).contains(2L * 20 * 2 * 1000), // 两个在十字里 × 20 伤害 × 2 跳，各占血上限 1000 的 4% → 40000 分
         best(wall, b.copy(fire = Set(near.cell, side.cell))).flatMap(_.target).contains(far),
         best(wall, Fake(me, Vector(far))).flatMap(_.target).contains(far),
         best(wall, Fake(me, Vector(at(SpellRules.CastRange + 1, 0)))).isEmpty
@@ -176,14 +188,14 @@ object CastScoreSpec extends ZIOSpecDefault:
       val lone  = at(-4, 0)
       val by    = at(6, 1)
       val b     = Fake(me, pack :+ lone, spared = Vector(by))
-      val ice   = best(any(BotMove.IceStorm), b)
-      val storm = best(any(BotMove.ThunderStorm), Fake(me, Vector(at(1, 0).copy(undead = true)), spared = Vector(at(0, 1))))
+      val ice   = best(any(AttackSpell.IceStorm), b)
+      val storm = best(any(AttackSpell.ThunderStorm), Fake(me, Vector(at(1, 0).copy(undead = true)), spared = Vector(at(0, 1))))
       assertTrue(
         // 怪堆旁边站着路人：冰咆哮只能落在炸不到他的地方（这里只剩单独那只）
         ice.flatMap(_.target).contains(lone),
-        best(any(BotMove.IceStorm), b.copy(spared = Vector.empty)).flatMap(_.target).exists(pack.contains),
+        best(any(AttackSpell.IceStorm), b.copy(spared = Vector.empty)).flatMap(_.target).exists(pack.contains),
         storm.isEmpty,
-        best(any(BotMove.FireWall), Fake(me, Vector(at(2, 0)), spared = Vector(at(3, 0)))).isEmpty
+        best(any(AttackSpell.FireWall), Fake(me, Vector(at(2, 0)), spared = Vector(at(3, 0)))).isEmpty
       )
     },
     test("分一样（一下都打得死）先挑省蓝的、再挑冷却短的（#1860：秒杀小怪时别拿流星火雨、灭天火去打）") {
@@ -196,7 +208,7 @@ object CastScoreSpec extends ZIOSpecDefault:
       )
     },
     test("下毒按毒的总伤害（不超过剩血）× poisonWorthPct；中不了毒的不瞄") {
-      val taoist = any(BotMove.Poisoning, BotMove.SoulFireBall)
+      val taoist = any(AttackSpell.Poisoning, AttackSpell.SoulFireBall)
       val b      = Fake(me, Vector(at(3, 0)))
       assertTrue(
         skillOf(best(taoist, b)).contains(Skill.Poisoning),
@@ -208,9 +220,9 @@ object CastScoreSpec extends ZIOSpecDefault:
       val mine   = at(4, 0)
       val other  = at(4, 1).copy(worth = 0)
       val b      = Fake(me, Vector(mine, other))
-      val ice    = best(any(BotMove.IceStorm), b)
-      val costly = best(any(BotMove.IceStorm), b.copy(manaCost = 100), "manaWorth" -> "1000")
-      assertTrue(ice.map(_.score).contains(50_000L), costly.isEmpty) // 50 伤害占血上限 1000 的 5% × 价值 100（1% 算 10000 分）
+      val ice    = best(any(AttackSpell.IceStorm), b)
+      val costly = best(any(AttackSpell.IceStorm), b.copy(manaCost = 100), "manaWorth" -> "1000")
+      assertTrue(ice.map(_.score.value).contains(50_000L), costly.isEmpty) // 50 伤害占血上限 1000 的 5% × 价值 100（1% 算 10000 分）
     },
     test("锐度（用户 12-09 16:14）：「最高」固定选最高分；写数字时只在入围门槛内按分的 k 次方抽，门槛外的一次都抽不到") {
       // 单体：灭天火 100、雷电 60、火球 10
@@ -225,7 +237,7 @@ object CastScoreSpec extends ZIOSpecDefault:
       )
     },
     test("治愈（#1852）：按回得上的血（扣掉待回的）× 自己人价值，和攻击同一把尺子比；残血的另加（加防不加）；allies 里没有要加的才看 wards") {
-      val taoist = any(BotMove.Healing, BotMove.SoulFireBall)
+      val taoist = any(SupportSpell.Healing, AttackSpell.SoulFireBall)
       val foe    = at(5, 0)
       val hurt   = at(1, 0).copy(hp = 700)                  // 少 300
       val scrape = at(1, 0).copy(hp = 990)                  // 少 10
@@ -240,12 +252,12 @@ object CastScoreSpec extends ZIOSpecDefault:
         // 待回的血已经够补上少掉的：不加
         skillOf(best(taoist, b.copy(allies = Vector(hurt.copy(mending = 300))))).contains(Skill.SoulFireBall),
         // 两个都少血且都回得满 100：残血的价值另加 worthLowHp，先加它
-        best(any(BotMove.Healing), b.copy(allies = Vector(hurt, low))).flatMap(_.target).contains(low),
+        best(any(SupportSpell.Healing), b.copy(allies = Vector(hurt, low))).flatMap(_.target).contains(low),
         // allies 里有要加的（哪怕只少 10）就不看 wards；allies 都满血才加 wards
-        best(any(BotMove.Healing), b.copy(allies = Vector(scrape), wards = Vector(ward))).flatMap(_.target).contains(scrape),
-        best(any(BotMove.Healing), b.copy(allies = Vector(at(1, 0)), wards = Vector(ward))).flatMap(_.target).contains(ward),
+        best(any(SupportSpell.Healing), b.copy(allies = Vector(scrape), wards = Vector(ward))).flatMap(_.target).contains(scrape),
+        best(any(SupportSpell.Healing), b.copy(allies = Vector(at(1, 0)), wards = Vector(ward))).flatMap(_.target).contains(ward),
         // 超出施法距离的不加
-        best(any(BotMove.Healing), b.copy(allies = Vector(at(SpellRules.CastRange + 1, 0).copy(hp = 100)))).isEmpty
+        best(any(SupportSpell.Healing), b.copy(allies = Vector(at(SpellRules.CastRange + 1, 0).copy(hp = 100)))).isEmpty
       )
     },
     test("神圣战甲、幽灵盾（#1852）：落在哪个自己人身上，周围几格内还没有的都算；加的防 × armorHits；都有了就不放") {
@@ -253,35 +265,35 @@ object CastScoreSpec extends ZIOSpecDefault:
       val a1    = at(1, 0)
       val a2    = at(1 + r, 0)
       val lone  = at(-1 - r - 1, 0)
-      val armor = any(BotMove.HolyArmor)
+      val armor = any(SupportSpell.HolyArmor)
       val b     = Fake(me, Vector.empty, allies = Vector(lone, a1, a2))
       val per   = SpellRules.defenceUpAmount(49).toLong * BotTactics.standard(BotParams.armorHits) * 1000 // 49 级加 8 点 × armorHits 挡掉的血，占血上限 1000 的百分数 × 100
       val p     = best(armor, b)
       assertTrue(
-        p.flatMap(_.target).exists(t => t == a1 || t == a2), p.map(_.score).contains(2 * per),
+        p.flatMap(_.target).exists(t => t == a1 || t == a2), p.map(_.score.value).contains(2 * per),
         best(armor, b.copy(allies = b.allies.map(_.copy(armor = Set(Skill.HolyArmor))))).isEmpty,
         // 幽灵盾只看有没有幽灵盾
-        best(any(BotMove.SoulShield), b.copy(allies = b.allies.map(_.copy(armor = Set(Skill.HolyArmor))))).map(_.score).contains(2 * per),
+        best(any(SupportSpell.SoulShield), b.copy(allies = b.allies.map(_.copy(armor = Set(Skill.HolyArmor))))).map(_.score.value).contains(2 * per),
         best(armor, b, "armorHits" -> "0").isEmpty
       )
     },
     test("补召、无极真气（#1852）：补召按多一个满血自己人 × summonWorthPct%，名额满了不放；无极真气按这一下最好的攻击招 × 多打几成 × enhanceHits 下，身上有了、没攻击招可放时不放") {
-      val all = any(BotMove.SummonSkeleton, BotMove.SummonShinsu, BotMove.UltEnhancer, BotMove.SoulFireBall)
+      val all = any(SupportSpell.SummonSkeleton, SupportSpell.SummonShinsu, SupportSpell.UltEnhancer, AttackSpell.SoulFireBall)
       val b   = Fake(me, Vector(at(5, 0)))
       val t   = BotTactics.standard
       assertTrue(
-        best(all, b.copy(pets = Set(Skill.SummonShinsu))).map(p => (p.skill, p.score)) == Some((Skill.SummonShinsu, t(BotParams.worthAlly).toLong * t(BotParams.summonWorthPct) * 100)),
+        best(all, b.copy(pets = Set(Skill.SummonShinsu))).map(p => (p.skill, p.score.value)) == Some((Skill.SummonShinsu, t(BotParams.worthAlly).toLong * t(BotParams.summonWorthPct) * 100)),
         skillOf(best(all, b)).contains(Skill.SoulFireBall),
         // 火符 50 血占 5% = 50000 分；加 30% × enhanceHits 下
-        best(all, b.copy(enhancePct = 30)).map(p => (p.skill, p.score)) == Some((Skill.UltEnhancer, 50_000L * 30 * t(BotParams.enhanceHits) / 100)),
-        best(any(BotMove.UltEnhancer), b.copy(enhancePct = 30, foes = Vector.empty)).isEmpty,
+        best(all, b.copy(enhancePct = 30)).map(p => (p.skill, p.score.value)) == Some((Skill.UltEnhancer, 50_000L * 30 * t(BotParams.enhanceHits) / 100)),
+        best(any(SupportSpell.UltEnhancer), b.copy(enhancePct = 30, foes = Vector.empty)).isEmpty,
         skillOf(best(all, b.copy(pets = Set(Skill.SummonSkeleton)), "summonWorthPct" -> "4")).contains(Skill.SoulFireBall)
       )
     },
     test("按占血上限算（#1852，用户 12-09 17:51）：打血厚的人几百血不如给血少的同伴回几十血") {
       val tank   = at(4, 0).copy(person = true, hp = 100_000, maxHp = 100_000, worth = 1000)
       val buddy  = at(1, 0).copy(hp = 700)
-      val taoist = any(BotMove.Healing, BotMove.Poisoning, BotMove.SoulFireBall)
+      val taoist = any(SupportSpell.Healing, AttackSpell.Poisoning, AttackSpell.SoulFireBall)
       val b      = Fake(me, Vector(tank), allies = Vector(buddy), healAmount = 90)
       assertTrue(skillOf(best(taoist, b)).contains(Skill.Healing))
     },
@@ -294,5 +306,56 @@ object CastScoreSpec extends ZIOSpecDefault:
       val hit  = CastScore.hit(d, pw, Versus.Common, Span(10, 10))
       val dead = CastScore.hit(d, pw, Versus.Undead, Span.zero)
       assertTrue(pw == (lo + hi) / 2, hit == SpellRules.versus(d, Versus.Common, pw) - 10, dead > pw)
+    },
+    test("局面只给原始数据（#1861）：伤害、蓝耗、冷却由 CastScore 照技能表和属性现算；不知道自己属性时威力按 0") {
+      val d   = Tuning.current.skillDefs.named("雷电术").get
+      val mc  = Span(20, 40)
+      val mac = Span(10, 10)
+      final class Raw(known: Option[Caster]) extends AttackBoard[Thing]:
+        def me: Cell                        = Cell(0, 0)
+        def cellOf(a: Thing): Cell          = a.cell
+        def isPerson(a: Thing): Boolean     = false
+        def isSlowed(a: Thing): Boolean     = false
+        def canPoison(a: Thing): Boolean    = false
+        def foes: Iterable[Thing]           = Nil
+        def spared: Iterable[Thing]         = Nil
+        def aims: Iterable[Thing]           = Nil
+        def burning(c: Cell): Boolean       = false
+        def worth(a: Thing): Worth          = Worth(100)
+        def hp(a: Thing): Int               = a.hp
+        def maxHp(a: Thing): Int            = a.maxHp
+        def guard(a: Thing): Guard          = Guard(if a.undead then Versus.Undead else Versus.Common, mac)
+        def learned(s: Skill): Option[(mir.data.SkillDef, Int)] = Option.when(s == Skill.Thunder)((d, 3))
+        def caster: Option[Caster]          = known
+        def ready(s: Skill): Boolean        = true
+        def rng: Rng                        = Rng.lowest
+      val raw  = Raw(Some(Caster(mc, Span.zero, 0, 100, 100, 0)))
+      val est  = raw.estimate
+      val pw   = CastScore.power(Skill.Thunder, d, 3, mc, Span.zero, 0)
+      val foe  = at(1, 0)
+      assertTrue(
+        est.damage(Skill.Thunder, foe).value == CastScore.hit(d, pw, Versus.Common, mac).toLong,
+        est.damage(Skill.Thunder, foe.copy(undead = true)).value == CastScore.hit(d, pw, Versus.Undead, mac).toLong,
+        est.damage(Skill.FireBall, foe) == Hp.zero,
+        est.mana(Skill.Thunder) == SkillCost.mana(d, 3),
+        est.cooldown(Skill.Thunder) == SkillCost.cooldownMs(Skill.Thunder, d, 0).getOrElse(0),
+        Raw(None).estimate.damage(Skill.Thunder, foe).value == CastScore.hit(d, 0, Versus.Common, mac).toLong,
+        Raw(None).estimate.myMaxHp == 1
+      )
+    },
+    test("有没有远程魔法可放（#1861 Arsenal，人机兜底、挂机共用）：只看对得上目标的远程攻击魔法；都缺东西 = spent，有在等冷却的 = waiting") {
+      val plays: Vector[BotPlay[mir.tuning.BotMove]] = Vector(
+        BotPlay.any(AttackSpell.FireWall), BotPlay(AttackSpell.Thunder, Some(BotMark.Beast)), BotPlay.any(AttackSpell.IceStorm), BotPlay.any(SupportSpell.Healing)
+      )
+      def of(person: Boolean, m: Map[Skill, Charge]) = Arsenal.of(plays, person, k => m.getOrElse(k, Charge.Ready))
+      val iceOut = Map(Skill.IceStorm -> Charge.Lacking)
+      assertTrue(
+        // 打人：雷电@怪 不算、火墙不是远程，只看冰咆哮
+        of(person = true, iceOut).spent,
+        !of(person = false, iceOut).spent,
+        of(person = false, iceOut ++ Map(Skill.Thunder -> Charge.Waiting)).waiting,
+        !of(person = false, iceOut).waiting,
+        Arsenal.of(Vector.empty, isPerson = false, _ => Charge.Ready).spent
+      )
     }
   )

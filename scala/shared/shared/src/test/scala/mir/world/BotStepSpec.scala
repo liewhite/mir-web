@@ -70,7 +70,39 @@ object BotStepSpec extends ZIOSpecDefault:
     (0 until 50).foreach { _ => w.tick(w.now + 50); w.flush(): Unit }
     (w, p, b)
 
+  /**
+   * 走位打分的算术（BotSteps.judge，#1861 拆成纯计算）：自己站 (50,50)，目标 tg，施法距离 3 内站着就有一招 1000 分（不管等多久），
+   * 能挪去的：右走一格 (51,50)、右跑一步 (52,50)；走一步 300 毫秒、跑一步 600，施法间隔 800
+   */
+  private object Judge:
+    val here = Cell(50, 50)
+    val hops = Vector(BotSteps.Hop(Dir.Right, run = false, Cell(51, 50)), BotSteps.Hop(Dir.Right, run = true, Cell(52, 50)))
+    def setup(tg: Cell, safety: Int): BotSteps.Field = BotSteps.Field(
+      here = here, target = tg, hops = hops, safety = safety, horizon = 800, readyIn = 0,
+      stepMs = run => if run then 600L else 300L, threats = Vector.empty, roads = Map.empty, burns = Map.empty,
+      worth = mir.rules.Worth(100), maxHp = 1000, mates = Nil, screened = _ => false
+    )
+    def judge(f: BotSteps.Field): BotSteps.Verdict =
+      BotSteps.judge(f, (c, _) => if c.chebyshev(f.target) <= 3 then mir.rules.Score(1000) else mir.rules.Score.zero)
+    /** 贴在左边的近战：一下打 50，出手间隔 900，跑一步两格 600 毫秒；走到 (51,50) 要 2 格、(52,50) 要 3 格 */
+    val brute = BotSteps.Menace(ActorId(9), Cell(49, 50), near = 1, line = 0, stride = 2, stepMs = 600, hitMs = 900, dmg = 50)
+
   def spec = suite("人机走位打分（#1853）")(
+    test("走位打分的算术（#1861 纯计算，不起世界）：原地没招时靠近；safetyPct 大于 0 时躲开贴身的近战、挪出火墙；safetyPct 0 原地有招就不比") {
+      import Judge.*
+      val close  = judge(setup(Cell(55, 50), safety = 0))
+      val calm   = judge(setup(Cell(53, 50), safety = 0).copy(threats = Vector(brute)))
+      val chased = judge(setup(Cell(53, 50), safety = 400).copy(threats = Vector(brute), roads = Map(brute.id -> Map(Cell(51, 50) -> 2, Cell(52, 50) -> 3))))
+      val burnt  = judge(setup(Cell(53, 50), safety = 400).copy(burns = Map(here -> 30)))
+      assertTrue(
+        // 原地打不到（离 5 格），跑到 (52,50) 才进施法距离：跑一步耽误 600 毫秒，1000 分折成 250
+        close.best.hop.map(_.to).contains(Cell(52, 50)), close.best.why == BotSteps.Why.Close, close.best.score.value == 250L,
+        calm.moves.isEmpty, calm.best.hop.isEmpty,
+        // 原地挨 50 × 800 ÷ 900 = 44 血（× 400% 占血上限 1000 的 17.6%），走开一格后它还要跑一步才够得着，只挨 11 血；走比跑少耽误
+        chased.stay.harm.value == 176_000L, chased.best.hop.map(_.to).contains(Cell(51, 50)), chased.best.why == BotSteps.Why.Back,
+        burnt.best.hop.nonEmpty, burnt.best.why == BotSteps.Why.OffFire
+      )
+    },
     test("站在敌人的火墙上：safetyPct 400 的法师挪出火（日志记「绕火」），仍在施法距离内、接着放招；标准风格（safetyPct 0）照 #1562 不挪") {
       def run(t: Tables) = Tuning.withTables(t) {
         val (w, p, b) = wizardAt(t, Cell(55, 50))

@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{BotTactics, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRankTable, BotSupplyTable, Builtin, Tables, Tuning}
+import mir.tuning.{AttackSpell, BotMark, BotParams, BotPlay, Drill, BotRankTable, BotSupplyTable, Builtin, Tables, Tuning}
 import zio.test.*
 
 /**
@@ -161,9 +161,9 @@ object BotStyleSpec extends ZIOSpecDefault:
           // addStyle 每次加在标准右边
           s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵", "试炼", "强盗", "赏金猎人", "挂机"),
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
-          rev(BotParams.moves(Job.Warrior)) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev(BotParams.botThinkMs) == 500,
+          rev(BotParams.moves(Job.Warrior)) == Vector(Drill.Rush, Drill.Strike, Drill.FireSword).map(BotPlay.any), rev(BotParams.botThinkMs) == 500,
           rev(BotParams.stickPct) == 50, rev(BotParams.switchCooldownMs) == std(BotParams.switchCooldownMs),
-          std(BotParams.moves(Job.Warrior)) == Vector(BotMove.SunSword, BotMove.FireSword, BotMove.Strike, BotMove.Rush).map(BotPlay.any),
+          std(BotParams.moves(Job.Warrior)) == Vector(Drill.SunSword, Drill.FireSword, Drill.Strike, Drill.Rush).map(BotPlay.any),
           mir.rules.BotSquads.tactics("试炼祖玛")(BotParams.botThinkMs) == std(BotParams.botThinkMs)
         )
       }
@@ -201,11 +201,11 @@ object BotStyleSpec extends ZIOSpecDefault:
       val merc    = Tables.builtin.botTactics("雇佣兵").get
       assertTrue(
         both.botTactics("双").get(BotParams.wizardMoves) ==
-          Vector(BotPlay(BotMove.IceStorm, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Beast)), BotPlay.any(BotMove.Thunder)),
-        merc(BotParams.wizardMoves) == Vector(BotPlay.any(BotMove.MagicShield)),
-        merc(BotParams.wizardSpells) == Vector(BotPlay(BotMove.Thunder, Some(BotMark.Beast)), BotPlay(BotMove.HeavenFire, Some(BotMark.Person)),
-          BotPlay(BotMove.FrostPalm, Some(BotMark.Person)), BotPlay(BotMove.FireWall, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Person)),
-          BotPlay(BotMove.MeteorRain, Some(BotMark.Person))),
+          Vector(BotPlay(AttackSpell.IceStorm, Some(BotMark.Person)), BotPlay(AttackSpell.IceStorm, Some(BotMark.Beast)), BotPlay.any(AttackSpell.Thunder)),
+        merc(BotParams.wizardMoves) == Vector(BotPlay.any(Drill.MagicShield)),
+        merc(BotParams.wizardSpells) == Vector(BotPlay(AttackSpell.Thunder, Some(BotMark.Beast)), BotPlay(AttackSpell.HeavenFire, Some(BotMark.Person)),
+          BotPlay(AttackSpell.FrostPalm, Some(BotMark.Person)), BotPlay(AttackSpell.FireWall, Some(BotMark.Person)), BotPlay(AttackSpell.IceStorm, Some(BotMark.Person)),
+          BotPlay(AttackSpell.MeteorRain, Some(BotMark.Person))),
         support.exists(e => e.contains("「乱」") && e.contains("辅助招")),
         unknown.exists(e => e.contains("「乱」") && e.contains("狗")),
         twoAt.exists(e => e.contains("「乱」") && e.contains("只能有一个")),
@@ -229,7 +229,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.IceStorm), !mage(BotMark.Person)(Skill.Thunder),
         // 战士：蓄烈火（不冲撞：列里没有）；只一个敌人不开半月（#1746）
         !war(BotMark.Beast).wide, !war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
-        Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(BotMove.SunSword, BotMove.FireSword, BotMove.Strike).map(BotPlay.any),
+        Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(Drill.SunSword, Drill.FireSword, Drill.Strike).map(BotPlay.any),
         // 道士：宝宝开局带满，下毒、火符；加防（#1852 起按占血上限打分：打怪那场的半兽人血被一直守住、每下都占它一大截血，
         // 加防排不上，只看打人那场——对手血上限十万，打他一下不到 1%，加防先上）
         tao(BotMark.Beast)(Skill.Poisoning), tao(BotMark.Beast)(Skill.SoulFireBall),

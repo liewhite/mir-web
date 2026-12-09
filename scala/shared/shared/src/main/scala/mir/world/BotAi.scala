@@ -2,10 +2,10 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{Board, BotSquads, BotTactics, CastScore, Rng, SafeZone, SkillCost, SpellRules}
+import mir.rules.{Arsenal, BotSquads, BotTactics, Caster, CastScore, Charge, Guard, Rng, SafeZone, SpellRules, SupportBoard, Worth}
 import mir.model.Skill
-import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.{BotMove, BotParams, BotPlay, BotRuleParams, Percent, SupplyUse, Tuning, WorldParams}
+import mir.terrain.{Approach, MeleeReach, Reach, Stride, Striking}
+import mir.tuning.{BotMove, BotParams, BotPlay, BotRuleParams, Drill, Percent, PoolMove, SupplyUse, Tuning, WorldParams}
 import mir.world.skills.Amulets
 
 /**
@@ -169,14 +169,14 @@ object BotAi:
     // 放完辅助下一招要先攻击（#1604）：只在此刻真有攻击魔法能对目标放时才跳过辅助（#1860：目标在施法距离外、攻击在冷却时以前一直挡着加血）
     val skipSupport = alternates && mind.owesAttack && focus.exists(tg => attackReady(w, p, tg, board))
     def open(m: BotMove) = !(m.support && skipSupport)
-    lazy val pool  = BotParams.spells(p.job).fold(Vector.empty[BotPlay])(t(_)).filter(pl => open(pl.move) && (focus.isDefined || pl.move.support))
+    lazy val pool  = BotParams.spells(p.job).fold(Vector.empty[BotPlay[PoolMove]])(t(_)).filter(pl => open(pl.move) && (focus.isDefined || pl.move.support))
     // 放了哪一类招：辅助放完下一招要先攻击（#1604）；挪步（走位）不算出手也不算辅助，不动轮流
     def struck(m: BotMove): Step =
       if alternates then mind.owesAttack = m.support
       Step.Struck
     // 有目标、在施法距离内先按分挑站位（#1853）：挪了就是这一下做的事，留在原地再从出招池挑
     def moved = focus.exists(tg => maneuver(w, p, mind, crew, tg, pool, board, scene))
-    t(BotParams.moves(p.job)).find(m => open(m.move) && perform(w, p, mind, crew, m, focus, board)) match
+    t(BotParams.moves(p.job)).find(m => open(m.move) && perform(w, p, m, focus, board)) match
       case Some(m) => struck(m.move)
       case None if moved => Step.Acted
       case None =>
@@ -196,7 +196,7 @@ object BotAi:
    * 走位打分（#1853，BotSteps）：法师道士在施法距离内、还有放得出的远程攻击魔法（没蓝没符的照兜底走上去砍）、离上次挪步过了 dodgeGapMs 时，
    * 比一次原地和挪一步的分，挪一步高就挪：挪了返回 true。castLog 开着时把这次比过的站位记进服务端日志。
    */
-  private def maneuver(w: World, p: Player, mind: BotMind, crew: Crew, tg: Actor, pool: Seq[BotPlay], board: => BotBoard, scene: Scene)(using t: BotTactics, aim: Targeting): Boolean =
+  private def maneuver(w: World, p: Player, mind: BotMind, crew: Crew, tg: Actor, pool: Seq[BotPlay[PoolMove]], board: => BotBoard, scene: Scene)(using t: BotTactics, aim: Targeting): Boolean =
     p.job != Job.Warrior && pool.nonEmpty && p.cell.chebyshev(tg.cell) <= SpellRules.CastRange &&
     w.now - mind.lastStep >= t(BotParams.dodgeGapMs) && !spent(w, p, tg) && {
       val mates = (crew.allies(p).filter(_.id != p.id) ++ w.retinue.petsOf(p).filter(m => !m.dead && w.present(m))).map(_.cell)
@@ -204,7 +204,7 @@ object BotAi:
       val best = v.best
       if botRule(BotRuleParams.castLog) && v.moves.nonEmpty then
         def show(s: BotSteps.Spot) = s.hop.fold(s"${s.why.label} ${s.score}")(h => s"${s.why.label}→(${h.to.x},${h.to.y}) ${s.score}（招 ${s.cast} 挨打 ${s.harm}）")
-        val each = (v.stay +: v.moves.groupBy(_.why).values.map(_.maxBy(_.score)).toVector.sortBy(-_.score)).map(show)
+        val each = (v.stay +: v.moves.groupBy(_.why).values.map(_.maxBy(_.score)).toVector.sortBy(s => -s.score.value)).map(show)
         w.out.chronicle(Chronicle.BotStep(p.charName, rankOf(p), p.cell, show(best), each.mkString("、")))
       best.hop.exists { h =>
         val ok = w.grid.move(p, h.dir, h.run)
@@ -217,7 +217,7 @@ object BotAi:
    * 在出招池 plays 里按分挑一下放出去（CastScore），返回放出去的那一招；挑中的放不出（如召唤没地方站）就按分从高到低试别的。
    * bot-rules.tsv castLog 开着时把这次各招的最高分和挑中的记进服务端日志（#1851 调权重用）。
    */
-  private def strike(w: World, p: Player, plays: Seq[BotPlay], board: => BotBoard)(using BotTactics): Option[BotMove] =
+  private def strike(w: World, p: Player, plays: Seq[BotPlay[PoolMove]], board: => BotBoard)(using BotTactics): Option[BotMove] =
     if plays.isEmpty then None
     else
       val d = CastScore.decide(plays, board)
@@ -229,27 +229,34 @@ object BotAi:
         }
         def show(pk: mir.rules.Pick[Actor]) = s"${w.catalog.skill(pk.skill.id).fold(pk.skill.toString)(_.name)}→${name(pk.target)} ${pk.score}"
         w.out.chronicle(Chronicle.BotCast(p.charName, rankOf(p), p.cell, d.picked.fold("")(show), d.perSkill.map(show).mkString("、")))
-      val tries = d.picked.toSeq ++ d.options.filterNot(o => d.picked.contains(o)).sortBy(-_.score)
+      val tries = d.picked.toSeq ++ d.options.filterNot(o => d.picked.contains(o)).sortBy(s => -s.score.value)
       tries.find(pk => cast(w, p, pk.skill, pk.target)).map(_.move)
 
   /** 此刻有攻击魔法能对 tg 放：在施法距离内，先做的事和出招池里对得上它（@人/@怪）的攻击魔法有一个放得出 */
   private def attackReady(w: World, p: Player, tg: Actor, board: BotBoard)(using t: BotTactics): Boolean =
     p.cell.chebyshev(tg.cell) <= SpellRules.CastRange &&
-      (t(BotParams.moves(p.job)) ++ BotParams.spells(p.job).fold(Vector.empty[BotPlay])(t(_)))
-        .filter(pl => fits(pl, tg) && pl.move.attackSpell).flatMap(_.move.spell).exists(board.ready)
+      BotPlay.attacks(allPlays(p)).filter(fits(_, tg)).map(_.move.skill).exists(board.ready)
 
-  /** 目标对得上这一招的条件（#1711：人 = 玩家角色，含人机；怪 = 怪物，含宝宝；没写条件 = 不限） */
-  private def fits(play: BotPlay, tg: Actor): Boolean = play.admits(tg.isInstanceOf[Player])
+  /** 这一列这个职业写的全部招：先做的事和出招池 */
+  private def allPlays(p: Player)(using t: BotTactics): Vector[BotPlay[BotMove]] =
+    t(BotParams.moves(p.job)) ++ BotParams.spells(p.job).fold(Vector.empty[BotPlay[PoolMove]])(t(_))
+
+  /** 是人（#1711：人 = 玩家角色，含人机；怪 = 怪物，含宝宝） */
+  private def isPerson(a: Actor): Boolean = a.isInstanceOf[Player]
+
+  /** 目标对得上这一招的条件（没写条件 = 不限） */
+  private def fits(play: BotPlay[BotMove], tg: Actor): Boolean = play.admits(isPerson(tg))
 
   /**
-   * 人机看到的局面（#1834；#1851 起给攻击招打分，#1852 起还有辅助）：这里把服务端世界里的东西填进去。
+   * 人机看到的局面（#1834；#1851 起给攻击招打分，#1852 起还有辅助；#1861 只填原始数据，伤害、蓝耗由 CastScore 算）：这里把服务端世界里的东西填进去。
    * 会波及的敌人按挑目标策略认（Targeting.foe，和半月数敌人同一口径），能瞄的是策略此刻认的（Scene.pool），价值是 Scene.value；
    * 加血加防给组层的同伴 mates（含自己），加血的次一档是组层的 wards（#1848）。
    */
-  private[world] final class BotBoard(w: World, p: Player, scene: Scene, mates: Vector[Player], others: Vector[Player])(using aim: Targeting, t: BotTactics) extends Board[Actor]:
+  private[world] final class BotBoard(w: World, p: Player, scene: Scene, mates: Vector[Player], others: Vector[Player])(using aim: Targeting, t: BotTactics)
+      extends SupportBoard[Actor]:
     def me: Cell                        = p.cell
     def cellOf(a: Actor): Cell          = a.cell
-    def isPerson(a: Actor): Boolean     = a.isInstanceOf[Player]
+    def isPerson(a: Actor): Boolean     = BotAi.isPerson(a)
     def isSlowed(a: Actor): Boolean     = a.statuses.has(StatusKind.Slowed)
     def canPoison(a: Actor): Boolean    = Amulets.canAddPoison(w, p, a)
     lazy val foes: Iterable[Actor]      = w.actorsNow.filter(a => a.id != p.id && aim.foe(w, p, a))
@@ -257,22 +264,21 @@ object BotAi:
     def aims: Iterable[Actor]           = scene.pool
     def burning(c: Cell): Boolean       = w.activeFields.exists(_.cell == c)
     // 正锁定的目标比别的敌人值钱 focusEdgePct%（#1860：法术先落在正在打的那个身上，咬住一个打到死再换）
-    def worth(a: Actor): Int            =
-      val v = scene.value.worth(a)
+    def worth(a: Actor): Worth          =
+      val v = Worth(scene.value.worth(a))
       if scene.focus.forall(_ == a.id) then v else CastScore.unfocused(v)
     def hp(a: Actor): Int               = a.hp
     def maxHp(a: Actor): Int            = a.maxHp
-    def damage(s: Skill, a: Actor): Int =
-      damages.getOrElseUpdate((s, a.id), spell(s).fold(0)((d, _) => CastScore.hit(d, power(s), mir.world.skills.SpellCtx.versusOf(a), a.mac)))
-    lazy val poisonDamage: Int          = spell(Skill.Poisoning).fold(0)((d, lv) => CastScore.poisonTotal(d, lv, p.stats.sc))
-    lazy val bloodHeal: Int             = math.max(0, math.min(p.maxHp - p.hp, CastScore.drain(power(Skill.BloodBite))))
+    def guard(a: Actor): Guard          = Guard(mir.world.skills.SpellCtx.versusOf(a), a.mac)
+    def learned(s: Skill): Option[(mir.data.SkillDef, Int)] =
+      for
+        l <- p.skill(s.id)
+        d <- w.catalog.skill(s.id)
+      yield (d, l.level)
+    lazy val caster: Option[Caster]     = Some(Caster(p.stats.mc, p.stats.sc, p.stats.luck, p.hp, p.maxHp, p.stats.skillCutPct))
     def ready(s: Skill): Boolean        = readyWithin(s, 0)
     /** 过 ms 毫秒放得出（走位打分问「挪完这一步能放什么」，#1853）：动作、施法间隔、冷却那时都好了，蓝和符按现在的算 */
-    def readyWithin(s: Skill, ms: Long): Boolean =
-      val at = w.now + ms
-      at >= p.busyUntil && at >= p.spellUntil && Combat.affordable(w, p, s) && !p.cooldown.get(s.id).exists(_ > at)
-    def mana(s: Skill): Int             = spell(s).fold(0)((d, lv) => SkillCost.mana(d, lv))
-    def cooldown(s: Skill): Int         = spell(s).flatMap((d, _) => SkillCost.cooldownMs(s, d, p.stats.skillCutPct)).getOrElse(0)
+    def readyWithin(s: Skill, ms: Long): Boolean = Combat.affordable(w, p, s) && freeAt(w, p, s, w.now + ms)
     def rng: Rng                        = w.rngOf
     def allies: Iterable[Actor]         = mates
     def wards: Iterable[Actor]          = others
@@ -282,66 +288,49 @@ object BotAi:
       case Skill.HolyArmor  => a.statuses.has(StatusKind.ArmorUp)
       case Skill.SoulShield => a.statuses.has(StatusKind.MagicArmorUp)
       case _                => false
-    def healAmount: Int                 = power(Skill.Healing)
-    def enhancePct: Int                 =
-      if p.statuses.has(StatusKind.ScUp) then 0
-      else spell(Skill.SoulFireBall).fold(0)((d, lv) => CastScore.boostPct(d, lv, p.stats.sc, p.stats.luck, power(Skill.UltEnhancer)))
-    def myMaxHp: Int                    = p.maxHp
+    def enhanced: Boolean               = p.statuses.has(StatusKind.ScUp)
     /** 宝宝死了补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）：占谁的名额照宝宝表（同 Taoist.Summon） */
     def canSummon(s: Skill): Boolean   =
       val slot = SpellRules.slotOf(SpellRules.summonBreed(s, p.level))
       p.knows(s) && w.roster.summoned(p).count(_ == slot) < SpellRules.SummonsEach
 
-    /** 学会的这个技能：技能表那一行和等级 */
-    private def spell(s: Skill): Option[(mir.data.SkillDef, Int)] =
-      for
-        l <- p.skill(s.id)
-        d <- w.catalog.skill(s.id)
-      yield (d, l.level)
-
-    // 一次想事情里走位要算十几遍出招池（BotSteps.weigh），威力和伤害按（技能，对象）缓存（#1860）
-    private val damages = scala.collection.mutable.HashMap.empty[(Skill, ActorId), Int]
-    private val powers = scala.collection.mutable.Map.empty[Skill, Int]
-    private def power(s: Skill): Int =
-      powers.getOrElseUpdate(s, spell(s).fold(0)((d, lv) => CastScore.power(s, d, lv, p.stats.mc, p.stats.sc, p.stats.luck)))
+  /** 到 at 那一刻动作、施法间隔、这个技能的冷却都好了（蓝和符另看） */
+  private def freeAt(w: World, p: Player, s: Skill, at: Millis): Boolean =
+    at >= p.busyUntil && at >= p.spellUntil && !p.cooldown.get(s.id).exists(_ > at)
 
   /**
    * 「先做的事」里的一招：放出去了返回 true。能进出招池的招（攻击魔法、道士的辅助）写在这里 = 必放：
    * 只在这一招里按分挑落点（CastScore，分大于 0 才放：没有要加的人、名额满了就不放），攻击魔法要有目标；
-   * 其余招（战士招、魔法盾）见 performOwn 和 BotMove 的注释；对敌人的招另看表里写的「@人/@怪」（#1711）。
+   * 不打分的招（战士招、魔法盾）见 performOwn；对敌人的招另看表里写的「@人/@怪」（#1711）。
    */
-  private def perform(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], board: => BotBoard)(using t: BotTactics, aim: Targeting): Boolean =
-    if play.move.scored then (focus.isDefined || play.move.support) && strike(w, p, Vector(play), board).isDefined
-    else performOwn(w, p, mind, crew, play, focus)
+  private def perform(w: World, p: Player, play: BotPlay[BotMove], focus: Option[Actor], board: => BotBoard)(using t: BotTactics, aim: Targeting): Boolean =
+    play.move match
+      case m: PoolMove => (focus.isDefined || m.support) && strike(w, p, Vector(BotPlay(m, play.on)), board).isDefined
+      case d: Drill    => performOwn(w, p, d, play, focus)
 
   /** 不进出招池的招：战士招、魔法盾 */
-  private def performOwn(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor])(using t: BotTactics, aim: Targeting): Boolean =
+  private def performOwn(w: World, p: Player, drill: Drill, play: BotPlay[BotMove], focus: Option[Actor])(using t: BotTactics, aim: Targeting): Boolean =
     def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(play, tg) && ok(tg) && act(tg))
-    play.move match
+    drill match
       // 逐日：目标在逐日那条线上就蓄上（蓄好了不用再蓄）、朝他出一刀（Combat.styleOf 蓄好了、线上有能打的就出逐日，比烈火先）
-      case BotMove.SunSword =>
+      case Drill.SunSword =>
         atFoe(tg => p.knows(Skill.SunSword) && Combat.sunLine(w, p, p.cell.dirTo(tg.cell)).exists(_._1.id == tg.id)) { tg =>
           (p.sunReady || cast(w, p, Skill.SunSword, None)) && { swing(w, p, tg); true }
         }
-      case BotMove.FireSword =>
+      case Drill.FireSword =>
         atFoe(tg => canStrike(w, p, tg) && !p.fireReady && p.cell.chebyshev(tg.cell) == 1) { tg =>
           p.wideHitOn = wideFoes(w, p, tg) >= t(BotParams.wideHitFoes)
           cast(w, p, Skill.FireSword, None) && { swing(w, p, tg); true }
         }
-      case BotMove.Strike =>
+      case Drill.Strike =>
         atFoe(canStrike(w, p, _)) { tg => strike(w, p, tg); true }
       // 冲撞：面前那格要空着、或站着比自己等级低的敌人（墙、同伙挡着就一步都冲不出去，白放还自己撞墙挨一下，#1527）
-      case BotMove.Rush =>
+      case Drill.Rush =>
         atFoe { tg =>
           val d = p.cell.chebyshev(tg.cell)
           d >= t(BotParams.rushMinDist) && d <= t(BotParams.rushMaxDist) && p.cell.aligned(tg.cell) && rushOpen(w, p, p.cell.step(p.cell.dirTo(tg.cell)))
         }(tg => cast(w, p, Skill.Rush, Some(tg)))
-      case BotMove.MagicShield => !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None)
-      // 进出招池的招（攻击魔法、道士的补召、治愈、加防、无极真气）按分挑（perform），不会到这里
-      case _ => false
-
-  /** 招式靠哪个攻击魔法远程打人（法师道士兜底时看还有没有蓝放它们；火墙、地狱雷光只打身边，不算；BotMove.ranged） */
-  private def shot(m: BotMove): Option[Skill] = m.spell.filter(_ => m.ranged)
+      case Drill.MagicShield => !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None)
 
   /**
    * 兜底（所有风格都有）：够得着砍、够不着走过去。
@@ -354,7 +343,7 @@ object BotAi:
         strike(w, p, tg)
         Step.Struck
       else
-        val path = MeleeReach.path(reachOf(p), walkable(w, p), w.terrain.walkable, p.cell, tg.cell, botRule(BotRuleParams.botPathNodes))
+        val path = Approach.toward(Striking.Blade(reachOf(p), w.terrain.walkable), walkable(w, p), p.cell, tg.cell, botRule(BotRuleParams.botPathNodes))
         walked(follow(w, p, path, tg.cell))
     case Job.Wizard | Job.Taoist =>
       if p.cell.chebyshev(tg.cell) > SpellRules.CastRange then walked(approachClear(w, p, tg.cell)) else closeIn(w, p, tg)
@@ -389,11 +378,17 @@ object BotAi:
     else Step.Waited("在施法距离内等着放招")
 
   /**
-   * 这一列出招里对这个目标能用的攻击魔法（冰咆哮、雷电、火符；条件对不上的不算，#1711）一个都放不出：
+   * 这一列出招里对这个目标能用的远程攻击魔法（冰咆哮、雷电、火符；条件对不上的不算，#1711）一个都放不出（Arsenal.spent）：
    * 没学、没蓝、没护身符（技能层 Combat.affordable，#1737），或列表里没有
    */
-  private def spent(w: World, p: Player, tg: Actor)(using t: BotTactics, aim: Targeting): Boolean =
-    !(t(BotParams.moves(p.job)) ++ BotParams.spells(p.job).fold(Vector.empty[BotPlay])(t(_))).filter(fits(_, tg)).map(_.move).flatMap(shot).exists(Combat.affordable(w, p, _))
+  private def spent(w: World, p: Player, tg: Actor)(using t: BotTactics): Boolean =
+    Arsenal.of(allPlays(p), isPerson(tg), charge(w, p)).spent
+
+  /** 一个攻击魔法此刻的状态：缺东西（没学、没蓝、没符）、等冷却和施法间隔、放得出 */
+  private def charge(w: World, p: Player)(s: Skill): Charge =
+    if !Combat.affordable(w, p, s) then Charge.Lacking
+    else if freeAt(w, p, s, w.now) then Charge.Ready
+    else Charge.Waiting
 
   /**
    * 看门狗（#1707，用户担心人机发呆罚站）：有目标、botStallMs 内没走动没出手，就报一条「人机发呆」（服务端日志）并强行走向目标；
@@ -433,20 +428,19 @@ object BotAi:
 
   private[world] def walkable(w: World, p: Player)(c: Cell): Boolean = w.walkableFor(p)(c) && allowed(w, c, w.hostility.shunsSafeZone(p))
 
-  /** 走到 to 身边；迈出去了返回 true */
+  /** 走到 to 身边（到不了就走近）；迈出去了返回 true */
   private def approach(w: World, p: Player, to: Cell): Boolean =
-    val path = Path.find(walkable(w, p), p.cell, to, botRule(BotRuleParams.botPathNodes), adjacent = true)
-    follow(w, p, path, to)
+    follow(w, p, Approach.toward(Striking.Beside, walkable(w, p), p.cell, to, botRule(BotRuleParams.botPathNodes)), to)
 
   /**
-   * 走到 to 身边，绕开敲我的火墙（#1853 「绕开火墙」：这个职业的 safetyPct 大于 0 才绕）：绕得过去（不踩火走得到 to 身边）就走绕的路，
+   * 走到 to 身边，绕开敲我的火墙（#1853 「绕开火墙」：这个职业的 safetyPct 大于 0 才绕）：绕得过去（不踩火真走得到 to 身边）就走绕的路，
    * 绕不过去照直走（从火里过）。迈出去了返回 true。
    */
   private def approachClear(w: World, p: Player, to: Cell)(using t: BotTactics, aim: Targeting): Boolean =
     val burns = if BotParams.safety(p.job).exists(t(_) > 0) then BotSteps.fires(w, p).keySet else Set.empty[Cell]
-    val nodes = botRule(BotRuleParams.botPathNodes)
-    def arrives(path: List[Dir]) = path.foldLeft(p.cell)(_.step(_)).chebyshev(to) <= 1
-    val clear = Option.when(burns.nonEmpty)(Path.find(c => walkable(w, p)(c) && !burns(c), p.cell, to, nodes, adjacent = true)).flatten.filter(arrives)
+    val clear = Option.when(burns.nonEmpty)(
+      Approach.exact(Striking.Beside, c => walkable(w, p)(c) && !burns(c), p.cell, to, botRule(BotRuleParams.botPathNodes))
+    ).flatten
     clear.fold(approach(w, p, to))(path => follow(w, p, Some(path), to))
 
   /**
