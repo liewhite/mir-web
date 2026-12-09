@@ -60,6 +60,8 @@ object CastPlan:
       case BotMove.Thunder      => onFoe(inRange)(at(Skill.Thunder))
       case BotMove.HeavenFire   => onFoe(inRange)(at(Skill.HeavenFire))
       case BotMove.MeteorRain   => onFoe(inRange)(at(Skill.MeteorRain))
+      case BotMove.GreatFireBall => onFoe(inRange)(at(Skill.GreatFireBall))
+      case BotMove.FireBall     => onFoe(inRange)(at(Skill.FireBall))
       case BotMove.SoulFireBall => onFoe(inRange)(at(Skill.SoulFireBall))
       case BotMove.BloodBite    => onFoe(inRange)(at(Skill.BloodBite))
       case BotMove.Poisoning    => onFoe(a => inRange(a) && b.canPoison(a))(at(Skill.Poisoning))

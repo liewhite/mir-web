@@ -86,6 +86,10 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
   case ThunderStorm extends BotMove("地狱雷光", Set(Job.Wizard), MoveKind.Attack, Some(Skill.ThunderStorm))
   /** 目标在施法距离内就流星火雨（#1834，用户 12-09「流星火雨好了就放」；冷却中就算没放成） */
   case MeteorRain extends BotMove("流星火雨", Set(Job.Wizard), MoveKind.Attack, Some(Skill.MeteorRain), ranged = true)
+  /** 目标在施法距离内就大火球（#1834：低级法师还没学雷电时挂机用） */
+  case GreatFireBall extends BotMove("大火球", Set(Job.Wizard), MoveKind.Attack, Some(Skill.GreatFireBall), ranged = true)
+  /** 目标在施法距离内就火球术（#1834：同上） */
+  case FireBall extends BotMove("火球术", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireBall), ranged = true)
   /** 骷髅（48 级起白虎）不满就补召 */
   case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support)
   /** 神兽不满就补召 */

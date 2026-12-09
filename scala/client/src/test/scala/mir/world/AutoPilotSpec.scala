@@ -1089,6 +1089,16 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val (oneIce, oneThunder)   = ices(List(Cell(35, 30)))
         assertTrue(packIce >= 3, packThunder == 0, oneIce == 0, oneThunder >= 3)
       },
+      test("低级法师只会火球术：站着放火球，不上去砍") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(Skill.FireBall.code), level = 10)
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(4000)
+        def balls = r.sent.count { case GameCmd.Cast(id, t, _, _) => id == Skill.FireBall.id && t.contains(m.id); case _ => false }
+        def strikes = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        assertTrue(balls >= 3, strikes == 0, p.cell == Cell(30, 30))
+      },
       test("法师没蓝：走过去普通攻击（照以前的挂机），有蓝了再放技能") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
