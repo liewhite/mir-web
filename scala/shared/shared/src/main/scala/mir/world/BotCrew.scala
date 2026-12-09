@@ -27,13 +27,6 @@ trait Crew:
    */
   def wards(me: Player): Vector[Player] = Vector.empty
 
-  /**
-   * 靠山的人选（#1716 遛人，用户 12-07 定）：被近战贴身时可以绕着谁躲（不含自己；活着、在本图的）。
-   * 这里只给「有没有人帮忙输出」，挑哪几个职业是风格那一列的 coverJobs（个人层 BotAi）。
-   * 成队的（Band）、追同一个人的（Pursue）：组里别的人；单人（Solo）、跟着主人的（Escort，用户这次没提，先不给）：没有。
-   */
-  def cover(me: Player): Vector[Player]
-
   /** 放下目标时怎么收队（#1710）：守点的追出警戒圈就瞬移回站点，巡逻的、跟着主人的、追人的不动（之后照 errand 走回去） */
   def disengage(w: World, me: Player): Unit
 
@@ -165,8 +158,6 @@ object Formation:
 final class Band(initial: BotOrder, members: () => Vector[Player]) extends Formation(initial):
   def allies(me: Player): Vector[Player] = members()
 
-  def cover(me: Player): Vector[Player] = members().filter(_.id != me.id)
-
   def errand(w: World, me: Player): Errand =
     members().headOption.filter(_.id != me.id) match
       case Some(leader) if me.cell.chebyshev(leader.cell) > botRule(BotRuleParams.regroup) => Errand.Goto(leader.cell)
@@ -179,8 +170,6 @@ final class Band(initial: BotOrder, members: () => Vector[Player]) extends Forma
 /** 单人（试炼房对手）：同伴只有自己，自己领头 */
 final class Solo(initial: BotOrder) extends Formation(initial):
   def allies(me: Player): Vector[Player] = Vector(me)
-
-  def cover(me: Player): Vector[Player] = Vector.empty
 
   def errand(w: World, me: Player): Errand = lead(w, me)
 
@@ -198,9 +187,6 @@ final class Escort(leader: Player => Option[Player], fellows: Player => Vector[P
 
   override def wards(me: Player): Vector[Player] = fellows(me)
 
-  /** 雇佣兵的靠山用户这次没提（#1716），先不给 */
-  def cover(me: Player): Vector[Player] = Vector.empty
-
   /** 放下目标不瞬移：照 errand 走回主人身边（太远了由跟随拴绳 Retinue.leash 瞬移） */
   def disengage(w: World, me: Player): Unit = ()
 
@@ -208,7 +194,7 @@ final class Escort(leader: Player => Option[Player], fellows: Player => Vector[P
     leader(me).filter(m => me.cell.chebyshev(m.cell) > botRule(BotRuleParams.followNear)).fold(Errand.Stay)(m => Errand.Goto(m.cell))
 
 /**
- * 追着一个人的人机（赏金猎人，#1723），挑目标用追杀（Hunt，追 target）：同伴是追同一份悬赏的猎人（members，含自己），互相加血加防、躲近战时互为靠山；
+ * 追着一个人的人机（赏金猎人，#1723），挑目标用追杀（Hunt，追 target）：同伴是追同一份悬赏的猎人（members，含自己），互相加血加防；
  * 没目标时走向要追的人（target：活着、在本图的），他在安全区里就走到离他最近、进得去的地方等（人机进不了安全区，找路走到最近处）；
  * 要追的人不在本图（或死了）原地不动。
  */
@@ -216,8 +202,6 @@ final class Pursue(target: () => Option[Player], members: () => Vector[Player]) 
   val aim: Targeting = Hunt(target)
 
   def allies(me: Player): Vector[Player] = members()
-
-  def cover(me: Player): Vector[Player] = members().filter(_.id != me.id)
 
   /** 放下目标不瞬移，照 errand 接着追 */
   def disengage(w: World, me: Player): Unit = ()

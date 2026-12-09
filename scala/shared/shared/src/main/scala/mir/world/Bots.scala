@@ -736,8 +736,8 @@ final class BotMind(born: Millis):
   private[world] var owesAttack: Boolean = false
   /** 上次做了事（走动、出手）或没目标的时刻：有目标时离现在太久算发呆（BotAi.watchdog，#1707） */
   private[world] var lastActive: Millis = born
-  /** 上次躲近战的时刻（BotAi.dodge，隔 dodgeGapMs 才再躲，#1716） */
-  private[world] var lastDodge: Millis = Millis.zero
+  /** 上次在施法距离内挪步的时刻（走位打分 BotSteps，隔 dodgeGapMs 才再挪，#1853；原躲近战 #1716） */
+  private[world] var lastStep: Millis = Millis.zero
   /** 上次想事情时身上有魔法盾（没了就马上再想一次，BotAi.think，#1716） */
   private[world] var shielded: Boolean = false
 

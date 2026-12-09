@@ -88,12 +88,26 @@ object CastScore:
     def perSkill: Seq[Pick[A]] = options.groupBy(_.skill).values.map(_.maxBy(_.score)).toSeq.sortBy(-_.score)
 
   def decide[A](plays: Seq[BotPlay], b: Board[A])(using t: BotTactics): Decision[A] =
+    val opts = scoredAll(plays, b, Stance(b.me, b.ready))
+    Decision(opts, choose(opts, b.rng))
+
+  /**
+   * 站在哪、哪些招到时放得出（#1853 走位打分）：at 是站的格子，ready 是到那时放得出的招。
+   * 挑招时就是此刻的（Board.me、Board.ready）；走位时问「走到 at、走完那一刻能放的最好一招多少分」。
+   */
+  final case class Stance(at: Cell, ready: Skill => Boolean)
+
+  /** 站成 stance 时出招池里最好一下的分（不抽签、不耗随机数；一个能放的都没有为 0）：走位打分用（#1853） */
+  def top[A](plays: Seq[BotPlay], b: Board[A], stance: Stance)(using BotTactics): Long =
+    scoredAll(plays, b, stance).map(_.score).maxOption.getOrElse(0L)
+
+  /** 站成 stance 时所有分大于 0 的落点 */
+  private def scoredAll[A](plays: Seq[BotPlay], b: Board[A], stance: Stance)(using BotTactics): Seq[Pick[A]] =
     // 无极真气的分看这一下最好的攻击招（加了道术，往后几下都多打几成），所以先算别的
     val (enhance, rest) = plays.partition(_.move.spell.contains(Skill.UltEnhancer))
-    val others    = rest.flatMap(options(_, b, 0L))
+    val others    = rest.flatMap(options(_, b, 0L, stance))
     val strongest = others.filter(_.move.attackSpell).map(_.score).maxOption.getOrElse(0L)
-    val opts      = (others ++ enhance.flatMap(options(_, b, strongest))).filter(_.score > 0)
-    Decision(opts, choose(opts, b.rng))
+    (others ++ enhance.flatMap(options(_, b, strongest, stance))).filter(_.score > 0)
 
   /** 按锐度挑（入围门槛外的永远抽不到） */
   private def choose[A](opts: Seq[Pick[A]], rng: Rng)(using t: BotTactics): Option[Pick[A]] =
@@ -108,10 +122,11 @@ object CastScore:
           shortlist.zip(upTo).find(_._2 > roll).map(_._1).orElse(shortlist.lastOption)
     }
 
-  /** 一招此刻所有的落点和分；strongest 是同一次里最好的攻击招的分（只有无极真气用） */
-  private def options[A](play: BotPlay, b: Board[A], strongest: Long)(using t: BotTactics): Seq[Pick[A]] =
-    play.move.spell.filter(b.ready).fold(Seq.empty[Pick[A]]) { s =>
-      def dist(a: A): Int = b.cellOf(a).chebyshev(b.me)
+  /** 一招站成 stance 时所有的落点和分；strongest 是同一次里最好的攻击招的分（只有无极真气用） */
+  private def options[A](play: BotPlay, b: Board[A], strongest: Long, stance: Stance)(using t: BotTactics): Seq[Pick[A]] =
+    val me = stance.at
+    play.move.spell.filter(stance.ready).fold(Seq.empty[Pick[A]]) { s =>
+      def dist(a: A): Int = b.cellOf(a).chebyshev(me)
       def counted(a: A)   = play.admits(b.isPerson(a))
       val aims = b.aims.filter(a => counted(a) && dist(a) <= SpellRules.CastRange).toVector
       lazy val hurt = b.foes.filter(counted).toVector
@@ -143,11 +158,11 @@ object CastScore:
             scored(Some(c), b.cellOf(c), covered.map(a => ally(a, SpellRules.defenceUpAmount(b.level(a)).toLong * t(BotParams.armorHits))).sum)
           }
         // 无极真气：往后 enhanceHits 下攻击魔法各多打 enhancePct%，按这一下最好的攻击招折
-        case Skill.UltEnhancer => Seq(scored(None, b.me, strongest * b.enhancePct * t(BotParams.enhanceHits) / Percent.Whole))
+        case Skill.UltEnhancer => Seq(scored(None, me, strongest * b.enhancePct * t(BotParams.enhanceHits) / Percent.Whole))
         // 补召：多一个满血的自己人（宝宝）× summonWorthPct%
         case Skill.SummonSkeleton | Skill.SummonShinsu =>
-          Option.when(b.canSummon(s))(scored(None, b.me, valued(t(BotParams.worthAlly).toLong, share(t(BotParams.summonWorthPct).toLong, Percent.Whole)))).toSeq
-        case Skill.ThunderStorm => Seq(pick(None, b.me, around(b.me, SpellRules.ThunderStormRadius), 1))
+          Option.when(b.canSummon(s))(scored(None, me, valued(t(BotParams.worthAlly).toLong, share(t(BotParams.summonWorthPct).toLong, Percent.Whole)))).toSeq
+        case Skill.ThunderStorm => Seq(pick(None, me, around(me, SpellRules.ThunderStormRadius), 1))
         case Skill.IceStorm | Skill.FireBang => aims.map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.BlastRadius), 1))
         case Skill.MeteorRain => aims.map(a => pick(Some(a), b.cellOf(a), around(b.cellOf(a), SpellRules.MeteorRadius), SpellRules.meteorHitsMs.size))
         case Skill.FireWall =>
@@ -179,6 +194,9 @@ object CastScore:
 
   /** 分 = 价值 × 占血上限的多少：价值 100 的对象，效果占它血上限的 1% 算 10000 分 */
   private def valued(worth: Long, part: Long): Long = worth * part / Percent.Whole
+
+  /** 价值 worth、血上限 maxHp 的对象掉（或回）hp 血值多少分，和各招同一把尺子（走位算自己预计挨的打，#1853） */
+  def stake(worth: Long, hp: Long, maxHp: Int): Long = valued(worth, share(hp, maxHp))
 
   /** 打 v hits 下的分：伤害不超过它剩下的血，预计打得死再加 killBonusPct%，占它血上限的百分点 × 价值 */
   private def gain[A](s: Skill, v: A, hits: Int, b: Board[A])(using t: BotTactics): Long =

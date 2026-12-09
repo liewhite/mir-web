@@ -49,6 +49,8 @@ object ChronicleLog:
       s"人机发呆：$rank $name ${mapName(catalog, map)} ${cell(at)}，目标在 ${cell(target)}，$why，已强行走向目标"
     case Chronicle.BotCast(name, rank, at, picked, options) =>
       s"人机挑招：$rank $name ${mapName(catalog, map)} ${cell(at)}，放 $picked；各招最高分：$options"
+    case Chronicle.BotStep(name, rank, at, picked, options) =>
+      s"人机走位：$rank $name ${mapName(catalog, map)} ${cell(at)}，选 $picked；各类最高分：$options"
     case Chronicle.TrialEnded(name, tier, foe, result, prizes) =>
       val who  = account(name).fold(name)(a => s"$name（账号 $a）")
       val got  = if prizes.isEmpty then "" else s"，得到：${prizes.map(_.value).mkString("、")}"

@@ -44,7 +44,7 @@ trait Targeting:
   def bonus(w: World, me: Player, a: Actor)(using BotTactics): Int = 0
 
   /**
-   * 躲近战时不许跑出去的圈（中心、半径，#1716）：守点警戒是警戒圈（守着的是站点，巡逻的是开打时站的地方）；
+   * 走位时不许挪出去的圈（中心、半径，#1716 躲近战起；#1853 走位打分）：守点警戒是警戒圈（守着的是站点，巡逻的是开打时站的地方）；
    * 别的策略警戒中心不定，不限圈。
    */
   def arena(mind: BotMind): Option[(Cell, Int)] = None

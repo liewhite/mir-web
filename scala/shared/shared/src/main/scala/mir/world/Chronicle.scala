@@ -60,6 +60,11 @@ enum Chronicle:
    * options 每招最高分的落点（分高的在前）。调对象价值、打分的权重时看。
    */
   case BotCast(name: String, rank: String, at: Cell, picked: String, options: String)
+  /**
+   * 人机走位的调试日志（#1853，同样 castLog 开着才记，只在真比了挪步时记）：picked 挑中的站位（「原地 分」或「拉开→(x,y) 分（招 … 挨打 …）」），
+   * options 原地和每类挪步（靠近、拉开、靠山、绕火、挪步）里分最高的一个。
+   */
+  case BotStep(name: String, rank: String, at: Cell, picked: String, options: String)
   /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */
   case TrialEnded(challenger: String, tier: mir.model.GearTier, foe: mir.model.Job, result: TrialResult, prizes: List[ItemName])
 

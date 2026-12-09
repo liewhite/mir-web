@@ -81,7 +81,6 @@ object BotLayersSpec extends ZIOSpecDefault:
       val crew = new Crew:
         def aim: Targeting                          = far.aim
         def allies(me: Player): Vector[Player]      = Vector(me, friend)
-        def cover(me: Player): Vector[Player]       = Vector.empty
         def disengage(w: World, me: Player): Unit   = ()
         def errand(w: World, me: Player): Errand    = Errand.Stay
       drive(w, b, crew, 3000)

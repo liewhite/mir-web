@@ -85,6 +85,22 @@ object CastScoreSpec extends ZIOSpecDefault:
   private def skillOf(p: Option[Pick[Thing]]): Option[Skill] = p.map(_.skill)
 
   def spec = suite("攻击招打分 CastScore（#1851）")(
+    test("走位用的「站到别处、过一会儿能放的最好一招」（#1853）：火墙只在站到离目标 fireWallNear 格内时有分；到那时还在冷却的招不算；不耗随机数") {
+      val foe   = at(4, 0)
+      val b     = Fake(me, Vector(foe))
+      val plays = any(BotMove.FireWall, BotMove.HeavenFire)
+      def top(stand: Cell, ready: Skill => Boolean) = Tuning.withTables(tuned()) {
+        given BotTactics = BotTactics.standard
+        CastScore.top(plays, b, CastScore.Stance(stand, ready))
+      }
+      val near = Tuning.withTables(tuned())(BotTactics.standard(BotParams.fireWallNear))
+      val wallOnly: Skill => Boolean = _ == Skill.FireWall
+      assertTrue(
+        top(me, wallOnly) == 0L,
+        top(Cell(foe.cell.x - near, 50), wallOnly) > 0L,
+        top(me, _ => true) > 0L, top(me, _ => false) == 0L
+      )
+    },
     test("单个怪挑单体伤害最高的（灭天火）；一群挤在一起挑流星火雨，落在打到最多的那只身上；不死系挑雷电") {
       val one   = Fake(me, Vector(at(4, 0)))
       val pack  = Vector(at(5, 0), at(5, 1), at(6, 0), at(6, 1), at(4, 4))

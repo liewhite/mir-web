@@ -52,7 +52,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     // #1710 加的护主的键，在 BotEscortSpec 测（挑目标策略 targeting #1743 删了，由来路定）
     "escortLeash", "followNear",
     // #1716 遛人的键（躲近战、魔法盾一破就补），在 BotKiteSpec 测
-    "dodgeFrom", "dodgeNear", "dodgeLine", "dodgeHitMs", "dodgeGapMs", "coverJobs", "coverLeash", "shieldReflex",
+    // （#1853 走位打分起 coverJobs、coverLeash 删了，dodge* 照旧用；加 wizardSafetyPct、taoistSafetyPct，在 BotStepSpec、BotKiteSpec 测）
+    "dodgeFrom", "dodgeNear", "dodgeLine", "dodgeHitMs", "dodgeGapMs", "shieldReflex", "wizardSafetyPct", "taoistSafetyPct",
     // #1722 强盗的键（游荡、整图随机落点），在 BanditSpec 测（补齐浮动 #1743 挪到站点表）
     "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway", "castLog",
     // #1772 法师「火墙」招铺火墙的距离，在 BotNewSkillsSpec 测

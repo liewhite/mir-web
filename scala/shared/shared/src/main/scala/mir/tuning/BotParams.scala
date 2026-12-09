@@ -5,13 +5,12 @@ import mir.model.{Job, Skill}
 /**
  * 一招是哪一类：
  *  - Attack 对目标出手（可带「@人/@怪」条件，#1711）；
- *  - Support 辅助（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）；
- *  - Maneuver 走位（躲近战，#1716）：不算出手也不算辅助，不影响道士辅助和攻击轮流。
+ *  - Support 辅助（不对敌人，没目标时也放；道士放完辅助下一招要先攻击，#1604）。
+ * 走位不是招：#1853 起法师道士有目标时按分挑站位（mir.world.BotSteps），原「躲近战」招（#1716）并进去了。
  */
 enum MoveKind(val label: String):
   case Attack   extends MoveKind("攻击招")
   case Support  extends MoveKind("辅助招")
-  case Maneuver extends MoveKind("走位招")
 
 /**
  * 人机的一招（bot-tactics.tsv，#1707）。jobs 哪些职业的菜单里有它；kind 是哪一类（MoveKind）。
@@ -70,11 +69,6 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
   case SoulFireBall extends BotMove("火符", Set(Job.Taoist), MoveKind.Attack, Some(Skill.SoulFireBall), ranged = true)
   /** 噬血术（冷却 3 秒、47 级起才学会）：伤害之外吸回的血也算分 */
   case BloodBite extends BotMove("噬血", Set(Job.Taoist), MoveKind.Attack, Some(Skill.BloodBite), ranged = true)
-  /**
-   * 被近战贴身时躲到靠山（组里的战士，没有就自己的宝宝）身边、跑一步就到的安全格（#1716，用户 12-07 定，遛人）：
-   * 没有靠山、没被贴身、找不到地方躲就算没放成，接着试下一招。
-   */
-  case Dodge extends BotMove("躲近战", Set(Job.Wizard, Job.Taoist), MoveKind.Maneuver)
 
   /** 辅助招（道士放完辅助下一招要先攻击，#1604） */
   def support: Boolean = kind == MoveKind.Support
@@ -255,23 +249,31 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
     case Job.Wizard  => Some(wizardSpells)
     case Job.Taoist  => Some(taoistSpells)
 
-  // ---------- 遛人（#1716，用户 12-07 定）：躲近战、魔法盾一破就补 ----------
-  /** 躲哪些职业的敌人（玩家） */
+  // ---------- 走位（#1853，用户 12-09 16:26 定「走位进打分」；代替 #1716 的「躲近战」招）、魔法盾一破就补 ----------
+  /**
+   * 走位时自己预计挨的打（贴身的敌人、敲人的火墙）按自己价值的百分之几算进站位的分（法师、道士各一个）：
+   * 0 = 不为躲打挪步、不绕火墙（#1562 「不退步不躲火墙」），只为放更好的招靠近
+   */
+  val wizardSafetyPct = int("wizardSafetyPct", 0, 10_000)
+  val taoistSafetyPct = int("taoistSafetyPct", 0, 10_000)
+  /** 谁算贴身的威胁：这些职业的敌人（玩家），另加盯着我打的近战怪（宝宝） */
   val dodgeFrom = choices("dodgeFrom", Job.values.toSeq, _.label, 0)
-  /** 这么多格内（含）算贴身 */
+  /** 近战的人离我这么多格内（含）就打得到我（刺杀） */
   val dodgeNear = int("dodgeNear", 1, 10)
-  /** 在一条直线上（横竖斜）这么多格内（含）也算（够得着冲撞）；0 = 不看直线 */
+  /** 在一条直线上（横竖斜）这么多格内（含）也算打得到（冲撞）；0 = 不看直线 */
   val dodgeLine = int("dodgeLine", 0, 10)
-  /** 这么久（毫秒）内打过我的才躲（正盯着我打的也躲） */
+  /** 这么久（毫秒）内打过我的才算威胁（正盯着我打的也算） */
   val dodgeHitMs = long("dodgeHitMs", 0, 60_000)
-  /** 两次躲之间最少隔多久（毫秒），防止来回抖 */
+  /** 在施法距离内挪一步后，至少隔这么久（毫秒）才再挪，中间照常放技能，防止一直跑不出手 */
   val dodgeGapMs = long("dodgeGapMs", 0, 60_000)
-  /** 组里哪些职业当靠山 */
-  val coverJobs = choices("coverJobs", Job.values.toSeq, _.label, 0)
-  /** 躲到离最近的靠山最多这么多格 */
-  val coverLeash = int("coverLeash", 1, 10)
   /** 魔法盾没了（打破、到时）马上想一次，不等下一轮（1 开 0 关） */
   val shieldReflex = flag("shieldReflex")
+
+  /** 这个职业走位时自己挨打算几成；战士不按分走位 */
+  def safety(job: Job): Option[Key[Int]] = job match
+    case Job.Warrior => None
+    case Job.Wizard  => Some(wizardSafetyPct)
+    case Job.Taoist  => Some(taoistSafetyPct)
 
   ascending(rushMinDist, rushMaxDist)
 
