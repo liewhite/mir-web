@@ -2,7 +2,7 @@ package mir.rules
 
 import mir.core.{ItemName, SkillId}
 import mir.model.{EquipSlot, Job, Sex}
-import mir.tuning.{BotParams, BotPrey, BotRank, SupplyUse, Tuning}
+import mir.tuning.{BotParams, BotRank, SupplyUse, Tuning}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.SkillDef
@@ -46,7 +46,7 @@ object BotSquads:
    */
   def leveledSkills(job: Job): List[Skill] = job match
     case Job.Warrior => List(Skill.SunSword)
-    case Job.Wizard  => List(Skill.FrostPalm, Skill.HeavenFire)
+    case Job.Wizard  => List(Skill.FrostPalm, Skill.HeavenFire, Skill.MeteorRain) // 流星火雨 47 级起（#1849，用户 12-09 16:10 定）
     case Job.Taoist  => List(Skill.UltEnhancer, Skill.BloodBite)
 
   /** 这个职业 level 级的人机学会的技能和等级（cap = 这一档风格的 skillLevel）；技能表里没有的跳过 */
@@ -97,16 +97,3 @@ object BotTactics:
 
   /** 这一档用的风格 */
   def of(rk: BotRank): BotTactics = of(rk.style)
-
-  /**
-   * 一个玩家按挑目标的先后排的键（逐条：对得上为 false，false 排在前面，按字典序比）：lowHp = 血低于 switchLowHpPct，
-   * withPets = 带着宝宝。
-   */
-  def preyRank(order: Vector[BotPrey], lowHp: Boolean, job: Job, withPets: Boolean): Vector[Boolean] =
-    order.map {
-      case BotPrey.LowHp     => !lowHp
-      case BotPrey.Wizard    => job != Job.Wizard
-      case BotPrey.PetTaoist => !(job == Job.Taoist && withPets)
-      case BotPrey.Taoist    => job != Job.Taoist
-      case BotPrey.Warrior   => job != Job.Warrior
-    }

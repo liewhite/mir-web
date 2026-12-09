@@ -730,8 +730,6 @@ final class BotMind(born: Millis):
   private[world] var focus: Option[ActorId] = None
   /** 上次换目标的时刻 */
   private[world] var focusSince: Millis = Millis.zero
-  /** 分类挑目标的策略（护主、追杀，Targeting.byTiers，#1737）里正打着的属于第几类（先后表里的下标）；守点警戒不用 */
-  private[world] var focusTier: Option[Int] = None
   /** 开打时的警戒中心（巡逻的定在开打的地方，BotAi.watch）；没目标时为空 */
   private[world] var ground: Option[Cell] = None
   /** 道士上一招放的是辅助（补召、加血、加防、加魔防），有目标时下一招要先攻击（BotAi.taoist，用户 12-03 #1604） */
@@ -746,5 +744,4 @@ final class BotMind(born: Millis):
   /** 放下目标 */
   private[world] def forget(): Unit =
     focus = None
-    focusTier = None
     ground = None

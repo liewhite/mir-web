@@ -57,13 +57,11 @@ object AutoRules:
   def PoisonRetryMs: Int = k(AutoParams.poisonRetryMs)
 
   /**
-   * 设置窗挂机页底部写的这个职业的智能挂机出招先后（#1834，#1839 从「自动打怪」说明挪出来）：bot-tactics.tsv「挂机」列这个职业那一行，
-   * 照表现写、带条件（如「冰咆哮@群」）；只有法师、道士有，战士没有。
+   * 设置窗挂机页底部写的这个职业的智能挂机用哪些招（#1834，#1839 从「自动打怪」说明挪出来；#1851 起不分先后、按分挑）：
+   * bot-tactics.tsv「挂机」列这个职业的攻击招池，照表写、带条件；只有法师、道士有，战士没有。
    */
   def autopilotOrder(job: mir.model.Job): Option[String] =
-    Option.when(job == mir.model.Job.Wizard || job == mir.model.Job.Taoist)(
-      BotTactics.of(mir.tuning.BotParams.Autopilot)(mir.tuning.BotParams.moves(job)).map(_.label).mkString("→")
-    )
+    mir.tuning.BotParams.spells(job).map(k => BotTactics.of(mir.tuning.BotParams.Autopilot)(k).map(_.label).mkString("、"))
 
   /** 战士自动打怪配持续施法时，还没亲手放过攻击技能就按这个顺序用学会的第一个（法师道士 #1834 起按出招表） */
   val DefaultBarrage: List[Skill] = List(Skill.SoulFireBall, Skill.Thunder, Skill.GreatFireBall, Skill.FireBall)

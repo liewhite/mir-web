@@ -70,9 +70,12 @@ object HireInfo:
   private def bodyText(row: BotTerms[?]): String =
     BotSquads.rank(row.rank).fold("")(rk => s"${rk.level.fold("")(l => s"$l 级，")}穿${rk.outfit}套")
 
-  /** 出招先后：「魔法盾、雷电（打怪）、冰咆哮（打人）」 */
+  /** 出招：「魔法盾、雷电（打怪）、冰咆哮（打人）」——先做的事在前，攻击招池（#1851 按情况挑）在后 */
   private def movesText(row: BotTerms[?], job: Job): String =
-    BotSquads.rank(row.rank).fold("")(rk => BotTactics.of(rk)(BotParams.moves(job)).map(p => p.move.label + p.on.fold("")(c => s"（打${c.label}）")).mkString("、"))
+    BotSquads.rank(row.rank).fold("") { rk =>
+      val t = BotTactics.of(rk)
+      (t(BotParams.moves(job)) ++ BotParams.spells(job).fold(Vector.empty)(t(_))).map(p => p.move.label + p.on.fold("")(c => s"（打${c.label}）")).mkString("、")
+    }
 
   /** 一个雇佣兵还剩多久：「6天23小时」「1小时05分」「12分30秒」「45秒」；在外面等的加「（在外面等）」 */
   def leftText(h: HirelingView, now: Millis): String =

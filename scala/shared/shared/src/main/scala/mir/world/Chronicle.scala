@@ -55,6 +55,11 @@ enum Chronicle:
    * 记下来查风格配错、地形卡住；人机随后被强行走向目标。
    */
   case BotStalled(name: String, rank: String, at: Cell, target: Cell, why: String)
+  /**
+   * 人机挑攻击招的调试日志（#1851，bot-rules.tsv castLog 开着才记）：name、rank 同上，picked 挑中的「招→对象 分」，
+   * options 每招最高分的落点（分高的在前）。调对象价值、打分的权重时看。
+   */
+  case BotCast(name: String, rank: String, at: Cell, picked: String, options: String)
   /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */
   case TrialEnded(challenger: String, tier: mir.model.GearTier, foe: mir.model.Job, result: TrialResult, prizes: List[ItemName])
 

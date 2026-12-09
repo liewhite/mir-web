@@ -2,8 +2,8 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{Board, BotSquads, BotTactics, CastPlan, Plan, Rng, SafeZone, SpellRules}
-import mir.model.{MonsterKind, Skill}
+import mir.rules.{Board, BotSquads, BotTactics, CastScore, Rng, SafeZone, SkillCost, SpellRules}
+import mir.model.Skill
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
 import mir.tuning.{BotMove, BotParams, BotPlay, BotRuleParams, MoveKind, Percent, SupplyUse, Tuning, WorldParams}
 import mir.world.skills.Amulets
@@ -17,28 +17,22 @@ import mir.world.skills.Amulets
  *
  * 这里是个人打法层（#1714）：所有人机都一样，不认识组；同伴是谁、警戒多大、守点还是游走、没目标时去哪都问组层 Crew（见 BotCrew.scala）。
  *
- * 选目标（#1710 起是可换的策略 Targeting，见 BotTargeting.scala；#1743 起用哪种由组层按来路给，Crew.aim）：
- *  - 守点警戒（Sentry，站点上的组、试炼房的对手）：警戒圈里的真人都打，同伴挨打一起记仇，锁定后过了冷却才换；
- *  - 护主（Bodyguard，雇佣兵）：打主人的 → 打自己的 → 主人的目标 → 主人附近的怪（先后在表里），能打怪，离主人太远放下目标回去；
- *  - 追杀（Hunt，赏金猎人，#1723）：目标 → 打自己的 → 目标的随从（先后在表里），整张图追；
- *  - 护主、追杀同一类里换人要过换目标冷却，更靠前的一类出现马上换（Tiered，#1737）。
- *  - 没目标时干什么问组层（Crew.errand，idle 照着走）：守着的回站点闲逛，巡逻的沿路线来回走（#1626），组里其他人跟着第一个人，
- *    跟着主人的走到主人身边（Escort，#1710），追人的走向目标、他在安全区里就在外面等（Pursue，#1723）。
+ * 选目标（#1710 起是可换的策略 Targeting，见 BotTargeting.scala；用哪种由组层按来路给，Crew.aim）：
+ *  - 谁「能打」是策略的硬规矩（守点警戒：警戒圈和记仇的追打范围；护主：主人 escortLeash 格内；追杀：整张图）；
+ *  - 能打的里面先打谁按对象价值（#1851，用户 12-09 定：职业/随从/野怪的基础价值 + 残血 + 威胁 + 策略另加的，Valuer），
+ *    分 = 价值 ÷（走过去 + 出手的时间），换目标看冷却和粘性（Targeting.choose）；
+ *  - 没目标时干什么问组层（Crew.errand，idle 照着走）。
  *
- * 出招（#1707 起是表里的一串招式 BotMove，标准风格就是用户 12-02 #1562 定的三职业各几条）：每次想事情从头试，第一招放出去就停。
- * 标准风格：
- *  - 战士：逐日 烈火 砍 冲撞——逐日冷却好了、目标在面前一条线上就蓄上出招（#1772，47 级起才学会），贴身烈火好了就砸，砍得到就砍（身边两个以上敌人开半月、刺杀位出刀），隔两三格直线时野蛮冲撞；
- *  - 法师：魔法盾 灭天火 寒冰掌@人 火墙 冰咆哮——魔法盾破了就重开，灭天火好了就放，打人时对方没减速先寒冰掌（#1773 减速），
- *    目标贴到 fireWallNear 格内铺火墙在他脚下，其余冰咆哮（用户 12-08 #1772；灭天火 38 级、寒冰掌 36 级起才学会）；
- *  - 道士：补召骷髅 补召神兽 治愈 神圣战甲 幽灵盾 无极真气 下毒 噬血 火符——宝宝死了先补召（开局就带满，Bots.escort），同伴（Crew.allies：站点上是同组，
- *    试炼房只有自己）没满血、也没在治愈回血的加血，没神圣战甲术、幽灵盾的补上，自己没有无极真气就放，目标没中毒就下毒，
- *    其余时间噬血术砸人、噬血冷却时灵魂火符（#1772；无极真气 36 级、噬血 47 级起才学会，学不到就跳过）。
- * 对敌人的招可带条件（#1711，BotPlay）：「雷电@怪 冰咆哮@人」= 目标是怪才放雷电、是人才放冰咆哮（雇佣兵法师）；按哪类判见 fits。
- * 所有风格都有、不进表的兜底：
- *  - 列表试完都没放成：有目标就「够得着砍、够不着走过去」（fallback）：战士砍得到就砍、砍不到走过去；法师道士超出施法距离走过去，
- *    贴身就砍，列表里的远程攻击魔法（shot：冰咆哮、火符等）都放不出了（没蓝、没符，#1737）就走上去砍，放得出只是冷却、施法间隔没到就等下一招（#1562）；不退步、不躲火墙；
- *  - 道士有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（用户 12-03 #1604：被人一直打时一次治愈回不满血，原来会一直加血不还手），
- *    没目标时照旧连着补辅助；
+ * 出招（#1851 分层，用户 12-09 定）：每次想事情
+ *  1. 喝药（Sips）；
+ *  2. 「先做的事」（这一列的 warriorMoves / wizardMoves / taoistMoves）从头试，第一招放出去就停：战士全部出招（逐日 烈火 砍 冲撞，暂不打分）、
+ *     法师道士的辅助（魔法盾、补召、治愈、加防、无极真气）、躲近战，和写在这里的攻击招（= 必放，盖过打分）；
+ *  3. 法师道士有目标时，攻击招池（wizardSpells / taoistSpells）里此刻放得出的每招 × 每个落点按预计效果打分（mir.rules.CastScore，和玩家智能挂机共用），
+ *     按锐度挑一下；bot-rules.tsv castLog 开着时记一条「人机挑招」日志；
+ *  4. 兜底：有目标「够得着砍、够不着走过去」（fallback）：战士砍得到就砍、砍不到走过去；法师道士超出施法距离走过去，
+ *     贴身就砍，两层里的远程攻击魔法都放不出了（没蓝、没符，#1737）就走上去砍，放得出只是冷却、施法间隔没到就等（#1562）；不退步、不躲火墙；
+ *     没目标照组层的差事走（idle）。
+ *  - 道士有目标时辅助和攻击轮流：放完一个辅助，下一招必须是攻击（用户 12-03 #1604）；
  *  - 看门狗（watchdog）：有目标、botStallMs 内没走动没出手就打一条「人机发呆」日志并强行走向目标。
  * 喝药照这一列的门槛一条条看（见 Sips）；带什么只看档表，不管这张图许不许喝（用户 12-07 #1707；试炼房对手现在只配蓝药）；药喝完了也不逃，打到死（#1519）。
  * 人机不踩传送点；阵营不碰安全区的不进安全区，有主人的跟主人站一边（主人在城里它跟进城，同宝宝，#1712）（allowed）。
@@ -77,14 +71,19 @@ object BotAi:
       given aim: Targeting = crew.aim
       mind.nextThink = w.now + t(BotParams.botThinkMs).toLong + w.rngOf.random(t(BotParams.botThinkJitterMs))
       val held  = mind.focus.isDefined
-      val focus = aim.pick(w, p, mind)
+      val mates = crew.allies(p)
+      // 威胁算谁挨的打（#1851）：我、同伴（跟着主人的是主人）和他们的宝宝
+      val guarded = ((p +: mates) ++ (p +: mates).flatMap(w.retinue.petsOf)).distinctBy(_.id)
+      val value = Valuer(w, p, aim, guarded)
+      val pool  = aim.pool(w, p, mind)
+      val focus = aim.pick(w, p, mind, pool, value)
       // 放下目标时怎么收队问组层（守着的追出警戒圈瞬移回站点）
       if focus.isEmpty && held then crew.disengage(w, p)
       // 让神兽知道主人在打谁（神兽变身看主人的目标，MonsterAi）
       p.engaged = focus.map(a => Engaged(a.id, w.now))
       drink(w, p, mind)
       // 喝药占着手（忙）也算在做事
-      val step = if w.now >= p.busyUntil then fight(w, p, mind, crew, focus) else Step.Acted
+      val step = if w.now >= p.busyUntil then fight(w, p, mind, crew, focus, Scene(pool, value)) else Step.Acted
       watchdog(w, p, mind, focus, step)
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
       if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(t(BotParams.botThinkJitterMs))
@@ -147,18 +146,27 @@ object BotAi:
     case Struck
     case Waited(why: String)
 
+  /** 这一下能瞄的（挑目标策略此刻认的）和对象价值（#1851） */
+  private final case class Scene(pool: Vector[Actor], value: Valuer)
+
   /**
-   * 有目标没目标都走这里：按这一列的出招先后从头试，第一招放出去就停（道士有目标时上一招是辅助就跳过辅助，#1604）；
-   * 都没放成：有目标兜底 fallback，没目标 idle。
+   * 有目标没目标都走这里（#1851 分层）：
+   *  1. 「先做的事」（这一列的 warriorMoves / wizardMoves / taoistMoves）从头试，第一招放出去就停（道士有目标时上一招是辅助就跳过辅助，#1604）；
+   *  2. 法师道士有目标时，攻击招池（wizardSpells / taoistSpells）按分挑一招一个落点放（CastScore）；
+   *  3. 都没放成：有目标兜底 fallback，没目标 idle。
    */
-  private def fight(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor])(using t: BotTactics, aim: Targeting): Step =
+  private def fight(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor], scene: Scene)(using t: BotTactics, aim: Targeting): Step =
     val alternates = BotSquads.alternates(p.job)
     val skipSupport = alternates && mind.owesAttack && focus.isDefined
     val mates = crew.allies(p)
-    t(BotParams.moves(p.job)).find(m => !(m.move.support && skipSupport) && perform(w, p, mind, crew, m, focus, mates)) match
+    lazy val board = BotBoard(w, p, scene)
+    t(BotParams.moves(p.job)).find(m => !(m.move.support && skipSupport) && perform(w, p, mind, crew, m, focus, mates, board)) match
       case Some(m) =>
         // 走位招（躲近战）不算出手也不算辅助，不动轮流（#1716）
         if alternates && m.move.kind != MoveKind.Maneuver then mind.owesAttack = m.move.support
+        Step.Struck
+      case None if focus.isDefined && BotParams.spells(p.job).exists(k => strike(w, p, t(k), board)) =>
+        if alternates then mind.owesAttack = false
         Step.Struck
       case None =>
         focus match
@@ -170,42 +178,78 @@ object BotAi:
             if alternates && step == Step.Struck then mind.owesAttack = false
             step
 
-  /** 目标对得上这一招的条件（#1711：人 = 玩家角色，含人机；怪 = 怪物，含宝宝；#1834 群；没写条件 = 不限），和攻击魔法招同一处 CastPlan.fits */
-  private def fits(w: World, p: Player, play: BotPlay, tg: Actor)(using BotTactics, Targeting): Boolean =
-    CastPlan.fits(play, BotBoard(w, p, Some(tg)), tg)
+  /**
+   * 在攻击招 plays 里按分挑一下放出去（CastScore）；放出去了返回 true。
+   * bot-rules.tsv castLog 开着时把这次各招的最高分和挑中的记进服务端日志（#1851 调权重用）。
+   */
+  private def strike(w: World, p: Player, plays: Seq[BotPlay], board: => BotBoard)(using BotTactics): Boolean =
+    plays.nonEmpty && {
+      val d = CastScore.decide(plays, board)
+      if botRule(BotRuleParams.castLog) && d.options.nonEmpty then
+        def name(a: Option[Actor]) = a.fold("脚下") {
+          case q: Player  => q.charName
+          case m: Monster => w.catalog.displayName(m.defn.name).value
+          case _: Npc     => ""
+        }
+        def show(pk: mir.rules.Pick[Actor]) = s"${w.catalog.skill(pk.skill.id).fold(pk.skill.toString)(_.name)}→${name(pk.target)} ${pk.score}"
+        val rank = p match
+          case b: Bot => b.rank.getOrElse("")
+          case _      => ""
+        w.out.chronicle(Chronicle.BotCast(p.charName, rank, p.cell, d.picked.fold("")(show), d.perSkill.map(show).mkString("、")))
+      d.picked.exists(pk => cast(w, p, pk.skill, pk.target))
+    }
+
+  /** 目标对得上这一招的条件（#1711：人 = 玩家角色，含人机；怪 = 怪物，含宝宝；没写条件 = 不限） */
+  private def fits(play: BotPlay, tg: Actor): Boolean = play.admits(tg.isInstanceOf[Player])
 
   /**
-   * 人机看到的局面（#1834）：攻击魔法招的条件在 mir.rules.CastPlan（和玩家智能挂机共用），这里把服务端世界里的东西填进去。
-   * 敌人按挑目标策略认（Targeting.foe，和半月数敌人同一口径）。
+   * 人机看到的局面（#1834；#1851 起给攻击招打分）：这里把服务端世界里的东西填进去。
+   * 会波及的敌人按挑目标策略认（Targeting.foe，和半月数敌人同一口径），能瞄的是策略此刻认的（Scene.pool），价值是 Scene.value。
    */
-  private final class BotBoard(w: World, p: Player, focus: Option[Actor])(using aim: Targeting) extends Board[Actor]:
-    def me: Cell                         = p.cell
-    def target: Option[Actor]            = focus
-    def cellOf(a: Actor): Cell           = a.cell
-    def isPerson(a: Actor): Boolean      = a.isInstanceOf[Player]
-    def isUndead(a: Actor): Boolean      = a match
-      case m: Monster => m.defn.kind == MonsterKind.Undead
-      case _          => false
-    def isSlowed(a: Actor): Boolean      = a.statuses.has(StatusKind.Slowed)
-    def canPoison(a: Actor): Boolean     = Amulets.canAddPoison(w, p, a)
-    lazy val foes: Iterable[Actor]       = w.actorsNow.filter(a => a.id != p.id && aim.foe(w, p, a))
-    def burning(c: Cell): Boolean        = w.activeFields.exists(_.cell == c)
+  private final class BotBoard(w: World, p: Player, scene: Scene)(using aim: Targeting) extends Board[Actor]:
+    def me: Cell                        = p.cell
+    def cellOf(a: Actor): Cell          = a.cell
+    def isPerson(a: Actor): Boolean     = a.isInstanceOf[Player]
+    def isSlowed(a: Actor): Boolean     = a.statuses.has(StatusKind.Slowed)
+    def canPoison(a: Actor): Boolean    = Amulets.canAddPoison(w, p, a)
+    lazy val foes: Iterable[Actor]      = w.actorsNow.filter(a => a.id != p.id && aim.foe(w, p, a))
+    def aims: Iterable[Actor]           = scene.pool
+    def burning(c: Cell): Boolean       = w.activeFields.exists(_.cell == c)
+    def worth(a: Actor): Int            = scene.value(a)
+    def hp(a: Actor): Int               = a.hp
+    def maxHp(a: Actor): Int            = a.maxHp
+    def damage(s: Skill, a: Actor): Int = spell(s).fold(0)((d, _) => CastScore.hit(d, power(s), mir.world.skills.SpellCtx.versusOf(a), a.mac))
+    lazy val poisonDamage: Int          = spell(Skill.Poisoning).fold(0)((d, lv) => CastScore.poisonTotal(d, lv, p.stats.sc))
+    lazy val bloodHeal: Int             = math.max(0, math.min(p.maxHp - p.hp, CastScore.drain(power(Skill.BloodBite))))
+    def ready(s: Skill): Boolean        =
+      w.now >= p.busyUntil && w.now >= p.spellUntil && Combat.affordable(w, p, s) && !p.cooldown.get(s.id).exists(_ > w.now)
+    def mana(s: Skill): Int             = spell(s).fold(0)((d, lv) => SkillCost.mana(d, lv))
+    def rng: Rng                        = w.rngOf
+
+    /** 学会的这个技能：技能表那一行和等级 */
+    private def spell(s: Skill): Option[(mir.data.SkillDef, Int)] =
+      for
+        l <- p.skill(s.id)
+        d <- w.catalog.skill(s.id)
+      yield (d, l.level)
+
+    private val powers = scala.collection.mutable.Map.empty[Skill, Int]
+    private def power(s: Skill): Int =
+      powers.getOrElseUpdate(s, spell(s).fold(0)((d, lv) => CastScore.power(s, d, lv, p.stats.mc, p.stats.sc, p.stats.luck)))
 
   /**
-   * 放一招：条件对、放出去了返回 true。攻击魔法招的条件问 CastPlan（#1834），其余招的条件见下面和 BotMove 的注释；
-   * 对敌人的招另看表里写的「@人/@怪」（#1711）。
+   * 「先做的事」里的一招：放出去了返回 true。攻击魔法招（必放的）只在这一招里按分挑落点（CastScore），
+   * 其余招（战士招、辅助、躲近战）见 performOwn 和 BotMove 的注释；对敌人的招另看表里写的「@人/@怪」（#1711）。
    */
-  private def perform(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics, aim: Targeting): Boolean =
-    CastPlan.of(play, BotBoard(w, p, focus)) match
-      case Plan.Spell(s, tg, _) => cast(w, p, s, tg)
-      case Plan.Pass            => false
-      case Plan.Own             => performOwn(w, p, mind, crew, play, focus, mates)
+  private def perform(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player], board: => BotBoard)(using t: BotTactics, aim: Targeting): Boolean =
+    if play.move.attackSpell then focus.isDefined && strike(w, p, Vector(play), board)
+    else performOwn(w, p, mind, crew, play, focus, mates)
 
   /** 不是攻击魔法的招：战士招、辅助、躲近战 */
   private def performOwn(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics, aim: Targeting): Boolean =
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
-    def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(w, p, play, tg) && ok(tg) && act(tg))
+    def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(play, tg) && ok(tg) && act(tg))
     play.move match
       // 逐日：目标在逐日那条线上就蓄上（蓄好了不用再蓄）、朝他出一刀（Combat.styleOf 蓄好了、线上有能打的就出逐日，比烈火先）
       case BotMove.SunSword =>
@@ -238,7 +282,7 @@ object BotAi:
       case BotMove.SoulShield => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.MagicArmorUp)).exists(a => cast(w, p, Skill.SoulShield, Some(a)))
       case BotMove.UltEnhancer => !p.statuses.has(StatusKind.ScUp) && cast(w, p, Skill.UltEnhancer, None)
       case BotMove.Dodge        => dodge(w, p, mind, crew, focus)
-      // 攻击魔法招由 CastPlan 判（perform），不会到这里
+      // 攻击魔法招按分挑（perform），不会到这里
       case _ => false
 
   // ---------------- 躲近战（#1716 遛人） ----------------
@@ -364,7 +408,7 @@ object BotAi:
    * 没学、没蓝、没护身符（技能层 Combat.affordable，#1737），或列表里没有
    */
   private def spent(w: World, p: Player, tg: Actor)(using t: BotTactics, aim: Targeting): Boolean =
-    !t(BotParams.moves(p.job)).filter(fits(w, p, _, tg)).map(_.move).flatMap(shot).exists(Combat.affordable(w, p, _))
+    !(t(BotParams.moves(p.job)) ++ BotParams.spells(p.job).fold(Vector.empty[BotPlay])(t(_))).filter(fits(_, tg)).map(_.move).flatMap(shot).exists(Combat.affordable(w, p, _))
 
   /**
    * 看门狗（#1707，用户担心人机发呆罚站）：有目标、botStallMs 内没走动没出手，就报一条「人机发呆」（服务端日志）并强行走向目标；

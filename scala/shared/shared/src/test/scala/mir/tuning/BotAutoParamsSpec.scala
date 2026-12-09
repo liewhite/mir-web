@@ -27,7 +27,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
    */
   private val oldBot = Map(
     "botThinkMs" -> 300, "botThinkJitterMs" -> 100, "switchCooldownMs" -> 3000,
-    "switchNear" -> 2, "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
+    "switchLowHpPct" -> 30, "potionHpPct" -> 50, "urgentHpPct" -> 20, "manaPct" -> 30, "botPotionGapMs" -> 1500,
     "skillLevel" -> 3, "wideHitFoes" -> 2, "rushMinDist" -> 2, "rushMaxDist" -> 3
   )
   private val oldRules = Map(
@@ -47,20 +47,20 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
 
   /** #1580 加进 bot-tactics.tsv 的非数字键（挑目标先后、带的物品），在 NamesParamsSpec 比对 */
   /** 以及 #1707 加的键（发呆看门狗、太阳水、出招先后），在 BotStyleSpec 测 */
-  private val Since1580 = Set("targetOrder",
+  private val Since1580 = Set(
     "botStallMs", "sunHpPct", "sunMpPct", "warriorMoves", "wizardMoves", "taoistMoves",
     // #1710 加的护主的键，在 BotEscortSpec 测（挑目标策略 targeting #1743 删了，由来路定）
-    "escortOrder", "escortLeash", "followNear",
+    "escortLeash", "followNear",
     // #1716 遛人的键（躲近战、魔法盾一破就补），在 BotKiteSpec 测
     "dodgeFrom", "dodgeNear", "dodgeLine", "dodgeHitMs", "dodgeGapMs", "coverJobs", "coverLeash", "shieldReflex",
     // #1722 强盗的键（游荡、整图随机落点），在 BanditSpec 测（补齐浮动 #1743 挪到站点表）
-    "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway",
-    // #1723 赏金猎人挑目标的先后，在 BountySpec 测
-    "huntOrder",
+    "roamMinDist", "roamMaxDist", "roamGiveUpMs", "landingAway", "castLog",
     // #1772 法师「火墙」招铺火墙的距离，在 BotNewSkillsSpec 测
     "fireWallNear",
-    // #1834 智能挂机的招（多铺火墙、地狱雷光）的门槛，在 CastPlanSpec 测
-    "fireWallsFoes", "thunderStormFoes", "thunderStormUndeadPct", "crowdFoes",
+    // #1851 出招重做（攻击招池、对象价值、打分），在 CastScoreSpec、BotUtilitySpec 测（switchNear、targetOrder、escortOrder、huntOrder 和 #1834 的挂机门槛删了）
+    "wizardSpells", "taoistSpells", "worthWarrior", "worthWizard", "worthTaoist", "worthPetTaoist", "worthPet", "worthMonster", "worthLowHp",
+    "worthHitMaster", "worthMasterTarget", "worthMark", "threatPct", "threatMs", "stickPct", "switchNowPct",
+    "killBonusPct", "slowWorthPct", "poisonWorthPct", "healWorthPct", "manaWorthPct", "fireWallTicks", "castSharpness", "castShortlistPct",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =
@@ -82,7 +82,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
       val t = BotTactics.standard
       val r = Tuning.current.botRules
       assertTrue(
-        (t(BotParams.botThinkMs), t(BotParams.botThinkJitterMs), t(BotParams.switchCooldownMs), t(BotParams.switchNear), t(BotParams.switchLowHpPct)) == (300, 100, 3000L, 2, 30),
+        (t(BotParams.botThinkMs), t(BotParams.botThinkJitterMs), t(BotParams.switchCooldownMs), t(BotParams.switchLowHpPct)) == (300, 100, 3000L, 30),
         (t(BotParams.potionHpPct), t(BotParams.urgentHpPct), t(BotParams.manaPct), t(BotParams.botPotionGapMs), r(BotRuleParams.regroup), r(BotRuleParams.botWanderPct)) == (50, 20, 30, 1500L, 6, 5),
         (t(BotParams.wideHitFoes), t(BotParams.rushMinDist), t(BotParams.rushMaxDist), r(BotRuleParams.marchKeepUp), r(BotRuleParams.waypointReach), r(BotRuleParams.stuckWaitMs), r(BotRuleParams.botPathNodes), r(BotRuleParams.spawnSpread)) ==
           (2, 2, 3, 2, 2, 200, 2000, 6),
@@ -101,27 +101,27 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     },
     test("换表后规则立刻读新值，换回来复原") {
       val edited = Tables.decode(
-        setKeys(BotParams.File, "switchNear" -> "3", "skillLevel" -> "2", "switchCooldownMs" -> "5000", "rushMaxDist" -> "4") ++
+        setKeys(BotParams.File, "stickPct" -> "40", "skillLevel" -> "2", "switchCooldownMs" -> "5000", "rushMaxDist" -> "4") ++
           Map(AutoParams.File -> setKeys(AutoParams.File, "huntRadius" -> "10", "healRetryExtraMs" -> "100", "randomRetryMs" -> "30000")(AutoParams.File))
       ).toOption.get
-      def snapshot = (BotTactics.standard(BotParams.switchNear), BotTactics.standard(BotParams.skillLevel), BotTactics.standard(BotParams.switchCooldownMs), BotTactics.standard(BotParams.rushMaxDist),
+      def snapshot = (BotTactics.standard(BotParams.stickPct), BotTactics.standard(BotParams.skillLevel), BotTactics.standard(BotParams.switchCooldownMs), BotTactics.standard(BotParams.rushMaxDist),
         AutoRules.HuntRadius, AutoRules.HealRetryMs - SpellRules.HealingDelayMs, AutoRules.RandomRetryMs)
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before == (2, 3, 3000L, 3, 8, 400, 60_000),
-        during == (3, 2, 5000L, 4, 10, 100, 30_000),
+        before == (30, 3, 3000L, 3, 8, 400, 60_000),
+        during == (40, 2, 5000L, 4, 10, 100, 30_000),
         snapshot == before
       )
     },
     test("坏表整份不要：缺键、超范围、冲撞最近大于最远") {
       def drop(k: String)(t: String) = t.split("\n", -1).filterNot(_.startsWith(k + "\t")).mkString("\n")
-      val missing = errs(good.updated(BotParams.File, drop("switchNear")(good(BotParams.File))))
+      val missing = errs(good.updated(BotParams.File, drop("stickPct")(good(BotParams.File))))
       val auto    = errs(good.updated(AutoParams.File, drop("huntRadius")(good(AutoParams.File))))
       val range   = errs(setKeys(BotParams.File, "skillLevel" -> "4"))
       val rush    = errs(setKeys(BotParams.File, "rushMinDist" -> "5"))
       assertTrue(
-        missing.exists(_.contains("bot-tactics.tsv：缺键 switchNear")),
+        missing.exists(_.contains("bot-tactics.tsv：缺键 stickPct")),
         auto.exists(_.contains("auto.tsv：缺键 huntRadius")),
         range.exists(_.contains("bot-tactics.tsv")),
         rush.exists(_.contains("rushMinDist"))

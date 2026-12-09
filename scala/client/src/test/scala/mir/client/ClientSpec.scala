@@ -889,7 +889,7 @@ object ClientSpec extends ZIOSpecDefault:
         shown("自动打怪（", s0)
       )
     },
-    test("设置（#1839）：开关说明一行放得下（窗宽 608、从 52 起画，12px 字约 46 字）；出招先后只给法师道士、放挂机页底部、不压关闭按钮") {
+    test("设置（#1839）：开关说明一行放得下（窗宽 608、从 52 起画，12px 字约 46 字）；挂机招式只给法师道士、放挂机页底部、不压关闭按钮") {
       import mir.client.ui.SettingRow
       val toggles = SettingRow.all.collect {
         case SettingRow.GameToggle(l, _, _, _)  => l
@@ -900,7 +900,7 @@ object ClientSpec extends ZIOSpecDefault:
       val long = toggles.filter(wide(_) > 46)
       val wiz  = SettingRow.autoPlayOrder(Job.Wizard)
       assertTrue(
-        long.isEmpty, wiz.exists(o => o.contains("@群") && wide(o) <= 40), SettingRow.autoPlayOrder(Job.Taoist).isDefined,
+        long.isEmpty, wiz.exists(o => o.contains("流星火雨") && wide(o) <= 40), SettingRow.autoPlayOrder(Job.Taoist).isDefined,
         SettingRow.autoPlayOrder(Job.Warrior).isEmpty
       )
     },

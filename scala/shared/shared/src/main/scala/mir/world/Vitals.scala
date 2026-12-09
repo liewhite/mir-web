@@ -60,6 +60,7 @@ final class Vitals(w: World):
           case p: Player => Wards.foldLeft(poisoned)((left, ward) => ward(p, left))
           case _         => poisoned
         target.hp -= dmg
+        source.filter(_ != target.id).foreach(target.harms.note(_, w.now, math.min(dmg, target.hp + dmg)))
         if struck then w.conditions.jolt(target)
         val src = source.flatMap(w.actor)
         src.foreach(noteAssault(target, _))

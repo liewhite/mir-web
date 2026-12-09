@@ -37,7 +37,7 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
       ui.hit(r) { tab = t }
     }
     val rows = SettingRow.tabs.collectFirst { case (t, rows) if t == tab => rows }.getOrElse(Nil).filter(_.shown(m.view.settings, ui.touch))
-    // 挂机页底部多一行本职业的出招先后（#1839），画在其他页键位说明第一行的位置（框内黑底上）
+    // 挂机页底部多一行本职业的挂机招式（#1839、#1851），画在其他页键位说明第一行的位置（框内黑底上）
     val order = Option.when(tab == SettingTab.AutoPlay)(SettingRow.autoPlayOrder(m.job)).flatten
     // 行高最多 19；挂机页行多（#1628 加了小极品，14 行）时压小一点，最后一行不压底下的说明和关闭按钮
     val rowH = math.min(19.0, (sh - 40 - 34 - order.fold(0)(_ => 24)) / rows.size.max(1))

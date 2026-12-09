@@ -81,44 +81,45 @@ object BotEscortSpec extends ZIOSpecDefault:
         w.bots.squadOf(guard).get.crew.aim.isInstanceOf[Sentry]
       )
     },
-    test("按顺序挑：主人附近的怪 → 主人的目标 → 打自己的 → 打主人的，前面一类出现了马上换（不等冷却）") {
-      locally {
-        val w      = world()
-        val master = join(w, "主人", Cell(50, 50))
-        val b      = hire(w, master)
-        b.hp = b.maxHp
-        val near   = put(w, "半兽人", Cell(51, 53))
-        val first  = pick(w, b)
-        val aimed  = put(w, "半兽人", Cell(46, 50))
-        val biter  = put(w, "半兽人", Cell(55, 55))
-        val bully  = put(w, "半兽人", Cell(57, 50))
-        master.engaged = Some(Engaged(aimed.id, w.now))
-        val second = pick(w, b)
-        b.hitBy = Some(Grudge(biter.id, w.now))
-        val third  = pick(w, b)
-        master.hitBy = Some(Grudge(bully.id, w.now))
-        val fourth = pick(w, b)
-        assertTrue(first.contains(near.id), second.contains(aimed.id), third.contains(biter.id), fourth.contains(bully.id))
-      }
+    test("按价值挑（#1851，原 #1708 的先后写成价值）：主人附近的怪 < 主人的目标（过了冷却才换）< 打主人的（冷却里也马上换）") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50))
+      val b      = hire(w, master)
+      val t      = BotSquads.tactics(Rank)
+      w.grid.teleportActor(b, Cell(50, 51))
+      b.hp = b.maxHp
+      val mind   = w.bots.minds(b.id)
+      val near   = put(w, "半兽人", Cell(50, 53))
+      val first  = pick(w, b)
+      val aimed  = put(w, "半兽人", Cell(48, 51))
+      master.engaged = Some(Engaged(aimed.id, w.now))
+      val settled = pick(w, b)
+      mind.focusSince = Millis(-t(BotParams.switchCooldownMs)) // 世界还在 0 时刻：锁定已过冷却
+      val second = pick(w, b)
+      val bully  = put(w, "半兽人", Cell(52, 51))
+      w.vitals.strike(Some(bully), master, Blow(Defence.Pierce, 5)): Unit
+      val third = pick(w, b)
+      assertTrue(first.contains(near.id), settled.contains(near.id), second.contains(aimed.id), third.contains(bully.id))
     },
-    test("同一类里换人要过换目标冷却（#1737）：两只怪轮流打主人不来回换，过了冷却才换；更靠前一类出现照样马上换") {
+    test("同样打了主人的两只轮流打，不来回换（#1737、#1851 防被遛）；打主人的冷却里也马上换过去") {
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))
       val b      = hire(w, master, Hired)
-      val t      = BotSquads.tactics(Hired)
-      val one    = put(w, "半兽人", Cell(52, 50))
-      val two    = put(w, "半兽人", Cell(48, 50))
+      w.grid.teleportActor(b, Cell(50, 51))
+      val one    = put(w, "半兽人", Cell(52, 51))
+      val two    = put(w, "半兽人", Cell(48, 51))
       val mob    = put(w, "半兽人", Cell(50, 53))
       def aim()  = pickAs(w, b, Hired)
-      b.hitBy = Some(Grudge(one.id, w.now))
+      def hit(m: Monster, v: Player) = w.vitals.strike(Some(m), v, Blow(Defence.Pierce, 5)): Unit
+      hit(one, b)
       val first = aim()
-      b.hitBy = Some(Grudge(two.id, w.now))
+      hit(two, b)
       val held = aim()
-      w.bots.minds(b.id).focusSince = Millis(-t(BotParams.switchCooldownMs)) // 世界还在 0 时刻：锁定已过冷却
-      val after = aim()
-      master.hitBy = Some(Grudge(mob.id, w.now))
+      hit(one, b); hit(two, b)
+      val still = aim()
+      hit(mob, master)
       val urgent = aim()
-      assertTrue(first.contains(one.id), held.contains(one.id), after.contains(two.id), urgent.contains(mob.id))
+      assertTrue(first.contains(one.id), held.contains(one.id), still.contains(one.id), urgent.contains(mob.id))
     },
     test("主人附近的怪只收怪身子（用户 12-07 #1737）：路过的人机不主动打；它打了主人才打") {
       val w      = world()
@@ -149,16 +150,19 @@ object BotEscortSpec extends ZIOSpecDefault:
       val urgent = aim()
       assertTrue(first.contains(a.id), held.contains(a.id), urgent.contains(target.id))
     },
-    test("守点的人机把雇佣兵当宝宝看（用户 12-07 #1737）：雇佣兵打它，就去打雇佣兵的主人（主人站多远都追）") {
+    test("守点的人机挨雇佣兵打就还手打雇佣兵（用户 12-09 16:08 #1851）：主人在追打范围外不追；主人走进范围、雇佣兵打掉的血算主人的威胁") {
       val w      = world()
       val guard  = loneBot(w, Cell(50, 50))
       val master = join(w, "主人", Cell(80, 80))
       val merc   = hire(w, master, Hired)
       w.grid.teleportActor(merc, Cell(52, 50))
-      guard.hitBy = Some(Grudge(merc.id, w.now))
       given BotTactics = BotTactics.standard
-      val got = Solo(BotOrder.Hold(Cell(50, 50), Watch(5, help = 0))).aim.pick(w, guard, BotMind(w.now)).map(_.id)
-      assertTrue(got.contains(master.id))
+      val solo = Solo(BotOrder.Hold(Cell(50, 50), Watch(5, help = 0)))
+      val mind = BotMind(w.now)
+      w.vitals.strike(Some(merc), guard, Blow(Defence.Pierce, 5)): Unit
+      val far = solo.aim.pick(w, guard, mind).map(_.id)
+      val pool = solo.aim.pool(w, guard, mind).map(_.id)
+      assertTrue(far.contains(merc.id), !pool.contains(master.id))
     },
     test("打人看主人的攻击模式：路人打主人，主人和平模式不碰他，全体模式就打他") {
       locally {

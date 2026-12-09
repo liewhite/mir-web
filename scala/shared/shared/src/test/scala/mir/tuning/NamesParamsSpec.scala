@@ -73,9 +73,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
     val potions = List("强效金创药" -> hp, "强效魔法药" -> mp, "万年雪霜" -> ur)
     val charms  = if job == Job.Taoist then List("护身符(大)" -> ta, "灰色药粉(大量)" -> gr, "黄色药粉(大量)" -> ye) else Nil
     potions.filter(_._2 > 0) ++ charms.filter(_._2 > 0)
-  /** 搬表前 BotAi.best 的排序键（不含距离）：先残血，再法师、带宝宝的道士、其他 */
-  private def oldRank(lowHp: Boolean, job: Job, pets: Boolean): (Boolean, (Boolean, Boolean)) =
-    (!lowHp, (job != Job.Wizard, !(job == Job.Taoist && pets)))
 
   /** 搬表前就有的图（卧龙山庄 #1570 是之后加的，规矩另在 ManorSpec 测） */
   private def maps: List[MapDef] = catalog.data.maps.filterNot(mir.rules.ManorRules.isManor)
@@ -93,7 +90,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
         econ("repairSpecialWords").split(" ").toList == OldSpecial,
         t.mineOres.rows.toList.map(o => (o.item.value, o.band, o.haul)) == OldOres,
         t.bestiary.shelves.toList.map(s => s.label -> s.pick) == OldShelves,
-        bot("targetOrder") == "残血 法师 带宝宝的道士",
         room("tamedPets") == "0", room("randomMove") == "0", room("drugs") == "只能喝魔法药",
         Tables.check(t, catalog) == Nil
       )
@@ -102,15 +98,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val dmg  = items.filter(_.dura > 0).map(d => d -> ItemInstance(ItemUid(1L), d.name, d.dura / 2, d.dura)).toList
       val shops = catalog.merchants
       val bag  = items.zipWithIndex.map((d, i) => ItemInstance(ItemUid(i.toLong), d.name, d.dura, d.dura))
-      val combos = for l <- List(true, false); j <- Job.values.toList; p <- List(true, false) yield (l, j, p)
-      import scala.math.Ordering.Implicits.seqOrdering
-      val order = BotTactics.standard(BotParams.targetOrder)
-      // 新旧两种排序键对任意两人比出的先后一样
-      val sameOrder = combos.forall(a => combos.forall { b =>
-        val n = Ordering[Vector[Boolean]].compare(BotTactics.preyRank(order, a._1, a._2, a._3), BotTactics.preyRank(order, b._1, b._2, b._3)).sign
-        val o = Ordering[(Boolean, (Boolean, Boolean))].compare(oldRank(a._1, a._2, a._3), oldRank(b._1, b._2, b._3)).sign
-        n == o
-      })
       assertTrue(
         maps.exists(_.has(MapFlag.Trial)), maps.filter(_.has(MapFlag.Trial)).forall(_.has(MapFlag.NoDrug)),
         maps.forall(m => Drugs.at(m) == oldDrug(m)),
@@ -124,7 +111,6 @@ object NamesParamsSpec extends ZIOSpecDefault:
         })),
         Tables.builtin.botRanks.rows.forall(rk => Job.values.forall(j => BotSquads.supplies(rk, j).toList.map((n, c) => n.value -> c) == oldSupplies(rk.key, j))),
         Tables.builtin.botRanks.rows.size == oldCounts.size,
-        sameOrder,
         Bestiary.Shelves.map(s => s.label -> s.monsters) == OldShelves
       )
     },
@@ -134,7 +120,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val edited = tables(
         setKeys(TrialRoomParams.File, "tamedPets" -> "1", "randomMove" -> "1", "drugs" -> "随便喝") ++
           Map(EconomyParams.File -> setKeys(EconomyParams.File, "forgeJewelSlots" -> "项链", "repairSpecialWords" -> "", "repairModes" -> "5")(EconomyParams.File)) ++
-          Map(BotParams.File -> setKeys(BotParams.File, "targetOrder" -> "战士")(BotParams.File)) ++
+          Map(BotParams.File -> setKeys(BotParams.File, "dodgeFrom" -> "法师")(BotParams.File)) ++
           Map(BotSupplyTable.File -> setLine(BotSupplyTable.File, "卧龙山庄\t\t强效金创药\t", "卧龙山庄\t\t金创药(中量)\t9999\t回血药")(BotSupplyTable.File)) ++
           Map(MineOreTable.File -> setLine(MineOreTable.File, "黑铁矿石\t", "黑铁矿石\t46\t56\t换金币")(MineOreTable.File)) ++
           Map(BestiaryTable.File -> setLine(BestiaryTable.File, "封魔谷\t", "封魔谷\t全部")(BestiaryTable.File))
@@ -143,17 +129,17 @@ object NamesParamsSpec extends ZIOSpecDefault:
         Drugs.at(trial), RandomMove.scrollRefusal(trial, false), SpellRules.tamedBan(trial),
         Forge.isJewel(Tuning.current.items.item(ItemName("力量戒指")).get), Repair.offered(shop),
         BotSquads.supplies(BotSquads.rank("护卫").get, Job.Warrior).head._1.value,
-        BotTactics.preyRank(BotTactics.standard(BotParams.targetOrder), true, Job.Warrior, false),
+        BotTactics.standard(BotParams.dodgeFrom),
         Mining.kept.map(_.item.value), Bestiary.Shelves.last.monsters
       )
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
         before == (DrugRule.ManaOnly, Some(RandomMove.TrialRefusal), Some(TamedBan.Trial), true, List(RepairKind.Normal, RepairKind.Special),
-          "强效金创药", Vector(false, true, true), List("黑铁矿石"), mir.model.MonsterPick.Bosses),
+          "强效金创药", Vector(Job.Warrior), List("黑铁矿石"), mir.model.MonsterPick.Bosses),
         during._1 == DrugRule.Any, during._2 == None, during._3 == None, during._4 == false,
         during._5 == (if shop.itemModes.contains(5) then List(RepairKind.Normal) else Nil),
-        during._6 == "金创药(中量)", during._7 == Vector(false), during._8 == Nil, during._9 == mir.model.MonsterPick.All,
+        during._6 == "金创药(中量)", during._7 == Vector(Job.Wizard), during._8 == Nil, during._9 == mir.model.MonsterPick.All,
         Tables.check(edited, catalog) == Nil,
         snapshot == before
       )
@@ -165,8 +151,8 @@ object NamesParamsSpec extends ZIOSpecDefault:
       val charmUse  = loadErrs(setLine(BotSupplyTable.File, "卧龙山庄\t道士\t护身符(大)\t", "卧龙山庄\t道士\t护身符(大)\t9999\t急救药"))
       val noUse     = loadErrs(setLine(BotSupplyTable.File, "卧龙山庄\t\t强效金创药\t", "卧龙山庄\t\t强效金创药\t9999\t"))
       val noPack    = loadErrs(setLine(BotSupplyTable.File, "试炼\t", ""))
-      val badPrey   = errs(setKeys(BotParams.File, "targetOrder" -> "残血 牧师"))
-      val dupPrey   = errs(setKeys(BotParams.File, "targetOrder" -> "法师 法师"))
+      val badPrey   = errs(setKeys(BotParams.File, "dodgeFrom" -> "战士 牧师"))
+      val dupPrey   = errs(setKeys(BotParams.File, "dodgeFrom" -> "法师 法师"))
       val badDrug   = errs(setKeys(TrialRoomParams.File, "drugs" -> "只能喝红药"))
       val overlap   = errs(setLine(MineOreTable.File, "银矿\t", "银矿\t3\t21\t换金币"))
       val twoRest   = errs(setLine(MineOreTable.File, "金矿\t", "金矿\t\t\t换金币"))

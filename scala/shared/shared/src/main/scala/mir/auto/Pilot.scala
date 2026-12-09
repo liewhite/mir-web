@@ -4,8 +4,9 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind, SwordState}
-import mir.rules.{Board, BotTactics, CastPlan, Drugs, AutoRules, GearTiers, PickupClass, Plan, PotionTier, Refill, Room, SpellRules, SwordRules}
-import mir.tuning.{BotParams, BotPlay}
+import mir.rules.{Board, BotTactics, CastScore, Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Refill, Rng, Room, SpellRules, SwordRules}
+import mir.tuning.{BotParams, BotPlay, Versus}
+import mir.data.Span
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
@@ -350,11 +351,11 @@ object Pilot:
           case Readiness.Cooling => fillIn(s, t.m, skill).fold(t)(cast(a, _))
 
   /**
-   * 智能挂机打一下（#1834，用户 12-09 定）：照 bot-tactics.tsv「挂机」列这个职业的出招先后，把条件对得上的招（CastPlan，和人机共用）
-   * 里学会了、刚才没因缺东西放不出来过的挑出来，放第一个此刻放得出的；前面有放不出只是冷却、施法间隔没到的，跳过它看后面的。
+   * 智能挂机打一下（#1834，用户 12-09 定；#1851 起按分挑）：bot-tactics.tsv「挂机」列这个职业的攻击招池里，学会了、刚才没因缺东西放不出来过、
+   * 此刻放得出的每一招 × 每个落点按预计伤害打分（CastScore，和人机共用），放分最高的那一下（落点可以不是当前这只，比如流星火雨砸在怪堆中间）。
    *  - 目标死了、没了、出了施法范围：放下，闲着再挑（同持续施法）；
-   *  - 挑出来的都只是冷却、间隔没到：站着等；
-   *  - 一个都没有（全都没蓝没符、没学会，或条件都对不上）：照以前一样走过去普通攻击，有蓝了再放回技能。
+   *  - 没招可放，但池里有远程攻击魔法只是冷却、施法间隔没到：站着等；
+   *  - 都放不了（没蓝没符、没学会）：照以前一样走过去普通攻击，有蓝了再放回技能。
    */
   private def tactic(s: Sight, t: Turn, id: ActorId): Turn =
     actor(s, id).filter(s.canAttack) match
@@ -362,16 +363,19 @@ object Pilot:
       case Some(a) if s.me.cell.chebyshev(a.cell) > SpellRules.CastRange && ranged(s, t.m) => idleNow(t)
       case Some(a) =>
         given BotTactics = BotTactics.of(BotParams.Autopilot)
-        val board = PilotBoard(s, a)
-        val picks = autopilotPlays(s).iterator.map(CastPlan.of(_, board)).collect {
-          case Plan.Spell(k, tg, cell) if knows(s, k) && fresh(s, t.m, k) => (k, tg, cell, readiness(s, k))
-        }.filter(_._4 match { case Readiness.Blocked(_) => false; case _ => true }).toVector
-        picks.collectFirst { case (k, tg, cell, Readiness.Ready) => (k, tg, cell) } match
-          case Some((k, tg, cell)) =>
-            t.act(Order.Cast(k, tg.map(_.id), cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Tactic(a.id, k) -> s.now)))
-          case None if picks.nonEmpty => t
+        val plays = autopilotPlays(s)
+        CastScore.best(plays, PilotBoard(s, t.m, a)) match
+          case Some(pk) =>
+            t.act(Order.Cast(pk.skill, pk.target.map(_.id), pk.cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Tactic(a.id, pk.skill) -> s.now)))
+          case None if waiting(s, t.m, plays) => t
           // 没招可放只能上去砍，却砍不到也没路（隔水隔墙）：放下它、一阵子不再挑，免得站着不动（#1839）
           case None => melee(s, t, a, unreachable = shun(s, _, a))
+
+  /** 池里有学会了、有蓝有符的远程攻击魔法，只是冷却或施法间隔没到：站着等它 */
+  private def waiting(s: Sight, m: Pilot, plays: Vector[BotPlay]): Boolean =
+    plays.map(_.move).filter(_.ranged).flatMap(_.spell).exists { k =>
+      knows(s, k) && fresh(s, m, k) && (readiness(s, k) match { case Readiness.Busy | Readiness.Cooling => true; case _ => false })
+    }
 
   /** 放下走不到的目标 a，BarrageRetryMs 内自动打怪不再挑它（#1839）；顺手清掉过期的 */
   private def shun(s: Sight, t: Turn, a: ActorView): Turn =
@@ -383,10 +387,9 @@ object Pilot:
   /** 刚才没因缺东西（没蓝、没符）放不出来过：BarrageRetryMs 内不再挑它 */
   private def fresh(s: Sight, m: Pilot, k: Skill): Boolean = m.tried.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs)
 
-  /** 智能挂机的出招先后（#1834）：法师、道士取 bot-tactics.tsv「挂机」列那一行；战士没有（沿用原来的挂机） */
-  private def autopilotPlays(s: Sight): Vector[BotPlay] = myJob(s) match
-    case Some(job @ (Job.Wizard | Job.Taoist)) => BotTactics.of(BotParams.Autopilot)(BotParams.moves(job))
-    case _                                     => Vector.empty
+  /** 智能挂机的攻击招池（#1834、#1851）：法师、道士取 bot-tactics.tsv「挂机」列那一行；战士没有（沿用原来的挂机） */
+  private def autopilotPlays(s: Sight): Vector[BotPlay] =
+    myJob(s).flatMap(BotParams.spells).fold(Vector.empty[BotPlay])(BotTactics.of(BotParams.Autopilot)(_))
 
   /** 这个角色挂机按职业出招表打（法师、道士，#1834） */
   private def smart(s: Sight): Boolean = autopilotPlays(s).nonEmpty
@@ -400,19 +403,51 @@ object Pilot:
       autopilotPlays(s).map(_.move).filter(_.ranged).flatMap(_.spell).exists(k => knows(s, k) && fresh(s, m, k) && (readiness(s, k) match { case Readiness.Blocked(_) => false; case _ => true }))
     else barrageSpell(s, m).isDefined
 
-  /** 玩家挂机看到的局面（#1834）：视野里的东西，给和人机共用的出招判断 CastPlan */
-  private final class PilotBoard(s: Sight, tg: ActorView) extends Board[ActorView]:
+  /**
+   * 玩家挂机看到的局面（#1834；#1851 打分）：视野里的东西，给和人机共用的挑招 CastScore。
+   * 能瞄的：正打着的这只，加上自动打怪会挑的（野怪、没归别人、不是刚放下的）；价值都是「挂机」列的 worthMonster，别的（别人的怪、路人）为 0，
+   * 范围招顺带打到不加分。别的玩家魔防看不到，按 0 算。
+   */
+  private final class PilotBoard(s: Sight, m: Pilot, tg: ActorView)(using t: BotTactics) extends Board[ActorView]:
     def me: Cell                         = s.me.cell
-    def target: Option[ActorView]        = Some(tg)
     def cellOf(a: ActorView): Cell       = a.cell
     def isPerson(a: ActorView): Boolean  = a.look.isInstanceOf[Look.Human]
-    def isUndead(a: ActorView): Boolean  = a.look match
-      case m: Look.Monster => s.catalog.monster(m.kind).exists(_.kind == MonsterKind.Undead)
-      case _               => false
     def isSlowed(a: ActorView): Boolean  = a.afflictions(Affliction.Slowed)
     def canPoison(a: ActorView): Boolean = !poisonProof(s, a) && powders(s).exists(k => !a.afflictions(poisonMark(k)))
     lazy val foes: Iterable[ActorView]   = s.actors.filter(a => !a.dead && a.id != s.me.id && s.isEnemy(a)).toVector
+    lazy val aims: Iterable[ActorView]   = foes.filter(a => a.id == tg.id || prey(s, m)(a)).toVector
+    private lazy val aimIds              = aims.map(_.id).toSet
     def burning(c: Cell): Boolean        = s.view.fields.values.exists(_.cell == c)
+    def worth(a: ActorView): Int         = if aimIds(a.id) then t(BotParams.worthMonster) else 0
+    def hp(a: ActorView): Int            = a.hp.value
+    def maxHp(a: ActorView): Int         = a.maxHp.value
+    def damage(k: Skill, a: ActorView): Int =
+      val (vs, mac) = a.look match
+        case l: Look.Monster => s.catalog.monster(l.kind).fold((Versus.Common, Span.zero))(d => (SpellRules.versusOf(d), d.mac))
+        case _               => (Versus.Human, Span.zero)
+      spell(k).fold(0)((d, _) => CastScore.hit(d, power(k), vs, mac))
+    lazy val poisonDamage: Int           =
+      (spell(Skill.Poisoning), stats) match
+        case (Some((d, lv)), Some(st)) => CastScore.poisonTotal(d, lv, st.stats.sc)
+        case _                         => 0
+    lazy val bloodHeal: Int              = stats.fold(0)(st => math.max(0, math.min(st.stats.maxHp - st.hp.value, CastScore.drain(power(Skill.BloodBite)))))
+    def ready(k: Skill): Boolean         = knows(s, k) && fresh(s, m, k) && readiness(s, k) == Readiness.Ready
+    def mana(k: Skill): Int              = spell(k).fold(0)((d, lv) => SkillCost.mana(d, lv))
+    lazy val rng: Rng                    = Rng.seeded(s.now - Millis.zero)
+
+    private def stats = s.view.stats
+
+    /** 学会的这个技能：技能表那一行和等级 */
+    private def spell(k: Skill): Option[(mir.data.SkillDef, Int)] =
+      for
+        l <- s.view.skills.find(_.id == k.id)
+        d <- s.catalog.skill(k.id)
+      yield (d, l.level)
+
+    private def power(k: Skill): Int =
+      (spell(k), stats) match
+        case (Some((d, lv)), Some(st)) => CastScore.power(k, d, lv, st.stats.mc, st.stats.sc, st.stats.luck)
+        case _                         => 0
 
   /** main 冷却时拿来补的攻击技能（#1770）：DefaultBarrage 里学会了、此刻放得出、刚才没因缺东西放不出来过的第一个 */
   private def fillIn(s: Sight, m: Pilot, main: Skill): Option[Skill] =
@@ -541,13 +576,17 @@ object Pilot:
     def reachable(a: ActorView): Boolean =
       if ranged then me.chebyshev(a.cell) <= SpellRules.CastRange
       else MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, roam(s), s.walkable, me, a.cell, PathNodes).isDefined
-    def wild(a: ActorView): Boolean = a.look match
-      case Look.Monster(_, Cover.Open, None, _) => true
-      case _                                    => false
     s.actors.iterator
-      .filter(a => wild(a) && s.isEnemy(a) && me.chebyshev(a.cell) <= AutoRules.HuntRadius && a.claim.forall(ours(s, _)) && !shunning(s, m, a))
+      .filter(a => prey(s, m)(a) && me.chebyshev(a.cell) <= AutoRules.HuntRadius)
       .toVector.sortBy(a => me.chebyshev(a.cell)).iterator.take(HuntTries)
       .find(reachable)
+
+  /** 自动打怪会挑的：看得见的野怪（不是宝宝、没钻地或变石像）、是敌人、不归别人（队友的可以）、不是刚放下的走不到的 */
+  private def prey(s: Sight, m: Pilot)(a: ActorView): Boolean =
+    val wild = a.look match
+      case Look.Monster(_, Cover.Open, None, _) => true
+      case _                                    => false
+    wild && !a.dead && s.isEnemy(a) && a.claim.forall(ours(s, _)) && !shunning(s, m, a)
 
   /** 附近最近的、设置里勾了这一类、包裹放得下、捡得起（不在别人保护期内）、没人站着、不在门上的地上物品（#1178、#1158、#1510）。 */
   private def nearestLoot(s: Sight, m: Pilot): Option[GroundView] =

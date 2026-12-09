@@ -253,7 +253,7 @@ object BotSpec extends ZIOSpecDefault:
         )
       }
     },
-    test("宝宝打人机，人机去打宝宝的主人") {
+    test("宝宝打人机：先还手打身边的宝宝（用户 12-09 16:08 #1851）；主人在追打范围里也算能打的（宝宝打掉的血算主人的威胁）") {
       val w = world()
       clearMonsters(w)
       val p = join(w, "道长", Cell(70, 70), Job.Taoist)
@@ -264,7 +264,7 @@ object BotSpec extends ZIOSpecDefault:
       p.followers += pet.id
       w.vitals.strike(Some(pet), b, Blow(Defence.Pierce, 5)): Unit
       run(w, 1000)
-      assertTrue(focus(w, b).contains(p.id))
+      assertTrue(focus(w, b).contains(pet.id))
     },
     test("给人机下红毒（不掉血）也算挨打：人机去打下毒的人（#1513）") {
       val w = world()
@@ -281,13 +281,17 @@ object BotSpec extends ZIOSpecDefault:
       clearMonsters(w)
       val p = join(w, "勇士", Cell(50, 50))
       val squad = this.squad(w, GearTier.Redmoon, Cell(57, 52))
-      run(w, 15_000)
+      // 战士贴上来砍过（战士冲撞会把人推开、推出警戒圈就放下，所以看整场里贴近过，不看最后一刻）
+      val war0 = squad.find(_.job == Job.Warrior).get
+      val closest = (1 to 30).map { _ =>
+        run(w, 500)
+        war0.cell.chebyshev(p.cell)
+      }.min
       val wiz = squad.find(_.job == Job.Wizard).get
       val tao = squad.find(_.job == Job.Taoist).get
-      val war = squad.find(_.job == Job.Warrior).get
       assertTrue(
         squad.size == 3, wiz.statuses.has(StatusKind.Shield), tao.followers.nonEmpty,
-        squad.exists(_.statuses.has(StatusKind.ArmorUp)), war.cell.chebyshev(p.cell) <= 2, p.hp < 100_000 - 2000
+        squad.exists(_.statuses.has(StatusKind.ArmorUp)), closest <= 1, p.hp < 100_000 - 2000
       )
     },
     test("锁定一个人后，别人来打也不换目标") {
@@ -343,7 +347,7 @@ object BotSpec extends ZIOSpecDefault:
       run(w, 600)
       assertTrue(chased, focus(w, b).isEmpty, b.cell.chebyshev(post) <= mir.tuning.Tuning.current.botRules(mir.tuning.BotRuleParams.spawnSpread))
     },
-    test("宝宝在追打范围里打人机，主人躲多远都追（用户 12-03 #1593：不能躲在圈外放宝宝打）") {
+    test("宝宝打人机、主人躲在追打范围外：还手打宝宝，不追主人（用户 12-09 16:08 #1851「道士躲在宝宝后面，人机不追出警戒范围」，代替 #1593 主人躲多远都追）") {
       val w = world()
       clearMonsters(w)
       val post = Cell(30, 50)
@@ -355,7 +359,7 @@ object BotSpec extends ZIOSpecDefault:
       p.followers += pet.id
       w.vitals.strike(Some(pet), b, Blow(Defence.Pierce, 5)): Unit
       run(w, 1000)
-      assertTrue(focus(w, b).contains(p.id))
+      assertTrue(!focus(w, b).contains(p.id), pet.dead || focus(w, b).contains(pet.id))
     },
     test("隐身骗不了人机（用户 12-02 #1561）：在人机身边隐身，人机照样盯着打；隐身打了它跑远也照样追") {
       val w = world()

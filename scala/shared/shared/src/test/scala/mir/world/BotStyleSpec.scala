@@ -47,11 +47,12 @@ object BotStyleSpec extends ZIOSpecDefault:
   private def tables(files: Map[String, String]): Tables = load(files).fold(e => throw new AssertionError(e.mkString("；")), identity)
   private def errs(files: Map[String, String]): List[String] = load(files).left.getOrElse(Nil)
 
-  /** 测试用的几种风格：倒过来出招、只会辅助（靠兜底砍人）、只会一招 */
+  /** 测试用的几种风格：倒过来出招（攻击招写在「先做的事」里 = 必放）、只会辅助（靠兜底砍人）、只会一招 */
   private val styled: Map[String, String] =
     val a = addStyle(good, "倒序", "warriorMoves" -> "冲撞 砍 烈火", "wizardMoves" -> "冰咆哮 魔法盾", "taoistMoves" -> "火符 下毒 幽灵盾 神圣战甲 治愈 补召神兽 补召骷髅",
-      "botThinkMs" -> "500", "targetOrder" -> "战士")
-    val b = addStyle(a, "只辅助", "warriorMoves" -> "冲撞", "wizardMoves" -> "魔法盾", "taoistMoves" -> "治愈 神圣战甲 幽灵盾")
+      "botThinkMs" -> "500", "stickPct" -> "50")
+    // 只辅助：攻击招池只写人机不会（地狱雷光）、45 级还学不到（噬血 47 级）的招，靠兜底砍人
+    val b = addStyle(a, "只辅助", "warriorMoves" -> "冲撞", "wizardMoves" -> "魔法盾", "taoistMoves" -> "治愈 神圣战甲 幽灵盾", "wizardSpells" -> "地狱雷光", "taoistSpells" -> "噬血")
     addStyle(b, "一招", "warriorMoves" -> "烈火", "wizardMoves" -> "冰咆哮", "taoistMoves" -> "下毒")
 
   private def world(seed: Long, map: MapDef = field): World =
@@ -116,7 +117,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         m.hp = 1_000_000
       }
       val foe: Actor = prey match
-        case BotMark.Beast | BotMark.Crowd =>
+        case BotMark.Beast =>
           val m = w.spawner.spawnMonster(catalog.monster(MonsterName("半兽人")).get, None, Cell(56, 50), 0).get
           m.hp = 1_000_000
           master.engaged = Some(Engaged(m.id, w.now))
@@ -161,7 +162,7 @@ object BotStyleSpec extends ZIOSpecDefault:
           s.names == Vector("标准", "一招", "只辅助", "倒序", "卧龙山庄", "雇佣兵", "试炼", "强盗", "赏金猎人", "挂机"),
           s("倒序").get(BotParams.botThinkMs) == 500, s("只辅助").get(BotParams.botThinkMs) == s.base(BotParams.botThinkMs),
           rev(BotParams.moves(Job.Warrior)) == Vector(BotMove.Rush, BotMove.Strike, BotMove.FireSword).map(BotPlay.any), rev(BotParams.botThinkMs) == 500,
-          rev(BotParams.switchNear) == std(BotParams.switchNear),
+          rev(BotParams.stickPct) == 50, rev(BotParams.switchCooldownMs) == std(BotParams.switchCooldownMs),
           std(BotParams.moves(Job.Warrior)) == Vector(BotMove.SunSword, BotMove.FireSword, BotMove.Strike, BotMove.Rush).map(BotPlay.any),
           mir.rules.BotSquads.tactics("试炼祖玛")(BotParams.botThinkMs) == std(BotParams.botThinkMs)
         )
@@ -197,12 +198,14 @@ object BotStyleSpec extends ZIOSpecDefault:
       val unknown = errs(addStyle(good, "乱", "wizardMoves" -> "雷电@狗"))
       val twoAt   = errs(addStyle(good, "乱", "wizardMoves" -> "雷电@怪@人"))
       val dup     = errs(addStyle(good, "乱", "wizardMoves" -> "雷电@怪 雷电@怪"))
-      val merc    = Tables.builtin.botTactics("雇佣兵").get(BotParams.wizardMoves)
+      val merc    = Tables.builtin.botTactics("雇佣兵").get
       assertTrue(
         both.botTactics("双").get(BotParams.wizardMoves) ==
           Vector(BotPlay(BotMove.IceStorm, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Beast)), BotPlay.any(BotMove.Thunder)),
-        merc == Vector(BotPlay.any(BotMove.MagicShield), BotPlay(BotMove.Thunder, Some(BotMark.Beast)), BotPlay(BotMove.HeavenFire, Some(BotMark.Person)),
-          BotPlay(BotMove.FrostPalm, Some(BotMark.Person)), BotPlay(BotMove.FireWall, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Person))),
+        merc(BotParams.wizardMoves) == Vector(BotPlay.any(BotMove.MagicShield)),
+        merc(BotParams.wizardSpells) == Vector(BotPlay(BotMove.Thunder, Some(BotMark.Beast)), BotPlay(BotMove.HeavenFire, Some(BotMark.Person)),
+          BotPlay(BotMove.FrostPalm, Some(BotMark.Person)), BotPlay(BotMove.FireWall, Some(BotMark.Person)), BotPlay(BotMove.IceStorm, Some(BotMark.Person)),
+          BotPlay(BotMove.MeteorRain, Some(BotMark.Person))),
         support.exists(e => e.contains("「乱」") && e.contains("辅助招")),
         unknown.exists(e => e.contains("「乱」") && e.contains("狗")),
         twoAt.exists(e => e.contains("「乱」") && e.contains("只能有一个")),

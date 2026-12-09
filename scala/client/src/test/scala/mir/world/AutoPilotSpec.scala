@@ -1049,7 +1049,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
           p.cell == Cell(30, 30), r.chore == Chore.Tactic(m.id)
         )
       },
-      test("法师：身边 2 格内 3 个不死系放地狱雷光；同样 3 个不是不死系不放，打雷电") {
+      test("法师（#1851 按分挑）：身边 2 格内 3 个不死系放地狱雷光；同样 3 个不是不死系主要打雷电（雷电冷却的空档才补一下地狱雷光）") {
         def storms(name: String): (Int, Int) =
           val r = Rig()
           r.join(Job.Wizard, List(Skill.Thunder.code, Skill.ThunderStorm.code), level = 53)
@@ -1065,7 +1065,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
           (n(Skill.ThunderStorm), n(Skill.Thunder))
         val (undeadStorm, _)          = storms("骷髅")
         val (beastStorm, beastThunder) = storms("半兽人")
-        assertTrue(undeadStorm >= 3, beastStorm == 0, beastThunder >= 3)
+        assertTrue(undeadStorm >= 3, beastThunder >= 3, beastStorm < beastThunder)
       },
       test("法师：身边 3 个怪就多铺火墙，每次铺在脚下还没火的那只") {
         val r = Rig()
@@ -1076,7 +1076,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val walls = r.sent.collect { case GameCmd.Cast(id, _, c, _) if id == Skill.FireWall.id => c }.toList
         assertTrue(walls.distinct.size == 3, walls.size == 3)
       },
-      test("法师：目标周围非不死系的怪多（3 只挤在一起）放冰咆哮，单只放雷电") {
+      test("法师（#1851 按分挑）：怪挤在一起（3 只）放冰咆哮，单只主要放雷电（雷电冷却的空档补冰咆哮，不干等）") {
         def ices(cells: List[Cell]): (Int, Int) =
           val r = Rig()
           r.join(Job.Wizard, List(Skill.Thunder.code, Skill.IceStorm.code), level = 53)
@@ -1087,7 +1087,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
           (n(Skill.IceStorm), n(Skill.Thunder))
         val (packIce, packThunder) = ices(List(Cell(35, 30), Cell(36, 30), Cell(35, 31)))
         val (oneIce, oneThunder)   = ices(List(Cell(35, 30)))
-        assertTrue(packIce >= 3, packThunder == 0, oneIce == 0, oneThunder >= 3)
+        assertTrue(packIce >= 3, packThunder == 0, oneThunder >= 3, oneIce < oneThunder)
       },
       test("低级法师只会火球术：站着放火球，不上去砍") {
         val r = Rig()

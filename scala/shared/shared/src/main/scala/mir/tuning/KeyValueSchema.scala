@@ -6,7 +6,7 @@ import scala.collection.mutable.ListBuffer
  * 按键读的表的通用读法（#1573）：一行一个参数，「键」列认是哪个参数，另加说明、备注列。两种：
  *  - 键值表 KeyValueSchema：只有一列「值」（如 rates.tsv）；
  *  - 宽表 StyledKeySchema（#1707）：一种变体一列（如人机打法表 bot-tactics.tsv 一种风格一列），第一列是基准，其余列的空格子照基准。
- * 一张表是一个 object 继承它，在对象体里用 int / ints / intSeq / perLevel / long / flag / decimal / decimals / cell / cells / word / names / choice / choices / tokens
+ * 一张表是一个 object 继承它，在对象体里用 int / ints / intSeq / perLevel / long / optInt / flag / decimal / decimals / cell / cells / word / names / choice / choices / tokens
  * （#1577 起值不只是数：小数、坐标、名字、名单、代码枚举之一；#1580 加一个名字、一串整数、一串枚举）逐个声明键的名字、类型和允许范围，
  * 几个键合起来才有意义的约束用 constraint / ascending 声明（#1584）。
  * 读的时候列名不对、键重复、不认识的键、缺键、值不合法一次列全；都对再查约束，约束也一次列全。
@@ -69,6 +69,13 @@ abstract class KeySchema(val file: String) extends TableDef:
     declare(name)((row, col) =>
       listOf(row, col, levels)(raw => Sheet.int(Sheet.Row(row.line, Map(col -> raw)), file, col, lo, hi).map(_.toInt))
         .filterOrElse(_.size == levels, s"$file 第 ${row.line} 行「${col}」：要从 0 级写到 ${levels - 1} 级，正好 $levels 个（空格分开）")
+    )
+
+  /** 整数键，范围 [lo, hi]，或写 none 这个词表示不设（None；如人机挑招锐度写「最高」= 不抽签，#1851） */
+  protected final def optInt(name: String, lo: Int, hi: Int, none: String): Key[Option[Int]] =
+    declare(name)((row, col) =>
+      if row(col) == none then Right(None)
+      else Sheet.int(row, file, col, lo, hi).map(v => Some(v.toInt)).left.map(e => s"$e（或写「$none」）")
     )
 
   /** 长整数键（毫秒等），范围 [lo, hi] */

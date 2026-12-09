@@ -55,10 +55,10 @@ final case class SettingCheck(label: String, get: CharSettings => Boolean, set: 
 
 object SettingRow:
   /**
-   * 挂机页底部的出招先后（#1839：放进「自动打怪」那行会超出窗口）：法师、道士开自动打怪时从左往右挑放得出的招，
-   * 都没蓝没符才上去砍；战士没有这行。
+   * 挂机页底部的挂机招式（#1839：放进「自动打怪」那行会超出窗口；#1851 起不分先后）：法师、道士开自动打怪时在这些招里按当时的局面
+   * 挑预计伤害最高的那一下，都没蓝没符才上去砍；战士没有这行。
    */
-  def autoPlayOrder(job: Job): Option[String] = AutoRules.autopilotOrder(job).map(o => s"出招先后：$o")
+  def autoPlayOrder(job: Job): Option[String] = AutoRules.autopilotOrder(job).map(o => s"挂机招式：$o")
 
   /** 挂机页底下的说明（#1483：挂机在页面里算，用户 11-30 定不支持脱机挂机） */
   val AutoPlayNote = "挂机要游戏页面开着：电脑切到后台照常挂，手机锁屏、电脑睡眠、断线时停下（喝药也停）"

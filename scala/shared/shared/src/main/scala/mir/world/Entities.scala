@@ -48,6 +48,8 @@ sealed abstract class Actor(val id: ActorId, initCell: Cell, initDir: Dir, now: 
    * 都查它，Grudge.Ms 内算数。
    */
   private[world] var hitBy: Option[Grudge] = None
+  /** 最近挨的打（谁、什么时候、掉了多少血；Vitals.damage 记，留 Grudge.Ms）：人机按它算谁威胁大（#1851） */
+  private[world] val harms: Harms = Harms()
   /** 这个对象 Grudge.Ms 内打过我 */
   private[world] def hitRecentlyBy(by: ActorId, now: Millis): Boolean = recentHitter(now).contains(by)
   /** Grudge.Ms 内最后打我的是谁 */
@@ -326,6 +328,21 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
     else if statuses.has(StatusKind.Crazy) && master.isEmpty then Mood.Crazy
     else Mood.Calm
   def look: Look   = Look.Monster(defn.name, cover, liege.map(o => PetView(o.id, o.name, dc, ac, mac, o.camp)), mood)
+
+/**
+ * 最近挨的打（Actor.harms，#1851）：一条一下，只留 Grudge.Ms 内的（记新的一条时顺手清掉旧的），
+ * 人机挑目标算「威胁」（这几秒打了我和同伴多少血）用。
+ */
+final class Harms:
+  private val log = scala.collection.mutable.ArrayDeque.empty[(ActorId, Millis, Int)]
+
+  /** by 在 at 打掉了 hp 血 */
+  def note(by: ActorId, at: Millis, hp: Int): Unit =
+    while log.headOption.exists(h => at - h._2 > Grudge.Ms) do log.removeHead(): Unit
+    log += ((by, at, hp))
+
+  /** by 从 since 起一共打掉了多少血 */
+  def from(by: ActorId, since: Millis): Int = log.iterator.collect { case (who, at, hp) if who == by && at >= since => hp }.sum
 
 /** 记的仇：谁、最后一次对它动手的时刻（Actor.hitBy）。 */
 final case class Grudge(by: ActorId, at: Millis):
