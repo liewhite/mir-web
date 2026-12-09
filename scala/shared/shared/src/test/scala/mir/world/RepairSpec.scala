@@ -15,7 +15,7 @@ object RepairSpec extends ZIOSpecDefault:
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
 
   private def itemDef(n: String): ItemDef = catalog.item(ItemName(n)).get
-  private def merchant(name: String): MerchantDef = catalog.data.merchants.find(_.name == name).get
+  private def merchant(name: String): MerchantDef = catalog.merchants.find(_.name == name).get
 
   private final class Sim(map: MapId):
     private val md = catalog.map(map).get
@@ -67,8 +67,8 @@ object RepairSpec extends ZIOSpecDefault:
         Repair.offered(weapons) == List(RepairKind.Normal),
         Repair.offered(smith) == List(RepairKind.Normal, RepairKind.Special),
         Repair.offered(merchant("封魔修理师")) == List(RepairKind.Normal, RepairKind.Special),
-        Repair.offered(catalog.data.merchants.find(m => m.itemModes == List(0)).get).isEmpty,
-        Repair.offered(catalog.data.merchants.find(_.service == MerchantService.Storage).get).isEmpty,
+        Repair.offered(catalog.merchants.find(m => m.itemModes == List(0)).get).isEmpty,
+        Repair.offered(catalog.merchants.find(_.service == MerchantService.Storage).get).isEmpty,
         Repair.refusal(weapons, RepairKind.Normal, itemDef("裁决之杖"), worn).isEmpty,
         Repair.refusal(weapons, RepairKind.Special, itemDef("裁决之杖"), worn).isDefined,
         Repair.refusal(dress, RepairKind.Normal, itemDef("裁决之杖"), worn).isDefined,

@@ -77,7 +77,7 @@ object ManorSpec extends ZIOSpecDefault:
       val spots = Tuning.current.botSpots.on(manorDef.id)
       assertTrue(
         manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
-        catalog.data.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 2,
+        catalog.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 2,
         Tables.check(Tables.builtin, catalog).isEmpty,
         spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 10, "将军" -> 13, "护法" -> 6, "长老" -> 3, "庄主" -> 1), // 12-09 #1810 路线外空地补 11 组
         spots.forall(_.beat match { case SpotBeat.Hold(_) => true; case _ => false }),

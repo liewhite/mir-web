@@ -328,4 +328,4 @@ object DebugHandle:
   private def lookName(l: mir.protocol.Look): String = l match
     case h: mir.protocol.Look.Human   => h.name
     case m: mir.protocol.Look.Monster => m.kind.value
-    case n: mir.protocol.Look.Npc     => s"npc${n.merchant.index}"
+    case n: mir.protocol.Look.Npc     => n.merchant.name

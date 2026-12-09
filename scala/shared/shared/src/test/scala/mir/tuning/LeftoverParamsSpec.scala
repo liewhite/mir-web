@@ -55,7 +55,7 @@ object LeftoverParamsSpec extends ZIOSpecDefault:
       assertTrue(divs.forall(d => (0 to 200_000).forall(x => (x >> 1) == x / d)))
     },
     test("会强化装备的 NPC 和搬表前会升级武器的一样（全部商人逐个比）") {
-      val ms = catalog.data.merchants
+      val ms = catalog.merchants
       assertTrue(ms.nonEmpty, ms.forall(m => Forge.offeredBy(m) == oldSmith(m)), ms.exists(Forge.offeredBy))
     },
     test("捆装拆几个写在物品表类别里，每种都和搬表前一样是 6 个") {

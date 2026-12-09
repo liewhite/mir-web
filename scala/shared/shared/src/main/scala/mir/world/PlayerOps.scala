@@ -458,7 +458,7 @@ object PlayerOps:
   def buy(w: World, p: Player, npc: ActorId, name: ItemName, count: Int = 1): Result =
     for
       n <- npcFor(w, p, npc, _ == MerchantService.Shop)
-      _ <- Either.cond(n.defn.goods.exists(_.name == name), (), s"${n.defn.name}不卖这个")
+      _ <- Either.cond(w.catalog.goods(n.ref).exists(_.name == name), (), s"${n.defn.name}不卖这个")
       d <- w.catalog.item(name).toRight("数据表里没有这件物品")
       _ <- Purchase.refusal(d, count, p.gold, p.belt.toSeq, p.bag.toSeq).toLeft(())
     yield

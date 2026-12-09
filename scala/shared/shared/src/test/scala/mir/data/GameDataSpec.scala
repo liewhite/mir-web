@@ -21,7 +21,8 @@ object GameDataSpec extends ZIOSpecDefault:
         d.maps.size == 265 + 16 + 10 + 1 + 20 + 1 + 1, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）+ 卧龙山庄（#1570）+ 火龙神殿（#1759）
         d.routes.size == 1301 + 173 + 19 + 3,
         d.guards.size == 49,
-        d.merchants.size == 69 + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 6, // + 试炼使者（#1515）+ 卧龙笔记（#1570）+ 行会管理员（#1603）+ 雇佣兵头领（#1712）+ 赏金使者（#1723）+ 火龙将军（#1759）+ 盟重拉斯维加斯（#1774）＋各城交易所（#1776）
+        // NPC 在数值表 npcs.tsv（#1829），游戏数据里只剩货单：1.76 数据表里卖东西的店 + 魔龙城、魔龙关的店（#1313）
+        d.shops.size == 58 + 6,
         d.minimaps.size == 117 + 14 + 9 + 1 + 1,
         // 刷怪点、怪的条数不在这里数（#1552：它们在数值表里，加一行就变；表本身的约束在 TuningSpec）。带数字的变体显示本名
         monsters.exists(m => m.display != m.name),
@@ -41,7 +42,7 @@ object GameDataSpec extends ZIOSpecDefault:
       val d            = catalog.data
       val badSpawns    = spawns.filter(s => catalog.monster(s.monster).isEmpty || catalog.map(s.map).isEmpty)
       val badGuards    = d.guards.filter(g => catalog.monster(g.monster).isEmpty)
-      val badGoods     = d.merchants.flatMap(_.goods).filter(g => catalog.item(g.name).isEmpty)
+      val badGoods     = d.shops.flatMap(_.goods).filter(g => catalog.item(g.name).isEmpty)
       val badTeleports = mir.tuning.Tables.builtin.teleports.rows.filter(t => catalog.map(t.map).isEmpty)
       val badRoutes    = d.routes.filter(r => catalog.map(r.from).isEmpty || catalog.map(r.to).isEmpty)
       val badActs      = monsters.filter(m => catalog.actions(m).isEmpty)
@@ -80,8 +81,8 @@ object GameDataSpec extends ZIOSpecDefault:
         ),
         catalog.data.guards.head.direction == Dir.UpLeft,
         catalog.displayName(MonsterName("僵尸10")) == MonsterName("僵尸1"),
-        catalog.merchant(MerchantRef(0)).map(_.name).contains("卫家店"),
-        catalog.merchant(MerchantRef(-1)).isEmpty
+        catalog.merchant(MerchantRef(MapId("0103"), "卫家店")).map(_.at).contains(Cell(19, 18)),
+        catalog.merchant(MerchantRef(MapId("0103"), "没有这个人")).isEmpty
       )
     },
     test("传送菜单不到 boss 层和迷宫，祖玛、牛魔到五层，赤月到抉择之地；祖玛阁的门照原版（#1315）") {

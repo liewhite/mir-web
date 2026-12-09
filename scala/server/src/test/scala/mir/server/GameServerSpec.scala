@@ -60,7 +60,7 @@ object GameServerSpec extends ZIOSpecDefault:
     test("试炼房（#1515）：在盟重试炼使者那里交门票，经服务端换图进空着的试炼房（真地图：落点、人机刷出点能站），房里放了对手人机") {
       val f    = Fixture()
       val rule = mir.rules.TrialRules
-      val npcAt = catalog.data.merchants.find(_.service == mir.data.MerchantService.Trial).get.at
+      val npcAt = catalog.merchants.find(_.service == mir.data.MerchantService.Trial).get.at
       val jewels = List("绿色项链", "骑士手镯", "骑士手镯", "力量戒指", "力量戒指").map(n => ItemInstance.fresh(f.store.uids.next(), catalog.item(ItemName(n)).get))
       val data = CharacterData.newbie(catalog, "试炼者", Job.Taoist, Sex.Female, f.store.uids)
       val sc = f.store.chars.create(f.acc.id, data.copy(
@@ -196,7 +196,7 @@ object GameServerSpec extends ZIOSpecDefault:
     test("交易所（#1776）：各城交易所站的格子在真地图上能走；挂单当场存进 mir.db（重开库读得回来），挂着东西的角色不能删") {
       val file = Files.createTempDirectory("mir-exchange-test").resolve("mir.db")
       val f    = Fixture(file, withExchange = true)
-      val npcs = catalog.data.merchants.filter(_.service == mir.data.MerchantService.Exchange)
+      val npcs = catalog.merchants.filter(_.service == mir.data.MerchantService.Exchange)
       val walk = npcs.forall(m => f.maps.terrain(m.map).exists(_.walkable(m.at)))
       val at   = npcs.find(_.map == MapId("3")).get.at
       val sword = ItemInstance.fresh(f.store.uids.next(), catalog.item(ItemName("炼狱")).get)
@@ -411,15 +411,15 @@ object GameServerSpec extends ZIOSpecDefault:
         after eq kept
       )
     },
-    test("传送菜单（#1532）、城的那一点（#1545）、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄和火龙神殿入口（#1591、#1759）、人机站点的中心和路线（#1626）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
-      import mir.tuning.{BotSpotTable, Builtin, ManorParams, MapTable, TeleportTable, TrialRoomParams}
+    test("传送菜单（#1532）、城的那一点（#1545）、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄和火龙神殿入口（#1591、#1759）、人机站点的中心和路线（#1626）、NPC 站的格子（#1829）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
+      import mir.tuning.{BotSpotTable, Builtin, ManorParams, MapTable, NpcTable, TeleportTable, TrialRoomParams}
       val f = Fixture()
       val builtin = mir.tuning.Tables.builtin
       val blocked = builtin.teleports.rows.flatMap(d => f.maps.terrain(d.map).fold(e => Some(s"${d.name}：$e"), t => Option.unless(t.walkable(d.at))(s"${d.name} (${d.x},${d.y})")))
       val rooms   = mir.rules.TrialRules.rooms(catalog.data)
       val cells   = TrialRoomParams.landingCells(builtin.trialRoom).flatMap((k, c) => rooms.map(r => (k, r, c))) :+
         ("试炼出口", builtin.maps.trialExitMap, builtin.maps.trialExitAt) :++
-        ManorParams.landings(builtin) :++ BotSpotTable.landings(builtin)
+        ManorParams.landings(builtin) :++ BotSpotTable.landings(builtin) :++ NpcTable.landings(builtin)
       val blockedCells = cells.filterNot((_, m, c) => f.maps.terrain(m).exists(_.walkable(c)))
       def wallOn(m: String) =
         val tr = f.maps.terrain(MapId(m)).fold(e => throw AssertionError(e), identity)
@@ -434,6 +434,7 @@ object GameServerSpec extends ZIOSpecDefault:
         .updated(TeleportTable.File, Builtin.files(TeleportTable.File) + s"城市\t墙里\t2\t\t${wall.x}\t${wall.y}\t\n")
         .updated(MapTable.File, maps)
         .updated(BotSpotTable.File, Builtin.files(BotSpotTable.File) + s"${manorMap.value}\t卧龙山庄\t护卫\t${wallM.x}\t${wallM.y}\t12\t1\t\t10\t15\t0\n")
+        .updated(NpcTable.File, Builtin.files(NpcTable.File) + s"2\t\t${wall.x}\t${wall.y}\t墙里的人\t1\t仓库\t\t你好\t\n")
         .foreach((n, t) => Files.writeString(dir.resolve(n), t))
       var got: Option[AdminReply] = None
       mir.server.game.TableFiles.read(dir).foreach(files => f.game.admin(AdminCmd.ReloadTables(dir.toString, files), r => got = Some(r)))
@@ -441,13 +442,14 @@ object GameServerSpec extends ZIOSpecDefault:
       f.store.db.close()
       assertTrue(
         blocked.isEmpty,
-        cells.size == 2 * rooms.size + 1 + ManorParams.landings(builtin).size + builtin.botSpots.rows.map(_.beat.cells.size).sum, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
+        cells.size == 2 * rooms.size + 1 + ManorParams.landings(builtin).size + builtin.botSpots.rows.map(_.beat.cells.size).sum + builtin.npcs.rows.size, rooms.nonEmpty, builtin.maps.trialExitMap == MapId("3"),
         blockedCells.isEmpty,
         maps != Builtin.files(MapTable.File),
         got.exists { case AdminReply.Failed(t) =>
           t.contains(s"「城市 · 墙里」的落点 (${wall.x},${wall.y}) 在图 2 上不能走") && t.contains(s"图「3」的「城」 (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
             t.contains(s"图「3」的「试炼出口」 (${wall3.x},${wall3.y}) 在图 3 上不能走") &&
-            t.contains(s"bot-spots.tsv：卧龙山庄护卫的站点 (${wallM.x},${wallM.y}) 在图 ${manorMap.value} 上不能走")
+            t.contains(s"bot-spots.tsv：卧龙山庄护卫的站点 (${wallM.x},${wallM.y}) 在图 ${manorMap.value} 上不能走") &&
+            t.contains(s"npcs.tsv：「墙里的人」站的格子 (${wall.x},${wall.y}) 在图 2 上不能走")
         case _ => false }
       )
     },

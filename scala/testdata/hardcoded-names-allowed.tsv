@@ -18,3 +18,5 @@ client/ui/SkillInfo.scala	骷髅	怪物类别的举例「不死系（骷髅、�
 client/ui/SkillInfo.scala	护身符	说的是一类物品（护身符类，按物品类别认、不按名字）：技能说明「用 1 张护身符」（#1583）
 client/ui/SkillInfo.scala	神兽	宝宝品种（召唤神兽的「小神兽」「大神兽」），召出哪只怪写在 pets.tsv（#1583）
 client/ui/TrialInfo.scala	回城卷	说的是一类物品（回城卷类，按物品用途认、不按名字）：「回城卷可以随时认输离开」（#1583）
+data/Merchants.scala	商店	NPC 功能的名字（npcs.tsv「功能」列按它认，MerchantService.label），和小房间图「商店」碰巧重名（#1829）
+data/Merchants.scala	仓库	NPC 功能的名字（npcs.tsv「功能」列按它认，MerchantService.label），和小房间图「仓库」碰巧重名（#1829）

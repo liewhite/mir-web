@@ -106,7 +106,7 @@ object BountySpec extends ZIOSpecDefault:
       val s = Sim()
       val t = Tuning.current.botHire.bounty
       assertTrue(
-        catalog.data.merchants.count(m => m.service == MerchantService.Bounty && m.map == TrialRules.ExitMap) == 1,
+        catalog.merchants.count(m => m.service == MerchantService.Bounty && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.npc.cell), SafeZone.covers(s.town.mapId, s.npc.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
         BotHireTable.check(Tuning.current.botHire, Tuning.current.botRanks).isEmpty,

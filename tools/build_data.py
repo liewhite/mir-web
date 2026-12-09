@@ -52,6 +52,20 @@ def fixed_routes(cat: dict) -> list[dict]:
     return out
 
 
+def shop_goods(cat: dict, maps: dict) -> list[dict]:
+    """商店的货单（#1829）：按「地图 + 名字」对上 tables/npcs.tsv 里功能是商店的 NPC，表里没有的（删了的店、不在游戏里的图）不要。"""
+    shops = {(n["map"], n["name"]) for n in cat["npcs"] if n["service"] == "商店"}
+    out, seen = [], set()
+    for g in cat["shop_goods"]:
+        key = (g["map"], g["name"])
+        if key in seen:
+            raise SystemExit(f"货单重复：图 {key[0]} 的「{key[1]}」")
+        seen.add(key)
+        if key in shops and g["map"] in maps:
+            out.append({"map": g["map"], "npc": g["name"], "goods": g["goods"]})
+    return out
+
+
 def main() -> None:
     cat = load_catalog()
     maps = game_maps(cat)
@@ -65,7 +79,7 @@ def main() -> None:
                   "width": map_meta[i]["width"], "height": map_meta[i]["height"]} for i, a in maps.items()],
         "routes": [r for r in fixed_routes(cat) if r["from"] in maps and r["to"] in maps],
         "guards": [g for g in cat["guards"] if in_maps(g)],
-        "merchants": [m for m in cat["merchants"] if in_maps(m)],
+        "shops": shop_goods(cat, maps),
         "minimaps": {m["map"]: m["image"] for m in cat["minimaps"] if m["map"] in maps},
         "monsterActions": ACT["tables"],
         "monsterActs": {"byRaceImg": ACT["race"], "race50": ACT["race50"], "race50Default": ACT["race50_default"]},

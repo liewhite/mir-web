@@ -3,7 +3,7 @@
 #   火龙神殿（#1759，用户 12-08 定照官服 1.90 做、和卧龙山庄一样花钱进，门票走这张表；不用火龙凭证）：在盟重找「火龙将军」交门票进神殿，过奈何桥是恶魔蝙蝠，中间 6 只火龙守护兽，最里面是火龙神。
 # 规矩在 mir/rules/ManorRules.scala；图里的人机（#1626 起和别的图一样配）：站哪在 bot-spots.tsv（地图 HERO1 那几行），各档在 bot-ranks.tsv，带的药符在 bot-supplies.tsv 的「卧龙山庄」包（原是这里的 manorSupplyStock），穿什么在 bot-outfits.tsv，叫帮手范围在 bot-spots.tsv 的「叫帮手」列（原是这里的 manorHelpRange，#1743 前在 bot-tactics.tsv 的 botHelpRange）。
 # 火龙神殿的怪在 spawns.tsv（地图 D2083）、monsters.tsv，掉落在 drops.tsv；火龙将军那里用龙魂换龙炎之刃在 barter.tsv。
-# 键由代码认，不能增删、改名；加一个场所 = 加一列（收门票的 NPC 要在游戏数据里、service manor）。各场所的 manorNpc、manorMap 不能一样。
+# 键由代码认，不能增删、改名；加一个场所 = 加一列（收门票的 NPC 要在 npcs.tsv 里、功能「门票场所」）。各场所的 manorNpc、manorMap 不能一样。
 # 改「值」后照 deploy/jvm/tables.sh 重载即生效，不用重启。
 # 「说明」「备注」两列只给人看：备注写谁定的、哪天、哪个 issue（改值时把新决定补进去）。
 键	卧龙山庄	火龙神殿	说明	备注

@@ -20,9 +20,7 @@ final class Spawner(w: World, start: Millis):
 
   /** 开图：放上本图的 NPC 和守卫。 */
   private[world] def open(): Unit =
-    w.catalog.data.merchants.zipWithIndex.filter(_._1.map == w.mapId).foreach { (m, i) =>
-      w.enter(Npc(w.newActorId(), MerchantRef(i), m, w.now))
-    }
+    w.catalog.merchantsOn(w.mapId).foreach(placeNpc)
     w.catalog.guardsByMap.getOrElse(w.mapId, Nil).foreach { g =>
       w.catalog.monster(g.monster).flatMap(spawnMonster(_, None, g.at, 0)).foreach(w.grid.face(_, g.direction))
     }
@@ -51,10 +49,31 @@ final class Spawner(w: World, start: Millis):
    * 删掉的不再补，已刷出来的怪留着（停服时不进快照）。
    */
   private[world] def retune(): Unit =
+    retuneNpcs()
     val fresh = Spawner.keyed(Tuning.current.spawns.on(w.mapId))
     due.keys.filterNot(fresh.contains).toList.foreach(due.remove)
     fresh.foreach((k, s) => due(k) = due.get(k).fold(w.now)(at => Ordering[Millis].min(at, w.now + intervalMs(s))))
     spots = fresh
+
+  private def placeNpc(d: mir.data.MerchantDef): Unit = w.enter(Npc(w.newActorId(), d, w.now))
+
+  /**
+   * 换了 NPC 表（#1829）：按「地图 + 名字」认。还在、位置没变的就地换成新的一行（开场白、外观、功能、收购种类当场生效）；
+   * 挪了位置的拿掉、在新格子放一个新的（编号变了，开着它对话框的页面看不到它就把对话框关掉）；删掉的拿掉；新加的放上。
+   */
+  private def retuneNpcs(): Unit =
+    val fresh = w.catalog.merchantsOn(w.mapId).map(d => d.ref -> d).toMap
+    val npcs  = w.actorsNow.collect { case n: Npc => n }
+    npcs.foreach { n =>
+      fresh.get(n.ref) match
+        case Some(d) if d.at == n.defn.at => n.renew(d)
+        case Some(d) =>
+          w.remove(n)
+          placeNpc(d)
+        case None => w.remove(n)
+    }
+    val had = npcs.map(_.ref).toSet
+    w.catalog.merchantsOn(w.mapId).filterNot(d => had(d.ref)).foreach(placeNpc)
 
   /** 刷怪点 k 下次补怪的时刻（刷怪表里已没有这个刷怪点为空） */
   private[world] def nextRefill(k: SpawnKey): Option[Millis] = due.get(k)

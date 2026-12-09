@@ -11,15 +11,19 @@ import mir.tuning.{BotParams, BotTerms}
  * 纯函数，数值全部从 shared 的 HireRules 和数值表现算（每小时价钱、可挑的时长、等级、套装、出招都看表）。
  */
 object HireInfo:
-  /** 头领对话：规矩和各档链接（link：档 → 链接命令），各档写一小时的价钱 */
-  def talk(name: String, link: GearTier => String): String =
+  /** 头领对话：head（名字和开场白，npcs.tsv，#1829）后面接各档链接（link：档 → 链接命令），各档写一小时的价钱 */
+  def talk(head: String, link: GearTier => String): String =
     val tiers = HireRules.offered.map((t, row) => s"<${t.label} ${money(row.price.value.toLong)}/${link(t)}>").mkString("  ")
-    val span  = HireRules.offered.map(_._1.label).distinct match
-      case Nil       => ""
-      case List(one) => one
-      case all       => s"${all.head}到${all.last}"
-    val terms = HireRules.terms.map(HireRules.termText).mkString("、")
-    s"$name：\\我手下有${span}各档的好手，战法道都有，不看你的等级，\\按档按小时收钱，药符我包了。雇来跟着你打怪、护着你，\\可以雇$terms，只算你在线的时间，最多同时雇 ${HireRules.max} 个。\\挑一档看看（一小时的价钱）：\\$tiers\\ \\<离开/@exit>"
+    s"$head\\$tiers\\ \\<离开/@exit>"
+
+  /** 开场白的 {雇佣档次}：开了的档从低到高，如「沃玛到赤月」，只开一档写那一档 */
+  def tierSpan: String = HireRules.offered.map(_._1.label).distinct match
+    case Nil       => ""
+    case List(one) => one
+    case all       => s"${all.head}到${all.last}"
+
+  /** 开场白的 {雇佣时长}：能挑的时长，顿号分开 */
+  def termsText: String = HireRules.terms.map(HireRules.termText).mkString("、")
 
   /**
    * 选了一档的说明，和（名额没满时）可以挑的时长（分钟）及各自的总价：表里的时长都列，钱不够的选了再提示金币不足（#1744）。

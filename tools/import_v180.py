@@ -46,6 +46,8 @@ GATE_FIXES = {
 
 # 魔龙城的 NPC（GeeM2 merchant.txt 的位置和外观）：卖的东西照盟重对应的店（数据表里已有的物品、本服已定的价钱），
 # GeeM2 的货单是它自己改过的（祖玛装、1.85 物品），不用。
+# #1829 起 NPC 的位置、外观、功能、收购种类、开场白只在 tables/npcs.tsv（当初照这里导出的），这里只生成货单 shop_goods；
+# 下面的坐标、外观留作来历，改 NPC 改表。
 # (图, x, y, 名字, 外观, [(盟重的图, 店名)] 或 "storage")
 MERCHANTS = [
     ("6", 138, 154, "魔龙城杂货店", 17, [("3", "小贩")]),
@@ -88,28 +90,23 @@ def main() -> None:
         routes.append({"from": a, "x": x, "y": y, "to": b, "tx": tx, "ty": ty})
 
     shops = {(m["map"], m["name"]): m for m in cat["merchants"]}
-    merchants = []
-    for mp, x, y, name, look, src in MERCHANTS:
+    shop_goods = []
+    for mp, _x, _y, name, _look, src in MERCHANTS:
         if src == "storage":
-            merchants.append({"map": mp, "x": x, "y": y, "name": name, "appearance": look, "castle": 0,
-                              "service": "storage", "item_modes": [], "goods": []})
             continue
-        modes, goods = [], []
+        goods = []
         for key in src:
-            s = shops[key]
-            modes += [m for m in s["item_modes"] if m not in modes]
-            goods += [g for g in s["goods"] if g["name"] not in {x["name"] for x in goods}]
-        merchants.append({"map": mp, "x": x, "y": y, "name": name, "appearance": look, "castle": 0,
-                          "service": "shop", "item_modes": modes, "goods": goods})
+            goods += [g for g in shops[key]["goods"] if g["name"] not in {x["name"] for x in goods}]
+        shop_goods.append({"map": mp, "name": name, "goods": goods})
 
     out = {
-        "_说明": "1.80 魔龙系列（#1313），由 tools/import_v180.py 生成，格式同 ref/Mir176 catalog.json，见 tools/catalog.py",
-        "maps": maps, "routes": routes, "merchants": merchants,
+        "_说明": "1.80 魔龙系列（#1313），由 tools/import_v180.py 生成，格式同 ref/Mir176 catalog.json，见 tools/catalog.py NPC（位置、外观、开场白）#1829 起在 tables/npcs.tsv，这里不再写；商店的货单写在 shop_goods（按「地图 + 名字」对上 npcs.tsv）。",
+        "maps": maps, "routes": routes, "shop_goods": shop_goods,
         "minimaps": [{"map": m, "image": i} for m, i in MINIMAPS.items()],
     }
     EXTRA_DIR.mkdir(exist_ok=True)
     (EXTRA_DIR / "v180-molong.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
-    print(f"地图 {len(maps)}、门 {len(routes)}、NPC {len(merchants)}")
+    print(f"地图 {len(maps)}、门 {len(routes)}、货单 {len(shop_goods)}")
 
 
 if __name__ == "__main__":

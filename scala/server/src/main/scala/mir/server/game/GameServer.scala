@@ -298,12 +298,12 @@ final class GameServer(
           AdminReply.Done(s"已换上数值表：$what$sent")
 
   /**
-   * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）、试炼房的落点（#1577）、试炼出口（#1581）、花钱进的场所的入口（#1591、#1759）、人机站点的中心和路线（#1626）要能走
+   * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）、试炼房的落点（#1577）、试炼出口（#1581）、花钱进的场所的入口（#1591、#1759）、人机站点的中心和路线（#1626）、NPC 站的格子（#1829）要能走
    * （#1532；表本身只对得上游戏数据，地形在这里查）。只查和现在生效的不同的（新加、挪了的），免得在游戏线程上一次读一百多张图；
    * 内置表的落点由 GameServerSpec 对着地图文件查。
    */
   private def landingErrors(t: mir.tuning.Tables): List[String] =
-    import mir.tuning.{BotSpotTable, ManorParams, TrialRoomParams}
+    import mir.tuning.{BotSpotTable, ManorParams, NpcTable, TrialRoomParams}
     val sameTele = Tuning.current.teleports.rows.toSet
     val sameTown = Tuning.current.maps.rows.flatMap(r => r.town.map(r.map -> _)).toSet
     val tele = t.teleports.rows.filterNot(sameTele).toList.map(d => (s"${mir.tuning.TeleportTable.File}：「${d.group} · ${d.name}」的落点", d.map, d.at))
@@ -315,7 +315,8 @@ final class GameServer(
       .map((m, c) => (s"${mir.tuning.MapTable.File}：图「${m.value}」的「试炼出口」", m, c))
     val manor = ManorParams.landings(t).filterNot(ManorParams.landings(Tuning.current).toSet)
     val spots = BotSpotTable.landings(t).filterNot(BotSpotTable.landings(Tuning.current).toSet)
-    (tele ++ town ++ room ++ exit ++ manor ++ spots).flatMap { (where, map, at) =>
+    val npcs  = NpcTable.landings(t).filterNot(NpcTable.landings(Tuning.current).toSet)
+    (tele ++ town ++ room ++ exit ++ manor ++ spots ++ npcs).flatMap { (where, map, at) =>
       maps.terrain(map) match
         case Left(e)                      => List(s"${where}查不到地形：$e")
         case Right(tr) if !tr.walkable(at) => List(s"$where (${at.x},${at.y}) 在图 ${map.value} 上不能走")

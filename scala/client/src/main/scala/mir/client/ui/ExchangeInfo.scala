@@ -51,16 +51,17 @@ object ExchangeInfo:
 
   private def nav: String = s"<购买/$BuyLink>   <我的挂单/$MineLink>   <挂单出售/$SellLink>   <离开/@exit>"
 
-  private def rulesText: String =
+  /** 手续费、挂单时长那一句（开场白的 {交易所规矩}，#1829） */
+  def rulesText: String =
     s"成交扣 ${ExchangeRules.feePct}% 手续费，钱直接进你的金币；${ExchangeRules.lotText}没人买退回你的仓库。"
 
   /** 待领的金币（卖出了、身上放不下）：有才写 */
   private def owedText(v: Option[ExchangeView]): String =
     v.filter(_.owed > 0).fold("")(x => s"\\你有 ${x.owed} 金币待领，身上金币放得下时自动到账")
 
-  /** 刚打开、离开别的页时的话 */
-  def talk(name: String, v: Option[ExchangeView]): String =
-    s"$name：\\在这里把东西挂出去卖给全服的人，你不在线也能成交。\\$rulesText\\「我的挂单」里可以随时撤回。${owedText(v)}\\ \\$nav"
+  /** 刚打开、离开别的页时的话：head 是名字和开场白（npcs.tsv，#1829） */
+  def talk(head: String, v: Option[ExchangeView]): String =
+    s"$head${owedText(v)}\\ \\$nav"
 
   /** 「购买」页：分类、搜索、排序和数目 */
   def browse(name: String, v: Option[ExchangeView], f: LotFilter, shown: Int): String =

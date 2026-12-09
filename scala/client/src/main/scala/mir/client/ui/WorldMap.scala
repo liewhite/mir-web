@@ -68,7 +68,7 @@ final class WorldMap(ui: ClassicUi) extends ToggleWindow:
       case _ => ()
     // 出口和商人：先画点，名字按先后摆、摆不下（和已有的重叠）就不写
     val gates = exits(catalog.routesByMap.getOrElse(id, Nil))
-    val shops = catalog.merchantsByMap.getOrElse(id, Nil)
+    val shops = catalog.merchantsOn(id)
     gates.foreach(e => dot(e.at, ExitColor, 3.5))
     shops.foreach(d => dot(d.at, NpcColor, 3))
     def named(e: Exit) = catalog.map(e.to).map(d => (e, d.title, d.width * d.height >= BigMapCells))

@@ -2,7 +2,7 @@ package mir.client.ui
 
 import mir.client.input.Pt
 import mir.core.*
-import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService}
+import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService, TalkSlot}
 import mir.model.{EquipSlot, GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{ExchangeView, GameCmd, LotView, StorageAccess, Tone}
 import mir.tuning.UpgradeStat
@@ -30,7 +30,9 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   import MerchantPanel.*
   import ui.{catalog, g}
 
-  private final case class Session(npc: ActorId, defn: MerchantDef)
+  /** 开着哪个 NPC 的对话框：defn 现查生效的 NPC 表（#1829：换表后开场白等当场变），表里已没有它时用打开时的那行 */
+  private final case class Session(npc: ActorId, opened: MerchantDef):
+    def defn: MerchantDef = catalog.merchant(opened.ref).getOrElse(opened)
 
   private var session   = Option.empty[Session]
   private var mode      = MerchantMode.Talk
@@ -68,46 +70,42 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 
   private def origin: Pt = Pt(ui.safe.left, 0)
 
-  private def text(d: MerchantDef): String = d.service match
-    case MerchantService.Storage => s"${d.name}：\\我替你保管物品，要存还是要取？\\ \\<保管物品/@store>   <取回物品/@getback>\\ \\<离开/@exit>"
-    case MerchantService.WeaponUpgrade =>
-      s"${d.name}：\\我能帮你强化手上拿着的武器，挑一项属性，成功就 +1，失败可能倒退，但不会碎。\\会收走金币和包裹里这项最高的几件首饰，\\不想用的先存仓库。\\ \\<强化武器/@forge>   <离开/@exit>"
-    case MerchantService.Shop if Forge.offeredBy(d) =>
-      s"${d.name}：\\欢迎光临，买卖武器还是强化手上的武器？\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
-    case MerchantService.Shop =>
-      s"${d.name}：\\欢迎光临，看看有什么需要的？\\ \\<购买物品/@buy>   <出售物品/@sell>${swapLinkText(d)}${repairText(d)}${swapNote(d)}\\ \\<离开/@exit>"
-    // 花钱进的场所（#1570 卧龙山庄、#1759 火龙神殿）：这个 NPC 收哪个场所的门票、介绍都在 manor.tsv 那一列
-    case MerchantService.Manor =>
-      ManorRules.venueOf(d.name).fold(s"${d.name}：\\现在不收门票。\\ \\<离开/@exit>") { v =>
-        val rules = List(
-          Option.when(v.randomMoveBarred)("不能随机传送"),
-          Option.when(v.drugs != mir.data.DrugRule.Any)(v.drugs.label)
-        ).flatten
-        // 对话框最多 9 行（见 repairText）：有换物入口时省掉入口前的空行（#1775 火龙将军 10 行压边框）
-        val links = barterLinks(d)
-        val gap   = if links.isEmpty then "\\ " else ""
-        s"${d.name}：\\${v.intro}\\门票 ${v.fee.value} 金币，${v.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}$gap\\<进入${v.name}/@manor>   <离开/@exit>$links"
-      }
-    // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
-    case MerchantService.Guild =>
-      s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
-    case MerchantService.Hire => HireInfo.talk(d.name, t => s"$HireLink${t.ordinal}")
-    case MerchantService.Bounty => BountyInfo.talk(d.name, t => s"$BountyLink${t.ordinal}", BoardLink)
-    case MerchantService.Poker  => PokerInfo.talk(d.name, i => s"$PokerLink$i")
-    case MerchantService.Exchange =>
-      mode match
-        case MerchantMode.Market  => ExchangeInfo.browse(d.name, market, filter, shownLots.size)
-        case MerchantMode.MyLots  => ExchangeInfo.mine(d.name, market, ui.me.fold("")(_.name))
-        case MerchantMode.Consign => ExchangeInfo.sell(d.name, ui.touch)
-        case _                    => ExchangeInfo.talk(d.name, market)
-    case MerchantService.Trial =>
-      // 只列 trial.tsv 开了的档（星王档没开，#1705）
-      val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
-      // 件数按 trial.tsv（#1522）：各档一样就写几件，不一样写「几件」，选了档的确认框里有准数
-      val pieces = TrialRules.offered.map(_._2.pieces).distinct match
-        case List(n) => s" $n 件"
-        case _       => "几件"
-      s"${d.name}：\\交${pieces}同档的装备（哪个部位都行）再加金币，就能进试炼房，\\和同档的人机单挑。打赢必得${TrialInfo.prizeText}，\\${TrialInfo.upgradeHint}${TrialInfo.drugsText(long = false)}。\\挑一档看门票和奖励：\\$tiers\\ \\<离开/@exit>"
+  /**
+   * 对话框的字：「名字：」接开场白（npcs.tsv，#1829，占位换成表里的数，见 slot），后面按功能接按钮和随按钮的说明（代码定）。
+   * 一行一段（「\」换行），对话框高 176、行高 16，最多放得下 9 行。
+   */
+  private def text(d: MerchantDef): String =
+    val head = MerchantPanel.head(d)
+    d.service match
+      case MerchantService.Storage       => s"$head\\ \\<保管物品/@store>   <取回物品/@getback>\\ \\<离开/@exit>"
+      case MerchantService.WeaponUpgrade => s"$head\\ \\<强化武器/@forge>   <离开/@exit>"
+      case MerchantService.Shop if Forge.offeredBy(d) =>
+        s"$head\\<购买物品/@buy>   <出售物品/@sell>   <强化武器/@forge>${repairText(d)}\\<离开/@exit>"
+      case MerchantService.Shop =>
+        s"$head\\ \\<购买物品/@buy>   <出售物品/@sell>${swapLinkText(d)}${repairText(d)}${swapNote(d)}\\ \\<离开/@exit>"
+      // 花钱进的场所（#1570 卧龙山庄、#1759 火龙神殿）：这个 NPC 收哪个场所的门票、介绍都在 manor.tsv 那一列
+      case MerchantService.Manor =>
+        ManorRules.venueOf(d.name).fold(s"${d.name}：\\现在不收门票。\\ \\<离开/@exit>") { v =>
+          // 对话框最多 9 行：有换物入口时省掉入口前的空行（#1775 火龙将军 10 行压边框）
+          val links = barterLinks(d)
+          val gap   = if links.isEmpty then "\\ " else ""
+          s"$head$gap\\<进入${v.name}/@manor>   <离开/@exit>$links"
+        }
+      // 行会管理员（#1603，原版比奇国王 TGuildOfficial 的对话）
+      case MerchantService.Guild  => s"$head\\ \\<建立行会/@buildguild>   <申请行会战/@guildwar>\\ \\<离开/@exit>"
+      case MerchantService.Hire   => HireInfo.talk(head, t => s"$HireLink${t.ordinal}")
+      case MerchantService.Bounty => BountyInfo.talk(head, t => s"$BountyLink${t.ordinal}", BoardLink)
+      case MerchantService.Poker  => PokerInfo.talk(head, i => s"$PokerLink$i")
+      case MerchantService.Exchange =>
+        mode match
+          case MerchantMode.Market  => ExchangeInfo.browse(d.name, market, filter, shownLots.size)
+          case MerchantMode.MyLots  => ExchangeInfo.mine(d.name, market, ui.me.fold("")(_.name))
+          case MerchantMode.Consign => ExchangeInfo.sell(d.name, ui.touch)
+          case _                    => ExchangeInfo.talk(head, market)
+      case MerchantService.Trial =>
+        // 只列 trial.tsv 开了的档（星王档没开，#1705）
+        val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
+        s"$head\\$tiers\\ \\<离开/@exit>"
 
   /**
    * 会修理的店在对话里加修理入口，并写清两种修理的差别（#1411）；不会修的为空。
@@ -341,7 +339,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       val now = ui.client.serverNow
       market.toVector.flatMap(_.lots).filter(_.seller == m.name).flatMap(l => lotRow(m, s, l, ExchangeInfo.leftText(l, now)))
     case _ =>
-      s.defn.goods.toVector.flatMap { gd =>
+      catalog.goods(s.defn.ref).toVector.flatMap { gd =>
         catalog.item(gd.name).map { d =>
           val dura = d.kind match
             case ItemKind.Amulet(_) => s"${Charges.perPiece(d)} 次"
@@ -546,6 +544,39 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       ui.askCount(it, s"卖出 ${RandomUpgrade.shownName(it)}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
 
 object MerchantPanel:
+  /** 对话框开头：「名字：」接开场白（npcs.tsv，#1829），占位换成表里的数 */
+  def head(d: MerchantDef): String = s"${d.name}：${d.greeting.render(slot(d))}"
+
+  /** 开场白里的占位换成什么（#1829）：数都从别的表现算。每个占位只属于一种功能（表里校验过），门票场所不收门票时那几个为空。 */
+  private def slot(d: MerchantDef)(t: TalkSlot): String =
+    lazy val venue = ManorRules.venueOf(d.name)
+    t match
+      case TalkSlot.VenueIntro => venue.fold("")(_.intro)
+      case TalkSlot.VenueFee   => venue.fold("")(_.fee.value.toString)
+      case TalkSlot.VenueLevel => venue.fold("")(_.minLevel.toString)
+      case TalkSlot.VenueRules =>
+        val rules = venue.toList.flatMap(v =>
+          List(Option.when(v.randomMoveBarred)("不能随机传送"), Option.when(v.drugs != mir.data.DrugRule.Any)(v.drugs.label)).flatten
+        )
+        if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")
+      case TalkSlot.GuildItem  => s"${GuildRules.foundItem}"
+      case TalkSlot.GuildGold  => s"${GuildRules.foundGold}"
+      case TalkSlot.WarGold    => s"${GuildRules.warGold}"
+      case TalkSlot.WarMinutes => s"${GuildRules.warMs / 60_000}"
+      case TalkSlot.HireTiers  => HireInfo.tierSpan
+      case TalkSlot.HireTerms  => HireInfo.termsText
+      case TalkSlot.HireMax    => s"${HireRules.max}"
+      case TalkSlot.PokerQuorum => s"${PokerInfo.minPlayers}"
+      case TalkSlot.LotRules   => ExchangeInfo.rulesText
+      // 件数按 trial.tsv（#1522）：各档一样就写几件，不一样写「几件」，选了档的确认框里有准数
+      case TalkSlot.TrialPieces =>
+        TrialRules.offered.map(_._2.pieces).distinct match
+          case List(n) => s" $n 件"
+          case _       => "几件"
+      case TalkSlot.TrialPrize  => TrialInfo.prizeText
+      case TalkSlot.TrialHigher => TrialInfo.upgradeHint
+      case TalkSlot.TrialDrugs  => TrialInfo.drugsText(long = false)
+
   /** 试炼使者对话里选档的链接：@trial0（沃玛）…@trial4（终极），数字是 GearTier 的序号（只列 trial.tsv 开了的档） */
   private val TrialLink = "@trial"
   /** 雇佣兵头领对话里各档的链接（#1712），后面接档位序号 */

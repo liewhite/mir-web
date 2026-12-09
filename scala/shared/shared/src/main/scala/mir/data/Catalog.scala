@@ -5,10 +5,9 @@ import mir.core.*
 /** 按名字、编号查游戏数据的索引。查不到返回 None，由调用方决定是报错还是忽略。 */
 final class Catalog(val data: GameData):
   val mapsById: Map[MapId, MapDef]              = data.maps.map(m => m.id -> m).toMap
-  private val merchantsVec: Vector[MerchantDef] = data.merchants.toVector
   val routesByMap: Map[MapId, List[RouteDef]]   = data.routes.groupBy(_.from)
   val guardsByMap: Map[MapId, List[GuardDef]]   = data.guards.groupBy(_.map)
-  val merchantsByMap: Map[MapId, List[MerchantDef]] = data.merchants.groupBy(_.map)
+  private val goodsByRef: Map[MerchantRef, List[GoodsDef]] = data.shops.map(s => s.ref -> s.goods).toMap
 
   /** 这种物品：#1541 起物品整行只在现在生效的物品表 tables/items.tsv（游戏数据里没有物品），换表后读的是同一份新数。 */
   def item(name: ItemName): Option[ItemDef]          = mir.tuning.Tuning.current.items.item(name)
@@ -29,7 +28,14 @@ final class Catalog(val data: GameData):
   /** 全部技能（按表里的顺序） */
   def skills: Vector[SkillDef]                       = mir.tuning.Tuning.current.skillDefs.all
   def map(id: MapId): Option[MapDef]                 = mapsById.get(id)
-  def merchant(r: MerchantRef): Option[MerchantDef] = merchantsVec.lift(r.index)
+  /** NPC：#1829 起整行只在现在生效的 NPC 表 tables/npcs.tsv（游戏数据里只有货单），换表后读的是同一份新数。 */
+  def merchant(r: MerchantRef): Option[MerchantDef] = mir.tuning.Tuning.current.npcs(r)
+  /** 全部 NPC（按表里的先后） */
+  def merchants: Vector[MerchantDef]                 = mir.tuning.Tuning.current.npcs.rows
+  /** 这张图上的 NPC（按表里的先后） */
+  def merchantsOn(map: MapId): Vector[MerchantDef]   = mir.tuning.Tuning.current.npcs.on(map)
+  /** 这个 NPC 卖的货（游戏数据里的货单；不卖东西的为空） */
+  def goods(r: MerchantRef): List[GoodsDef]          = goodsByRef.getOrElse(r, Nil)
 
   /** 怪物的动作表（按画法、外观选，MonsterActs）；没有时为 None（画不出来）。 */
   def actions(m: MonsterDef): Option[MonsterActionTable] =

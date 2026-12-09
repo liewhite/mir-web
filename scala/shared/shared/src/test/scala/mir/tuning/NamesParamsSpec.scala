@@ -100,7 +100,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
     },
     test("改了写法的规则和搬表前逐点一样：每张图的许喝药、随机传送、诱惑宝宝，每家店的修理，人机带的东西和挑目标先后，图鉴栏目") {
       val dmg  = items.filter(_.dura > 0).map(d => d -> ItemInstance(ItemUid(1L), d.name, d.dura / 2, d.dura)).toList
-      val shops = catalog.data.merchants
+      val shops = catalog.merchants
       val bag  = items.zipWithIndex.map((d, i) => ItemInstance(ItemUid(i.toLong), d.name, d.dura, d.dura))
       val combos = for l <- List(true, false); j <- Job.values.toList; p <- List(true, false) yield (l, j, p)
       import scala.math.Ordering.Implicits.seqOrdering
@@ -130,7 +130,7 @@ object NamesParamsSpec extends ZIOSpecDefault:
     },
     test("换表后规则立刻读新值") {
       val trial = maps.find(_.has(MapFlag.Trial)).get
-      val shop  = catalog.data.merchants.find(m => Repair.offered(m).contains(RepairKind.Special)).get
+      val shop  = catalog.merchants.find(m => Repair.offered(m).contains(RepairKind.Special)).get
       val edited = tables(
         setKeys(TrialRoomParams.File, "tamedPets" -> "1", "randomMove" -> "1", "drugs" -> "随便喝") ++
           Map(EconomyParams.File -> setKeys(EconomyParams.File, "forgeJewelSlots" -> "项链", "repairSpecialWords" -> "", "repairModes" -> "5")(EconomyParams.File)) ++

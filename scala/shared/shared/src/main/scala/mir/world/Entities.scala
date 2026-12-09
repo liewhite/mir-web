@@ -327,9 +327,15 @@ object Grudge:
   /** 记多久：最后一次挨打后 30 秒（原版 LastHiter 过 30 秒清掉，BaseObject.Base.cs；world.tsv 的 grudgeMs） */
   def Ms: Long = mir.tuning.Tuning.current.world(mir.tuning.WorldParams.grudgeMs)
 
-/** NPC：商人、仓库。 */
-final class Npc(id: ActorId, val ref: MerchantRef, val defn: MerchantDef, now: Millis)
-    extends Actor(id, defn.at, Dir.Down, now):
+/**
+ * NPC：商人、仓库……（一行 npcs.tsv，#1829）。defn 是现在生效的那一行：换表时位置没变的就地换成新行（开场白、外观、功能当场生效），
+ * 挪了位置的整个换成新的 NPC（见 Spawner.retune）。
+ */
+final class Npc(id: ActorId, initial: MerchantDef, now: Millis) extends Actor(id, initial.at, Dir.Down, now):
+  private var row: MerchantDef = initial
+  def defn: MerchantDef        = row
+  def ref: MerchantRef         = row.ref
+  private[world] def renew(d: MerchantDef): Unit = row = d
   def maxHp: Int   = 1
   def ac: Span     = Span.zero
   def mac: Span    = Span.zero

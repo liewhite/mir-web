@@ -15,7 +15,7 @@ object ManorParams extends StyledKeySchema("manor.tsv", "卧龙山庄"):
   val open      = flag("manorOpen")
   /** 关着时放行的账号（账号名，不是角色名） */
   val testers   = names("manorTesters", 0)
-  /** 收门票的 NPC（游戏数据里商人的名字，service manor） */
+  /** 收门票的 NPC（npcs.tsv 里的名字，功能「门票场所」） */
   val npc       = word("manorNpc")
   val map       = word("manorMap")
   val entry     = cell("manorEntry")
@@ -44,8 +44,8 @@ object ManorParams extends StyledKeySchema("manor.tsv", "卧龙山庄"):
       val mapErrs = catalog.map(mapId(v)) match
         case None    => List(s"$file「$name」：manorMap「${v(map)}」游戏数据里没有这张图")
         case Some(m) => Option.when(v(entry).x >= m.width || v(entry).y >= m.height)(s"$file「$name」：manorEntry ${v(entry).x},${v(entry).y} 超出 ${m.id.value}（${m.width}×${m.height}）").toList
-      val npcErrs = Option.when(!catalog.data.merchants.exists(m => m.name == v(npc) && m.service == mir.data.MerchantService.Manor))(
-        s"$file「$name」：manorNpc「${v(npc)}」游戏数据里没有这个收门票的 NPC（service manor）")
+      val npcErrs = Option.when(!t.npcs.rows.exists(m => m.name == v(npc) && m.service == mir.data.MerchantService.Manor))(
+        s"$file「$name」：manorNpc「${v(npc)}」NPC 表 ${NpcTable.File} 里没有这个收门票的 NPC（功能「${mir.data.MerchantService.Manor.label}」）")
       mapErrs ++ npcErrs
     }
     def dup(what: String, of: Values => String): List[String] =

@@ -153,12 +153,12 @@ object Millis:
   given JsonCodec[Millis] = JsonCodec.long
   given Ordering[Millis]  = Ordering.Long
 
-/** game.json merchants 里的下标：指一个商人（NPC）的定义。 */
-opaque type MerchantRef = Int
+/**
+ * 指一个 NPC（数值表 npcs.tsv 的一行，#1829）：按「地图 + 名字」认，不按下标——换表后行的先后会变，同一张图上不许重名。
+ */
+final case class MerchantRef(map: MapId, name: String)
 object MerchantRef:
-  def apply(n: Int): MerchantRef              = n
-  extension (r: MerchantRef) def index: Int   = r
-  given JsonCodec[MerchantRef]                = JsonCodec.int
+  given JsonCodec[MerchantRef] = zio.json.DeriveJsonCodec.gen
 
 /**
  * 传送菜单（数值表 teleports.tsv，#1532）的一个目的地：按「分组 + 名字」认，不按下标——

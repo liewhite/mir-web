@@ -102,54 +102,21 @@ final case class GuardDef(monster: MonsterName, map: MapId, x: Int, y: Int, dire
 object GuardDef:
   given JsonCodec[GuardDef] = DeriveJsonCodec.gen
 
-/** 商人做什么：卖东西、仓库、武器升级、试炼房（#1515，本服加）、卧龙山庄门口（卧龙笔记，#1570，本服加）、雇佣兵（#1712，本服加）。 */
-enum MerchantService:
-  /** Guild：行会管理员（#1603，建行会、申请行会战，原版 TGuildOfficial） */
-  /** Hire：雇佣兵头领（#1712，本服加）；Bounty：赏金使者（#1723，本服加，悬赏和公告板） */
-  /** Poker：赌桌（#1774，本服加，德州扑克） */
-  /** Exchange：交易所（#1776，本服加，各城一个：挂单、搜索、购买，卖家不在线也能成交） */
-  case Shop, Storage, WeaponUpgrade, Trial, Manor, Guild, Hire, Bounty, Poker, Exchange
-
-object MerchantService:
-  given JsonCodec[MerchantService] = EnumCodec.byName(
-    values,
-    {
-      case Shop          => "shop"
-      case Storage       => "storage"
-      case WeaponUpgrade => "weapon-upgrade"
-      case Trial         => "trial"
-      case Manor         => "manor"
-      case Guild         => "guild"
-      case Hire          => "hire"
-      case Bounty        => "bounty"
-      case Poker         => "poker"
-      case Exchange      => "exchange"
-    }
-  )
-
 /** 商品：名字、库存、补货间隔。 */
 final case class GoodsDef(name: ItemName, stock: Int, minutes: Int)
 
 object GoodsDef:
   given JsonCodec[GoodsDef] = DeriveJsonCodec.gen
 
-final case class MerchantDef(
-    map: MapId,
-    x: Int,
-    y: Int,
-    name: String,
-    appearance: Int,
-    castle: Int,
-    service: MerchantService,
-    /** 收购哪些种类（StdMode）的物品 */
-    @jsonField("item_modes") itemModes: List[Int],
-    goods: List[GoodsDef]
-):
-  def at: Cell = Cell(x, y)
+/**
+ * 一个商店卖的货（#1829 起游戏数据里只剩货单）：哪张图上叫什么的 NPC。NPC 本身（位置、外观、功能、开场白）在数值表 tables/npcs.tsv，
+ * 按「地图 + 名字」对上（mir.tuning.NpcTable 校验每份货单都有对得上的商店）。
+ */
+final case class ShopGoods(map: MapId, npc: String, goods: List[GoodsDef]):
+  def ref: MerchantRef = MerchantRef(map, npc)
 
-/** 会不会强化装备见 mir.rules.Forge.offeredBy（哪些商店算铁匠铺在 economy.tsv，#1582、#1661） */
-object MerchantDef:
-  given JsonCodec[MerchantDef] = DeriveJsonCodec.gen
+object ShopGoods:
+  given JsonCodec[ShopGoods] = DeriveJsonCodec.gen
 
 /**
  * 一种物品（#1541 起整行来自物品表 tables/items.tsv，见 mir.tuning.ItemTable；查物品用 Catalog.item）。
@@ -329,12 +296,14 @@ object MonsterActs:
  * 刷怪点不在游戏数据里，在数值表 tables/spawns.tsv（#1528，见 mir.tuning.SpawnTable）；传送菜单也是，在 tables/teleports.tsv（#1532，见 mir.tuning.TeleportTable）。
  * 本服的地图规矩（安全区、城、试炼出口、图鉴栏目）在 tables/maps.tsv（#1544，见 mir.tuning.MapTable），原来的 regions（图鉴的地区分组）删了。
  * 技能不在游戏数据里，在数值表 tables/magic.tsv（#1763，见 mir.tuning.SkillTable）；旧的 game.json 里的 skills 解码时忽略。
+ * NPC 不在游戏数据里，在数值表 tables/npcs.tsv（#1829，见 mir.tuning.NpcTable）；游戏数据里只剩商店的货单（shops）。
  */
 final case class GameData(
     maps: List[MapDef],
     routes: List[RouteDef],
     guards: List[GuardDef],
-    merchants: List[MerchantDef],
+    /** 商店的货单（#1829） */
+    shops: List[ShopGoods],
     /** 地图 → 小地图图号 */
     minimaps: Map[MapId, Int],
     monsterActions: Map[String, MonsterActionTable],

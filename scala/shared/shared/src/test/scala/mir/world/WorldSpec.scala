@@ -1267,8 +1267,8 @@ object WorldSpec extends ZIOSpecDefault:
       test("在商店买东西：钱够才买，离远了不卖，卖出拿一半价钱；买的药并进同名一叠，一叠可以只卖一个") {
         val bichi = catalog.map(MapId("0")).get
         val s     = sim(bichi)
-        val shopI = catalog.data.merchants.indexWhere(m => m.map == bichi.id && m.goods.exists(_.name == ItemName("金创药(小量)")))
-        val shop  = s.w.actorsNow.collectFirst { case n: Npc if n.ref == MerchantRef(shopI) => n }.get
+        val shopR = catalog.merchants.find(m => m.map == bichi.id && catalog.goods(m.ref).exists(_.name == ItemName("金创药(小量)"))).get.ref
+        val shop  = s.w.actorsNow.collectFirst { case n: Npc if n.ref == shopR => n }.get
         val p     = join(s.w, "甲", shop.cell.step(Dir.Down, 2))
         s.flush()
         val price = catalog.item(ItemName("金创药(小量)")).get.price
@@ -1301,8 +1301,8 @@ object WorldSpec extends ZIOSpecDefault:
         val bichi = catalog.map(MapId("0")).get
         val s     = sim(bichi)
         def shopSelling(n: String) =
-          val i = catalog.data.merchants.indexWhere(m => m.map == bichi.id && m.goods.exists(_.name == ItemName(n)))
-          s.w.actorsNow.collectFirst { case npc: Npc if npc.ref == MerchantRef(i) => npc }.get
+          val r = catalog.merchants.find(m => m.map == bichi.id && catalog.goods(m.ref).exists(_.name == ItemName(n))).get.ref
+          s.w.actorsNow.collectFirst { case npc: Npc if npc.ref == r => npc }.get
         val drug  = shopSelling("金创药(小量)")
         val p     = join(s.w, "甲", drug.cell.step(Dir.Down, 2))
         s.flush()
@@ -1321,8 +1321,8 @@ object WorldSpec extends ZIOSpecDefault:
         val huge   = s.cmd(p, GameCmd.Buy(drug.id, ItemName("金创药(小量)"), Int.MaxValue))
         val afterBad = p.gold == Gold(Int.MaxValue) && potions.map(_.count).sum == have0 + 25
         // 装备：包裹只剩 2 格时买 3 把整单拒绝，买 2 把正好放满
-        val weapon = catalog.data.merchants.find(m => m.map == bichi.id && m.goods.exists(g => catalog.item(g.name).exists(d => !mir.data.ItemKind.stacks(d))))
-          .flatMap(_.goods.map(_.name).find(n => catalog.item(n).exists(d => !mir.data.ItemKind.stacks(d)))).get
+        val weapon = catalog.merchants.find(m => m.map == bichi.id && catalog.goods(m.ref).exists(g => catalog.item(g.name).exists(d => !mir.data.ItemKind.stacks(d))))
+          .flatMap(m => catalog.goods(m.ref).map(_.name).find(n => catalog.item(n).exists(d => !mir.data.ItemKind.stacks(d)))).get
         val smith  = shopSelling(weapon.value)
         s.w.grid.teleportActor(p, smith.cell.step(Dir.Down, 2))
         val filler = ItemInstance.fresh(ItemUid(888_000_000L), catalog.item(weapon).get)
@@ -1462,10 +1462,10 @@ object WorldSpec extends ZIOSpecDefault:
         )
       },
       test("仓库：存进去取出来是同一件") {
-        val (m, i) = catalog.data.merchants.zipWithIndex.find(_._1.service == MerchantService.Storage).get
+        val m      = catalog.merchants.find(_.service == MerchantService.Storage).get
         val map    = catalog.map(m.map).get
         val s      = sim(map)
-        val npc    = s.w.actorsNow.collectFirst { case n: Npc if n.ref == MerchantRef(i) => n }.get
+        val npc    = s.w.actorsNow.collectFirst { case n: Npc if n.ref == m.ref => n }.get
         val p      = join(s.w, "甲", npc.cell.step(Dir.Down, 2))
         val it     = p.belt.flatten.head
         s.cmd(p, GameCmd.Deposit(StorageAccess.AtNpc(npc.id), it.uid))
@@ -1481,9 +1481,9 @@ object WorldSpec extends ZIOSpecDefault:
         )
       },
       test("叠放（#1159）：捡、拆包并进同名一叠，喝一个减一，仓库存取几个，装备不叠") {
-        val (m, i) = catalog.data.merchants.zipWithIndex.find(_._1.service == MerchantService.Storage).get
+        val m      = catalog.merchants.find(_.service == MerchantService.Storage).get
         val s      = sim(catalog.map(m.map).get)
-        val npc    = s.w.actorsNow.collectFirst { case n: Npc if n.ref == MerchantRef(i) => n }.get
+        val npc    = s.w.actorsNow.collectFirst { case n: Npc if n.ref == m.ref => n }.get
         val p      = join(s.w, "甲", npc.cell.step(Dir.Down, 2))
         s.flush()
         val red    = ItemName("金创药(小量)")

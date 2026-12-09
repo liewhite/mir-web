@@ -9,7 +9,7 @@ final case class BarterOffer(npc: String, give: ItemName, count: Int, get: ItemN
 
 /**
  * 物品兑换表 barter.tsv（#1759，官服火龙神殿：龙魂攒 7 颗找火龙将军换龙炎之刃）：一行一项，在写的 NPC 那里交包裹里的物品换一件别的。
- * 规则见 mir.rules.Barter；NPC 按游戏数据里商人的名字认，同一个 NPC 可以有几项（对话框里按表的先后列）。
+ * 规则见 mir.rules.Barter；NPC 按 NPC 表 npcs.tsv 里的名字认，同一个 NPC 可以有几项（对话框里按表的先后列）。
  */
 final case class BarterTable(offers: Vector[BarterOffer]):
   /** 这个 NPC 那里能换的（按表的先后） */
@@ -42,6 +42,6 @@ object BarterTable extends TableOf[BarterTable]:
   /** NPC 在游戏数据里有，交的、换的都在物品表里 */
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] =
     t(BarterTable).offers.toList.flatMap { o =>
-      Option.unless(catalog.data.merchants.exists(_.name == o.npc))(s"$File：游戏数据里没有 NPC「${o.npc}」") ++
+      Option.unless(t.npcs.rows.exists(_.name == o.npc))(s"$File：NPC 表 ${NpcTable.File} 里没有「${o.npc}」") ++
         List(o.give, o.get).filter(t.items.item(_).isEmpty).map(n => s"$File：物品表 ${ItemTable.File} 里没有「${n.value}」")
     }

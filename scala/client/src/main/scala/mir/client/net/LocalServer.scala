@@ -191,7 +191,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     def one(n: String) = catalog.item(ItemName(n)).map(it => mir.model.ItemInstance.fresh(uids.next(), it))
     val kit  = List("绿色项链", "骑士手镯", "裁决之杖", "力量戒指", "战神盔甲(男)", "祝福油", "超级祝福油").flatMap(one)
     val free = d.bag.indices.filter(d.bag(_).isEmpty)
-    val npc  = catalog.data.merchants.find(_.service == mir.data.MerchantService.Trial)
+    val npc  = catalog.merchants.find(_.service == mir.data.MerchantService.Trial)
     d.copy(
       level = math.max(d.level, 45),
       gold = Gold(1_600_000),
@@ -208,7 +208,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   private def guildKitOf(d: CharacterData): CharacterData =
     val horn = catalog.item(ItemName(mir.rules.GuildRules.foundItem)).map(it => mir.model.ItemInstance.fresh(uids.next(), it))
     val free = d.bag.indices.filter(d.bag(_).isEmpty)
-    val npc  = catalog.data.merchants.find(_.service == mir.data.MerchantService.Guild)
+    val npc  = catalog.merchants.find(_.service == mir.data.MerchantService.Guild)
     d.copy(
       gold = Gold(mir.rules.GuildRules.foundGold + mir.rules.GuildRules.warGold),
       bag = free.zip(horn.toList).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
@@ -221,7 +221,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   private def hireKit: Boolean = dom.window.location.search.contains("hirekit")
 
   private def hireKitOf(d: CharacterData): CharacterData =
-    val npc = catalog.data.merchants.find(_.service == mir.data.MerchantService.Hire)
+    val npc = catalog.merchants.find(_.service == mir.data.MerchantService.Hire)
     d.copy(gold = Gold(200_000_000), place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down))))
 
   /**
@@ -231,7 +231,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   private def exchangeKit: Boolean = dom.window.location.search.contains("exchangekit")
 
   private def exchangeKitOf(d: CharacterData): CharacterData =
-    val npc  = catalog.data.merchants.find(m => m.service == mir.data.MerchantService.Exchange && m.map.value == "3")
+    val npc  = catalog.merchants.find(m => m.service == mir.data.MerchantService.Exchange && m.map.value == "3")
     val sword = catalog.item(ItemName("炼狱")).map(it => mir.model.ItemInstance.fresh(uids.next(), it).copy(bonus = Some(mir.model.ItemBonus(dc = 2, luck = 1))))
     val pots  = catalog.item(ItemName("强效金创药")).map(it => mir.model.ItemInstance.fresh(uids.next(), it).copy(count = 50))
     val free  = d.bag.indices.filter(d.bag(_).isEmpty)
@@ -247,7 +247,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   private def dragonKit: Boolean = dom.window.location.search.contains("dragonkit")
 
   private def dragonKitOf(d: CharacterData): CharacterData =
-    val npc   = catalog.data.merchants.find(m => mir.rules.ManorRules.venueOf(m.name).exists(_.map.value == "D2083"))
+    val npc   = catalog.merchants.find(m => mir.rules.ManorRules.venueOf(m.name).exists(_.map.value == "D2083"))
     val venue = npc.flatMap(m => mir.rules.ManorRules.venueOf(m.name))
     val soul  = mir.rules.Barter.offers(npc.fold("")(_.name)).headOption.toList.flatMap(o => catalog.item(o.give).toList.flatMap(it => List.fill(o.count)(mir.model.ItemInstance.fresh(uids.next(), it))))
     // 神殿里的怪掉的装备各一件（看拿在手上的样子）
@@ -273,7 +273,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
     val worn = one("天魔神甲").map(i => i.copy(dura = i.duraMax / 2, bonus = Some(mir.model.ItemBonus(ac = 2))))
     val kit  = (worn :: List("凤天魔甲", "战神盔甲(男)").map(one)).flatten
     val free = d.bag.indices.filter(d.bag(_).isEmpty)
-    val npc  = catalog.data.merchants.find(mir.rules.DressSwap.offeredBy)
+    val npc  = catalog.merchants.find(mir.rules.DressSwap.offeredBy)
     d.copy(
       gold = Gold(6_000_000),
       bag = free.zip(kit).foldLeft(d.bag)((b, p) => b.updated(p._1, Some(p._2))),
@@ -285,7 +285,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
       val place = if w.mapId == data.place.map then data.place else CharacterData.start
       here = Some(w -> w.join(data.copy(place = place), carried))
       if pokerOn then
-        val npc = catalog.data.merchants.filter(m => m.service == mir.data.MerchantService.Poker && m.map == w.mapId).flatMap(m => w.occupant(m.at).map(m.at -> _.id)).headOption
+        val npc = catalog.merchants.filter(m => m.service == mir.data.MerchantService.Poker && m.map == w.mapId).flatMap(m => w.occupant(m.at).map(m.at -> _.id)).headOption
         npc.foreach { (at, nid) =>
           gamblers = PokerFriends.zipWithIndex.map { (name, i) =>
             val d  = CharacterData.newbie(catalog, name, mir.model.Job.values(i % 3), mir.model.Sex.Female, uids)
@@ -358,7 +358,7 @@ final class LocalServer(catalog: Catalog, assets: Assets, listener: LinkEvent =>
   private var thinking     = Map.empty[ActorId, (mir.protocol.PokerView, Double)]
 
   private def pokerOf(d: CharacterData): CharacterData =
-    val npc = catalog.data.merchants.find(_.service == mir.data.MerchantService.Poker)
+    val npc = catalog.merchants.find(_.service == mir.data.MerchantService.Poker)
     d.copy(gold = Gold(1_000_000), place = npc.fold(d.place)(m => Place(m.map, m.at.step(mir.core.Dir.Down))))
 
   private def actGambler(w: World, b: ActorId, msgs: Vector[ServerMsg]): Unit = msgs.foreach {

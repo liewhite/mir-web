@@ -182,9 +182,9 @@ object ItemTable extends TableOf[ItemTable]:
     }
     r.result(ItemTable(items))
 
-  /** 游戏数据里商人卖的东西都在表里。 */
+  /** 游戏数据里商店货单上的东西都在表里。 */
   def check(t: ItemTable, catalog: Catalog): List[String] =
-    catalog.data.merchants.flatMap(m => m.goods.map(g => (m.name, g.name))).distinct.collect {
+    catalog.data.shops.flatMap(m => m.goods.map(g => (m.npc, g.name))).distinct.collect {
       case (m, n) if t.item(n).isEmpty => s"$File：游戏数据里商人「$m」卖的「${n.value}」表里没有"
     }
 

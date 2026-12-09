@@ -79,7 +79,7 @@ object DressSwapSpec extends ZIOSpecDefault:
       )
     },
     test("只有服装店、布衣店会换（收购种类全是衣服、头盔），杂货店、武器店不会") {
-      val ms = catalog.merchantsByMap.values.flatten.toList
+      val ms = catalog.merchants.toList
       def by(name: String) = ms.find(_.name == name).get
       assertTrue(
         DressSwap.offeredBy(by("布料店老板")),

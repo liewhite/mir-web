@@ -68,7 +68,7 @@ object CasinoSpec extends ZIOSpecDefault:
 
   def spec = suite("德州扑克牌桌（#1774）")(
     test("盟重那一排 NPC 里有拉斯维加斯，站在安全区里够得着它；表的校验：开局人数不能比座位多") {
-      val tables = catalog.data.merchants.filter(_.service == MerchantService.Poker)
+      val tables = catalog.merchants.filter(_.service == MerchantService.Poker)
       val f      = Builtin.files
       val bad    = Tables.load(f.updated(PokerParams.File, f(PokerParams.File).replace("pokerMinPlayers\t3\t", "pokerMinPlayers\t6\t"))
         .updated(PokerTable.File, f(PokerTable.File).replace("\t6\t2\t", "\t4\t2\t")), catalog)

@@ -13,10 +13,10 @@ object PokerInfo:
   def stakes: Vector[PokerStake] = Tuning.current.poker.stakes
   def minPlayers: Int            = Tuning.current.pokerRules(PokerParams.pokerMinPlayers)
 
-  /** 赌桌对话：玩法、规矩、各档链接（link：第几档 → 链接命令）。一行一段，对话框最多 9 行。 */
-  def talk(name: String, link: Int => String): String =
+  /** 赌桌对话：head（名字和开场白：玩法、规矩，npcs.tsv，#1829）后面接各档链接（link：第几档 → 链接命令）。一行一段，对话框最多 9 行。 */
+  def talk(head: String, link: Int => String): String =
     val rows = stakes.zipWithIndex.map((st, i) => s"<${st.name}  盲注 ${money(st.smallBlind)}、${money(st.bigBlind)}  带入 ${money(st.minBuyIn)}～${money(st.maxBuyIn)}  抽水 ${pct(st)}/${link(i)}>")
-    s"$name：德州扑克，凑够 $minPlayers 人开局，入座、补筹码另付抽水。\\无限注：每手最多押上自己桌上的筹码；\\牌局中入座的等下一手，两手之间才能补筹码；\\离座、走远、下线都把桌上的筹码换回金币（已全押时掉线留在这一手里，分到的下次上线到账）。\\金币仅限游戏内使用，禁止现实交易。\\${rows.mkString("\\")}\\<离开/@exit>"
+    s"$head\\${rows.mkString("\\")}\\<离开/@exit>"
 
   /** 坐着时这一档的数照服务端发来的牌桌（#1779：页面的表可能比服务端旧） */
   def stakeOf(t: mir.protocol.PokerView): PokerStake =

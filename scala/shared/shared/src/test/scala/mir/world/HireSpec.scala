@@ -100,7 +100,7 @@ object HireSpec extends ZIOSpecDefault:
       assertTrue(
         HireRules.terms == List(60, 180, 360, 1440, 10080),
         HireRules.terms.map(HireRules.termText) == List("1小时", "3小时", "6小时", "1天", "1周"),
-        catalog.data.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
+        catalog.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
         t.rows.values.forall(r => Tuning.current.botRanks(r.rank).exists(rk => rk.level.isDefined && rk.pickable && rk.spoils.isEmpty)),

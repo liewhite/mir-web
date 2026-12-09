@@ -108,7 +108,7 @@ object ExchangeSpec extends ZIOSpecDefault:
   def spec = suite("交易所（#1776）")(
     test("游戏数据和表：写了「城」的 6 座城各一个交易所，站在安全区里（盟重的在安全区外那一排，站在安全区里够得着）；手续费 5%、挂 48 小时（用户 12-08 定）") {
       val towns = Tuning.current.maps.rows.filter(_.town.isDefined).map(_.map).toSet
-      val npcs  = catalog.data.merchants.filter(_.service == MerchantService.Exchange)
+      val npcs  = catalog.merchants.filter(_.service == MerchantService.Exchange)
       assertTrue(
         towns.size == 6,
         npcs.map(_.map).toSet == towns, npcs.size == towns.size,

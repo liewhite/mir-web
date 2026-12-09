@@ -76,7 +76,7 @@ object FireDragonSpec extends ZIOSpecDefault:
       assertTrue(
         Tables.check(Tables.builtin, catalog).isEmpty,
         catalog.map(temple).exists(_.width == 200),
-        catalog.data.merchants.exists(m => m.name == "火龙将军" && m.map == town && m.service == MerchantService.Manor),
+        catalog.merchants.exists(m => m.name == "火龙将军" && m.map == town && m.service == MerchantService.Manor),
         venue.npc == "火龙将军", venue.map == temple, ManorRules.venueOf("卧龙笔记").map(_.name).contains("卧龙山庄"),
         ManorRules.venueOn(temple).map(_.name).contains("火龙神殿"),
         dragon.behavior.strike == Strike.Mix(Strike.Area(16, Some(Venom.Red), None), Strike.Bolt(16, None, 2, 1.2), 3, 10),

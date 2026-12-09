@@ -1279,6 +1279,55 @@ object ClientSpec extends ZIOSpecDefault:
         after.contains("60"), after.contains(s"${"/甲 ".length + 80}")
       )
     },
+    test("NPC 开场白进表（#1829）：内置表拼出来的对话开头和搬表前写在代码里的一字不差；改表里的开场白当场变") {
+      import mir.client.ui.{ExchangeInfo, MerchantPanel, PokerInfo, TrialInfo}
+      import mir.rules.{Forge, GuildRules, HireRules, ManorRules, TrialRules}
+      import mir.tuning.{Builtin, Tables, Tuning}
+      // 搬表前 MerchantPanel.text 和各 Info.talk 里按钮之前的那段话（照抄，数照样现查）
+      def before(d: MerchantDef): String = d.service match
+        case MerchantService.Storage       => s"${d.name}：\\我替你保管物品，要存还是要取？"
+        case MerchantService.WeaponUpgrade =>
+          s"${d.name}：\\我能帮你强化手上拿着的武器，挑一项属性，成功就 +1，失败可能倒退，但不会碎。\\会收走金币和包裹里这项最高的几件首饰，\\不想用的先存仓库。"
+        case MerchantService.Shop if Forge.offeredBy(d) => s"${d.name}：\\欢迎光临，买卖武器还是强化手上的武器？"
+        case MerchantService.Shop          => s"${d.name}：\\欢迎光临，看看有什么需要的？"
+        case MerchantService.Manor =>
+          val v     = ManorRules.venueOf(d.name).get
+          val rules = List(Option.when(v.randomMoveBarred)("不能随机传送"), Option.when(v.drugs != DrugRule.Any)(v.drugs.label)).flatten
+          s"${d.name}：\\${v.intro}\\门票 ${v.fee.value} 金币，${v.minLevel} 级以上才能进，进去不限时，\\出来靠回城（记得带上回城的卷轴）。${if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")}"
+        case MerchantService.Guild =>
+          s"${d.name}：\\建立行会要交一个${GuildRules.foundItem}和 ${GuildRules.foundGold} 金币，\\你当掌门人。行会名要慎重，建好不能改。\\掌门人可以在我这里申请和别的行会打行会战：\\${GuildRules.warGold} 金币，打 ${GuildRules.warMs / 60_000} 分钟，期间两会的人互杀不算 PK。"
+        case MerchantService.Hire =>
+          val span = HireRules.offered.map(_._1.label).distinct match
+            case Nil       => ""
+            case List(one) => one
+            case all       => s"${all.head}到${all.last}"
+          val terms = HireRules.terms.map(HireRules.termText).mkString("、")
+          s"${d.name}：\\我手下有${span}各档的好手，战法道都有，不看你的等级，\\按档按小时收钱，药符我包了。雇来跟着你打怪、护着你，\\可以雇$terms，只算你在线的时间，最多同时雇 ${HireRules.max} 个。\\挑一档看看（一小时的价钱）："
+        case MerchantService.Bounty =>
+          s"${d.name}：\\出钱雇赏金猎人追杀一个人：只算他在线的时间，\\杀死他一次就收工；猎人进不了城，在城外等。\\谁悬赏了谁、结果如何，「最近悬赏动态」里谁都看得到。\\挑一档（一个猎人的价钱）："
+        case MerchantService.Poker =>
+          s"${d.name}：德州扑克，凑够 ${PokerInfo.minPlayers} 人开局，入座、补筹码另付抽水。\\无限注：每手最多押上自己桌上的筹码；\\牌局中入座的等下一手，两手之间才能补筹码；\\离座、走远、下线都把桌上的筹码换回金币（已全押时掉线留在这一手里，分到的下次上线到账）。\\金币仅限游戏内使用，禁止现实交易。"
+        case MerchantService.Exchange =>
+          s"${d.name}：\\在这里把东西挂出去卖给全服的人，你不在线也能成交。\\${ExchangeInfo.rulesText}\\「我的挂单」里可以随时撤回。"
+        case MerchantService.Trial =>
+          val pieces = TrialRules.offered.map(_._2.pieces).distinct match
+            case List(n) => s" $n 件"
+            case _       => "几件"
+          s"${d.name}：\\交${pieces}同档的装备（哪个部位都行）再加金币，就能进试炼房，\\和同档的人机单挑。打赢必得${TrialInfo.prizeText}，\\${TrialInfo.upgradeHint}${TrialInfo.drugsText(long = false)}。\\挑一档看门票和奖励："
+      val all     = catalog.merchants
+      val differ  = all.filterNot(d => MerchantPanel.head(d) == before(d)).map(d => s"${d.map.value} ${d.name}")
+      val storage = all.find(_.service == MerchantService.Storage).get
+      val fs      = Builtin.files.updated("npcs.tsv", Builtin.files("npcs.tsv").split("\n", -1).map { l =>
+        val c = l.split("\t", -1)
+        if c.length > 4 && c(0) == storage.map.value && c(4) == storage.name then c.updated(8, "东西放我这儿，丢不了。").mkString("\t") else l
+      }.mkString("\n"))
+      val changed = Tuning.withTables(Tables.decode(fs).toOption.get)(catalog.merchant(storage.ref).map(MerchantPanel.head))
+      assertTrue(
+        all.size == 90, all.map(_.service).distinct.size == MerchantService.values.size,
+        differ.isEmpty,
+        changed.contains(s"${storage.name}：东西放我这儿，丢不了。")
+      )
+    },
     test("锁定人物的信息卡标题写职业和等级（#1623）：「名字  职业  N 级」，人机也不加前缀（#1720）") {
       import mir.client.ui.Board
       val person = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, level = 35)

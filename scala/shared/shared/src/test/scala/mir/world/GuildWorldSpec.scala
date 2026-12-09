@@ -41,7 +41,7 @@ object GuildWorldSpec extends ZIOSpecDefault:
   def spec = suite("行会在世界里（#1603）")(
     test("游戏数据：盟重有一个行会管理员；建会物品在物品表里") {
       assertTrue(
-        catalog.data.merchants.count(m => m.service == MerchantService.Guild && m.map == town) == 1,
+        catalog.merchants.count(m => m.service == MerchantService.Guild && m.map == town) == 1,
         catalog.item(ItemName(GuildRules.foundItem)).isDefined
       )
     },
