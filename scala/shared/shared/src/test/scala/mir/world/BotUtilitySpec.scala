@@ -126,6 +126,44 @@ object BotUtilitySpec extends ZIOSpecDefault:
       // 一直压在残血：治愈一直比加防、火符分高（救急另加价值），和攻击轮流放；只少 5 血：不治，加防、无极真气、打人
       assertTrue(low._1, low._2, !near._1, near._2, near._3, near._4) ?? s"残血 $low 少 5 血 $near"
     },
+    test("守点的自己人按叫帮手范围算（#1863）：邻组的战士在叫帮手范围内被打成残血，别组的道士也治愈他；叫帮手 0 时不管") {
+      def scene(help: Int): (Boolean, Boolean) =
+        val w     = world(5)
+        w.bots.muster("试炼赤月", Cell(50, 50), Watch(12, help = help), Some(45), Some(List(Job.Warrior)))
+        w.bots.muster("试炼赤月", Cell(50, 54), Watch(12, help = help), Some(45), Some(List(Job.Taoist)))
+        val war   = bots(w).find(_.job == Job.Warrior).get
+        val tao   = bots(w).find(_.job == Job.Taoist).get
+        val enemy = join(w, "来犯", Cell(56, 50))
+        w.vitals.recalc(enemy)
+        val apart = w.bots.squadOf(war).exists(s => !w.bots.squadOf(tao).contains(s))
+        var healed = false
+        run(w, 6_000) {
+          war.hp = math.min(war.hp, war.maxHp / 4)
+          enemy.busyUntil = w.now + 1_000
+          healed = healed || war.mendingLeft > 0
+        }
+        (apart, healed)
+      val near = scene(10)
+      val none = scene(0)
+      assertTrue(near._1, near._2, !none._2) ?? s"叫帮手 10：$near，叫帮手 0：$none"
+    },
+    test("宝宝挨打的威胁按随从价值折算（#1863）：砍掉宝宝三成血的人，威胁是砍掉人机三成血的 worthPet%") {
+      val w   = world()
+      val b   = guard(w, Job.Taoist, Cell(50, 50))
+      val pet = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, Cell(51, 50), 0).get
+      pet.adopt(b)
+      b.followers += pet.id
+      val x   = join(w, "砍宝宝", Cell(52, 52))
+      val y   = join(w, "砍人机", Cell(48, 48))
+      pet.harms.note(x.id, w.now, pet.maxHp * 3 / 10)
+      b.harms.note(y.id, w.now, b.maxHp * 3 / 10)
+      given t: mir.rules.BotTactics = mir.rules.BotTactics.standard
+      val value  = Valuer(w, b, w.bots.squadOf(b).get.crew.aim, Vector(b, pet))
+      val tx     = value(x) - value.worth(x)
+      val ty     = value(y) - value.worth(y)
+      val petPct = t(mir.tuning.BotParams.worthPet)
+      assertTrue(ty > 0, tx < ty, math.abs(tx * 100 - ty * petPct) <= 100) ?? s"砍宝宝 $tx 砍人机 $ty worthPet $petPct"
+    },
     test("目标走不到不卡住（#1860）：战士盯上被墙围死的人，看门狗报发呆后放下他、去打走得到的那个") {
       // 围住的人站在 (56,50)，周围 5 格内全是墙（逐日也砍不进去）
       val stuckAt = Cell(56, 50)

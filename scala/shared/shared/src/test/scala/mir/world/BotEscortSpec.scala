@@ -249,8 +249,8 @@ object BotEscortSpec extends ZIOSpecDefault:
           (master.mendingLeft > 0)
         }
         assertTrue(
-          crew.allies(tao).map(_.id).toSet == Set(tao.id, master.id),
-          !crew.allies(tao).exists(_.id == other.id),
+          crew.allies(w, tao).map(_.id).toSet == Set(tao.id, master.id),
+          !crew.allies(w, tao).exists(_.id == other.id),
           healed
         )
       }

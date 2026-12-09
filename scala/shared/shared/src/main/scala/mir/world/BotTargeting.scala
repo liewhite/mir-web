@@ -96,7 +96,8 @@ object Targeting:
  * 对象价值（#1851，打法表 worth* 键，100 = 一只普通的怪）：
  *  - 基础：玩家角色（真人和人机）按职业（带宝宝的道士用 worthPetTaoist），随从（宝宝、雇佣兵这类有主人的）worthPet，野怪 worthMonster；
  *  - 残血（血低于 switchLowHpPct）加 worthLowHp；
- *  - 威胁：threatMs 内打掉 guarded（我、同伴、主人和他们的宝宝）多少血，每打掉一人血上限的 1% 加 threatPct÷100；
+ *  - 威胁：threatMs 内打掉 guarded（我、同伴、主人和他们的宝宝）多少血，每打掉一人血上限的 1% 加 threatPct÷100，
+ *    再按挨打的那个的轻重折算（#1863）：人（真人、人机）全算，宝宝只算 worthPet%；
  *  - 策略另加的（Targeting.bonus）。
  * 威胁只用来挑目标（apply），出招打分用不含威胁的 worth（用户 12-09 18:5x #1860 定）。一次想事情内按对象缓存。
  */
@@ -121,15 +122,23 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
     case _: Npc     => 0
 
   /**
-   * 打掉的血 ÷ 血上限 × 100 是百分之几，再 × threatPct ÷ 100。玩家角色连他的随从（宝宝、雇佣兵）打掉的一起算（宝宝打的算主人，
-   * 主人躲在后面放宝宝打，主人也是威胁）；随从只算它自己打的
+   * 打掉的血 ÷ 血上限 × 100 是百分之几，再 × threatPct ÷ 100，再 × 挨打那个的轻重（weight）。玩家角色连他的随从（宝宝、雇佣兵）打掉的一起算
+   * （宝宝打的算主人，主人躲在后面放宝宝打，主人也是威胁）；随从只算它自己打的
    */
   private def threat(a: Actor): Int =
     val since = w.now + (-t(BotParams.threatMs))
     val hands = a match
       case q: Player if a.master.isEmpty => q.id +: w.retinue.retinueOf(q).map(_.id)
       case _                             => Vector(a.id)
-    guarded.map(g => hands.map(g.harms.from(_, since)).sum.toLong * t(BotParams.threatPct) / math.max(1, g.maxHp)).sum.toInt
+    guarded.map(g => hands.map(g.harms.from(_, since)).sum.toLong * t(BotParams.threatPct) * weight(g) / Percent.Whole / math.max(1, g.maxHp)).sum.toInt
+
+  /**
+   * 挨打的轻重（百分数，#1863 用户 12-09 定）：人（真人、人机）全算；宝宝按随从的价值 worthPet 折算——
+   * 宝宝血少，挨一刀就是它血的二三成，不折算就和人机本人挨同样一刀一样重。guarded 里只有人和他们的宝宝（雇佣兵是人，全算）。
+   */
+  private def weight(g: Actor): Int = g match
+    case _: Player => Percent.Whole
+    case _         => t(BotParams.worthPet)
 
 /**
  * 守点警戒（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：守点组层 Formation 的 watch、post；#1710 从 BotAi.watch 原样搬来）：
@@ -156,7 +165,7 @@ final class Sentry(f: Formation) extends Targeting:
   /**
    * 能打的（原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑）：
    *  - 警戒：离警戒中心 guard 格内的玩家；
-   *  - 仇恨：自己和身边 help 格内同一边的人机（含他们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离警戒中心 guard + 施法距离以内；
+   *  - 仇恨：自己人（Formation.allies：自己和身边 help 格内同一边的人机，含他们的宝宝）30 秒内被谁打过（宝宝打的算主人），那人离警戒中心 guard + 施法距离以内；
    *  - 打我们的随从本身也算（它先动手）；它的主人在 guard + 施法距离以内也算（上一条）。
    *    #1851 起不再「主人站多远都追」（#1593）：用户 12-09 16:08 定「道士躲在宝宝后面，人机不追出警戒范围」，改成还手打随从；
    *    随从打掉的血也算主人的威胁（Valuer），主人走近了先打主人。
@@ -165,7 +174,7 @@ final class Sentry(f: Formation) extends Targeting:
     val at      = center(me, mind, f.post)
     val guard   = f.watch.guard
     val chase   = f.watch.chase
-    val hitters = Sentry.hitters(w, (me +: comrades(w, me)).distinctBy(_.id))
+    val hitters = Sentry.hitters(w, f.allies(w, me))
     val grudge  = hitters.flatMap(w.retinue.ownerOf).map(_.id).toSet
     def eligible(a: Actor): Boolean =
       val d = at.chebyshev(a.cell)
@@ -181,11 +190,6 @@ final class Sentry(f: Formation) extends Targeting:
   override def arena(mind: BotMind): Option[(Cell, Int)] = f.post match
     case Post.Fixed(at) => Some(at -> f.watch.guard)
     case Post.Roving    => mind.ground.map(_ -> f.watch.guard)
-
-  /** 身边 help 格内、和我同一边的人机（含自己）：一个挨打大家一起记仇（#1591） */
-  private def comrades(w: World, me: Player): Vector[Player] =
-    val help = f.watch.help
-    w.characters.collect { case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help && b.allegiance == me.allegiance => b: Player }.toVector
 
 object Sentry:
   /** 30 秒内打过 bodies 里谁（含他们的随从）的：人或宝宝 */

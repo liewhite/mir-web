@@ -75,7 +75,7 @@ object BotAi:
       given aim: Targeting = crew.aim
       mind.nextThink = w.now + t(BotParams.botThinkMs).toLong + w.rngOf.random(t(BotParams.botThinkJitterMs))
       val held  = mind.focus.isDefined
-      val mates = crew.allies(p)
+      val mates = crew.allies(w, p)
       // 威胁算谁挨的打（#1851）：我、同伴（跟着主人的是主人）和他们的宝宝
       val guarded = ((p +: mates) ++ (p +: mates).flatMap(w.retinue.petsOf)).distinctBy(_.id)
       val value = Valuer(w, p, aim, guarded)
@@ -164,7 +164,7 @@ object BotAi:
    */
   private def fight(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor], scene: Scene)(using t: BotTactics, aim: Targeting): Step =
     val alternates = BotSquads.alternates(p.job)
-    val mates = crew.allies(p)
+    val mates = crew.allies(w, p)
     lazy val board = BotBoard(w, p, scene, mates, crew.wards(p))
     // 放完辅助下一招要先攻击（#1604）：只在此刻真有攻击魔法能对目标放时才跳过辅助（#1860：目标在施法距离外、攻击在冷却时以前一直挡着加血；
     // #1862：攻击都 0 分（目标已中毒、火符打不穿魔防）时也不跳过，不然辅助跳过、攻击也不放，站着等看门狗报发呆）
@@ -200,7 +200,7 @@ object BotAi:
   private def maneuver(w: World, p: Player, mind: BotMind, crew: Crew, tg: Actor, pool: Seq[BotPlay[PoolMove]], board: => BotBoard, scene: Scene)(using t: BotTactics, aim: Targeting): Boolean =
     p.job != Job.Warrior && pool.nonEmpty && p.cell.chebyshev(tg.cell) <= SpellRules.CastRange &&
     w.now - mind.lastStep >= t(BotParams.dodgeGapMs) && !spent(w, p, tg) && {
-      val mates = (crew.allies(p).filter(_.id != p.id) ++ w.retinue.petsOf(p).filter(m => !m.dead && w.present(m))).map(_.cell)
+      val mates = (crew.allies(w, p).filter(_.id != p.id) ++ w.retinue.petsOf(p).filter(m => !m.dead && w.present(m))).map(_.cell)
       val v     = BotSteps.weigh(w, p, tg, pool, board, aim.arena(mind), mates)
       val best = v.best
       if botRule(BotRuleParams.castLog) && v.moves.nonEmpty then

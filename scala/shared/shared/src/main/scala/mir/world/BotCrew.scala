@@ -18,13 +18,14 @@ trait Crew:
   def aim: Targeting
 
   /**
-   * 组里的自己人（含自己；活着、在本图的）。个人层拿它当三样用（#1860 写明）：
+   * 自己人（含自己；活着、在本图的）。个人层拿它当三样用（#1860 写明）：
    *  - 加血、加防给谁（CastScore 的 Board.allies）；
    *  - 威胁算谁挨的打（Valuer 的 guarded：这些人连他们的宝宝挨的打都算进打人者的价值）；
    *  - 走位时的靠山（BotSteps 的 mates：分一样时挑离同伴近的格子，躲到同伴身后让敌人得绕路）。
-   * 改它的口径时三处一起变；哪天要分开，就拆成三个方法。
+   * 守点的组（Formation）还拿它记仇（Sentry：自己人挨打一起追打打的人），#1863 起四处同一口径。
+   * 改它的口径时几处一起变；哪天要分开，就拆成几个方法。
    */
-  def allies(me: Player): Vector[Player]
+  def allies(w: World, me: Player): Vector[Player]
 
   /**
    * 加血的次一档对象（不含 allies 里的人；活着、在本图的）：allies 里都不用加（满血、在回血、够不着）时才在这里挑。
@@ -98,6 +99,19 @@ sealed abstract class Formation(private var current: BotOrder) extends Crew:
   /** 警戒圈和叫帮手的范围（守点警戒看） */
   def watch: Watch = current.watch
 
+  /**
+   * 守点的自己人（#1863，用户 12-09 定）：本组（squad，含自己）加上身边「叫帮手」格内、和我同一边的人机，不分是不是本组——
+   * 卧龙山庄相邻站点的组挨着时，一个挨打大家一起记仇（#1591），道士也给邻组加血加防、邻组挨的打也算威胁、走位也靠着他们。
+   */
+  final def allies(w: World, me: Player): Vector[Player] =
+    val help = watch.help
+    (squad(me) ++ w.characters.collect {
+      case b: Bot if !b.dead && w.present(b) && b.cell.chebyshev(me.cell) <= help && b.allegiance == me.allegiance => b: Player
+    }).distinctBy(_.id)
+
+  /** 本组此刻活着、在本图的人（含自己） */
+  protected def squad(me: Player): Vector[Player]
+
   /** 警戒中心定在哪：守着一个点，还是跟着自己走 */
   def post: Post = current match
     case BotOrder.Hold(at, _)   => Post.Fixed(at)
@@ -157,12 +171,12 @@ object Formation:
     BotAi.ringSpot(w, me.cell, botRule(BotRuleParams.roamMinDist), botRule(BotRuleParams.roamMaxDist), w.hostility.shunsSafeZone(me))
 
 /**
- * 一组几个人（站点上的组等）：同伴是组里活着、在本图的人；组里第一个人领头（lead），其他人跟着他：
- * 离他超过 regroup 格就走回去，巡逻的离他超过 marchKeepUp 就追上去，否则原地。
+ * 一组几个人（站点上的组等）：组里第一个人领头（lead），其他人跟着他：
+ * 离他超过 regroup 格就走回去，巡逻的离他超过 marchKeepUp 就追上去，否则原地。自己人是本组加叫帮手范围内同一边的人机（Formation.allies）。
  * members：组里此刻活着、在本图的人（含自己，先后照组的人机位），由 Bots 给。
  */
 final class Band(initial: BotOrder, members: () => Vector[Player]) extends Formation(initial):
-  def allies(me: Player): Vector[Player] = members()
+  protected def squad(me: Player): Vector[Player] = members()
 
   def errand(w: World, me: Player): Errand =
     members().headOption.filter(_.id != me.id) match
@@ -173,9 +187,9 @@ final class Band(initial: BotOrder, members: () => Vector[Player]) extends Forma
           case _                                                                                                       => Errand.Stay
       case None => lead(w, me)
 
-/** 单人（试炼房对手）：同伴只有自己，自己领头 */
+/** 单人（试炼房对手）：自己领头；本组只有自己（试炼房叫帮手是 0，自己人也只有自己） */
 final class Solo(initial: BotOrder) extends Formation(initial):
-  def allies(me: Player): Vector[Player] = Vector(me)
+  protected def squad(me: Player): Vector[Player] = Vector(me)
 
   def errand(w: World, me: Player): Errand = lead(w, me)
 
@@ -189,7 +203,7 @@ final class Solo(initial: BotOrder) extends Formation(initial):
 final class Escort(leader: Player => Option[Player], fellows: Player => Vector[Player]) extends Crew:
   def aim: Targeting = Bodyguard
 
-  def allies(me: Player): Vector[Player] = (me +: leader(me).toVector).distinctBy(_.id)
+  def allies(w: World, me: Player): Vector[Player] = (me +: leader(me).toVector).distinctBy(_.id)
 
   override def wards(me: Player): Vector[Player] = fellows(me)
 
@@ -207,7 +221,7 @@ final class Escort(leader: Player => Option[Player], fellows: Player => Vector[P
 final class Pursue(target: () => Option[Player], members: () => Vector[Player]) extends Crew:
   val aim: Targeting = Hunt(target)
 
-  def allies(me: Player): Vector[Player] = members()
+  def allies(w: World, me: Player): Vector[Player] = members()
 
   /** 放下目标不瞬移，照 errand 接着追 */
   def disengage(w: World, me: Player): Unit = ()

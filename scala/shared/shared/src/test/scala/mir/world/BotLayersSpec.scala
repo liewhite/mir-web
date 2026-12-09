@@ -80,7 +80,7 @@ object BotLayersSpec extends ZIOSpecDefault:
       val far  = Solo(BotOrder.Hold(Cell(5, 5), Watch(0, help = 0)))
       val crew = new Crew:
         def aim: Targeting                          = far.aim
-        def allies(me: Player): Vector[Player]      = Vector(me, friend)
+        def allies(w: World, me: Player): Vector[Player] = Vector(me, friend)
         def disengage(w: World, me: Player): Unit   = ()
         def errand(w: World, me: Player): Errand    = Errand.Stay
       drive(w, b, crew, 3000)
