@@ -49,6 +49,17 @@ object DataMigrationsSpec extends ZIOSpecDefault:
         (1 to 46).forall(lv => old.toNext(lv) == Tuning.current.exp.toNext(lv))
       )
     },
+    test("#1859 有存档解不开就整个不跑、开服失败（#1873：不跳过记「跑过」，不然修好存档后那个角色再也不换算）") {
+      val s  = store()
+      val ok = char(s, "acc1", "好法师", 80, 0L)
+      val bad = char(s, "acc2", "坏法师", 80, 0L)
+      s.db.run(Db.update(_, "UPDATE characters SET data = ? WHERE id = ?", """{"broken":true}""", bad.value))
+      val r = scala.util.Try(DataMigrations.runPending(s.db, Vector(Relevel1859.migration)))
+      def level(id: CharId) =
+        s.db.run(Db.query(_, "SELECT json_extract(data, '$.level') FROM characters WHERE id = ?", id.value)(_.getInt(1))).head
+      val ran = s.db.run(Db.query(_, "SELECT count(*) FROM data_migrations")(_.getInt(1))).head
+      assertTrue(r.isFailure, r.failed.toOption.exists(_.getMessage.contains("坏法师")), level(ok) == 80, ran == 0)
+    },
     test("#1859 按总经验换算全部角色（含已删的），46 级以下不动；只跑一次") {
       val s    = store()
       val old  = Relevel1859.before

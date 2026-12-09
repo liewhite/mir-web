@@ -12,11 +12,13 @@ final case class House(head: ActorId)
  * 家（#1865，用户 12-09 21:50 定）：谁跟谁是一家、两家结没结仇、一家主动去打谁，原来散在 Hostility.provoked、Justice.defends、
  * 人机三种挑目标策略里各判一遍，合成这三个概念：
  *  - 一家：领头的人加上他所有的随从（House）；
- *  - 仇按家记：两家之间 Grudge.Ms 内谁动过谁（任一方向，账在 Actor.assaults），两家的成员就互相能打（Feuds）。
+ *  - 仇按家记：两家之间 Grudge.Ms 内谁动过谁（账在 Actor.assaults），两家的成员就互相能打（Feuds）。认哪个方向看是谁记仇（#1873）：
+ *    阵营表「挨打才还手」（Hostility.provoked）任一方向；真人一家（Feuds.owed）记别的真人家只认对方动过我们（原版宝宝只打打过主人的），
+ *    记人机家任一方向（#1865 A 条）；人机一家只认对方动过我们（Feuds.struckUs，用户 12-09 定：范围招误伤的路人不追）。
  *    阵营表（Side.stance）仍管两边能不能打：「挨打才还手」的两边结了仇才打，「不打」的结了仇也不打；
  *    两个真人家之间照旧还要过攻击模式和安全区（Justice.defends），野怪、守卫照原版只认最后打它的那个（Hostility.provoked）；
  *  - 主动打谁看领头的人的差事（wants）：随从跟着领头的——真人一家是野怪、结了仇的人家、领头的正打着的那家；
- *    人机一家是它挑目标策略（Targeting.wants：守点是警戒圈里的真人一家，追杀是悬赏目标一家，都另加结了仇的）。
+ *    人机一家是它挑目标策略（Targeting.wants：守点是警戒圈里的真人一家，追杀是悬赏目标一家，都另加动过我们的）。
  *    每个成员再按自己的拴绳和挑法挑一个打（人机 Targeting.pool / Valuer，宝宝照原版挑最近的 Hostility.nearestEnemy）。
  */
 final class Houses(w: World):
@@ -40,8 +42,11 @@ final class Houses(w: World):
   /** 和 ours 这几家结了仇的（见 Feuds）；ours 是这些对象各自的家 */
   def feuds(ours: Iterable[Actor]): Feuds = Feuds(ours.iterator.map(of).toSet)
 
-  /** a、b 两家结了仇 */
+  /** a、b 两家结了仇（任一方向） */
   def feud(a: Actor, b: Actor): Boolean = feuds(List(a))(b)
+
+  /** a 那一家记 b 那一家的仇（Feuds.owed：b 是真人一家只认 b 动过 a 家，人机一家任一方向） */
+  def owes(a: Actor, b: Actor): Boolean = feuds(List(a)).owed(b)
 
   /**
    * 和 ours 这几家结了仇的判断：Grudge.Ms 内 ours 的成员挨过那家的打，或那家的成员挨过 ours 的打。
@@ -52,21 +57,37 @@ final class Houses(w: World):
     private val hitUs: Set[House] = ours.iterator.flatMap(h => members(h).iterator.flatMap(_.assaults.houses(since))).toSet -- ours
     private val known = scala.collection.mutable.HashMap.empty[House, Boolean]
 
+    /** 任一方向：t 那家动过我们，或我们动过 t 那家 */
     def apply(t: Actor): Boolean = house(of(t))
 
     def house(h: House): Boolean =
       !ours(h) && (hitUs(h) || known.getOrElseUpdate(h, members(h).exists(_.assaults.byAny(ours, since))))
 
+    /** 单向：t 那家动过我们（#1873） */
+    def struckUs(t: Actor): Boolean = hitUs(of(t))
+
+    /** 动过我们的那几家（找目标的候选只看它们，#1873） */
+    def strikers: Set[House] = hitUs
+
+    /**
+     * 真人一家记的仇（#1873）：t 是真人一家的只认它动过我们（原版宝宝只打打过主人的，ref C# BaseObject.Base.cs IsAttackTarget；
+     * 不然先动手的那家的宝宝会追着对方打、范围招误伤的路人也被宝宝追，打死了算主人杀人）；
+     * t 是人机一家、野怪等任一方向（#1865 A 条：你或宝宝打了人机，一家都围上去）。
+     */
+    def owed(t: Actor): Boolean = w.retinue.ownerOf(t) match
+      case Some(_: Person) => struckUs(t)
+      case _               => apply(t)
+
   /**
    * 真人一家的差事（领头的 head 是真人；他的宝宝、雇佣兵和雇佣兵的宝宝都照它，雇佣兵另有拴绳和归属，Bodyguard）：
-   * 没领头的人的（野怪等，能不能打由敌我表管），加上 provoked——和这一家结了仇的、领头的此刻正打着的那一家（Player.foe：亲手出手的目标）。
+   * 没领头的人的（野怪等，能不能打由敌我表管），加上 provoked——这一家记着仇的（Feuds.owed）、领头的此刻正打着的那一家（Player.foe：亲手出手的目标）。
    */
   final class PersonDuty(head: Player):
     private val grudge = feuds(List(head))
     private val target = head.foe(w.now).flatMap(w.actor).map(of)
 
-    /** 结了仇的、领头的正打着的那一家 */
-    def provoked(t: Actor): Boolean = target.contains(of(t)) || grudge(t)
+    /** 记着仇的、领头的正打着的那一家 */
+    def provoked(t: Actor): Boolean = target.contains(of(t)) || grudge.owed(t)
 
     def apply(t: Actor): Boolean = !headed(t) || provoked(t)
 

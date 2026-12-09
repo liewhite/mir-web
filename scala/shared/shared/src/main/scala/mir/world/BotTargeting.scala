@@ -57,6 +57,12 @@ trait Targeting:
   /** 策略另加的价值（护主：打主人的、主人的目标；追杀：悬赏的目标） */
   def bonus(w: World, me: Player, a: Actor)(using BotTactics): Int = 0
 
+  /**
+   * 敌人（foe）里范围招要避开的（#1873）：打得到、却不该我打的。一次想事情里先算好、对很多对象问。
+   * 守点和追杀为空（它们的敌人都是真人一边，擦到了也不影响谁记仇：人机只追动过它的）；护主是没结仇的人机、别人归属的怪。
+   */
+  def spares(w: World, me: Player, mind: BotMind): Actor => Boolean = _ => false
+
   /** 硬规矩先打的（#1860：护主打主人的、追杀悬赏的目标）：pool 里有就只在它们里挑，盖过打分 */
   def urgent(w: World, me: Player, a: Actor): Boolean = false
 
@@ -158,8 +164,9 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
 
 /**
  * 守点警戒（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：守点组层 Formation 的 watch、post；#1710 从 BotAi.watch 原样搬来）：
- *  - 各自选，不按组共享：领头的真人站在警戒中心 guard 格内，他一家（他和他的宝宝、雇佣兵）都能打；和自己或身边 help 格内同一边的人机
- *    结了仇的人家（Houses，#1865：30 秒内两家谁动过谁）也能打；成员都要在离警戒中心 guard + 施法距离以内（追打范围）；
+ *  - 各自选，不按组共享：领头的真人站在警戒中心 guard 格内，他一家（他和他的宝宝、雇佣兵）都能打；动过自己或身边 help 格内同一边的人机
+ *    （连他们的宝宝）的人家（Houses，30 秒内；#1873 用户 12-09 定只认对方动过我们，范围招误伤的路人不追）也能打，
+ *    正打着的那个接着打（打过你、你退到圈外还在追打范围里就接着追，#1865 A 条）；成员都要在离警戒中心 guard + 施法距离以内（追打范围）；
  *  - 只打真人和真人的随从，不打怪；领头的人不在警戒圈里、也没结仇的一家不打（宝宝、雇佣兵自己走进圈也不打，用户 12-07 #1737）；
  *    随从打了我们就结了仇，主人要在追打范围内才追（用户 12-09 16:08「道士躲在宝宝后面，人机不追出警戒范围」，#1851）；
  *  - 先打谁按对象价值和粘性（Targeting.choose，#1851 代替原来的 targetOrder）；
@@ -182,7 +189,9 @@ final class Sentry(f: Formation) extends Targeting:
    * 能打的（原为卧龙山庄的规矩，用户 12-03 00:47 #1591：不按组共享目标，不能白嫖、不能拉出来单挑；#1865 按家算）：真人一家的成员，
    * 离警戒中心 guard + 施法距离以内，而且这一家——
    *  - 警戒：领头的真人离警戒中心 guard 格内；或
-   *  - 仇恨：和自己人（Formation.allies：自己和身边 help 格内同一边的人机，连他们的宝宝）结了仇（30 秒内谁动过谁）。
+   *  - 仇恨：30 秒内动过自己人（Formation.allies：自己和身边 help 格内同一边的人机，连他们的宝宝）。只认对方动手（#1873）：
+   *    我们的范围招擦到警戒圈外看热闹的人，不算结仇；
+   *  - 正打着的：打了你、你退到圈外，还在追打范围里就接着追（#1865 A 条，用户认可；#1873 起不靠「我们打过他」算仇，靠它们还锁着他）。
    * 所以道士躲在圈外放宝宝打：宝宝在追打范围里就打宝宝，道士走进追打范围就打道士（随从打掉的血也算主人的威胁，Valuer）。
    */
   protected def duty(w: World, me: Player, mind: BotMind): Actor => Boolean =
@@ -192,7 +201,7 @@ final class Sentry(f: Formation) extends Targeting:
     val grudge = w.houses.feuds(f.allies(w, me))
     a =>
       at.chebyshev(a.cell) <= chase && foe(w, me, a) &&
-        w.retinue.personOf(a).exists(head => at.chebyshev(head.cell) <= guard || grudge(a))
+        w.retinue.personOf(a).exists(head => mind.focus.contains(a.id) || at.chebyshev(head.cell) <= guard || grudge.struckUs(a))
 
   /** 本图各个真人一家：领头的在前、随从跟在后面 */
   protected def candidates(w: World, me: Player, mind: BotMind): Iterator[Actor] =
@@ -227,10 +236,26 @@ object Bodyguard extends Targeting:
   protected def duty(w: World, me: Player, mind: BotMind): Actor => Boolean =
     val leash = botRule(BotRuleParams.escortLeash)
     master(w, me).fold[Actor => Boolean](_ => false) { m =>
-      val house = w.houses.PersonDuty(m)
-      a =>
-        a.id != m.id && m.cell.chebyshev(a.cell) <= leash && foe(w, me, a) &&
-          (mind.focus.contains(a.id) || house.provoked(a) || (!w.houses.headed(a) && free(w, me, a)))
+      val mine = entitled(w, me, mind, m)
+      a => a.id != m.id && m.cell.chebyshev(a.cell) <= leash && foe(w, me, a) && mine(a)
+    }
+
+  /**
+   * 不管拴绳，这个对象轮不轮得到我打：正打着的、主人一家的差事认的（记着仇的、主人正打着的那家）、没归别人的野怪。
+   * 主人不在身边时只认正打着的。
+   */
+  private def entitled(w: World, me: Player, mind: BotMind, m: Player): Actor => Boolean =
+    val house = w.houses.PersonDuty(m)
+    a => mind.focus.contains(a.id) || house.provoked(a) || (!w.houses.headed(a) && free(w, me, a))
+
+  /**
+   * 范围招要避开的（#1873）：敌人里轮不到我打的——没结仇的人机（擦到就结仇，等于绕开 #1737「雇佣兵不主动打人机」）、
+   * 别人已归属的怪。不看拴绳：离主人远一点的野怪顺带打到无妨。主人不在身边时没有目标、不放招，不用避。
+   */
+  override def spares(w: World, me: Player, mind: BotMind): Actor => Boolean =
+    master(w, me).fold[Actor => Boolean](_ => false) { m =>
+      val mine = entitled(w, me, mind, m)
+      a => !mine(a)
     }
 
   /** 正打着的、打主人和打自己的、主人的目标在前，再是本图全部 */
@@ -259,7 +284,8 @@ object Bodyguard extends Targeting:
 
 /**
  * 追杀（#1723，赏金猎人用）：追着组层给的目标（追人组层 Pursue 给的 target：赏金猎人是悬赏的目标，活着、在本图才算）打。
- *  - 能打的：目标一家（他和他带着的宝宝、雇佣兵、雇佣兵的宝宝）、和我这一家（我和我的宝宝）结了仇的（Houses，#1865），还有正打着的；
+ *  - 能打的：目标一家（他和他带着的宝宝、雇佣兵、雇佣兵的宝宝）、30 秒内动过我这一家（我和我的宝宝）的（Houses，#1865；
+ *    #1873 用户 12-09 定只认对方动手：打悬赏目标时范围招擦到的路人不追），还有正打着的；
  *    都要是敌人（人机一边不打安全区里的），不限距离；
  *  - 先打谁按对象价值（用户 12-07 定的先后 目标 → 打自己的 → 目标的随从，#1851 起写成价值：目标加 worthMark，打自己掉的血算威胁）；
  *    #1860 起目标是硬规矩 urgent，worthMark 在挑目标里不起作用，只抬高范围招落在他身上的分；
@@ -269,15 +295,17 @@ final class Hunt(target: () => Option[Player]) extends Targeting:
 
   def foe(w: World, me: Player, a: Actor): Boolean = Targeting.fair(w, me, a)
 
+  /** 先判便宜的（目标一家、正打着的、动过我们的），最后才判敌我（要拼两边外观、查安全区，#1873） */
   protected def duty(w: World, me: Player, mind: BotMind): Actor => Boolean =
     val mark   = target().map(w.houses.of)
     val grudge = w.houses.feuds(List(me))
-    a => foe(w, me, a) && (mark.contains(w.houses.of(a)) || mind.focus.contains(a.id) || grudge(a))
+    a => (mark.contains(w.houses.of(a)) || mind.focus.contains(a.id) || grudge.struckUs(a)) && foe(w, me, a)
 
-  /** 目标一家、正打着的、打我的在前，再是本图全部 */
+  /** 目标一家、正打着的、打我的在前，再是动过我们的那几家（不再扫整张图，#1873：duty 认的只有这些） */
   protected def candidates(w: World, me: Player, mind: BotMind): Iterator[Actor] =
     target().iterator.flatMap(t => w.houses.members(w.houses.of(t))) ++
-      (mind.focus.iterator ++ me.recentHitter(w.now)).flatMap(w.actor) ++ w.eachActor
+      (mind.focus.iterator ++ me.recentHitter(w.now)).flatMap(w.actor) ++
+      w.houses.feuds(List(me)).strikers.iterator.flatMap(w.houses.members)
 
   override def bonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
     if urgent(w, me, a) then t(BotParams.worthMark) else 0

@@ -59,14 +59,38 @@ backup_db() {
   sudo bash -c "ls -1t $DATA/backup/predeploy-*.db | tail -n +11 | xargs -r rm -f"
   echo "$f"
 }
-# 停服 → 软链换到 $1 → 开服，等健康检查
+# 停服 → （第二个参数是 backup 时）留一份停服那一刻的库 → 软链换到 $1 → 开服，等健康检查。
+# 停服后那份是新版跑数据迁移前的最后一份（试启动前的备份到换版之间玩家还在玩，#1873）；备份不成就不换版，旧版原样开服。
 switch_to() {
   sudo systemctl stop mir176
+  if [[ ${2:-} == backup ]]; then
+    local b
+    if ! b=$(backup_db); then
+      echo "停服后备份数据库失败：不换版，旧版原样开服"
+      sudo systemctl start mir176; health "$HEALTH" 60 || echo "旧版也没起来，马上看 journalctl -u mir176"
+      exit 1
+    fi
+    echo "停服后备份数据库（换版前最后一份）：${b}"
+  fi
   ln -sfn "releases/$1" $OPT/current.tmp && mv -T $OPT/current.tmp $OPT/current
   sudo systemctl start mir176
   health "$HEALTH" 60
 }
 current_release() { local c; c=$(readlink $OPT/current 2>/dev/null) || return 0; basename "$c"; }
+# 库里跑过、版本 $1 却不认得的一次性数据迁移（#1873）：版本目录里的 migrations.txt 是部署时记的「这版认得的」，
+# 没有这个文件的老版本一个都不认；库里还没有 data_migrations 表就是一个都没跑过。输出空格隔开的名字。
+unknown_migrations() {
+  local ran known
+  ran=$(sudo -u mir176 sqlite3 -cmd '.timeout 10000' $DATA/mir.db 'SELECT name FROM data_migrations ORDER BY name' 2>/dev/null || true)
+  known=$(cat "$OPT/releases/$1/migrations.txt" 2>/dev/null || true)
+  comm -23 <(sort -u <<<"$ran" | sed '/^$/d') <(sort -u <<<"$known" | sed '/^$/d') | tr '\n' ' '
+}
+# 切回旧版 $1 前的提醒：库里跑过它不认得的数据迁移时，旧版会按迁移前的规矩对待迁移后的存档
+# （如 relevel-1859：等级已按新经验表换算，旧版却按旧表升级；再发新版也不会再换算）。
+past_migrations_note() {
+  local u; u=$(unknown_migrations "$1")
+  [[ -z $u ]] || echo "注意：库里已跑过旧版 $1 不认得的数据迁移：${u}——旧版会按迁移前的规矩对待迁移后的存档（如等级换算后按旧经验表升级）。要么尽快修好新版再发，要么停服用迁移前的备份（停服后那份 predeploy）还原后再开旧版。"
+}
 LIB
 )
 # 在服务器上跑：标准输入给的脚本前面加上 REMOTE_LIB；参数是传过去的环境变量（如 REL=…）
@@ -76,13 +100,20 @@ remote() { local body; body=$(cat); ssh $H env "$@" bash -s <<<"$REMOTE_LIB"$'\n
 if [[ $MODE == --rollback ]]; then
   exec 9>/tmp/mir176-deploy.lock
   "$FLOCK" -w 1800 9 || { echo "等别的部署超过 30 分钟，先看 pgrep -fl deploy/jvm/deploy.sh"; exit 1; }
-  remote HEALTH="$HEALTH" <<'R'
+  remote HEALTH="$HEALTH" PAST="${MIR_ROLLBACK_PAST_MIGRATION:-}" <<'R'
 cur=$(current_release)
 prev=$(ls -1 $OPT/releases | sort | awk -v c="$cur" '$0 < c' | tail -1)
 [[ -n $cur && -n $prev ]] || { echo "没有可回滚的上一版（现在：${cur:-无}；有：$(ls $OPT/releases | tr '\n' ' ')）"; exit 1; }
+# 回滚越过数据迁移（#1873）：默认拒绝，确认过（先还原了库，或接受旧版按旧规矩对待迁移后的存档）加 MIR_ROLLBACK_PAST_MIGRATION=1
+u=$(unknown_migrations "$prev")
+if [[ -n $u && ${PAST:-} != 1 ]]; then
+  past_migrations_note "$prev"
+  echo "没回滚（线上没动）。确认要回就加 MIR_ROLLBACK_PAST_MIGRATION=1 再跑。"; exit 1
+fi
 B=$(backup_db)
 echo "== 备份数据库：$B"
 echo "== 回滚 $cur → $prev"
+[[ -z $u ]] || past_migrations_note "$prev"
 if switch_to "$prev"; then
   echo "ok 已回滚到 ${prev}（数据库没回退；旧版读不懂新版写的停服快照时只跳过那部分：野怪重刷、地上物品不保留，角色存档不受影响）"
 else
@@ -153,6 +184,8 @@ R
 rsync -az "$JAR" $H:/opt/mir176/releases/$REL/mir176.jar
 rsync -az --delete scala/client/web/ $H:/opt/mir176/releases/$REL/web/
 rsync -az --delete public/assets/ $H:/opt/mir176/public/assets/
+# 这一版认得的数据迁移记进版本目录（#1873：以后回滚到它时查库里跑过的它认不认得）
+"$JAVA_HOME/bin/java" -jar "$JAR" migrations | ssh $H "cat > /opt/mir176/releases/$REL/migrations.txt"
 scp -q deploy/jvm/mir176.service $H:/tmp/mir176.service
 scp -q deploy/jvm/mir176ctl $H:/tmp/mir176ctl
 
@@ -307,12 +340,14 @@ sudo grep -q '^ASSETS_DIR=' /etc/mir176.env || setenv ASSETS_DIR $OPT/public/ass
 sudo grep -q '^DATA_DIR=' /etc/mir176.env || setenv DATA_DIR $DATA
 sudo systemctl daemon-reload
 sudo systemctl enable mir176 >/dev/null 2>&1
-if switch_to "$REL"; then
+if switch_to "$REL" backup; then
   echo "$(systemctl is-active mir176) $REL"
 else
   sudo journalctl -u mir176 -n 30 --no-pager
   if [[ -n $prev ]]; then
     echo "新版开服后健康检查不过，自动切回 $prev"
+    # 新版可能已经跑完数据迁移才没起来：照样切回（线上不能一直停着），但把后果说清（#1873）
+    past_migrations_note "$prev"
     switch_to "$prev" && echo "已切回 ${prev}，线上恢复" || echo "切回后也起不来，马上看 journalctl -u mir176"
   else
     echo "新版开服后健康检查不过（没有上一版可切回），马上看 journalctl -u mir176"

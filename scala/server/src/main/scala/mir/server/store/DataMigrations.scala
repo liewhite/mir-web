@@ -40,6 +40,8 @@ object DataMigrations:
  * 换算到新表下的等级：总经验 = 旧表 1 级升到现在等级的经验之和 + 现在攒的，再从 1 级起按现在的经验表升上去。
  * 旧表是改之前的 tables/exp.tsv（47～111 级每级 4.8 亿、112 级起 460 亿），冻结在资源 migrations/exp-before-1859.tsv。
  * 只改等级和经验；血蓝超出新上限的进图时按上限截（Vitals.restore）。
+ * 有存档解不开就抛错：整个迁移回滚、开服失败（部署的试启动在副本上就拦下），不跳过记「跑过」——
+ * 跳过的那个修好存档后再也不会换算（#1873）。
  */
 object Relevel1859:
   val Name     = "relevel-1859"
@@ -61,7 +63,7 @@ object Relevel1859:
     val lines = rows.flatMap { (id, name, json, deleted) =>
       val who = s"角色 $id $name${if deleted then "（已删）" else ""}"
       json.fromJson[CharacterData] match
-        case Left(e) => List(s"$who 存档解不开，没换算：$e")
+        case Left(e) => throw IllegalStateException(s"$who 存档解不开，等级换算不跑（修好存档再开服）：$e")
         case Right(d) =>
           val was = Progress(d.level, d.exp)
           val now = Leveling.convert(was, from, to)
@@ -70,4 +72,4 @@ object Relevel1859:
             Db.update(c, "UPDATE characters SET data = ? WHERE id = ?", d.copy(level = now.level, exp = now.exp).toJson, id)
             List(s"$who ${d.job.label} ${was.level} 级（经验 ${was.exp.value}）→ ${now.level} 级（经验 ${now.exp.value}）")
     }
-    s"共 ${rows.size} 个角色，改了 ${lines.count(!_.contains("解不开"))} 个" :: lines
+    s"共 ${rows.size} 个角色，改了 ${lines.size} 个" :: lines

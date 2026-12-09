@@ -4,7 +4,7 @@ package mir.server.game
  * 游戏一步耗时的分布（#1869）：每 `windowMs` 记一行，看服务器忙不忙、卡顿是偶发还是成片。
  * 主循环每 StepMs（50 毫秒）一步，一步超过它，这一步之后的怪和人就晚了（玩家看到停顿、瞬移）；SlowSteps 只记超过 500 毫秒的大卡，
  * 这里把每一步都算进分位数：中位、九成、99%、最长，超过一步时长的步数，和游戏线程忙的时间占比。
- * 行首「游戏步耗时」由 server-health.sh 按正则解析，改写法要跟着改那边（StepTimesSpec 里有例句）。只在游戏线程里用。
+ * 行首「游戏步耗时」由 server-health.sh 按正则解析，改写法要跟着改那边（DiagnosticsSpec 里有例句）。只在游戏线程里用。
  */
 final class StepTimes(stepMs: Long, windowMs: Long = 60_000):
   private val took    = scala.collection.mutable.ArrayBuffer.empty[Long]

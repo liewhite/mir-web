@@ -75,7 +75,8 @@ final class Board(ui: ClassicUi):
       case ControlMode.Classic => ()
     skillLayout.foreach {
       case SkillLayout.Ring    => drawRing(m, layoutRing(attack))
-      case SkillLayout.Columns => layoutColumns.foreach(drawSkillFace(m, _))
+      // 两列不登记点击，按住它下面的地面走路时也不显示按下（#1873）
+      case SkillLayout.Columns => layoutColumns.foreach(drawSkillFace(m, _, pressed = false))
     }
     val keys = topKeys(m)
     drawTopKeys(keys)
@@ -513,19 +514,19 @@ final class Board(ui: ClassicUi):
     skillKeys = keys
     keys.foreach { key =>
       val SkillKey(_, ls, d, r) = key
-      drawSkillFace(m, key)
+      drawSkillFace(m, key, ui.isPressed(r))
       ui.area(r)
       ui.button(Button(r, () => ui.ctl.castSkill(ls.id), leftOnly = true, onHold = Some(() =>
         ui.itemMenu.show(ItemMenu(Describe.skillLines(ui.catalog, d, ls, m.stats), Nil, r))
       )))
     }
 
-  /** 画一个技能键（只画，不登记点击）：图标、冷却读秒、蓝不够变暗、左上角写 F 几 */
-  private def drawSkillFace(m: Me, key: SkillKey): Unit =
+  /** 画一个技能键（只画，不登记点击）：图标、冷却读秒、蓝不够变暗、左上角写 F 几；pressed 画成按下的颜色 */
+  private def drawSkillFace(m: Me, key: SkillKey, pressed: Boolean): Unit =
     val SkillKey(k, ls, d, r) = key
     val (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2)
     val sr       = r.w / 2
-    g.circle(cx, cy, sr, if ui.isPressed(r) then "rgba(90,70,30,.9)" else "rgba(0,0,0,.6)", Some("#8a6a3a"))
+    g.circle(cx, cy, sr, if pressed then "rgba(90,70,30,.9)" else "rgba(0,0,0,.6)", Some("#8a6a3a"))
     g.imgCenter("magicon", d.effect * 2, r)
     val cd = m.view.cooldowns.get(ls.id).fold(0L)(t => t.value - ui.client.serverNow.value)
     if cd > 0 then

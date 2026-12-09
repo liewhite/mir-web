@@ -106,6 +106,7 @@ object Boot:
  *   check                              打开 DATA_DIR 的库（会升级表结构），检查全部角色存档都解得开（#1288，部署试启动对副本库用）
  *   smoke <网址>                       冒烟检查：注册一次性账号、建角色、进图（#1288，只对试启动的副本跑，见 tools.Smoke）
  *   seed <说明.json>                  测试服造号：建（重建）测试账号和角色（#1706，要 MIR_STAGING=1，见 tools.TestSeed）
+ *   migrations                         列出这一版认得的一次性数据迁移名（一行一个；deploy.sh 记进版本目录，回滚时查旧版认不认库里跑过的，#1873）
  */
 object Main:
   def main(args: Array[String]): Unit =
@@ -133,8 +134,11 @@ object Main:
     case List("check")  => withStore(cfg)(_.chars.checkAll().map(n => s"$n 个角色存档都解得开").left.map(bad => s"${bad.size} 个角色存档解不开：\n${bad.mkString("\n")}"))
     case List("smoke", url) => report(Smoke.run(url))
     case List("seed", file) => seed(cfg, file)
+    case List("migrations") =>
+      DataMigrations.all.foreach(m => println(m.name))
+      0
     case _ =>
-      java.lang.System.err.println("用法：serve | account add|passwd <账号> | account list | migrate <账号> <save.json> [角色名] | announce [内容] | bosses | tables <目录> | check | smoke <网址> | seed <说明.json>")
+      java.lang.System.err.println("用法：serve | account add|passwd <账号> | account list | migrate <账号> <save.json> [角色名] | announce [内容] | bosses | tables <目录> | check | smoke <网址> | seed <说明.json> | migrations")
       2
 
   /** 发给正在跑的服务一条管理指令。 */

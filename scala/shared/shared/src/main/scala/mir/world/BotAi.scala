@@ -89,7 +89,7 @@ object BotAi:
       p.engaged = focus.map(a => Engaged(a.id, w.now))
       drink(w, p, mind)
       // 喝药占着手（忙）也算在做事
-      val step = if w.now >= p.busyUntil then fight(w, p, mind, crew, focus, Scene(pool, value, focus.map(_.id))) else Step.Acted
+      val step = if w.now >= p.busyUntil then fight(w, p, mind, crew, focus, Scene(pool, value, focus.map(_.id), aim.spares(w, p, mind))) else Step.Acted
       watchdog(w, p, mind, focus, step)
       // 施法间隔一到就再想一次，不多等一整轮（不然约 1 秒才放一下，玩家 0.8 秒一下；#1557 用户 12-02 定）
       if p.spellUntil > w.now && p.spellUntil < mind.nextThink then mind.nextThink = p.spellUntil + w.rngOf.random(t(BotParams.botThinkJitterMs))
@@ -152,8 +152,8 @@ object BotAi:
     case Struck
     case Waited(why: String)
 
-  /** 这一下能瞄的（挑目标策略此刻认的）和对象价值（#1851） */
-  private[world] final case class Scene(pool: Vector[Actor], value: Valuer, focus: Option[ActorId])
+  /** 这一下能瞄的（挑目标策略此刻认的）和对象价值（#1851），敌人里范围招要避开的（Targeting.spares，#1873） */
+  private[world] final case class Scene(pool: Vector[Actor], value: Valuer, focus: Option[ActorId], spares: Actor => Boolean)
 
   /**
    * 有目标没目标都走这里（#1851 分层）：
@@ -253,7 +253,8 @@ object BotAi:
 
   /**
    * 人机看到的局面（#1834；#1851 起给攻击招打分，#1852 起还有辅助；#1861 只填原始数据，伤害、蓝耗由 CastScore 算）：这里把服务端世界里的东西填进去。
-   * 会波及的敌人按挑目标策略认（Targeting.foe，和半月数敌人同一口径），能瞄的是策略此刻认的（Scene.pool），价值是 Scene.value；
+   * 会波及的敌人按挑目标策略认（Targeting.foe，和半月数敌人同一口径），其中轮不到我打的落点要避开（spared = Scene.spares，#1873），
+   * 能瞄的是策略此刻认的（Scene.pool），价值是 Scene.value；
    * 加血加防给组层的同伴 mates（含自己），加血的次一档是组层的 wards（#1848）。
    */
   private[world] final class BotBoard(w: World, p: Player, scene: Scene, mates: Vector[Player], others: Vector[Player])(using aim: Targeting, t: BotTactics)
@@ -264,7 +265,7 @@ object BotAi:
     def isSlowed(a: Actor): Boolean     = a.statuses.has(StatusKind.Slowed)
     def canPoison(a: Actor): Boolean    = Amulets.canAddPoison(w, p, a)
     lazy val foes: Iterable[Actor]      = w.actorsNow.filter(a => a.id != p.id && aim.foe(w, p, a))
-    def spared: Iterable[Actor]         = Nil
+    lazy val spared: Iterable[Actor]    = foes.filter(scene.spares).toVector
     def aims: Iterable[Actor]           = scene.pool
     def burning(c: Cell): Boolean       = w.activeFields.exists(_.cell == c)
     // 正锁定的目标比别的敌人值钱 focusEdgePct%（#1860：法术先落在正在打的那个身上，咬住一个打到死再换）

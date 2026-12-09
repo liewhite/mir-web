@@ -56,7 +56,8 @@ final class Justice(w: World):
   /**
    * 护主：随从 f（宝宝、有主人的人机，#1709）会不会去打 b（b 是别的玩家或别人的随从；原版 IsAttackTarget 有主人那一段）：
    * 两条任一条（#1542 用户 12-01 同意由四条减成两条）——
-   *  - 两家结了仇（Houses.feud，#1865：Grudge.Ms 内 f 这一家和 b 那一家谁动过谁，任一方向；之前只认每个成员最后挨的那下是 b 那边打的）；
+   *  - f 这一家记着 b 那一家的仇（Houses.owes，#1865：Grudge.Ms 内的账；#1873 起 b 是真人一家只认 b 那家动过 f 这家，
+   *    原版宝宝只打打过主人的——主人先动手的只在主人正打着时帮手（下一条），范围招误伤的路人不追；b 是人机一家任一方向）；
    *  - 背后的主人正打着 b 或 b 背后的主人。
    * 去掉的是「b 只把主人、宝宝选成目标还没打中就先动手」。
    * b 在安全区里不打；主人的攻击模式不让打的也不打（#1438，如主人和平模式时宝宝不碍人、编组模式不碍队友）。
@@ -68,7 +69,7 @@ final class Justice(w: World):
       rival  <- ownerOf(b) if rival.id != master.id
     yield
       val hunted = master.foe(w.now).exists(t => t == b.id || t == rival.id)
-      !inSafeZone(b) && permits(master, b) && (hunted || w.houses.feud(f, b))
+      !inSafeZone(b) && permits(master, b) && (hunted || w.houses.owes(f, b))
     ).getOrElse(false)
 
   /**
