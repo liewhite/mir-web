@@ -308,7 +308,7 @@ object BotSpec extends ZIOSpecDefault:
       val w   = world()
       clearMonsters(w)
       val p   = join(w, "道长", Cell(70, 70), Job.Taoist)
-      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+      p.settings = p.settings.copy(autoHunt = false)
       val far = Guard + 3 // 警戒圈外、追打范围内：只有记了仇才会去打他
       val b   = lone(w, GearTier.Woma, Job.Warrior, Cell(70 + far, 70))
       def focus = this.focus(w, b)
@@ -334,7 +334,7 @@ object BotSpec extends ZIOSpecDefault:
       clearMonsters(w)
       val post = Cell(50, 50)
       val p = join(w, "法师", Cell(50 + testWatch.chase - 1, 50), Job.Wizard)
-      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+      p.settings = p.settings.copy(autoHunt = false)
       val b = lone(w, GearTier.Woma, Job.Warrior, post)
       w.vitals.strike(Some(p), b, Blow(Defence.Pierce, 1)): Unit
       run(w, 8000)
@@ -348,7 +348,7 @@ object BotSpec extends ZIOSpecDefault:
       clearMonsters(w)
       val post = Cell(30, 50)
       val p = join(w, "道长", Cell(30 + testWatch.chase + 10, 50), Job.Taoist)
-      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+      p.settings = p.settings.copy(autoHunt = false)
       val b = lone(w, GearTier.Woma, Job.Warrior, post)
       val pet = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, b.cell.step(Dir.Right), 0).get
       pet.adopt(p)
@@ -361,7 +361,7 @@ object BotSpec extends ZIOSpecDefault:
       val w = world()
       clearMonsters(w)
       val p = join(w, "道长", Cell(70, 70), Job.Taoist)
-      p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+      p.settings = p.settings.copy(autoHunt = false)
       val b = lone(w, GearTier.Woma, Job.Warrior, Cell(73, 70))
       w.conditions.addStatus(p, Status.Invisible, 60_000)
       run(w, 3000)
@@ -414,7 +414,7 @@ object BotSpec extends ZIOSpecDefault:
       test("药喝完了也不逃：两成血以下的法师人机照样放招打人") {
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50))
-        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.settings = p.settings.copy(autoHunt = false)
         w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(53, 50))
         val b = bots(w).head
         b.bag.indices.foreach(b.bag(_) = None)
@@ -424,7 +424,7 @@ object BotSpec extends ZIOSpecDefault:
       test("法师人机贴身也不退、不放抗拒火环：站在原地放冰咆哮砸人（用户 12-02 #1562）") {
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50))
-        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.settings = p.settings.copy(autoHunt = false)
         p.level = 20
         w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(51, 50))
         val b = bots(w).head
@@ -439,7 +439,7 @@ object BotSpec extends ZIOSpecDefault:
         val got = List(Job.Wizard, Job.Taoist).map { job =>
           val w = world(other)
           val p = join(w, "勇士", Cell(50, 50))
-          p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+          p.settings = p.settings.copy(autoHunt = false)
           w.bots.challenge("试炼祖玛", job, 40, Cell(59, 50))
           val b = bots(w).head
           w.grid.teleportActor(b, Cell(59, 50))
@@ -484,7 +484,7 @@ object BotSpec extends ZIOSpecDefault:
       test("道士人机被人一直打：辅助和攻击轮流，不连放两次辅助、一直加血不还手（用户 12-03 #1604）") {
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
-        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.settings = p.settings.copy(autoHunt = false)
         p.level = 40
         w.bots.challenge("试炼祖玛", Job.Taoist, 40, Cell(52, 50))
         val b = bots(w).head
@@ -508,7 +508,7 @@ object BotSpec extends ZIOSpecDefault:
         val hits = List(Job.Wizard, Job.Taoist).map { job =>
           val w = world(other)
           val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
-          p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+          p.settings = p.settings.copy(autoHunt = false)
           p.level = 40
           w.bots.challenge("试炼祖玛", job, 40, Cell(52, 50))
           val b = bots(w).head
@@ -520,7 +520,7 @@ object BotSpec extends ZIOSpecDefault:
       test("法师人机没蓝了：不发呆，走上去用手砍") {
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50), hp = 10_000_000)
-        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.settings = p.settings.copy(autoHunt = false)
         p.level = 40
         w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(52, 50))
         val b = bots(w).head
@@ -530,7 +530,7 @@ object BotSpec extends ZIOSpecDefault:
       test("玩家拿自己的火墙把身边一圈围起来：战士人机照样站在火里砍他，不会挪开又走回来") {
         val w = world(other)
         val p = join(w, "法师", Cell(50, 50), Job.Wizard, hp = 10_000_000)
-        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.settings = p.settings.copy(autoHunt = false)
         w.bots.challenge("试炼祖玛", Job.Warrior, 40, Cell(54, 50))
         val b = bots(w).head
         Dir.values.foreach(d => w.conditions.addField(p.cell.step(d), FieldEffect.Fire(p.id, 1), 60_000): Unit)
@@ -539,7 +539,7 @@ object BotSpec extends ZIOSpecDefault:
       test("站在敌人的火墙上也不挪开（用户 12-02 #1562：三职业都不躲火墙）") {
         val w = world(other)
         val p = join(w, "法师", Cell(50, 50), Job.Wizard)
-        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.settings = p.settings.copy(autoHunt = false)
         w.bots.challenge("试炼祖玛", Job.Wizard, 40, Cell(55, 50))
         val b = bots(w).head
         run(w, 2500) // 先开好魔法盾、锁定玩家
@@ -551,7 +551,7 @@ object BotSpec extends ZIOSpecDefault:
       test("战士人机挨刀、中毒都不挪格子，贴着一直砍（用户 12-02 #1561）") {
         val w = world(other)
         val p = join(w, "勇士", Cell(50, 50))
-        p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+        p.settings = p.settings.copy(autoHunt = false)
         w.bots.challenge("试炼祖玛", Job.Warrior, 40, Cell(51, 50))
         val b = bots(w).head
         w.grid.teleportActor(b, Cell(51, 50))

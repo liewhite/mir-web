@@ -540,22 +540,24 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val (off, dmgOff) = hunt(longHit = false)
         assertTrue(on.chebyshev(Cell(35, 30)) == 2, on.x == 33, dmgOn > 0, off.chebyshev(Cell(35, 30)) == 1, dmgOff > 0)
       },
-      test("被怪打自动还手；被别的玩家打不还手（自动还手只打怪）") {
-        val r = Rig()
-        val p = r.join()
-        r.settings(_.copy(autoPickup = false))
-        val m = r.sturdy(Cell(31, 30))
-        r.w.vitals.strike(Some(m), p, Blow(Defence.Pierce, 10)): Unit
-        r.run(2000)
-        val struckBack = m.hp < 100_000
+      test("开着自动打怪被怪打就还手、关着不还手（#1834 去掉单独的还手开关）；被别的玩家打不还手（自动还手只打怪）") {
+        def struck(hunt: Boolean): Boolean =
+          val r = Rig()
+          val p = r.join()
+          r.settings(_.copy(autoPickup = false, autoHunt = hunt))
+          val m = r.sturdy(Cell(31, 30))
+          r.w.vitals.strike(Some(m), p, Blow(Defence.Pierce, 10)): Unit
+          r.run(2000)
+          m.hp < 100_000
         val r2 = Rig()
         val a  = r2.join()
+        r2.settings(_.copy(autoHunt = true))
         val b  = r2.other("乙", Cell(31, 30))
         b.stats = b.stats.copy(maxHp = 100_000)
         b.hp = 100_000
         r2.w.vitals.strike(Some(b), a, Blow(Defence.Pierce, 10)): Unit
         r2.run(1000)
-        assertTrue(struckBack, a.settings.autoFightBack, r2.chore == Chore.Idle, b.hp == 100_000)
+        assertTrue(struck(hunt = true), !struck(hunt = false), r2.chore == Chore.Idle, b.hp == 100_000)
       },
       test("被人机的宝宝打，还手打它主人；主人在还手距离外先打宝宝，主人走近了改打主人；玩家的宝宝打我不还手；主人走不到身边照旧打宝宝（#1751）") {
         // 钉住不动、打不死的人机道士（强盗那样没主人的人机）和认它做主人的骷髅
@@ -580,7 +582,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         // 主人 4 格外：直接打主人，骷髅不动
         val r1        = Rig()
         r1.join()
-        r1.settings(_.copy(autoPickup = false))
+        r1.settings(_.copy(autoPickup = false, autoHunt = true))
         val (b1, s1)  = bandit(r1, Cell(34, 30))
         bitten(r1, s1)
         r1.run(3000)
@@ -588,7 +590,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         // 主人 15 格外（够不着）：先打骷髅；主人走到 4 格内就改打主人
         val r2        = Rig()
         r2.join()
-        r2.settings(_.copy(autoPickup = false))
+        r2.settings(_.copy(autoPickup = false, autoHunt = true))
         val (b2, s2)  = bandit(r2, Cell(45, 30))
         bitten(r2, s2)
         r2.run(1500)
@@ -599,7 +601,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         // 别的玩家的宝宝打我：主人不是敌人，宝宝也不是，不还手
         val r3        = Rig()
         r3.join()
-        r3.settings(_.copy(autoPickup = false))
+        r3.settings(_.copy(autoPickup = false, autoHunt = true))
         val other     = r3.other("乙", Cell(34, 30))
         val pet       = r3.sturdy(Cell(31, 30))
         r3.w.retinue.bind(pet, other)
@@ -609,7 +611,7 @@ object AutoPilotSpec extends ZIOSpecDefault:
         // 主人在 6 格内但被人围住、走不到身边：不换，打贴身的骷髅
         val r4        = Rig()
         r4.join()
-        r4.settings(_.copy(autoPickup = false))
+        r4.settings(_.copy(autoPickup = false, autoHunt = true))
         val (b4, s4)  = bandit(r4, Cell(36, 30))
         // 怪不挡人，用别的玩家围一圈
         Dir.values.zipWithIndex.foreach((d, i) => r4.other(s"围$i", b4.cell.step(d)))
@@ -950,13 +952,13 @@ object AutoPilotSpec extends ZIOSpecDefault:
         r.run(6000)
         assertTrue(m.dead, p.cell == Cell(30, 30), charmsLeft(p) < 1000)
       },
-      test("自动打怪 + 持续施法：目标在服务端已死、客户端还没看到时放的火符被拒，只放下这只，下一只照样站着放（#1492）") {
+      test("自动打怪（智能挂机）：目标在服务端已死、客户端还没看到时放的火符被拒，只放下这只，下一只照样站着放（#1492、#1834）") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(13), charm = true)
         r.settings(_.copy(autoHunt = true, sustainCast = true, autoPickup = false))
         val m1 = r.sturdy(Cell(34, 30))
         val m2 = r.sturdy(Cell(30, 35))
-        r.until(3000)(r.chore == Chore.Barrage(m1.id, Skill.SoulFireBall))
+        r.until(3000)(r.chore == Chore.Tactic(m1.id))
         def castsAt(id: ActorId) = r.sent.count { case GameCmd.Cast(_, t, _, _) => t.contains(id); case _ => false }
         val before = castsAt(m1.id)
         // 服务端先打死 m1，消息先不送到客户端：客户端照旧对它放火符
@@ -972,18 +974,19 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val refused = r.notices.contains("需要选中一个目标")
         r.run(3000)
         assertTrue(
-          castOnDead, refused, r.chore == Chore.Barrage(m2.id, Skill.SoulFireBall), p.cell == Cell(30, 30),
+          castOnDead, refused, r.chore == Chore.Tactic(m2.id), p.cell == Cell(30, 30),
           !r.notices.exists(_.startsWith("持续施法停了")), m2.hp < 100_000
         )
       },
-      test("自动打怪 + 持续施法：护身符用完（缺东西）才转成走过去普通攻击（#1492）") {
+      test("自动打怪（智能挂机）：护身符用完（缺东西）才转成走过去普通攻击，不提示（#1492、#1834）") {
         val r = Rig()
         val p = r.join(Job.Taoist, List(13))
         p.worn(EquipSlot.BraceletL) = charges(77L, "护身符", 2)
-        r.settings(_.copy(autoHunt = true, sustainCast = true, autoPickup = false))
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
         val m = r.sturdy(Cell(34, 30))
         r.run(5000)
-        assertTrue(r.notices.exists(_.startsWith("持续施法停了")), r.chore == Chore.Hunt(m.id), p.cell != Cell(30, 30))
+        def strikes = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        assertTrue(charmsLeft(p) == 0, r.chore == Chore.Tactic(m.id), p.cell != Cell(30, 30), strikes > 0, !r.notices.exists(_.startsWith("持续施法停了")))
       },
       test("持续施法流星火雨：冷却的 10 秒里用火球术补上，不站着干等；冷却好了放回流星火雨（#1770）") {
         val r = Rig()
@@ -1031,6 +1034,81 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val (kinds, green, red) = poisoned(true)
         val (none, g0, r0)      = poisoned(false)
         assertTrue(kinds == StatusKind.poisons, green == 1, red == 1, none.isEmpty, g0 == 0, r0 == 0)
+      }
+    ),
+    suite("智能挂机（#1834：法师道士按 bot-tactics.tsv「挂机」列挑技能）")(
+      test("法师：灭天火好了就放，冷却时放雷电，不看持续施法开关、不走过去") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(Skill.Thunder.code, Skill.HeavenFire.code), level = 53)
+        r.settings(_.copy(autoHunt = true, autoPickup = false, sustainCast = false))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(7000)
+        val casts = r.sent.collect { case GameCmd.Cast(k, t, _, _) if t.contains(m.id) => k }.toList
+        assertTrue(
+          casts.headOption.contains(Skill.HeavenFire.id), casts.count(_ == Skill.HeavenFire.id) >= 2, casts.count(_ == Skill.Thunder.id) >= 3,
+          p.cell == Cell(30, 30), r.chore == Chore.Tactic(m.id)
+        )
+      },
+      test("法师：身边 2 格内 3 个不死系放地狱雷光；同样 3 个不是不死系不放，打雷电") {
+        def storms(name: String): (Int, Int) =
+          val r = Rig()
+          r.join(Job.Wizard, List(Skill.Thunder.code, Skill.ThunderStorm.code), level = 53)
+          r.settings(_.copy(autoHunt = true, autoPickup = false))
+          List(Cell(32, 30), Cell(30, 32), Cell(28, 29)).foreach { c =>
+            val m = r.put(name, c)
+            pin(m)
+            r.w.vitals.setMaxHp(m, 100_000)
+            m.hp = 100_000
+          }
+          r.run(4000)
+          def n(k: Skill) = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == k.id; case _ => false }
+          (n(Skill.ThunderStorm), n(Skill.Thunder))
+        val (undeadStorm, _)          = storms("骷髅")
+        val (beastStorm, beastThunder) = storms("半兽人")
+        assertTrue(undeadStorm >= 3, beastStorm == 0, beastThunder >= 3)
+      },
+      test("法师：身边 3 个怪就多铺火墙，每次铺在脚下还没火的那只") {
+        val r = Rig()
+        r.join(Job.Wizard, List(Skill.Thunder.code, Skill.FireWall.code), level = 53)
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        List(Cell(32, 30), Cell(30, 32), Cell(28, 30)).foreach(r.sturdy)
+        r.run(5000)
+        val walls = r.sent.collect { case GameCmd.Cast(id, _, c, _) if id == Skill.FireWall.id => c }.toList
+        assertTrue(walls.distinct.size == 3, walls.size == 3)
+      },
+      test("法师没蓝：走过去普通攻击（照以前的挂机），有蓝了再放技能") {
+        val r = Rig()
+        val p = r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)
+        noRegen(p)
+        p.mp = 0
+        r.settings(_.copy(autoHunt = true, autoPickup = false))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(4000)
+        def strikes = r.sent.count { case GameCmd.Attack(_, t) => t.contains(m.id); case _ => false }
+        def thunders = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == Skill.Thunder.id; case _ => false }
+        val (struck, moved, before) = (strikes, p.cell != Cell(30, 30), thunders)
+        p.mp = 100_000
+        r.run(2000)
+        assertTrue(struck > 0, moved, before == 0, thunders > 0)
+      },
+      test("道士：目标没毒先下毒，毒上了放火符；战士照旧走过去砍") {
+        val r = Rig()
+        val p = r.join(Job.Taoist, List(Skill.Poisoning.code, Skill.SoulFireBall.code), charm = true)
+        r.settings(_.copy(autoHunt = true, autoPickup = false, autoPoison = false))
+        val slot = p.bag.indices.find(p.bag(_).isEmpty).get
+        p.bag(slot) = Some(charges(81L, "灰色药粉(少量)", 10))
+        val m = r.sturdy(Cell(34, 30))
+        r.run(5000)
+        val casts = r.sent.collect { case GameCmd.Cast(k, t, _, _) if t.contains(m.id) => k }.toList
+        val w = Rig()
+        w.join(Job.Warrior)
+        w.settings(_.copy(autoHunt = true, autoPickup = false))
+        val m2 = w.sturdy(Cell(34, 30))
+        w.run(3000)
+        assertTrue(
+          casts.headOption.contains(Skill.Poisoning.id), casts.count(_ == Skill.Poisoning.id) == 1, casts.count(_ == Skill.SoulFireBall.id) >= 3,
+          p.cell == Cell(30, 30), w.chore == Chore.Hunt(m2.id), m2.hp < 100_000
+        )
       }
     ),
     suite("接近目标能跑就跑（#1622）")(

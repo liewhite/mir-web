@@ -40,7 +40,7 @@ object BanditSpec extends ZIOSpecDefault:
     p.stats = p.stats.copy(maxHp = 10_000_000)
     p.hp = 10_000_000
     p.arrivedAt = Millis(-mir.rules.Pk.ArrivalGraceMs)
-    p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+    p.settings = p.settings.copy(autoHunt = false)
     w.grid.teleportActor(p, at)
     p
 

@@ -4,7 +4,8 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind, SwordState}
-import mir.rules.{Drugs, AutoRules, GearTiers, PickupClass, PotionTier, Refill, Room, SpellRules, SwordRules}
+import mir.rules.{Board, BotTactics, CastPlan, Drugs, AutoRules, GearTiers, PickupClass, Plan, PotionTier, Refill, Room, SpellRules, SwordRules}
+import mir.tuning.{BotParams, BotPlay}
 import mir.data.DrugRule
 import mir.model.{Reagent, Skill}
 import mir.view.ViewState
@@ -33,6 +34,8 @@ enum Chore:
   case Hunt(target: ActorId)
   /** 持续施法（#1308）：站着对目标一直放这个攻击技能，直到它死、走出施法范围或放不出来 */
   case Barrage(target: ActorId, skill: Skill)
+  /** 智能挂机（#1834，法师道士）：打这个目标，每一下照 bot-tactics.tsv「挂机」列的出招先后挑技能 */
+  case Tactic(target: ActorId)
   /** 走过去捡这件东西 */
   case Fetch(item: GroundId)
 
@@ -40,18 +43,22 @@ enum Chore:
   def foe: Option[ActorId] = this match
     case Hunt(t)       => Some(t)
     case Barrage(t, _) => Some(t)
+    case Tactic(t)     => Some(t)
     case _             => None
 
   /** 同样的打法换个目标（#1751 还手改打宝宝的主人）；捡东西、闲着不变 */
   def aimAt(id: ActorId): Chore = this match
     case Hunt(_)       => Hunt(id)
     case Barrage(_, k) => Barrage(id, k)
+    case Tactic(_)     => Tactic(id)
     case c             => c
 
 /** 发出去、等服务端回音的一条指令：回音是「不行」（Refused）时要停下的那几种。 */
 enum Echo:
   /** 持续施法对 target 放的这一下（可能是冷却时补上的别的技能，#1770） */
   case Barrage(target: ActorId, skill: Skill)
+  /** 智能挂机打 target 放的这一下（#1834） */
+  case Tactic(target: ActorId, skill: Skill)
   case Random
   case Flee
 
@@ -172,6 +179,12 @@ object Pilot:
             (m.copy(chore = Chore.Idle, tried = tried, awaiting = None), Vector(Order.Warn(s"持续施法停了：$why")))
           case (RefuseKind.Other, Chore.Barrage(`target`, _)) => (m.copy(chore = Chore.Idle, awaiting = None), Vector.empty)
           case (RefuseKind.Other, _)                          => (m.copy(awaiting = None), Vector.empty)
+      // 智能挂机（#1834）：缺东西只记下这个技能（BarrageRetryMs 内不再挑它，接着试下一招）；别的不行（目标刚死、差一格太远）放下这只目标
+      case Some(Echo.Tactic(target, skill)) =>
+        (kind, m.chore) match
+          case (RefuseKind.Shortage, _)              => (m.copy(tried = m.tried.updated(skill, now), awaiting = None), Vector.empty)
+          case (RefuseKind.Other, Chore.Tactic(`target`)) => (m.copy(chore = Chore.Idle, awaiting = None), Vector.empty)
+          case (RefuseKind.Other, _)                 => (m.copy(awaiting = None), Vector.empty)
       case Some(Echo.Random) =>
         (m.copy(flyPausedUntil = now + AutoRules.RandomRetryMs, awaiting = None), Vector(Order.Warn(s"自动随机停了：$why$retry")))
       case Some(Echo.Flee) =>
@@ -294,6 +307,7 @@ object Pilot:
     t.m.chore match
       case Chore.Hunt(target)           => hunt(s, t, target)
       case Chore.Barrage(target, skill) => barrage(s, t, target, skill)
+      case Chore.Tactic(target)         => tactic(s, t, target)
       case Chore.Fetch(item)            => fetch(s, t, item)
       case Chore.Idle                   => idle(s, t)
 
@@ -330,6 +344,63 @@ object Pilot:
           case Readiness.Ready   => cast(a, skill)
           case Readiness.Cooling => fillIn(s, t.m, skill).fold(t)(cast(a, _))
 
+  /**
+   * 智能挂机打一下（#1834，用户 12-09 定）：照 bot-tactics.tsv「挂机」列这个职业的出招先后，把条件对得上的招（CastPlan，和人机共用）
+   * 里学会了、刚才没因缺东西放不出来过的挑出来，放第一个此刻放得出的；前面有放不出只是冷却、施法间隔没到的，跳过它看后面的。
+   *  - 目标死了、没了、出了施法范围：放下，闲着再挑（同持续施法）；
+   *  - 挑出来的都只是冷却、间隔没到：站着等；
+   *  - 一个都没有（全都没蓝没符、没学会，或条件都对不上）：照以前一样走过去普通攻击，有蓝了再放回技能。
+   */
+  private def tactic(s: Sight, t: Turn, id: ActorId): Turn =
+    actor(s, id).filter(s.canAttack) match
+      case None => idleNow(t)
+      case Some(a) if s.me.cell.chebyshev(a.cell) > SpellRules.CastRange && ranged(s, t.m) => idleNow(t)
+      case Some(a) =>
+        given BotTactics = BotTactics.of(BotParams.Autopilot)
+        val board = PilotBoard(s, a)
+        val picks = autopilotPlays(s).iterator.map(CastPlan.of(_, board)).collect {
+          case Plan.Spell(k, tg, cell) if knows(s, k) && fresh(s, t.m, k) => (k, tg, cell, readiness(s, k))
+        }.filter(_._4 match { case Readiness.Blocked(_) => false; case _ => true }).toVector
+        picks.collectFirst { case (k, tg, cell, Readiness.Ready) => (k, tg, cell) } match
+          case Some((k, tg, cell)) =>
+            t.act(Order.Cast(k, tg.map(_.id), cell, quiet = false)).mind(_.copy(awaiting = Some(Echo.Tactic(a.id, k) -> s.now)))
+          case None if picks.nonEmpty => t
+          case None                   => melee(s, t, a)
+
+  /** 刚才没因缺东西（没蓝、没符）放不出来过：BarrageRetryMs 内不再挑它 */
+  private def fresh(s: Sight, m: Pilot, k: Skill): Boolean = m.tried.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs)
+
+  /** 智能挂机的出招先后（#1834）：法师、道士取 bot-tactics.tsv「挂机」列那一行；战士没有（沿用原来的挂机） */
+  private def autopilotPlays(s: Sight): Vector[BotPlay] = myJob(s) match
+    case Some(job @ (Job.Wizard | Job.Taoist)) => BotTactics.of(BotParams.Autopilot)(BotParams.moves(job))
+    case _                                     => Vector.empty
+
+  /** 这个角色挂机按职业出招表打（法师、道士，#1834） */
+  private def smart(s: Sight): Boolean = autopilotPlays(s).nonEmpty
+
+  /**
+   * 当前打法站着用魔法打（挑怪、还手改打主人时按施法范围算够不够得着）：智能挂机看出招表里有没有学会、有蓝有符的魔法，
+   * 否则看有没有持续施法用的技能。
+   */
+  private def ranged(s: Sight, m: Pilot): Boolean =
+    if smart(s) then
+      autopilotPlays(s).flatMap(_.move.spell).exists(k => knows(s, k) && fresh(s, m, k) && (readiness(s, k) match { case Readiness.Blocked(_) => false; case _ => true }))
+    else barrageSpell(s, m).isDefined
+
+  /** 玩家挂机看到的局面（#1834）：视野里的东西，给和人机共用的出招判断 CastPlan */
+  private final class PilotBoard(s: Sight, tg: ActorView) extends Board[ActorView]:
+    def me: Cell                         = s.me.cell
+    def target: Option[ActorView]        = Some(tg)
+    def cellOf(a: ActorView): Cell       = a.cell
+    def isPerson(a: ActorView): Boolean  = a.look.isInstanceOf[Look.Human]
+    def isUndead(a: ActorView): Boolean  = a.look match
+      case m: Look.Monster => s.catalog.monster(m.kind).exists(_.kind == MonsterKind.Undead)
+      case _               => false
+    def isSlowed(a: ActorView): Boolean  = a.afflictions(Affliction.Slowed)
+    def canPoison(a: ActorView): Boolean = !poisonProof(s, a) && powders(s).exists(k => !a.afflictions(poisonMark(k)))
+    lazy val foes: Iterable[ActorView]   = s.actors.filter(a => !a.dead && a.id != s.me.id && s.isEnemy(a)).toVector
+    def burning(c: Cell): Boolean        = s.view.fields.values.exists(_.cell == c)
+
   /** main 冷却时拿来补的攻击技能（#1770）：DefaultBarrage 里学会了、此刻放得出、刚才没因缺东西放不出来过的第一个 */
   private def fillIn(s: Sight, m: Pilot, main: Skill): Option[Skill] =
     AutoRules.DefaultBarrage.find(k => k != main && m.tried.get(k).forall(s.now - _ >= AutoRules.BarrageRetryMs) && readiness(s, k) == Readiness.Ready)
@@ -347,7 +418,7 @@ object Pilot:
         // 捡东西路上被打，开着还手就先回头打它（#1337）
         val (t1, hitter) = takeHitter(s, t)
         hitter match
-          case Some(a) => t1.mind(_.copy(chore = engage(barrageSpell(s, t1.m))(a)))
+          case Some(a) => t1.mind(_.copy(chore = engage(s, t1.m)(a)))
           case None    => if free(s, t1.m) then walk(t1, Path.find(roam(s), s.me.cell, g.cell, PathNodes, adjacent = false)) else t1
 
   /** 沿算好的路迈一下（前两步同向就跑，Stride）；没路就原地等（下一步再算） */
@@ -355,12 +426,13 @@ object Pilot:
     path.flatMap(Stride.along).fold(t)(s => t.act(Order.Step(s)))
 
   /**
-   * 最近打过自己、开着被打还手、还活着、离得够近（auto.tsv 的 fightBackRange）的敌人；看过就清掉，下次只认新挨的打。
+   * 最近打过自己、开着自动打怪、还活着、离得够近（auto.tsv 的 fightBackRange）的敌人；看过就清掉，下次只认新挨的打。
+   * 「被打还手」单独的开关 12-09 去掉了（#1834，用户定）：开着自动打怪就还手，关着就是亲手操作、不替玩家出手。
    * 宝宝打我算它主人打我（#1751，用户 12-07：还手打强盗道士的宝宝很尴尬）：主人能还手（见 fightable）就打主人，不能才打宝宝。
    * 玩家的宝宝、雇佣兵 PK 打人时主人不是敌人，照旧打打我的那个。
    */
   private def takeHitter(s: Sight, t: Turn): (Turn, Option[ActorView]) =
-    val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(_ => s.view.settings.autoFightBack)
+    val hitter = t.m.hitBy.flatMap(actor(s, _)).filter(_ => s.view.settings.autoHunt)
       .flatMap(a => masterToHit(s, t.m, a).orElse(Some(a).filter(fightable(s))))
     (t.mind(m => m.copy(hitBy = None, retort = hitter.map(_.id).orElse(m.retort))), hitter)
 
@@ -373,9 +445,9 @@ object Pilot:
    * 隔墙、被围住走不到的主人不换，照旧打贴身咬人的宝宝（免得在墙这边站着挨咬）。
    */
   private def masterToHit(s: Sight, m: Pilot, a: ActorView): Option[ActorView] =
-    def hittable(o: ActorView): Boolean = barrageSpell(s, m) match
-      case Some(_) => s.me.cell.chebyshev(o.cell) <= SpellRules.CastRange
-      case None    => MeleeReach.canReach(reach(s), roam(s), s.walkable, s.me.cell, o.cell, PathNodes)
+    def hittable(o: ActorView): Boolean =
+      if ranged(s, m) then s.me.cell.chebyshev(o.cell) <= SpellRules.CastRange
+      else MeleeReach.canReach(reach(s), roam(s), s.walkable, s.me.cell, o.cell, PathNodes)
     a.look.master.flatMap(actor(s, _)).filter(o => fightable(s)(o) && hittable(o))
 
   /**
@@ -400,11 +472,11 @@ object Pilot:
     else
       val (t1, hitter) = takeHitter(s, t.mind(_.copy(nextLook = s.now + LookEveryMs)))
       val set   = s.view.settings
-      val spell = barrageSpell(s, t1.m)
+      val fight = engage(s, t1.m)
       val loot  = () => Option.when(set.autoPickup)(nearestLoot(s, t1.m)).flatten.map(g => Chore.Fetch(g.id))
-      val prey  = () => Option.when(set.autoHunt)(nearestPrey(s, spell)).flatten.map(engage(spell))
+      val prey  = () => Option.when(set.autoHunt)(nearestPrey(s, ranged(s, t1.m))).flatten.map(fight)
       val chores = if set.pickupFirst then List(loot, prey) else List(prey, loot)
-      hitter.map(engage(spell)).orElse(chores.iterator.flatMap(_()).nextOption()) match
+      hitter.map(fight).orElse(chores.iterator.flatMap(_()).nextOption()) match
         case Some(next) => chore(s, t1.mind(_.copy(chore = next)))
         case None       => autoRandom(s, t1)
 
@@ -429,9 +501,13 @@ object Pilot:
           t.say(Order.Warn(s"自动随机停了：包里没有随机传送卷（${AutoRules.RandomRetryMs / 1000} 秒后再试）"))
             .mind(_.copy(flyPausedUntil = s.now + AutoRules.RandomRetryMs))
 
-  /** 怎么打：有持续施法用的技能就站着放它，否则走过去普通攻击 */
-  private def engage(spell: Option[Skill])(a: ActorView): Chore =
-    spell.fold(Chore.Hunt(a.id))(Chore.Barrage(a.id, _))
+  /**
+   * 自动打怪、还手怎么打：法师道士按职业出招表（智能挂机 #1834，不再看持续施法开关和最近亲手放的技能）；
+   * 战士照旧：有持续施法用的技能就站着放它，否则走过去普通攻击。
+   */
+  private def engage(s: Sight, m: Pilot)(a: ActorView): Chore =
+    if smart(s) then Chore.Tactic(a.id)
+    else barrageSpell(s, m).fold(Chore.Hunt(a.id))(Chore.Barrage(a.id, _))
 
   /**
    * 自动打怪、还手用的攻击技能（#1308）：开着持续施法时，最近亲手持续放过的那个，没有就按 DefaultBarrage 取学会的；
@@ -446,13 +522,12 @@ object Pilot:
    * 自动打怪（#1307）挑的怪：附近看得见的野怪（不是宝宝、没钻地或变石像），不归别人（别人正在打的不抢，队友的可以），
    * 打得着（用技能打时在施法范围内，普通攻击时走得到身边）；取最近的。
    */
-  private def nearestPrey(s: Sight, spell: Option[Skill]): Option[ActorView] =
+  private def nearestPrey(s: Sight, ranged: Boolean): Option[ActorView] =
     val me = s.me.cell
     val r  = reach(s)
-    def reachable(a: ActorView): Boolean = spell match
-      case Some(_) => me.chebyshev(a.cell) <= SpellRules.CastRange
-      case None =>
-        MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, roam(s), s.walkable, me, a.cell, PathNodes).isDefined
+    def reachable(a: ActorView): Boolean =
+      if ranged then me.chebyshev(a.cell) <= SpellRules.CastRange
+      else MeleeReach.canStrike(r, me, a.cell, s.walkable) || MeleeReach.path(r, roam(s), s.walkable, me, a.cell, PathNodes).isDefined
     def wild(a: ActorView): Boolean = a.look match
       case Look.Monster(_, Cover.Open, None, _) => true
       case _                                    => false

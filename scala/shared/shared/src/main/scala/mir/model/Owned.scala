@@ -179,8 +179,6 @@ final case class CharSettings(
     autoMpPercent: Int = 20,
     /** 点一下怪就一直打到它死 */
     stickyAttack: Boolean = true,
-    /** 被怪打时自动还手 */
-    autoFightBack: Boolean = true,
     /** 自动打怪（#1307，默认关）：闲着时自己去打附近的野怪（不抢别人正在打的） */
     autoHunt: Boolean = false,
     /** 自动随机（#1350，默认关，要同时开着自动打怪）：附近没怪可打就用随机传送卷飞走，飞到有怪的地方就停下来打 */

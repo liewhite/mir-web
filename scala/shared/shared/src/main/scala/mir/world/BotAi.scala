@@ -2,8 +2,8 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{BotSquads, BotTactics, Rng, SafeZone, SpellRules}
-import mir.model.Skill
+import mir.rules.{Board, BotSquads, BotTactics, CastPlan, Plan, Rng, SafeZone, SpellRules}
+import mir.model.{MonsterKind, Skill}
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
 import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRuleParams, MoveKind, Percent, SupplyUse, Tuning, WorldParams}
 import mir.world.skills.Amulets
@@ -178,8 +178,35 @@ object BotAi:
       case _                            => false
   }
 
-  /** 放一招：条件对、放出去了返回 true（各招的条件见 BotMove 的注释；对敌人的招另看表里写的「@人/@怪」，#1711） */
+  /**
+   * 人机看到的局面（#1834）：攻击魔法招的条件在 mir.rules.CastPlan（和玩家智能挂机共用），这里把服务端世界里的东西填进去。
+   * 敌人按挑目标策略认（Targeting.foe，和半月数敌人同一口径）。
+   */
+  private final class BotBoard(w: World, p: Player, focus: Option[Actor])(using aim: Targeting) extends Board[Actor]:
+    def me: Cell                         = p.cell
+    def target: Option[Actor]            = focus
+    def cellOf(a: Actor): Cell           = a.cell
+    def isPerson(a: Actor): Boolean      = a.isInstanceOf[Player]
+    def isUndead(a: Actor): Boolean      = a match
+      case m: Monster => m.defn.kind == MonsterKind.Undead
+      case _          => false
+    def isSlowed(a: Actor): Boolean      = a.statuses.has(StatusKind.Slowed)
+    def canPoison(a: Actor): Boolean     = Amulets.canAddPoison(w, p, a)
+    lazy val foes: Iterable[Actor]       = w.actorsNow.filter(a => a.id != p.id && aim.foe(w, p, a))
+    def burning(c: Cell): Boolean        = w.activeFields.exists(_.cell == c)
+
+  /**
+   * 放一招：条件对、放出去了返回 true。攻击魔法招的条件问 CastPlan（#1834），其余招的条件见下面和 BotMove 的注释；
+   * 对敌人的招另看表里写的「@人/@怪」（#1711）。
+   */
   private def perform(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics, aim: Targeting): Boolean =
+    CastPlan.of(play, BotBoard(w, p, focus)) match
+      case Plan.Spell(s, tg, _) => cast(w, p, s, tg)
+      case Plan.Pass            => false
+      case Plan.Own             => performOwn(w, p, mind, crew, play, focus, mates)
+
+  /** 不是攻击魔法的招：战士招、辅助、躲近战 */
+  private def performOwn(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics, aim: Targeting): Boolean =
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
     def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(play, tg) && ok(tg) && act(tg))
@@ -203,17 +230,6 @@ object BotAi:
           d >= t(BotParams.rushMinDist) && d <= t(BotParams.rushMaxDist) && inLine(p.cell, tg.cell) && rushOpen(w, p, p.cell.step(p.cell.dirTo(tg.cell)))
         }(tg => cast(w, p, Skill.Rush, Some(tg)))
       case BotMove.MagicShield => !p.statuses.has(StatusKind.Shield) && cast(w, p, Skill.MagicShield, None)
-      case BotMove.IceStorm    => atFoe(inRange)(tg => cast(w, p, Skill.IceStorm, Some(tg)))
-      case BotMove.Thunder     => atFoe(inRange)(tg => cast(w, p, Skill.Thunder, Some(tg)))
-      case BotMove.HeavenFire  => atFoe(inRange)(tg => cast(w, p, Skill.HeavenFire, Some(tg)))
-      // 寒冰掌为的是减速（#1773：只减玩家）：只打玩家（含人机；表里漏写「@人」也不打宝宝和怪，#1775），对方已在减速就跳过，换别的招输出
-      case BotMove.FrostPalm =>
-        atFoe(tg => tg.isInstanceOf[Player] && inRange(tg) && !tg.statuses.has(StatusKind.Slowed))(tg => cast(w, p, Skill.FrostPalm, Some(tg)))
-      // 火墙铺在贴上来的目标脚下；那格已有地上法术（谁放的都算）就不铺（铺了也不叠，Conditions.addField）
-      case BotMove.FireWall =>
-        atFoe(tg => p.cell.chebyshev(tg.cell) <= t(BotParams.fireWallNear) && !w.activeFields.exists(_.cell == tg.cell))(tg =>
-          cast(w, p, Skill.FireWall, Some(tg))
-        )
       // 宝宝死了补召（召满骷髅/48 级起白虎和神兽各 SpellRules.SummonsEach 只，用户 11-29 17:35 #1441；开局就带满，#1562）
       case BotMove.SummonSkeleton => have(SpellRules.SkeletonPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonSkeleton, None)
       case BotMove.SummonShinsu   => have(SpellRules.ShinsuPet) < SpellRules.SummonsEach && cast(w, p, Skill.SummonShinsu, None)
@@ -224,10 +240,9 @@ object BotAi:
       case BotMove.HolyArmor  => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.ArmorUp)).exists(a => cast(w, p, Skill.HolyArmor, Some(a)))
       case BotMove.SoulShield => mates.find(a => inRange(a) && !a.statuses.has(StatusKind.MagicArmorUp)).exists(a => cast(w, p, Skill.SoulShield, Some(a)))
       case BotMove.UltEnhancer => !p.statuses.has(StatusKind.ScUp) && cast(w, p, Skill.UltEnhancer, None)
-      case BotMove.Poisoning  => atFoe(tg => inRange(tg) && Amulets.canAddPoison(w, p, tg))(tg => cast(w, p, Skill.Poisoning, Some(tg)))
-      case BotMove.SoulFireBall => atFoe(inRange)(tg => cast(w, p, Skill.SoulFireBall, Some(tg)))
-      case BotMove.BloodBite    => atFoe(inRange)(tg => cast(w, p, Skill.BloodBite, Some(tg)))
       case BotMove.Dodge        => dodge(w, p, mind, crew, focus)
+      // 攻击魔法招由 CastPlan 判（perform），不会到这里
+      case _ => false
 
   // ---------------- 躲近战（#1716 遛人） ----------------
 
@@ -299,15 +314,8 @@ object BotAi:
   private def between(me: Cell, s: Cell, foe: Cell): Boolean =
     s.chebyshev(foe) < me.chebyshev(foe) && me.chebyshev(s) + s.chebyshev(foe) <= me.chebyshev(foe) + 1
 
-  /** 招式靠哪个攻击魔法远程打人（法师道士兜底时看还有没有蓝放它们；火墙只对贴身的放，不算） */
-  private def shot(m: BotMove): Option[Skill] = m match
-    case BotMove.IceStorm     => Some(Skill.IceStorm)
-    case BotMove.Thunder      => Some(Skill.Thunder)
-    case BotMove.HeavenFire   => Some(Skill.HeavenFire)
-    case BotMove.FrostPalm    => Some(Skill.FrostPalm)
-    case BotMove.SoulFireBall => Some(Skill.SoulFireBall)
-    case BotMove.BloodBite    => Some(Skill.BloodBite)
-    case _                    => None
+  /** 招式靠哪个攻击魔法远程打人（法师道士兜底时看还有没有蓝放它们；火墙、地狱雷光只打身边，不算；BotMove.ranged） */
+  private def shot(m: BotMove): Option[Skill] = m.spell.filter(_ => m.ranged)
 
   /**
    * 兜底（所有风格都有）：够得着砍、够不着走过去。

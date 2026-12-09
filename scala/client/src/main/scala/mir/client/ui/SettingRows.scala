@@ -92,7 +92,7 @@ object SettingRow:
     ),
     SettingTab.AutoPlay -> List(
       GameToggle(
-        s"自动打怪（闲着就打 ${AutoRules.HuntRadius} 格内最近的野怪，别人在打的不抢；开了持续施法就用技能打；动摇杆就停）",
+        s"自动打怪（闲着就打 ${AutoRules.HuntRadius} 格内最近的野怪，别人在打的不抢；被打会还手；法师、道士按先后挑放得出的技能——${AutoRules.autopilotText}；都没蓝没符就上去砍；动摇杆就停）",
         _.autoHunt, (s, v) => s.copy(autoHunt = v)),
       GameToggle(
         s"自动随机（要开自动打怪：附近没怪、停手 ${AutoRules.RandomQuietMs / 1000} 秒就用随机传送卷飞走，有怪停下打；安全区不飞）",
@@ -100,7 +100,6 @@ object SettingRow:
       GameToggle(
         "自动打怪时先捡东西（打死怪先捡完附近该捡的再找下一只；关着是附近怪都打完才捡）",
         _.pickupFirst, (s, v) => s.copy(pickupFirst = v)),
-      GameToggle("站着被打时自动还手", _.autoFightBack, (s, v) => s.copy(autoFightBack = v)),
       GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
       // 金币、药品不在这里（#1762：怪掉的直接进包裹，地上的只能手动捡）
       GameChecks("捡：", PickupKind.choices.map(k =>

@@ -34,7 +34,7 @@ object BotApproachSpec extends ZIOSpecDefault:
     p.stats = p.stats.copy(maxHp = 10_000_000)
     p.hp = 10_000_000
     p.arrivedAt = Millis(-Pk.ArrivalGraceMs)
-    p.settings = p.settings.copy(autoHunt = false, autoFightBack = false)
+    p.settings = p.settings.copy(autoHunt = false)
     w.grid.teleportActor(p, at) // 进图时落点会随机偏几格
     p
 

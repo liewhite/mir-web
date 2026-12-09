@@ -56,7 +56,14 @@ object AutoRules:
   /** 自动施毒两次尝试之间至少隔多久（绿毒下完接着下红毒，不用等 CastRetryMs） */
   def PoisonRetryMs: Int = k(AutoParams.poisonRetryMs)
 
-  /** 自动打怪配持续施法时，还没亲手放过攻击技能就按这个顺序用学会的第一个 */
+  /** 设置窗「自动打怪」说明里的智能挂机出招（#1834）：bot-tactics.tsv「挂机」列法师、道士各一行，照表现写 */
+  def autopilotText: String =
+    val t = BotTactics.of(mir.tuning.BotParams.Autopilot)
+    List(mir.model.Job.Wizard, mir.model.Job.Taoist)
+      .map(j => s"${j.label}${t(mir.tuning.BotParams.moves(j)).map(_.move.label).mkString("→")}")
+      .mkString("，")
+
+  /** 战士自动打怪配持续施法时，还没亲手放过攻击技能就按这个顺序用学会的第一个（法师道士 #1834 起按出招表） */
   val DefaultBarrage: List[Skill] = List(Skill.SoulFireBall, Skill.Thunder, Skill.GreatFireBall, Skill.FireBall)
 
   /** 自动喝普通药（红药档、蓝药）两次之间至少隔多久 */

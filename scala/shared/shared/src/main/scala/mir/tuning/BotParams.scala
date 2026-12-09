@@ -1,6 +1,6 @@
 package mir.tuning
 
-import mir.model.Job
+import mir.model.{Job, Skill}
 
 /** 人机挑目标先看的一条（bot-tactics.tsv 的 targetOrder，#1580）：对得上的排在前面 */
 enum BotPrey(val label: String):
@@ -45,10 +45,12 @@ enum MoveKind(val label: String):
 /**
  * 人机的一招（bot-tactics.tsv 的 warriorMoves 等，#1707）：每次想事情按表里写的先后从头试，第一招放出去了就停。
  * jobs 哪些职业的出招菜单里有它；kind 是哪一类（MoveKind）。
- * 每招什么时候能放、放了做什么在 mir.world.BotAi（招式本身是代码，加新招 = 这里加一项、BotAi 加一种做法）。
+ * 攻击魔法招（spell 有值）什么时候放、放给谁在 mir.rules.CastPlan（#1834 起人机和玩家智能挂机共用），其余招（战士招、辅助、躲近战）在 mir.world.BotAi
+ * （招式本身是代码，加新招 = 这里加一项、CastPlan 或 BotAi 加一种做法）。
+ * spell：这一招放的魔法；ranged：远程打目标的攻击魔法（法师道士兜底时看还有没有蓝放它们；火墙、地狱雷光只打身边，不算）。
  * 菜单里只有会推进打架的动作，没有「等一下」这类招（#1707 防发呆）。
  */
-enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
+enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spell: Option[Skill] = None, val ranged: Boolean = false):
   /**
    * 逐日剑法（#1772，用户 12-08 定「好了就放」）：目标在面前一条直线上逐日够得着的格子里（skills.tsv sunSwordReach），
    * 没蓄就蓄上（冷却好了才蓄得上），蓄好了朝目标出一刀（不用贴身）
@@ -63,15 +65,27 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
   /** 自己没有魔法盾就开 */
   case MagicShield extends BotMove("魔法盾", Set(Job.Wizard), MoveKind.Support)
   /** 目标在施法距离内就冰咆哮 */
-  case IceStorm extends BotMove("冰咆哮", Set(Job.Wizard), MoveKind.Attack)
+  case IceStorm extends BotMove("冰咆哮", Set(Job.Wizard), MoveKind.Attack, Some(Skill.IceStorm), ranged = true)
   /** 目标在施法距离内就雷电术（#1711，雇佣兵法师打怪用） */
-  case Thunder extends BotMove("雷电", Set(Job.Wizard), MoveKind.Attack)
+  case Thunder extends BotMove("雷电", Set(Job.Wizard), MoveKind.Attack, Some(Skill.Thunder), ranged = true)
   /** 目标在施法距离内就灭天火（#1772；冷却 3 秒，冷却中就算没放成） */
-  case HeavenFire extends BotMove("灭天火", Set(Job.Wizard), MoveKind.Attack)
+  case HeavenFire extends BotMove("灭天火", Set(Job.Wizard), MoveKind.Attack, Some(Skill.HeavenFire), ranged = true)
   /** 目标在施法距离内、没在减速就寒冰掌（#1772，用户 12-08 定「寒冰掌减速玩家」：减上了就换别的招输出） */
-  case FrostPalm extends BotMove("寒冰掌", Set(Job.Wizard), MoveKind.Attack)
+  case FrostPalm extends BotMove("寒冰掌", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FrostPalm), ranged = true)
   /** 目标贴到 fireWallNear 格内、脚下没有火（谁放的都算）就在他脚下铺火墙（#1772） */
-  case FireWall extends BotMove("火墙", Set(Job.Wizard), MoveKind.Attack)
+  case FireWall extends BotMove("火墙", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireWall))
+  /**
+   * 怪多就多铺火墙（#1834，用户 12-09 定智能挂机「敌人多就多铺火墙」）：身边 fireWallNear 格内的敌人至少 fireWallsFoes 个时，
+   * 挑其中脚下没火的一个（目标优先，再挑离自己近的）铺在他脚下；每次轮到都再找一格没火的，所以怪越多铺得越多
+   */
+  case FireWalls extends BotMove("多铺火墙", Set(Job.Wizard), MoveKind.Attack, Some(Skill.FireWall))
+  /**
+   * 地狱雷光（#1834）：自己 thunderStormRadius 格（skills.tsv）内的敌人至少 thunderStormFoes 个、其中不死系至少占 thunderStormUndeadPct% 才放
+   * （它打非不死系只有一成伤害，spell-vs.tsv）
+   */
+  case ThunderStorm extends BotMove("地狱雷光", Set(Job.Wizard), MoveKind.Attack, Some(Skill.ThunderStorm))
+  /** 目标在施法距离内就流星火雨（#1834，用户 12-09「流星火雨好了就放」；冷却中就算没放成） */
+  case MeteorRain extends BotMove("流星火雨", Set(Job.Wizard), MoveKind.Attack, Some(Skill.MeteorRain), ranged = true)
   /** 骷髅（48 级起白虎）不满就补召 */
   case SummonSkeleton extends BotMove("补召骷髅", Set(Job.Taoist), MoveKind.Support)
   /** 神兽不满就补召 */
@@ -85,11 +99,11 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
   /** 自己身上没有无极真气就放（#1772，用户 12-08 定「自动无极真气」；只加自己，冷却中就算没放成） */
   case UltEnhancer extends BotMove("无极真气", Set(Job.Taoist), MoveKind.Support)
   /** 目标在施法距离内、还能再中毒就下毒 */
-  case Poisoning extends BotMove("下毒", Set(Job.Taoist), MoveKind.Attack)
+  case Poisoning extends BotMove("下毒", Set(Job.Taoist), MoveKind.Attack, Some(Skill.Poisoning))
   /** 目标在施法距离内就灵魂火符 */
-  case SoulFireBall extends BotMove("火符", Set(Job.Taoist), MoveKind.Attack)
+  case SoulFireBall extends BotMove("火符", Set(Job.Taoist), MoveKind.Attack, Some(Skill.SoulFireBall), ranged = true)
   /** 目标在施法距离内就噬血术（#1772，用户 12-08 定「优先噬血术而不是火符」：排在火符前，冷却 3 秒里放火符） */
-  case BloodBite extends BotMove("噬血", Set(Job.Taoist), MoveKind.Attack)
+  case BloodBite extends BotMove("噬血", Set(Job.Taoist), MoveKind.Attack, Some(Skill.BloodBite), ranged = true)
   /**
    * 被近战贴身时躲到靠山（组里的战士，没有就自己的宝宝）身边、跑一步就到的安全格（#1716，用户 12-07 定，遛人）：
    * 没有靠山、没被贴身、找不到地方躲就算没放成，接着试下一招。
@@ -98,6 +112,9 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind):
 
   /** 辅助招（道士放完辅助下一招要先攻击，#1604） */
   def support: Boolean = kind == MoveKind.Support
+
+  /** 攻击魔法招：玩家智能挂机的出招表只能写这种（#1834；辅助归设置里的自动开关） */
+  def attackSpell: Boolean = kind == MoveKind.Attack && spell.isDefined
 
 /**
  * 出招的条件（#1711）：当前目标是哪一类才放。人 = 玩家角色（真人和人机），怪 = 怪物（含宝宝）。
@@ -169,8 +186,14 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   /** 战士和目标隔这么多格（含两端）、在一条直线上时放野蛮冲撞 */
   val rushMinDist      = int("rushMinDist", 2, 20)
   val rushMaxDist      = int("rushMaxDist", 2, 20)
-  /** 法师「火墙」招：目标离自己这么多格内（含）才在他脚下铺火墙（#1772：贴上来的近战站着砍就挨烧，远处跑动的不铺） */
+  /** 法师「火墙」招：目标离自己这么多格内（含）才在他脚下铺火墙（#1772：贴上来的近战站着砍就挨烧，远处跑动的不铺）；「多铺火墙」数这么多格内的敌人、也铺在这么多格内 */
   val fireWallNear     = int("fireWallNear", 1, 20)
+  /** 「多铺火墙」（#1834）：身边 fireWallNear 格内敌人至少这么多个才铺 */
+  val fireWallsFoes    = int("fireWallsFoes", 1, 50)
+  /** 「地狱雷光」（#1834）：自己 thunderStormRadius 格内敌人至少这么多个 */
+  val thunderStormFoes = int("thunderStormFoes", 1, 50)
+  /** 「地狱雷光」：其中不死系至少占这么多 %（0 = 不看不死系） */
+  val thunderStormUndeadPct = int("thunderStormUndeadPct", 0, 100)
   /** 守点警戒挑目标的先后（对得上前一条的先挑，都一样按远近；#1580） */
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
   /** 有目标时多久没走动、没出手算发呆（毫秒）：打日志、强行走向目标（#1707 看门狗） */
@@ -217,6 +240,22 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val shieldReflex = flag("shieldReflex")
 
   ascending(rushMinDist, rushMaxDist)
+
+  /**
+   * 玩家智能挂机用的那一列（#1834，用户 12-09 定）：法师、道士开着自动打怪、被打还手时照这一列的 wizardMoves / taoistMoves 挑招，
+   * 门槛（fireWallNear、fireWallsFoes、thunderStorm*）也取这一列；别的键不管玩家。
+   */
+  val Autopilot = "挂机"
+
+  /** 挂机那一列要有，它的法师、道士出招只能是攻击魔法招（辅助在设置里的自动开关，躲近战是人机的走位） */
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.botTactics)
+
+  def check(s: Styles): List[String] =
+    s(Autopilot).fold(List(s"$file：要有「$Autopilot」一列（玩家智能挂机的出招，#1834）")) { v =>
+      List(wizardMoves, taoistMoves).flatMap { key =>
+        v(key).filterNot(_.move.attackSpell).map(p => s"$file：「$Autopilot」列 ${key.name} 的「${p.label}」不是攻击魔法招（挂机的辅助用设置里的自动开关）")
+      }
+    }
 
 
 /**
