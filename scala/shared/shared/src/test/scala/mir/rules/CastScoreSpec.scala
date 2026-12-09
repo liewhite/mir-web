@@ -14,7 +14,7 @@ import zio.test.*
 object CastScoreSpec extends ZIOSpecDefault:
   private final case class Thing(cell: Cell, hp: Int = 1000, person: Boolean = false, undead: Boolean = false,
                                  slowed: Boolean = false, poisonable: Boolean = true, worth: Int = 100,
-                                 level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty)
+                                 level: Int = 49, mending: Int = 0, armor: Set[Skill] = Set.empty, peril: Int = 0)
 
   /** 各招打一下的伤害（不死系雷电另 ×1.5，同 spell-vs.tsv） */
   private val dmg: Map[Skill, Int] = Map(
@@ -38,6 +38,7 @@ object CastScoreSpec extends ZIOSpecDefault:
   ) extends Board[Thing]:
     def level(a: Thing): Int                   = a.level
     def mending(a: Thing): Int                 = a.mending
+    def peril(a: Thing): Int                   = a.peril
     def armored(s: Skill, a: Thing): Boolean   = a.armor(s)
     def summonHp(s: Skill): Int                = pets.getOrElse(s, 0)
     def cellOf(a: Thing): Cell          = a.cell
@@ -194,6 +195,8 @@ object CastScoreSpec extends ZIOSpecDefault:
         skillOf(best(taoist, b.copy(allies = Vector(scrape)))).contains(Skill.SoulFireBall),
         // 待回的血已经够补上少掉的：不加
         skillOf(best(taoist, b.copy(allies = Vector(hurt.copy(mending = 300))))).contains(Skill.SoulFireBall),
+        // 正在挨打的自己人价值另加（和敌人的威胁对称，用户 12-09 17:33）：只少 20 血，但这几秒挨了重打（peril 300）→ 20 × 4 = 80 > 火符 50
+        skillOf(best(taoist, b.copy(allies = Vector(scrape.copy(peril = 300))))).contains(Skill.Healing),
         // 两个都少血且都回得满 100：残血的价值另加 worthLowHp，先加它
         best(any(BotMove.Healing), b.copy(allies = Vector(hurt, low))).flatMap(_.target).contains(low),
         // allies 里有要加的（哪怕只少 20）就不看 wards；allies 都满血才加 wards

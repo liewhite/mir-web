@@ -458,6 +458,7 @@ object Pilot:
     def wards: Iterable[ActorView]                 = Nil
     def level(a: ActorView): Int                   = 0
     def mending(a: ActorView): Int                 = 0
+    def peril(a: ActorView): Int                   = 0
     def armored(k: Skill, a: ActorView): Boolean   = false
     def healAmount: Int                            = 0
     def enhanceAmount: Int                         = 0

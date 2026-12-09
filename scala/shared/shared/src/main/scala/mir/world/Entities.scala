@@ -344,6 +344,9 @@ final class Harms:
   /** by 从 since 起一共打掉了多少血 */
   def from(by: ActorId, since: Millis): Int = log.iterator.collect { case (who, at, hp) if who == by && at >= since => hp }.sum
 
+  /** 从 since 起一共挨掉了多少血（不管谁打的；人机给自己人加血加防算「正在挨打」，#1852） */
+  def total(since: Millis): Int = log.iterator.collect { case (_, at, hp) if at >= since => hp }.sum
+
 /** 记的仇：谁、最后一次对它动手的时刻（Actor.hitBy）。 */
 final case class Grudge(by: ActorId, at: Millis):
   def freshAt(now: Millis): Boolean = now - at <= Grudge.Ms

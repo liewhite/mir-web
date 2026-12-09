@@ -121,6 +121,13 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
       case _                             => Vector(a.id)
     guarded.map(g => hands.map(g.harms.from(_, since)).sum.toLong * t(BotParams.threatPct) / math.max(1, g.maxHp)).sum.toInt
 
+  /**
+   * 自己人正在挨打（#1852，用户 12-09 17:33 问「道士治法师不治战士」）：和敌人的威胁同一把尺子，threatMs 内 a 挨掉自己血上限的百分之几 × threatPct ÷ 100。
+   * 加在自己人的价值上（治愈、加防），被打得越狠越值得救。
+   */
+  def peril(a: Actor): Int =
+    (a.harms.total(w.now + (-t(BotParams.threatMs))).toLong * t(BotParams.threatPct) / math.max(1, a.maxHp)).toInt
+
 /**
  * 守点警戒（#1593 起站点上的组、试炼房共用一套，各处只是参数不同：守点组层 Formation 的 watch、post；#1710 从 BotAi.watch 原样搬来）：
  *  - 各自选，不按组共享：警戒中心 guard 格内的玩家都能打；自己或身边 help 格内同一边的人机挨打就记仇，追到离警戒中心 guard + 施法距离；

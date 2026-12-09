@@ -236,6 +236,7 @@ object BotAi:
     def wards: Iterable[Actor]          = others
     def level(a: Actor): Int            = levelOf(a)
     def mending(a: Actor): Int          = a.mendingLeft
+    def peril(a: Actor): Int            = scene.value.peril(a)
     def armored(s: Skill, a: Actor): Boolean = s match
       case Skill.HolyArmor  => a.statuses.has(StatusKind.ArmorUp)
       case Skill.SoulShield => a.statuses.has(StatusKind.MagicArmorUp)

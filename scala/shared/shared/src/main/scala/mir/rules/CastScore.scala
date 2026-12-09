@@ -50,6 +50,8 @@ trait Board[A]:
   def level(a: A): Int
   /** 治愈术已经落到身上、还没回完的血 */
   def mending(a: A): Int
+  /** 自己人正在挨打加的价值（和敌人的威胁同一把尺子：这几秒挨掉血上限的百分之几 × threatPct ÷ 100） */
+  def peril(a: A): Int
   /** 身上已经有这个辅助加的防（神圣战甲术、幽灵盾） */
   def armored(s: Skill, a: A): Boolean
   /** 放一下治愈术预计回多少血 */
@@ -67,7 +69,7 @@ final case class Pick[A](move: BotMove, skill: Skill, target: Option[A], cell: C
  *   分 = 波及的每个对象「价值 × 对它的效果 ÷ 100」之和 − 蓝耗 × manaWorthPct ÷ 100；
  * 效果是预计伤害（不超过它剩下的血；预计打得死的再加 killBonusPct%），寒冰掌打没在减速的人另加 slowWorthPct%、下毒按毒的总伤害、噬血另加吸回的血、
  * 火墙按 fireWallTicks 跳、流星火雨按砸几下。放不出来的招（冷却、没蓝、没符、不在距离内）不参与。
- * 辅助招（#1852，用户 12-09 定「和攻击同一把尺子」）同样是「价值 × 效果」：自己人的价值是 worthAlly（治愈残血的另加 worthLowHp），
+ * 辅助招（#1852，用户 12-09 定「和攻击同一把尺子」）同样是「价值 × 效果」：自己人的价值是 worthAlly + 正在挨打的 peril（和敌人的威胁同一把尺子）（治愈残血的另加 worthLowHp），
  * 治愈 = 回得上的血（扣掉待回的）× healWorthPct%、神圣战甲 / 幽灵盾 = 落点 DefenceRadius 格内没有这种防的每个自己人 加的防 × armorHits，
  * 无极真气 = 加的道术 × enhanceHits、补召 = 召出那只的血 × summonWorthPct%（这两样按一只普通的怪算价值）。
  * 再按这一列的锐度挑（像大模型的温度，用户 12-09 16:14）：只在分数不低于最高分 castShortlistPct% 的里面按分的 k 次方占比抽，
@@ -115,8 +117,9 @@ object CastScore:
         scored(tg, at, victims.map(gain(s, _, hits, b)).sum + extra)
       def single(a: A, extra: Long = 0) = pick(Some(a), b.cellOf(a), Vector(a), 1, extra)
       lazy val friends = b.allies.filter(dist(_) <= SpellRules.CastRange).toVector
-      // 自己人的价值；治愈救急，残血的另加（加防是往后慢慢挡的，不另加）
-      def ally(a: A, effect: Long, urgent: Boolean = false) = (t(BotParams.worthAlly) + (if urgent then lowHpBonus(a, b) else 0)) * effect / Percent.Whole
+      // 自己人的价值：基础 + 正在挨打的（peril，和敌人的威胁对称）；治愈救急，残血的另加（加防是往后慢慢挡的，不另加）
+      def ally(a: A, effect: Long, urgent: Boolean = false) =
+        (t(BotParams.worthAlly).toLong + b.peril(a) + (if urgent then lowHpBonus(a, b) else 0)) * effect / Percent.Whole
       def plain(effect: Long)      = t(BotParams.worthMonster) * effect / Percent.Whole
       s match
         // 治愈：回得上的血（少掉的血扣掉待回的）；allies 里没有要加的才看 wards（#1848 排在主人和自己之后）
