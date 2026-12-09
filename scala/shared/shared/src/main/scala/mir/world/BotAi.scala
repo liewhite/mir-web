@@ -5,7 +5,7 @@ import mir.model.Job
 import mir.rules.{Board, BotSquads, BotTactics, CastPlan, Plan, Rng, SafeZone, SpellRules}
 import mir.model.{MonsterKind, Skill}
 import mir.terrain.{MeleeReach, Path, Reach, Stride}
-import mir.tuning.{BotMark, BotMove, BotParams, BotPlay, BotRuleParams, MoveKind, Percent, SupplyUse, Tuning, WorldParams}
+import mir.tuning.{BotMove, BotParams, BotPlay, BotRuleParams, MoveKind, Percent, SupplyUse, Tuning, WorldParams}
 import mir.world.skills.Amulets
 
 /**
@@ -170,13 +170,9 @@ object BotAi:
             if alternates && step == Step.Struck then mind.owesAttack = false
             step
 
-  /** 目标对得上这一招的条件（#1711：人 = 玩家角色，含人机；怪 = 怪物，含宝宝；没写条件 = 不限） */
-  private def fits(play: BotPlay, tg: Actor): Boolean = play.on.forall { mark =>
-    (mark, tg) match
-      case (BotMark.Person, _: Player)  => true
-      case (BotMark.Beast, _: Monster)  => true
-      case _                            => false
-  }
+  /** 目标对得上这一招的条件（#1711：人 = 玩家角色，含人机；怪 = 怪物，含宝宝；#1834 群；没写条件 = 不限），和攻击魔法招同一处 CastPlan.fits */
+  private def fits(w: World, p: Player, play: BotPlay, tg: Actor)(using BotTactics, Targeting): Boolean =
+    CastPlan.fits(play, BotBoard(w, p, Some(tg)), tg)
 
   /**
    * 人机看到的局面（#1834）：攻击魔法招的条件在 mir.rules.CastPlan（和玩家智能挂机共用），这里把服务端世界里的东西填进去。
@@ -209,7 +205,7 @@ object BotAi:
   private def performOwn(w: World, p: Player, mind: BotMind, crew: Crew, play: BotPlay, focus: Option[Actor], mates: Vector[Player])(using t: BotTactics, aim: Targeting): Boolean =
     def inRange(a: Actor) = a.cell.chebyshev(p.cell) <= SpellRules.CastRange
     def have(slot: MonsterName) = w.roster.summoned(p).count(_ == slot)
-    def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(play, tg) && ok(tg) && act(tg))
+    def atFoe(ok: Actor => Boolean)(act: Actor => Boolean) = focus.exists(tg => fits(w, p, play, tg) && ok(tg) && act(tg))
     play.move match
       // 逐日：目标在逐日那条线上就蓄上（蓄好了不用再蓄）、朝他出一刀（Combat.styleOf 蓄好了、线上有能打的就出逐日，比烈火先）
       case BotMove.SunSword =>
@@ -354,7 +350,7 @@ object BotAi:
    * 法师道士在施法距离内、这一下没放出招：贴身就砍；列表里的攻击魔法都放不出了（没蓝、没符，或列表里没有）就走上去砍（用户 12-02 #1562；没符 #1737）。
    * 放得出只是冷却、施法间隔没到（#1525 起放完魔法 0.6 秒就能走、0.8 秒才能再放）就站着等下一招。
    */
-  private def closeIn(w: World, p: Player, tg: Actor)(using BotTactics): Step =
+  private def closeIn(w: World, p: Player, tg: Actor)(using BotTactics, Targeting): Step =
     val ready = w.now >= p.busyUntil && w.now >= p.spellUntil
     if ready && p.cell.chebyshev(tg.cell) <= 1 then
       swing(w, p, tg)
@@ -366,8 +362,8 @@ object BotAi:
    * 这一列出招里对这个目标能用的攻击魔法（冰咆哮、雷电、火符；条件对不上的不算，#1711）一个都放不出：
    * 没学、没蓝、没护身符（技能层 Combat.affordable，#1737），或列表里没有
    */
-  private def spent(w: World, p: Player, tg: Actor)(using t: BotTactics): Boolean =
-    !t(BotParams.moves(p.job)).filter(fits(_, tg)).map(_.move).flatMap(shot).exists(Combat.affordable(w, p, _))
+  private def spent(w: World, p: Player, tg: Actor)(using t: BotTactics, aim: Targeting): Boolean =
+    !t(BotParams.moves(p.job)).filter(fits(w, p, _, tg)).map(_.move).flatMap(shot).exists(Combat.affordable(w, p, _))
 
   /**
    * 看门狗（#1707，用户担心人机发呆罚站）：有目标、botStallMs 内没走动没出手，就报一条「人机发呆」（服务端日志）并强行走向目标；

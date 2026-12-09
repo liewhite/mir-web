@@ -1076,6 +1076,19 @@ object AutoPilotSpec extends ZIOSpecDefault:
         val walls = r.sent.collect { case GameCmd.Cast(id, _, c, _) if id == Skill.FireWall.id => c }.toList
         assertTrue(walls.distinct.size == 3, walls.size == 3)
       },
+      test("法师：目标周围非不死系的怪多（3 只挤在一起）放冰咆哮，单只放雷电") {
+        def ices(cells: List[Cell]): (Int, Int) =
+          val r = Rig()
+          r.join(Job.Wizard, List(Skill.Thunder.code, Skill.IceStorm.code), level = 53)
+          r.settings(_.copy(autoHunt = true, autoPickup = false))
+          cells.foreach(r.sturdy)
+          r.run(4000)
+          def n(k: Skill) = r.sent.count { case GameCmd.Cast(id, _, _, _) => id == k.id; case _ => false }
+          (n(Skill.IceStorm), n(Skill.Thunder))
+        val (packIce, packThunder) = ices(List(Cell(35, 30), Cell(36, 30), Cell(35, 31)))
+        val (oneIce, oneThunder)   = ices(List(Cell(35, 30)))
+        assertTrue(packIce >= 3, packThunder == 0, oneIce == 0, oneThunder >= 3)
+      },
       test("法师没蓝：走过去普通攻击（照以前的挂机），有蓝了再放技能") {
         val r = Rig()
         val p = r.join(Job.Wizard, List(Skill.Thunder.code), level = 53)

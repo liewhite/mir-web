@@ -66,6 +66,16 @@ object CastPlanSpec extends ZIOSpecDefault:
         plan(BotMove.MagicShield, Fake(me, None)) == Plan.Own
       )
     },
+    test("「@群」：目标周围 1 格内（含目标）不是不死系的够 3 个才放冰咆哮；不死系不算、离目标 2 格的不算") {
+      val tg = at(5, 0)
+      def ice(others: Thing*) = plan(BotMove.IceStorm, Fake(me, Some(tg), others.toVector), Some(BotMark.Crowd))
+      assertTrue(
+        ice(at(6, 0), at(5, 1)) == Plan.Spell(Skill.IceStorm, Some(tg), tg.cell),
+        ice(at(6, 0)) == Plan.Pass,
+        ice(at(6, 0), at(5, 1, undead = true)) == Plan.Pass,
+        ice(at(6, 0), at(7, 0)) == Plan.Pass
+      )
+    },
     test("换表校验：要有「挂机」一列，它的法师道士出招只能写攻击魔法招") {
       def errs(edit: String => String): List[String] =
         val files = Builtin.files.updated(BotParams.File, edit(Builtin.files(BotParams.File)))

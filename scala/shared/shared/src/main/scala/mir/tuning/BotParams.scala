@@ -118,11 +118,13 @@ enum BotMove(val label: String, val jobs: Set[Job], val kind: MoveKind, val spel
 
 /**
  * 出招的条件（#1711）：当前目标是哪一类才放。人 = 玩家角色（真人和人机），怪 = 怪物（含宝宝）。
- * 以后要「怪≥N」这类就加一项（可带参数），按哪类判在 mir.world.BotAi。
+ * 群（#1834，用户 12-09 定「目标周围非不死系数量多就放冰咆哮」）：目标周围 skills.tsv blastRadius 格内（含目标）不是不死系的敌人至少 crowdFoes 个。
+ * 怎么判在 mir.rules.CastPlan.fits。
  */
 enum BotMark(val label: String):
   case Person extends BotMark("人")
   case Beast  extends BotMark("怪")
+  case Crowd  extends BotMark("群")
 
 /**
  * 出招先后里的一项（#1711）：一招，可带条件 on（空 = 不限）。表里写「招式」或「招式@条件」，如「雷电@怪 冰咆哮@人」。
@@ -194,6 +196,8 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val thunderStormFoes = int("thunderStormFoes", 1, 50)
   /** 「地狱雷光」：其中不死系至少占这么多 %（0 = 不看不死系） */
   val thunderStormUndeadPct = int("thunderStormUndeadPct", 0, 100)
+  /** 招式条件「@群」（#1834）：目标周围 blastRadius 格内（含目标）不是不死系的敌人至少这么多个 */
+  val crowdFoes = int("crowdFoes", 1, 50)
   /** 守点警戒挑目标的先后（对得上前一条的先挑，都一样按远近；#1580） */
   val targetOrder      = choices("targetOrder", BotPrey.values.toSeq, _.label, 0)
   /** 有目标时多久没走动、没出手算发呆（毫秒）：打日志、强行走向目标（#1707 看门狗） */

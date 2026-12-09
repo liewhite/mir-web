@@ -41,15 +41,20 @@ enum Plan[+A]:
  * 都要有目标、目标对得上表里写的「@人/@怪」（#1711）。
  */
 object CastPlan:
+  /** 目标 a 对得上这一招写的条件（「@人/@怪」#1711、「@群」#1834；没写 = 不限）；人机的战士招、兜底也用它 */
+  def fits[A](play: BotPlay, b: Board[A], a: A)(using t: BotTactics): Boolean = play.on.forall {
+    case BotMark.Person => b.isPerson(a)
+    case BotMark.Beast  => !b.isPerson(a)
+    case BotMark.Crowd  =>
+      val c = b.cellOf(a)
+      b.foes.count(f => b.cellOf(f).chebyshev(c) <= SpellRules.BlastRadius && !b.isUndead(f)) >= t(BotParams.crowdFoes)
+  }
+
   def of[A](play: BotPlay, b: Board[A])(using t: BotTactics): Plan[A] =
     def dist(a: A): Int     = b.cellOf(a).chebyshev(b.me)
     def inRange(a: A)       = dist(a) <= SpellRules.CastRange
     def at(s: Skill)(a: A)  = Plan.Spell(s, Some(a), b.cellOf(a))
-    def fits(a: A): Boolean = play.on.forall {
-      case BotMark.Person => b.isPerson(a)
-      case BotMark.Beast  => !b.isPerson(a)
-    }
-    def onFoe(ok: A => Boolean)(plan: A => Plan[A]): Plan[A] = b.target.filter(a => fits(a) && ok(a)).fold(Plan.Pass)(plan)
+    def onFoe(ok: A => Boolean)(plan: A => Plan[A]): Plan[A] = b.target.filter(a => fits(play, b, a) && ok(a)).fold(Plan.Pass)(plan)
     play.move match
       case BotMove.IceStorm     => onFoe(inRange)(at(Skill.IceStorm))
       case BotMove.Thunder      => onFoe(inRange)(at(Skill.Thunder))

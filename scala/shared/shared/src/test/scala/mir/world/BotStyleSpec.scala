@@ -116,7 +116,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         m.hp = 1_000_000
       }
       val foe: Actor = prey match
-        case BotMark.Beast =>
+        case BotMark.Beast | BotMark.Crowd =>
           val m = w.spawner.spawnMonster(catalog.monster(MonsterName("半兽人")).get, None, Cell(56, 50), 0).get
           m.hp = 1_000_000
           master.engaged = Some(Engaged(m.id, w.now))

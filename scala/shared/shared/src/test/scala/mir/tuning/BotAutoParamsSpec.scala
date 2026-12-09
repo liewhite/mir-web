@@ -60,7 +60,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     // #1772 法师「火墙」招铺火墙的距离，在 BotNewSkillsSpec 测
     "fireWallNear",
     // #1834 智能挂机的招（多铺火墙、地狱雷光）的门槛，在 CastPlanSpec 测
-    "fireWallsFoes", "thunderStormFoes", "thunderStormUndeadPct",
+    "fireWallsFoes", "thunderStormFoes", "thunderStormUndeadPct", "crowdFoes",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =
