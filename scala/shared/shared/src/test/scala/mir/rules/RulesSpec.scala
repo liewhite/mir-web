@@ -231,18 +231,34 @@ object RulesSpec extends ZIOSpecDefault:
         val none  = Leveling.gain(Progress(3, Exp(9L)), Exp(0L))
         assertTrue(need1 == 100L, p == Progress(3, Exp(7L)), none == Progress(3, Exp(9L)))
       },
-      test("不设等级上限：47～111 级按 46 级那档 4.8 亿，112 级起每级 460 亿（#1335、#1651、#1690）") {
+      test("不设等级上限：47 级起每级是上一级的 1.1 倍，写到 150 级、再往上按 150 级（#1335、#1651、#1859）") {
         val at46 = Leveling.expToNext(46)
-        val p48  = Leveling.gain(Progress(48, Exp(0L)), Exp(at46.value * 3 + 5))
+        val p48  = Leveling.gain(Progress(48, Exp(0L)), Exp(580_800_000L + 638_880_000L + 702_768_000L + 5))
         // 以前攒下的经验，下次得经验时连升
-        val stuck = Leveling.gain(Progress(48, Exp(at46.value * 2)), Exp(1L))
+        val stuck = Leveling.gain(Progress(48, Exp(580_800_000L + 638_880_000L)), Exp(1L))
+        val ratios = (47 to 150).map(lv => Leveling.expToNext(lv).value.toDouble / Leveling.expToNext(lv - 1).value)
         assertTrue(
           at46 == Exp(480_000_000L),
           Leveling.expToNext(45) == Exp(120_000_000L),
-          List(47, 48, 60, 111).forall(lv => Leveling.expToNext(lv) == at46),
-          List(112, 113, 200).forall(lv => Leveling.expToNext(lv) == Exp(46_000_000_000L)),
+          Leveling.expToNext(47) == Exp(528_000_000L),
+          Leveling.expToNext(50) == Exp(702_768_000L),
+          ratios.forall(r => math.abs(r - 1.1) < 1e-6),
+          List(151, 200, 1000).forall(lv => Leveling.expToNext(lv) == Leveling.expToNext(150)),
           p48 == Progress(51, Exp(5L)),
           stuck == Progress(50, Exp(1L))
+        )
+      },
+      test("按累计总经验换到另一张经验表（#1859）：等级经验都按总数重算，同一张表不变") {
+        import mir.tuning.{ExpTable, Sheet}
+        def table(body: String) = Sheet.parse("t", "等级\t升下一级经验\n" + body).flatMap(ExpTable.decode).toOption.get
+        val flat  = table("1\t100\n3\t1000\n")        // 1、2 级 100，3 级起 1000
+        val steep = table("1\t100\n3\t500\n4\t2000\n") // 3 级 500，4 级起 2000
+        val p     = Progress(5, Exp(300L))           // 总经验 100+100+1000+1000+300 = 2500
+        assertTrue(
+          Leveling.total(p, flat) == Exp(2500L),
+          Leveling.convert(p, flat, steep) == Progress(4, Exp(1800L)), // 100+100+500 = 700，余 1800 < 2000
+          Leveling.convert(p, flat, flat) == p,
+          Leveling.convert(Progress(1, Exp(0L)), flat, steep) == Progress(1, Exp(0L))
         )
       },
       test("经验表没写的等级按下面最近一个写了的算；换表即生效（#1651）") {
@@ -256,7 +272,7 @@ object RulesSpec extends ZIOSpecDefault:
         assertTrue(
           at10 == Exp(100L), at46 == Exp(460_000_000L), at77 == Exp(460_000_000L), at78 == Exp(1_800_000_000L), at200 == Exp(1_800_000_000L),
           p77 == Progress(79, Exp(3L)),
-          Leveling.expToNext(78) == Exp(480_000_000L)
+          Leveling.expToNext(78) == Exp(10_134_612_838L) // 内置表（#1859：4.8 亿 × 1.1 的 32 次方）
         )
       },
       test("经验表：第 1 级必须写，等级不许重复，经验至少 1（#1651）") {

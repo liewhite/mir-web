@@ -58,6 +58,8 @@ object Boot:
       catalog <- ZIO.fromEither(Catalog.decode(json)).mapError(e => Exception(s"${cfg.gameJson} 解码失败：$e"))
       _       <- ZIO.attemptBlocking(mir.server.game.TableFiles.startup(cfg.tablesDir, catalog)).flatMap(_.fold(ZIO.logWarning(_), ZIO.logInfo(_)))
       store   <- Store.open(cfg)
+      // 一次性数据迁移（#1859）：要用装上的数值表，所以在装表之后、开游戏之前；出错就开服失败（试启动先拦下）
+      _       <- ZIO.attemptBlocking(DataMigrations.runPending(store.db)).flatMap(lines => ZIO.foreachDiscard(lines)(ZIO.logInfo(_)))
       // 停服各段用时（#1359：查停服为什么拖到被强杀）；收尾倒着执行，这一条在网络停完、关库之前跑
       stopT0   = java.util.concurrent.atomic.AtomicLong(0L)
       _       <- ZIO.addFinalizer(stopLog(stopT0, "网络已停，关库"))
@@ -162,7 +164,11 @@ object Main:
       catalog <- Catalog.decode(json).left.map(e => s"${cfg.gameJson} 解码失败：$e")
       _       <- mir.server.game.TableFiles.startup(cfg.tablesDir, catalog)
     yield (spec, catalog)
-    loaded.fold(e => report(Left(e)), (spec, catalog) => withStore(cfg)(TestSeed.run(_, catalog, spec, sys.env)))
+    // 造号前先跑完开服才跑的数据迁移（#1859）：测试服是先造号再开服，不然开服时会把按新规则造的号再迁一遍
+    loaded.fold(e => report(Left(e)), (spec, catalog) => withStore(cfg) { store =>
+      DataMigrations.runPending(store.db).foreach(println)
+      TestSeed.run(store, catalog, spec, sys.env)
+    })
 
   private def withStore(cfg: ServerConfig)(f: Store => Either[String, String]): Int =
     val store = Store(Db.open(cfg.dbFile))

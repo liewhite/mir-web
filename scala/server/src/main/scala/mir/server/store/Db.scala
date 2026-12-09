@@ -138,6 +138,13 @@ object Db:
         |  data TEXT NOT NULL,
         |  updated_at INTEGER NOT NULL
         |)""".stripMargin
+    ),
+    // 跑过的一次性数据迁移（#1859，见 DataMigrations）：名字 + 跑的时刻
+    List(
+      """CREATE TABLE data_migrations(
+        |  name TEXT PRIMARY KEY,
+        |  applied_at INTEGER NOT NULL
+        |)""".stripMargin
     )
   )
 

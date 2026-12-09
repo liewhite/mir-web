@@ -189,7 +189,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
       assertTrue(
-        before.take(6) == (600, 6, sword.price / 2, 3, 2, 480_000_000L),
+        before.take(6) == (600, 6, sword.price / 2, 3, 2, 702_768_000L),
         before(6) == oldLevelAbility(Job.Warrior, 30).maxHp, before(7) == Span(0, 4),
         during.take(6) == (500, 4, sword.price * 40 / 100, 2, 3, 40L),
         during(6) == 100, during(7) == Span(0, 5),
