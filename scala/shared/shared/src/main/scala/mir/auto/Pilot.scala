@@ -641,7 +641,13 @@ object Pilot:
    * 下哪种由施毒术自己挑（缺哪个补哪个）。亲手砍的不补：亲手按住攻击时动作都给亲手的刀，自动技能不放（#1609）。
    */
   private def unpoisonedFoe(s: Sight, m: Pilot): Option[(Option[ActorId], Cell)] =
-    m.chore.foe.flatMap(actor(s, _))
+    // 智能挂机在打的目标下不下毒照挂机出招表（#1838，用户 12-09「以挂机为准」），开关不另补
+    m.chore match
+      case Chore.Tactic(_) => None
+      case chore           => openFoe(s, chore)
+
+  private def openFoe(s: Sight, chore: Chore): Option[(Option[ActorId], Cell)] =
+    chore.foe.flatMap(actor(s, _))
       .filter(t => s.canAttack(t) && !poisonProof(s, t) && s.me.cell.chebyshev(t.cell) <= SpellRules.CastRange && powders(s).exists(k => !t.afflictions(poisonMark(k))))
       .map(t => Some(t.id) -> t.cell)
 

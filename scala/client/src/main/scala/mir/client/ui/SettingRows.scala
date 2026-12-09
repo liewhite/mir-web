@@ -5,15 +5,19 @@ import mir.model.{CharSettings, Job, PickupKind, SpecialFloor}
 import mir.rules.{AutoRules, SpellRules, SwordRules}
 
 /** 设置窗的一页 */
-enum SettingTab(val label: String):
+enum SettingTab(val label: String, val job: Option[Job] = None):
   case General extends SettingTab("通用")
   /** 自动打怪、喝药、捡物、随机这些挂机用的开关（用户 11-30 #1482 从通用页挪出来；#1483 起由页面执行，#1510 起页面在后台也跑） */
   case AutoPlay extends SettingTab("挂机")
   /** 只管本机画面和声音的开关（通用页放不下了，#1307 拆出来） */
   case Display extends SettingTab("画面")
-  case Warrior extends SettingTab("战士")
-  case Wizard  extends SettingTab("法师")
-  case Taoist  extends SettingTab("道士")
+  /** 职业页只给这个职业的角色显示（#1838，用户 12-09 定） */
+  case Warrior extends SettingTab("战士", Some(Job.Warrior))
+  case Wizard  extends SettingTab("法师", Some(Job.Wizard))
+  case Taoist  extends SettingTab("道士", Some(Job.Taoist))
+
+  /** 这个职业的角色看得到这一页：通用、挂机、画面都看得到，职业页只看自己的 */
+  def visibleTo(me: Job): Boolean = job.forall(_ == me)
 
 /**
  * 设置窗的一行（便利功能，原版靠外挂的做成开关，用户 #1137）。分两类，存的地方不同：
@@ -22,7 +26,9 @@ enum SettingTab(val label: String):
  * - Local：只影响本机画面和声音（血条、名字、音效），存浏览器 localStorage。
  */
 enum SettingRow(val label: String):
-  case GameToggle(text: String, get: CharSettings => Boolean, set: (CharSettings, Boolean) => CharSettings) extends SettingRow(text)
+  /** needs：前提开关（#1838，用户 12-09 定有依赖的跟着显示）：不满足就不显示这一行 */
+  case GameToggle(text: String, get: CharSettings => Boolean, set: (CharSettings, Boolean) => CharSettings, needs: CharSettings => Boolean = _ => true)
+      extends SettingRow(text)
   case GamePercent(text: String, get: CharSettings => Int, set: (CharSettings, Int) => CharSettings) extends SettingRow(text)
   /** 一行里几个小勾选（自动捡哪几类） */
   case GameChecks(text: String, boxes: List[SettingCheck]) extends SettingRow(text)
@@ -37,9 +43,10 @@ enum SettingRow(val label: String):
   case LocalToggle(text: String, get: ViewOptions => Boolean, set: (ViewOptions, Boolean) => ViewOptions, desktopOnly: Boolean = false)
       extends SettingRow(text)
 
-  /** 这一行现在显不显示：档位滑条跟着「自动捡」和「装备」两个勾选，只管鼠标的行触屏不显示，其余常显 */
+  /** 这一行现在显不显示：档位滑条跟着「自动捡」和「装备」两个勾选，有前提开关的跟着前提，只管鼠标的行触屏不显示，其余常显 */
   def shown(s: CharSettings, touch: Boolean): Boolean = this match
     case GameTier(_, _)              => s.autoPickup && s.picks(PickupKind.Equip)
+    case GameToggle(_, _, _, needs)  => needs(s)
     case LocalToggle(_, _, _, true)  => !touch
     case _                           => true
 
@@ -87,7 +94,7 @@ object SettingRow:
         _.classicSkillRing, (o, v) => o.copy(classicSkillRing = v), desktopOnly = true),
       GameToggle("点一下怪就一直打到死", _.stickyAttack, (s, v) => s.copy(stickyAttack = v)),
       GameToggle(
-        "持续施法（法师、道士：对怪放一次攻击技能就一直放到它死；走动、普攻、没蓝没符就停）",
+        "持续施法（法师、道士：亲手对怪放一次攻击技能就一直放到它死；走动、普攻、没蓝没符就停；自动打怪时按挂机页的出招，不看这个）",
         _.sustainCast, (s, v) => s.copy(sustainCast = v))
     ),
     SettingTab.AutoPlay -> List(
@@ -96,11 +103,11 @@ object SettingRow:
         _.autoHunt, (s, v) => s.copy(autoHunt = v)),
       GameToggle(
         s"自动随机（要开自动打怪：附近没怪、停手 ${AutoRules.RandomQuietMs / 1000} 秒就用随机传送卷飞走，有怪停下打；安全区不飞）",
-        _.autoRandom, (s, v) => s.copy(autoRandom = v)),
+        _.autoRandom, (s, v) => s.copy(autoRandom = v), _.autoHunt),
+      GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
       GameToggle(
         "自动打怪时先捡东西（打死怪先捡完附近该捡的再找下一只；关着是附近怪都打完才捡）",
-        _.pickupFirst, (s, v) => s.copy(pickupFirst = v)),
-      GameToggle("自动捡附近的物品（总开关）", _.autoPickup, (s, v) => s.copy(autoPickup = v)),
+        _.pickupFirst, (s, v) => s.copy(pickupFirst = v), s => s.autoHunt && s.autoPickup),
       // 金币、药品不在这里（#1762：怪掉的直接进包裹，地上的只能手动捡）
       GameChecks("捡：", PickupKind.choices.map(k =>
         SettingCheck(k.label, _.pickupKinds(k), (s, v) => s.copy(pickupKinds = if v then s.pickupKinds + k else s.pickupKinds - k))) :+
@@ -144,7 +151,7 @@ object SettingRow:
       GameToggle(
         s"自动治愈术（自己、队友血低于 ${AutoRules.HealBelowPercent}% 就治最缺血的，要学会治愈术）",
         _.autoHeal, (s, v) => s.copy(autoHeal = v)),
-      GameToggle("治疗宝宝（自动治愈术也治自己和队友的宝宝；关着只治自己和队友，手动放不受影响）", _.autoHealPets, (s, v) => s.copy(autoHealPets = v)),
+      GameToggle("治疗宝宝（自动治愈术也治自己和队友的宝宝；关着只治自己和队友，手动放不受影响）", _.autoHealPets, (s, v) => s.copy(autoHealPets = v), _.autoHeal),
       GameToggle("自动神圣战甲术（加防御没了就补，身边的队友、宝宝一起加；要学会、带护身符）", _.autoHolyArmor, (s, v) => s.copy(autoHolyArmor = v)),
       GameToggle("自动幽灵盾（加魔防没了就补，身边的队友、宝宝一起加；要学会、带护身符）", _.autoSoulShield, (s, v) => s.copy(autoSoulShield = v)),
       GameToggle("自动无极真气（加道术没了就补，冷却好了才放得出；开着时召唤的宝宝更强；要学会）", _.autoUltEnhancer, (s, v) => s.copy(autoUltEnhancer = v)),
@@ -152,7 +159,7 @@ object SettingRow:
         s"自动隐身术（安全区外隐身没了就补；打怪、放技能会现身，停手 ${AutoRules.ReHideAfterMs / 1000} 秒后再隐；要学会、带护身符）",
         _.autoInvisible, (s, v) => s.copy(autoInvisible = v)),
       GameToggle(
-        "自动施毒（打怪时目标缺绿毒或红毒就补上，已中的不重复下；要学会施毒术、带灰/黄药粉）",
+        "自动施毒（亲手持续施法打的目标缺绿毒或红毒就补上，已中的不重复下；要学会施毒术、带灰/黄药粉；自动打怪时下不下毒按挂机页的出招）",
         _.autoPoison, (s, v) => s.copy(autoPoison = v))
     )
   )

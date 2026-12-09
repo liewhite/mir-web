@@ -875,6 +875,20 @@ object ClientSpec extends ZIOSpecDefault:
         Gfx.breakText("", 60, w) == List("")
       )
     },
+    test("设置（#1838）：职业页只给自己职业显示；自动随机、先捡东西跟着自动打怪（先捡还跟着自动捡），治疗宝宝跟着自动治愈") {
+      import mir.client.ui.{SettingRow, SettingTab}
+      val s0 = CharSettings()
+      def row(prefix: String) = SettingRow.all.collectFirst { case r: SettingRow.GameToggle if r.label.startsWith(prefix) => r }.get
+      def shown(prefix: String, s: CharSettings) = row(prefix).shown(s, touch = false)
+      val on = s0.copy(autoHunt = true, autoPickup = true, autoHeal = true)
+      assertTrue(
+        SettingRow.tabs.map(_._1).filter(_.visibleTo(Job.Wizard)) == List(SettingTab.General, SettingTab.AutoPlay, SettingTab.Display, SettingTab.Wizard),
+        shown("自动随机", on), !shown("自动随机", on.copy(autoHunt = false)),
+        shown("自动打怪时先捡东西", on), !shown("自动打怪时先捡东西", on.copy(autoPickup = false)), !shown("自动打怪时先捡东西", on.copy(autoHunt = false)),
+        shown("治疗宝宝", on), !shown("治疗宝宝", on.copy(autoHeal = false)),
+        shown("自动打怪（", s0)
+      )
+    },
     test("设置：百分比每次 5，卡在 0–95；每一行改的是自己那一项") {
       import mir.client.render.ViewOptions
       import mir.client.ui.SettingRow
@@ -885,7 +899,7 @@ object ClientSpec extends ZIOSpecDefault:
         val t = b.set(s, !b.get(s))
         t != s && b.get(t) != b.get(s) && b.set(t, b.get(s)) == s
       val flipped = SettingRow.all.map {
-        case SettingRow.GameToggle(_, get, set)  => set(s0, !get(s0)) != s0 && get(set(s0, !get(s0))) != get(s0)
+        case SettingRow.GameToggle(_, get, set, _) => set(s0, !get(s0)) != s0 && get(set(s0, !get(s0))) != get(s0)
         case SettingRow.GamePercent(_, get, set) => get(set(s0, 55)) == 55
         // 「捡：」那行没有金币、药品（#1762）
         case SettingRow.GameChecks(_, boxes)     =>

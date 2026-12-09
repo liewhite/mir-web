@@ -27,7 +27,10 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
     g.rect(o.x + 50, o.y + 6, 70, 20, "#2a2a2a")
     g.text("便利设置", o.x + 56, o.y + 10, "#ffe08a", bold = true)
     // 分页标签，排在标题右边
-    SettingRow.tabs.map(_._1).zipWithIndex.foreach { (t, i) =>
+    // 职业页只显示自己职业的（#1838）
+    val pages = SettingRow.tabs.map(_._1).filter(_.visibleTo(m.job))
+    if !pages.contains(tab) then tab = SettingTab.General
+    pages.zipWithIndex.foreach { (t, i) =>
       val r = Rect(o.x + 140 + i * 62, o.y + 6, 56, 20)
       g.rect(r.x, r.y, r.w, r.h, if t == tab then "#6a4a1a" else "#2a2a2a")
       g.text(t.label, r.x + 14, r.y + 4, if t == tab then "#ffe08a" else "#c0c0c0", bold = t == tab)
@@ -76,7 +79,7 @@ final class SettingsWindow(ui: ClassicUi) extends ToggleWindow:
         }
         sx(stops.size - 1) + 9 + g.width(name(stops.last)) + 10
       row match
-        case SettingRow.GameToggle(_, get, set) =>
+        case SettingRow.GameToggle(_, get, set, _) =>
           val s = m.view.settings
           check(get(s))(ui.send(GameCmd.UpdateSettings(set(s, !get(s)))))
         case SettingRow.GameChecks(_, boxes) =>
