@@ -80,8 +80,9 @@ final class Statuses:
   /** 换参数、不改到期时间（绿毒记下一跳）。没有这种状态时什么也不做。 */
   def revise(s: Status): Unit = held.get(s.kind).foreach(t => held(s.kind) = t.copy(status = s))
 
-  def has(kind: StatusKind): Boolean        = held.contains(kind)
-  def until(kind: StatusKind): Option[Millis] = held.get(kind).map(_.until)
+  // 绝大多数对象身上什么状态都没有：先看空不空，免得每次都算枚举的哈希（#1869 线上取样里约占游戏线程 5%）
+  def has(kind: StatusKind): Boolean        = held.nonEmpty && held.contains(kind)
+  def until(kind: StatusKind): Option[Millis] = if held.isEmpty then None else held.get(kind).map(_.until)
   def remove(kind: StatusKind): Unit        = held.remove(kind): Unit
   def clear(): Unit                         = held.clear()
 

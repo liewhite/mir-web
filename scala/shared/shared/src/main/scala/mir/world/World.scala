@@ -150,6 +150,11 @@ final class World(
   def mapId: MapId          = mapDef.id
 
   private val actors     = mutable.LinkedHashMap.empty[ActorId, Actor]
+  /**
+   * actors 里的真人（同样的先后），只在 enter、remove 里跟着 actors 改：每步对每张图问「有没有人」、每个玩家算视野，
+   * 不用把全图上千只怪扫一遍（#1869 线上取样里空图上找人约占游戏线程 6%）。
+   */
+  private val people     = mutable.LinkedHashMap.empty[ActorId, Person]
   private val ground     = mutable.LinkedHashMap.empty[GroundId, GroundItem]
   private var nextActor  = 1
   private var nextGround = 1
@@ -187,9 +192,9 @@ final class World(
   // ---------------- 查询 ----------------
 
   /** 真人玩家（不含人机，#1440）：发消息、算视野、自动功能、降 PK 值都只对他们 */
-  def players: Iterable[Person] = actors.values.collect { case p: Person => p }
+  def players: Iterable[Person] = people.values.toVector
   /** 图上有没有真人：只有人机的图和空图一样不推进 */
-  def hasPlayers: Boolean       = actors.valuesIterator.exists { case _: Person => true; case _ => false }
+  def hasPlayers: Boolean       = people.nonEmpty
   /** 要不要推进：有真人（只有人机的图不推进） */
   def awake: Boolean            = hasPlayers
   def actor(id: ActorId): Option[Actor] = actors.get(id)
@@ -234,12 +239,16 @@ final class World(
   /** 对象放上本图（占住它的格子）。 */
   private[world] def enter(a: Actor): Unit =
     actors(a.id) = a
+    a match
+      case p: Person => people(p.id) = p
+      case _         => people.remove(a.id): Unit
     grid.occupy(a)
 
   /** 对象离开本图：让出格子，视野里不再有它。 */
   private[world] def remove(a: Actor): Unit =
     grid.vacate(a)
     actors.remove(a.id)
+    people.remove(a.id)
     visibility.forget(a.id)
 
   /** a 还在这张图上。对象编号在一张图里不重复使用，所以「这个编号上还是它」就是它还在。 */

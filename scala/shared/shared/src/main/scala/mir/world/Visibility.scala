@@ -43,13 +43,18 @@ final class Visibility(w: World):
     ActorView(a.id, a.look, a.cell, a.dir, Hp(a.hp), Hp(a.maxHp), a.action, a.dead, a.afflictions, a.auras, claimOf(a), mendingOf(a))
 
   /** 某玩家此刻能看到的对象和地上物品。 */
-  def visibleTo(p: Player): (Iterable[Actor], Iterable[GroundItem]) =
-    (w.eachActor.filter(a => sees(p, a.cell)).toVector, w.groundItems.filter(g => sees(p, g.cell)))
+  def visibleTo(p: Player): (Iterable[Actor], Iterable[GroundItem]) = visibleTo(p, ViewRange)
+
+  private def visibleTo(p: Player, range: Int): (Vector[Actor], Iterable[GroundItem]) =
+    (w.eachActor.filter(a => sees(p, a.cell, range)).toVector, w.groundItems.filter(g => sees(p, g.cell, range)))
 
   /** 某玩家此刻能看到的地上法术。 */
-  def fieldsVisibleTo(p: Player): Iterable[Field] = w.activeFields.filter(f => sees(p, f.cell))
+  def fieldsVisibleTo(p: Player): Iterable[Field] = fieldsVisibleTo(p, ViewRange)
 
-  private def sees(p: Player, c: Cell): Boolean = p.cell.chebyshev(c) <= ViewRange
+  private def fieldsVisibleTo(p: Player, range: Int): Iterable[Field] = w.activeFields.filter(f => sees(p, f.cell, range))
+
+  /** range 是视野（World.ViewRange）：由调用的一次取好传进来，不在每对「玩家 × 对象」上都查一次表（#1869） */
+  private def sees(p: Player, c: Cell, range: Int): Boolean = p.cell.chebyshev(c) <= range
 
   private def shown(a: Actor): Shown = Shown(a.cell, a.dir, a.action, a.hp, a.maxHp, a.look, a.afflictions, a.auras, claimOf(a), mendingOf(a))
 
@@ -97,37 +102,67 @@ final class Visibility(w: World):
     w.bots.hirelings(p).toList.map((b, h) => HirelingView(b.charName, b.job, b.hp, b.maxHp, h.clock.endsAt, 0L)) ++
       p.parkedHires.map(h => HirelingView(mir.rules.HireRules.nameOf(h.tier, h.job), h.job, 0, 0, None, h.leftMs))
 
+  /**
+   * 此刻全图对象按格子分块（#1869：原来每个玩家都把全图上千只怪扫一遍）。块边长 = 视野 + 1，一个人的视野横竖最多跨 3 块；
+   * 每个对象记着它在全图遍历里的先后，seenBy 按这个先后给，和 visibleTo 扫全图的结果一样（出现、消失消息的先后不变）。
+   */
+  private final class Blocks(range: Int):
+    private val side = range + 1
+    private val byBlock = mutable.HashMap.empty[Cell, mutable.ArrayBuffer[(Int, Actor)]]
+    w.eachActor.zipWithIndex.foreach((a, i) => byBlock.getOrElseUpdate(blockOf(a.cell.x, a.cell.y), mutable.ArrayBuffer.empty) += (i -> a))
+
+    private def blockOf(x: Int, y: Int): Cell = Cell(x / side, y / side)
+
+    /** p 此刻看得见的对象（同 visibleTo 的第一项） */
+    def seenBy(p: Player): Vector[Actor] =
+      val c    = p.cell
+      val from = blockOf((c.x - range).max(0), (c.y - range).max(0))
+      val to   = blockOf(c.x + range, c.y + range)
+      (for
+        bx <- from.x to to.x
+        by <- from.y to to.y
+        (i, a) <- byBlock.getOrElse(Cell(bx, by), Nil)
+        if sees(p, a.cell, range)
+      yield i -> a).sortBy(_._1).map(_._2).toVector
+
   /** 把攒下的消息和身边的变化分给每个玩家。 */
   private[world] def flush(pending: Pending): Outbox =
     val out = mutable.LinkedHashMap.empty[ActorId, mutable.ArrayBuffer[ServerMsg]]
     def to(id: ActorId) = out.getOrElseUpdate(id, mutable.ArrayBuffer.empty)
     pending.personal.foreach((id, msgs) => to(id) ++= msgs)
 
-    // 每个对象变了什么（全图算一次）
+    val range   = ViewRange
+    val players = w.players.toVector
+    // 每个玩家此刻看得见的（下面分消息用同一份）：对象先分块，每人只看身边几块，先后和 visibleTo 一样
+    lazy val blocks = Blocks(range)
+    val sight  = players.map(p => (blocks.seenBy(p), w.groundItems.filter(g => sees(p, g.cell, range))))
+
+    // 每个对象变了什么（全图算一次）。只算有人看得见的（#1869：原来每步把全图每只怪的样子都拼一遍）：
+    // 变化只发给「上一步就看见、这一步还看见」的人，谁都看不见的不记样子，下回有人看见时是新出现（发全貌），和以前一样。
     val changes = mutable.Map.empty[ActorId, List[ServerMsg]]
     val present = mutable.Set.empty[ActorId]
-    w.eachActor.foreach { a =>
-      val now = shown(a)
-      present += a.id
-      lastBroadcast.get(a.id).foreach { was =>
-        val act  = Option.when(was.cell != now.cell || was.dir != now.dir || was.action != now.action)(ServerMsg.Act(a.id, now.cell, now.dir, now.action))
-        val hp   = Option.when(was.hp != now.hp || was.maxHp != now.maxHp)(ServerMsg.HpChanged(a.id, Hp(now.hp), Hp(now.maxHp)))
-        val look = Option.when(was.look != now.look)(ServerMsg.LookChanged(a.id, now.look))
-        val aff  = Option.when(was.afflictions != now.afflictions)(ServerMsg.AfflictionsChanged(a.id, now.afflictions))
-        val aura = Option.when(was.auras != now.auras)(ServerMsg.AurasChanged(a.id, now.auras))
-        val claim = Option.when(was.claim != now.claim)(ServerMsg.ClaimChanged(a.id, now.claim))
-        val mend  = Option.when(was.mending != now.mending)(ServerMsg.MendingChanged(a.id, now.mending))
-        val all  = List(look, act, hp, aff, aura, claim, mend).flatten
-        if all.nonEmpty then changes(a.id) = all
-      }
-      lastBroadcast(a.id) = now
-    }
+    sight.foreach((seen, _) => seen.foreach { a =>
+      if present.add(a.id) then
+        val now = shown(a)
+        lastBroadcast.get(a.id).foreach { was =>
+          val act  = Option.when(was.cell != now.cell || was.dir != now.dir || was.action != now.action)(ServerMsg.Act(a.id, now.cell, now.dir, now.action))
+          val hp   = Option.when(was.hp != now.hp || was.maxHp != now.maxHp)(ServerMsg.HpChanged(a.id, Hp(now.hp), Hp(now.maxHp)))
+          val look = Option.when(was.look != now.look)(ServerMsg.LookChanged(a.id, now.look))
+          val aff  = Option.when(was.afflictions != now.afflictions)(ServerMsg.AfflictionsChanged(a.id, now.afflictions))
+          val aura = Option.when(was.auras != now.auras)(ServerMsg.AurasChanged(a.id, now.auras))
+          val claim = Option.when(was.claim != now.claim)(ServerMsg.ClaimChanged(a.id, now.claim))
+          val mend  = Option.when(was.mending != now.mending)(ServerMsg.MendingChanged(a.id, now.mending))
+          val all  = List(look, act, hp, aff, aura, claim, mend).flatten
+          if all.nonEmpty then changes(a.id) = all
+        }
+        lastBroadcast(a.id) = now
+    })
     lastBroadcast.keySet.diff(present).foreach(lastBroadcast.remove)
 
-    w.players.foreach { p =>
+    players.lazyZip(sight).foreach { (p, s) =>
+      val (seenActors, seenGround) = s
       val v   = viewers.getOrElseUpdate(p.id, Viewer())
       val buf = to(p.id)
-      val (seenActors, seenGround) = visibleTo(p)
       val nowIds = seenActors.map(_.id).toSet
       v.actors.diff(nowIds).foreach(id => buf += ServerMsg.Disappear(id))
       seenActors.foreach { a =>
@@ -141,13 +176,13 @@ final class Visibility(w: World):
       seenGround.filterNot(g => v.ground.contains(g.id)).foreach(g => buf += ServerMsg.GroundAppear(g.view))
       v.ground.clear()
       v.ground ++= gIds
-      val seenFields = fieldsVisibleTo(p)
+      val seenFields = fieldsVisibleTo(p, range)
       val fIds       = seenFields.map(_.id).toSet
       v.fields.diff(fIds).foreach(id => buf += ServerMsg.FieldDisappear(id))
       seenFields.filterNot(f => v.fields.contains(f.id)).foreach(f => buf += ServerMsg.FieldAppear(f.view))
       v.fields.clear()
       v.fields ++= fIds
-      pending.local.foreach((c, m) => if sees(p, c) then buf += m)
+      pending.local.foreach((c, m) => if sees(p, c, range) then buf += m)
       val sv = selfView(p)
       buf ++= SelfView.diff(v.self, sv)
       v.self = Some(sv)

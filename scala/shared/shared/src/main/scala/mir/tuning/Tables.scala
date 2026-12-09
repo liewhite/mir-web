@@ -12,8 +12,15 @@ import scala.collection.mutable.ListBuffer
  * 下面同名的取值方法只是常用表的简写。
  */
 final class Tables private (val files: Map[String, String], values: Map[String, Any]):
+  /** 按登记顺序排好的解好的表：规则每步取表几十万次，按序号取数组，不再每次按文件名查哈希表（#1869） */
+  private val bySlot: Array[AnyRef] =
+    Tables.Registry.iterator.map(d => values.get(d.File).fold(null: AnyRef)(_.asInstanceOf[AnyRef])).toArray
+
   /** 某张表解出来的东西 */
-  def apply(d: TableDef): d.Out = values(d.File).asInstanceOf[d.Out]
+  def apply(d: TableDef): d.Out =
+    val s = d.slot
+    val v = if s >= 0 then bySlot(s) else null
+    (if v eq null then values(d.File) else v).asInstanceOf[d.Out]
 
   /** 换掉某张表解出来的东西（测试里改一处用；原文 files 不变） */
   def updated(d: TableDef)(v: d.Out): Tables = new Tables(files, values.updated(d.File, v))
@@ -143,9 +150,13 @@ object Tuning:
   @volatile private var now: Tables = Tables.builtin
   /** 只在一个线程里临时用的表（测试用 withTables；线上从不设，读的总是 now） */
   private val local = new ThreadLocal[Tables]
+  /** 有没有哪个线程用过 withTables：线上从不用，current 就不查 ThreadLocal（每步取表几十万次，#1869） */
+  @volatile private var localUsed = false
   def current: Tables =
-    val l = local.get()
-    if l ne null then l else now
+    if localUsed then
+      val l = local.get()
+      if l ne null then l else now
+    else now
   def install(t: Tables): Unit = now = t
 
   /**
@@ -153,6 +164,7 @@ object Tuning:
    * body 里的规则调用要在同一个线程上同步跑完。
    */
   def withTables[A](t: Tables)(body: => A): A =
+    localUsed = true
     val prev = local.get()
     local.set(t)
     try body

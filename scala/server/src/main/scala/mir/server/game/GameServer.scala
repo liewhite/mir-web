@@ -148,7 +148,7 @@ final class GameServer(
         c.link.close(Farewell.Dropped)
       }
     }
-    val active = maps.loaded.filter(w => w.awake || touched.contains(w.mapId)).toVector
+    val active = maps.loaded.filter(w => w.awake || (touched.nonEmpty && touched.contains(w.mapId))).toVector
     touched.clear()
     active.foreach(w => guard(s"推进地图 ${w.mapId}")(w.tick(now)))
     val departures = active.flatMap { w =>
@@ -480,6 +480,7 @@ object GameServer:
   def run(game: GameServer): () => Unit =
     @volatile var running = true
     val slow = SlowSteps()
+    val times = StepTimes(StepMs)
     val thread = Thread(() =>
       try game.resume()
       catch case NonFatal(e) => e.printStackTrace()
@@ -488,7 +489,9 @@ object GameServer:
         try game.step()
         catch case NonFatal(e) => e.printStackTrace()
         val took = (System.nanoTime() - t0) / 1_000_000
-        slow.observe(took, System.currentTimeMillis(), game.onlineCount).foreach(System.err.println)
+        val end = System.currentTimeMillis()
+        slow.observe(took, end, game.onlineCount).foreach(System.err.println)
+        times.observe(took, end, game.onlineCount).foreach(System.err.println)
         val left = StepMs - took
         if left > 0 then Thread.sleep(left)
     , "mir-game")

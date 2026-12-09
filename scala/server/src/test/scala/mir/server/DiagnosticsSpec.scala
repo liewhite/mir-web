@@ -1,7 +1,7 @@
 package mir.server
 
 import mir.server.auth.RateLimiter
-import mir.server.game.SlowSteps
+import mir.server.game.{SlowSteps, StepTimes}
 import mir.server.http.ClientError
 import zio.*
 import zio.test.*
@@ -72,6 +72,17 @@ object DiagnosticsSpec extends ZIOSpecDefault:
         logged.map(_.isDefined) == List(false, true, false, false, true),
         logged(1).get == "游戏一步耗时 800 毫秒（在线 3 人）",
         logged(4).get.contains("另有 2 步")
+      )
+    },
+    test("步耗时分布（#1869）：每满一分钟记一行分位数、超过一步时长的步数和忙的占比，记完重新开始；server-health.sh 按这个写法解析") {
+      val s = StepTimes(50)
+      // 100 步：第 i 步用 i 毫秒、在 i × 600 毫秒时结束（窗口从第一步开始的 599 算起），最后一步拖到 61 秒，窗口 60.4 秒
+      val logged = (1 to 100).map(i => s.observe(i.toLong, if i == 100 then 61_000L else i * 600L, 7))
+      val next   = s.observe(10, 61_600, 7)
+      assertTrue(
+        logged.init.forall(_.isEmpty),
+        logged.last.contains("游戏步耗时（近 60 秒）：100 步，中位 51、九成 91、99% 100、最长 100 毫秒；超过 50 毫秒 50 步；游戏线程忙 8%（在线 7 人）"),
+        next.isEmpty
       )
     },
     test("限频 take：满了返回 false 且不再记，窗口滑过后放行") {

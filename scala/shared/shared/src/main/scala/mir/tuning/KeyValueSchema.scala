@@ -18,11 +18,18 @@ abstract class KeySchema(val file: String) extends TableDef:
   final def File: String = file
 
   /** 一个键：名字和怎么从那一行的某一列读出 A（带范围检查）。只能由声明它的那张表用（路径相关类型）。 */
-  final class Key[A] private[KeySchema] (val name: String, private[KeySchema] val read: (Sheet.Row, String) => Either[String, A])
+  final class Key[A] private[KeySchema] (val name: String, private[KeySchema] val read: (Sheet.Row, String) => Either[String, A], private[KeySchema] val slot: Int)
 
   /** 解出来的全部值，按键取 */
   final class Values private[KeySchema] (private[KeySchema] val got: Map[String, Any]):
-    def apply[A](k: Key[A]): A = got(k.name).asInstanceOf[A]
+    /**
+     * 按键的声明序号排好的值：规则每步要取表值几十万次，按序号取数组免得每次按键名查哈希表（#1869 线上取样里查表约占游戏线程一成）。
+     * 只在全部键声明完之后解码时才建 Values，所以序号都在；万一没有（null）退回按名字查。
+     */
+    private val bySlot: Array[AnyRef] = declared.iterator.map(k => got.get(k.name).fold(null: AnyRef)(_.asInstanceOf[AnyRef])).toArray
+    def apply[A](k: Key[A]): A =
+      val v = if k.slot < bySlot.length then bySlot(k.slot) else null
+      (if v eq null then got(k.name) else v).asInstanceOf[A]
     /** 同一张表、每个键的值都一样才相等（测试比两份表时用） */
     override def equals(o: Any): Boolean = o match
       case v: KeySchema#Values => (v.schema eq KeySchema.this) && v.got == got
@@ -38,7 +45,7 @@ abstract class KeySchema(val file: String) extends TableDef:
 
   private def declare[A](name: String)(read: (Sheet.Row, String) => Either[String, A]): Key[A] =
     require(!declared.exists(_.name == name), s"$file：键 $name 声明了两次")
-    val k = Key(name, read)
+    val k = Key(name, read, declared.size)
     declared += k
     k
 

@@ -28,6 +28,9 @@ trait TableDef:
    */
   def swapErrors(current: Tables, next: Tables): List[String] = Nil
 
+  /** 在 Tables.Registry 里排第几（没登记为 -1）：Tables 按它取解好的表（#1869） */
+  private[tuning] final lazy val slot: Int = Tables.Registry.indexOf(this)
+
 /** 自己就能解开的表（不用先解别的表） */
 abstract class TableOf[A] extends TableDef:
   type Out = A

@@ -108,7 +108,11 @@ final class Hostility(w: World):
   private[world] def seeks(m: Actor, t: Actor): Boolean =
     m.master.isEmpty || w.houses.followerWants(m, t)
 
-  /** range 格以内最近的、会主动去打的敌人（怪看不见隐身的，除非能看穿隐身）；远近按曼哈顿距离比（原版 SearchTarget）。 */
+  /**
+   * range 格以内最近的、会主动去打的敌人（怪看不见隐身的，除非能看穿隐身）；远近按曼哈顿距离比（原版 SearchTarget），一样近的取先遍历到的。
+   * 先把范围内的按远近稳定排序、从近往远找第一个合格的（#1869）：结果和「合格的里取最近」一样，但敌我判断（要拼外观、查表）
+   * 只做到找到为止，人多扎堆时不用对身边每个人都判一遍。
+   */
   private[world] def nearestEnemy(m: Actor, range: Int): Option[Actor] =
     val seesInvisible = m match
       case mon: Monster => mon.defn.seesInvisible
@@ -116,8 +120,9 @@ final class Hostility(w: World):
     val candidates = if side(m).exists(Side.huntsPlayersOnly) then prey.iterator.filter(w.present) else w.eachActor
     candidates
       .filter(a => m.cell.chebyshev(a.cell) <= range)
-      .filter(a => isEnemy(m, a) && (seesInvisible || !a.statuses.has(StatusKind.Invisible)) && !ignoredByGuard(m, a) && seeks(m, a))
-      .minByOption(a => m.cell.manhattan(a.cell))
+      .toVector
+      .sortBy(a => m.cell.manhattan(a.cell))
+      .find(a => (seesInvisible || !a.statuses.has(StatusKind.Invisible)) && isEnemy(m, a) && !ignoredByGuard(m, a) && seeks(m, a))
 
   /**
    * 守卫和宝宝（#1216，阵营上宝宝跟玩家一边，这里按原版补上）：
