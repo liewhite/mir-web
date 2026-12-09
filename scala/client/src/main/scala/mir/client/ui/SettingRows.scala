@@ -80,7 +80,7 @@ object SettingRow:
   def tabs: List[(SettingTab, List[SettingRow])] = List(
     SettingTab.General -> List(
       LocalToggle(
-        "原版鼠标操作（左键走、右键跑、点怪打，F1-F8 技能放向鼠标；关掉换回摇杆、攻击键、技能环）",
+        "原版鼠标操作（左键走、右键跑、点怪打，F1-F8 技能放向鼠标；关掉换回摇杆、攻击键）",
         _.classicControls, (o, v) => o.copy(classicControls = v), desktopOnly = true),
       GameToggle("点一下怪就一直打到死", _.stickyAttack, (s, v) => s.copy(stickyAttack = v)),
       GameToggle(

@@ -463,6 +463,7 @@ final class ClassicUi(
   private def drawHover(m: Me): Unit =
     val lines = itemUnder(m).map(describe(m, _))
       .orElse(openTop.iterator.flatMap(_.hover(m, mouse)).nextOption())
+      .orElse(board.hover(m, mouse))
       .getOrElse(Nil)
     g.hint(lines, mouse.x + 14, mouse.y + 14, W, H)
 
@@ -603,7 +604,7 @@ object ClassicUi:
     case ControlMode.Touch =>
       "欢迎来到玛法大陆。左边摇杆走路（推远了跑；地上东西多时按住左下角血球拖也行），电脑上 WASD 跑、按住 Shift 走；点怪锁定，右边「攻击」打它；点物品看说明和操作。回车或点聊天框说话。"
     case ControlMode.Classic =>
-      "欢迎来到玛法大陆。左键按住地面走路、右键按住跑；左键点怪打它（打别的玩家要按住 Shift）；F1-F8 技能放向鼠标指着的怪或地面（鼠标没指着怪就打锁定的）；空格捡东西，回车说话。设置里可以换回摇杆操作。"
+      "欢迎来到玛法大陆。左键按住地面走路、右键按住跑；左键点怪打它（打别的玩家要按住 Shift）；F1-F8 技能放向鼠标指着的怪或地面（鼠标没指着怪就打锁定的）；右下角技能环看冷却、点一下打锁定的；空格捡东西，回车说话。设置里可以换回摇杆操作。"
 
   /** 聊天框留多少行（折行后，原版 200） */
   val ChatKeep      = 200

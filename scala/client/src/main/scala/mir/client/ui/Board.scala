@@ -3,15 +3,16 @@ package mir.client.ui
 import mir.client.input.{ControlMode, Joystick, Pt}
 import mir.client.render.Renderer
 import mir.core.*
-import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, PetMode}
+import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, LearnedSkill, PetMode}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
-import mir.data.Span
+import mir.data.{SkillDef, Span}
 import mir.rules.{Rates, SpellRules}
 import mir.rules.SkillCost
 
 /**
  * 常驻的 HUD：原版 800×251 底栏（照 FState.pas DBottom），
- * 叠在底栏上方的触屏操作件（摇杆、攻击键、F1–F8 技能环；原版鼠标操作 #1353 不画）、锁定对象信息卡，左上角「传送」键。
+ * 叠在底栏上方的操作件（摇杆、攻击键、F1–F8 技能环；原版鼠标操作 #1353 不画摇杆和攻击键，技能环照画好看冷却 #1830）、
+ * 锁定对象信息卡，左上角「传送」键。
  */
 final class Board(ui: ClassicUi):
   import Board.*
@@ -41,16 +42,17 @@ final class Board(ui: ClassicUi):
   def draw(m: Me): Unit =
     drawBottom(m)
     // 叠在底栏上方：左边摇杆、右边攻击键（底栏上沿 40 像素是透明的装饰，往上再让 16 像素）
-    val top = ui.H - Height - 16
-    val s   = ui.ctlScale
+    val top    = ui.H - Height - 16
+    val s      = ui.ctlScale
+    val attack = Pt(ui.W - ui.safe.right - AttackR * s - 30, top - AttackR * s)
     drawTarget(m, ui.safe.top + 6)
     ui.controls match
       case ControlMode.Touch =>
         drawStick(Pt(ui.safe.left + Joystick.Radius * s + 30, top - Joystick.Radius * s))
-        val attack = Pt(ui.W - ui.safe.right - AttackR * s - 30, top - AttackR * s)
         drawAttack(attack)
-        drawSkills(m, attack)
       case ControlMode.Classic => ()
+    // 技能环什么模式都画（用户 12-09 #1830：直观看冷却）；原版鼠标操作下环心空着、不画攻击键
+    drawSkills(m, attack)
     drawTopKeys(m)
     drawHirelings(m)
 
@@ -393,39 +395,56 @@ final class Board(ui: ClassicUi):
     ui.area(r)
     ui.button(Button(r, () => ui.ctl.attack()))
 
-  /** F1–F8 按键位摆在攻击键左上的两圈；只显示设了快捷键的技能，取消快捷键即消失（#1164）。 */
-  private def drawSkills(m: Me, attack: Pt): Unit =
-    val s     = ui.ctlScale
-    val sr    = SkillR * s
-    val now   = ui.client.serverNow
-    val all   = ui.ctl.activeSkills
-    val byKey = all.flatMap(l => l.key.filter(k => k >= 1 && k <= 8).map(_ -> l)).toMap
-    (1 to 8).foreach { k =>
-      byKey.get(k).foreach { ls =>
-        ui.catalog.skill(ls.id).foreach { d =>
-          val ring = Rings(if k <= 4 then 0 else 1) * s
-          val ang  = Angles((k - 1) % 4) * math.Pi / 180
-          val cx   = attack.x + ring * math.cos(ang)
-          val cy   = attack.y + ring * math.sin(ang)
-          val r    = Rect(cx - sr, cy - sr, sr * 2, sr * 2)
-          g.circle(cx, cy, sr, if ui.isPressed(r) then "rgba(90,70,30,.9)" else "rgba(0,0,0,.6)", Some("#8a6a3a"))
-          g.imgCenter("magicon", d.effect * 2, r)
-          val cd = m.view.cooldowns.get(ls.id).fold(0L)(t => t.value - now.value)
-          if cd > 0 then
-            g.circle(cx, cy, sr, "rgba(0,0,0,.6)")
-            val t = if cd < 10000 then f"${cd / 1000.0}%.1f" else (cd / 1000).toString
-            g.text(t, cx - g.width(t) / 2, cy - 6, "#fff", bold = true)
-          else if m.stats.mp.value < SkillCost.mana(d, ls.level) then g.circle(cx, cy, sr, "rgba(0,0,80,.45)")
-          g.text(s"F$k", r.x - 2, r.y - 4, "#ff0", bold = true)
-          ui.area(r)
-          ui.button(Button(r, () => ui.ctl.castSkill(ls.id), onHold = Some(() =>
-            ui.itemMenu.show(ItemMenu(Describe.skillLines(ui.catalog, d, ls, m.stats), Nil, r))
-          )))
-        }
-      }
+  /** 这一帧画出的技能键（电脑悬停说明用） */
+  private var skillKeys = List.empty[SkillKey]
+
+  /** 鼠标下技能键的说明（电脑悬停，#1830） */
+  def hover(m: Me, p: Pt): Option[List[Line]] =
+    skillKeys.collectFirst { case SkillKey(_, ls, d, r) if r.contains(p.x, p.y) => Describe.skillLines(ui.catalog, d, ls, m.stats) }
+
+  /** F1–F8 设了快捷键的技能摆在环心（攻击键）左上的两圈：F1-F4 内圈、F5-F8 外圈；取消快捷键即消失（#1164）。 */
+  private def layoutSkills(center: Pt): List[SkillKey] =
+    val s  = ui.ctlScale
+    val sr = SkillR * s
+    for
+      ls <- ui.ctl.activeSkills
+      k  <- ls.key.filter(k => k >= 1 && k <= 8).toList
+      d  <- ui.catalog.skill(ls.id).toList
+    yield
+      val ring = Rings(if k <= 4 then 0 else 1) * s
+      val ang  = Angles((k - 1) % 4) * math.Pi / 180
+      val cx   = center.x + ring * math.cos(ang)
+      val cy   = center.y + ring * math.sin(ang)
+      SkillKey(k, ls, d, Rect(cx - sr, cy - sr, sr * 2, sr * 2))
+
+  /**
+   * 画技能环：冷却读秒、蓝不够变暗。点一下同按那个 F 键、打锁定的（不往鼠标指，鼠标这时在环上）；
+   * 按住看说明（触屏），电脑悬停也看说明（hover）。
+   */
+  private def drawSkills(m: Me, center: Pt): Unit =
+    val now = ui.client.serverNow
+    skillKeys = layoutSkills(center)
+    skillKeys.foreach { case SkillKey(k, ls, d, r) =>
+      val (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2)
+      val sr       = r.w / 2
+      g.circle(cx, cy, sr, if ui.isPressed(r) then "rgba(90,70,30,.9)" else "rgba(0,0,0,.6)", Some("#8a6a3a"))
+      g.imgCenter("magicon", d.effect * 2, r)
+      val cd = m.view.cooldowns.get(ls.id).fold(0L)(t => t.value - now.value)
+      if cd > 0 then
+        g.circle(cx, cy, sr, "rgba(0,0,0,.6)")
+        val t = if cd < 10000 then f"${cd / 1000.0}%.1f" else (cd / 1000).toString
+        g.text(t, cx - g.width(t) / 2, cy - 6, "#fff", bold = true)
+      else if m.stats.mp.value < SkillCost.mana(d, ls.level) then g.circle(cx, cy, sr, "rgba(0,0,80,.45)")
+      g.text(s"F$k", r.x - 2, r.y - 4, "#ff0", bold = true)
+      ui.area(r)
+      ui.button(Button(r, () => ui.ctl.castSkill(ls.id), onHold = Some(() =>
+        ui.itemMenu.show(ItemMenu(Describe.skillLines(ui.catalog, d, ls, m.stats), Nil, r))
+      )))
     }
 
 object Board:
+  /** 一个画出来的技能键：F 几、哪个技能、在哪 */
+  final case class SkillKey(key: Int, skill: LearnedSkill, d: SkillDef, rect: Rect)
   /** 锁定人机一边时、我或它在安全区里（Look.truce，#1740）：卡上加这一行 */
   val TruceLine = "安全区内停战：你或它在安全区里，互相打不着"
   val Width     = 800.0

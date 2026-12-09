@@ -106,7 +106,7 @@ object SkillInfo:
           note(s"各级要熟练度 ${(0 to 2).map(Rates.trainNeed(d, _)).mkString("/")}（已按原版的 1/${Rates.skillTrain}）")
         )
       else List(note("已练满 3 级"))
-    val key = Option.unless(Skill.isPassive(d.id))(note("点图标设置 F1-F8 快捷键；技能环上长按看说明"))
+    val key = Option.unless(Skill.isPassive(d.id))(note("点图标设置 F1-F8 快捷键；技能环上长按（电脑悬停）看说明"))
     title :: cost :: now ++ table ++ train ++ key
 
   /** 一个技能在某个等级的效果（effect），和放进各级对照的那个关键数（headline，没有就不列）。 */
