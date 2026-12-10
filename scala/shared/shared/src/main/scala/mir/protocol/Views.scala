@@ -30,8 +30,11 @@ enum Look:
       /** 主人（#1709：有主人的人机，如雇佣兵）：站主人那一边、PK 算主人的；没主人为空 */
       liege: Option[Liege] = None
   )
-  /** 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人和实际攻防（野怪没有）；mood 是被定住/发狂（名字变色） */
-  case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], mood: Mood = Mood.Calm)
+  /**
+   * 怪物（含守卫、宝宝）：种类、藏身状态；pet 是宝宝的主人（野怪没有）；mood 是被定住/发狂（名字变色）；
+   * stats 是这只怪此刻实际的等级、攻防、经验（锁定卡显示，#1890）。
+   */
+  case Monster(kind: MonsterName, cover: Cover, pet: Option[PetView], stats: MonsterStats, mood: Mood = Mood.Calm)
   /** NPC：merchant 是 game.json merchants 里的下标（客户端据此取名字、外观、商品） */
   case Npc(merchant: MerchantRef)
 
@@ -90,13 +93,22 @@ enum Look:
 
 
 /**
- * 宝宝（召唤的或诱惑来的）：主人和此刻实际的攻击、防御、魔防（#1232）。召唤的按召唤时主人的技能等级和道术放大过（#1827），
- * 和怪物表的原值不同，所以要服务端发；变了（如加了防御类法术）随外观变化一起更新。
- * masterName 是主人的角色名：头顶和锁定卡显示「怪名(主人名)」（#1409）。
- * camp 是主人站的那一边（Liege.camp；#1737 前叫 pilot，实为阵营）。
+ * 一只怪此刻实际的数（锁定卡显示）：和现在的怪物表不一定一样，所以由服务端发，变了随外观变化一起更新。
+ * - 野怪：刷出那一刻按当时怪物表那一行定下，之后换表不回改（#1890：换表后锁定卡原来照新表显示，和它实际打人对不上）；
+ * - 宝宝：召唤的按召唤时主人的技能等级和道术放大过（#1232、#1827），防御类法术加成也算在内。
+ * exp 是此刻打死它给的经验（已乘全局经验倍率和僵尸复活减半，同 Rates.killExp）。
+ */
+final case class MonsterStats(level: Int, dc: Span, ac: Span, mac: Span, exp: Exp)
+
+object MonsterStats:
+  given JsonCodec[MonsterStats] = DeriveJsonCodec.gen
+
+/**
+ * 宝宝（召唤的或诱惑来的）的主人：masterName 是主人的角色名，头顶和锁定卡显示「怪名(主人名)」（#1409）。
+ * camp 是主人站的那一边（Liege.camp；#1737 前叫 pilot，实为阵营）。实际攻防在 Look.Monster.stats（#1890 前在这里）。
  */
 final case class PetView(
-    master: ActorId, masterName: String, dc: Span, ac: Span, mac: Span, camp: Camp = Camp.People
+    master: ActorId, masterName: String, camp: Camp = Camp.People
 ):
   /** 显示的名字：怪名后面括号带主人名，不加空格（原版 TBaseObject.GetShowName：Result + '(' + m_Master.m_sCharName + ')'） */
   def label(kind: String): String = s"$kind($masterName)"

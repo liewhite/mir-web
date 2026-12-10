@@ -691,7 +691,7 @@ object Pilot:
   /** 自动打怪会挑的：看得见的野怪（不是宝宝、没钻地或变石像）、是敌人、不归别人（队友的可以）、不是刚放下的走不到的 */
   private def prey(s: Sight, m: Pilot)(a: ActorView): Boolean =
     val wild = a.look match
-      case Look.Monster(_, Cover.Open, None, _) => true
+      case Look.Monster(_, Cover.Open, None, _, _) => true
       case _                                    => false
     wild && !a.dead && s.isEnemy(a) && a.claim.forall(ours(s, _)) && !shunning(s, m, a)
 
@@ -926,6 +926,6 @@ object Pilot:
     def mate(name: String) = s.view.group.members.contains(name)
     id == s.me.id || s.actors.find(_.id == id).exists(_.look match
       case h: Look.Human                     => mate(h.name)
-      case Look.Monster(_, _, Some(pv), _)   => pv.master == s.me.id || mate(pv.masterName)
+      case Look.Monster(_, _, Some(pv), _, _)   => pv.master == s.me.id || mate(pv.masterName)
       case _                                 => false
     )

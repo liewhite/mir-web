@@ -1163,8 +1163,8 @@ object ClientSpec extends ZIOSpecDefault:
       def got(m: ServerMsg) = c.receive(LinkEvent.Received(m))
       def actor(id: Int, look: Look, at: Cell, dead: Boolean = false) =
         got(ServerMsg.Appear(ActorView(ActorId(id), look, at, Dir.Down, Hp(1), Hp(1), ActionView(ActKind.Stand, Millis(0), 0), dead)))
-      def mon(n: String, pet: Option[PetView] = None) = Look.Monster(MonsterName(n), Cover.Open, pet)
-      val pv = PetView(ActorId(1), "我", Span(0, 0), Span(0, 0), Span(0, 0))
+      def mon(n: String, pet: Option[PetView] = None) = Look.Monster(MonsterName(n), Cover.Open, pet, MonsterStats(1, Span(0, 0), Span(0, 0), Span(0, 0), Exp.zero))
+      val pv = PetView(ActorId(1), "我")
       def enter() = got(ServerMsg.EnterMap(ActorId(1), MapId("0"), Cell(10, 10), Dir.Down, Millis(0)))
       enter()
       actor(1, Look.Human("我", Job.Warrior, Sex.Male, 0, None, None), Cell(10, 10))
@@ -1387,7 +1387,7 @@ object ClientSpec extends ZIOSpecDefault:
       import mir.rules.PkStanding
       val person: Look.Human = Look.Human("张三", Job.Warrior, Sex.Male, 0, None, None, PkStanding.Red)
       val bot    = person.copy(name = "李四", pk = PkStanding.Clean, camp = Camp.Bots("人机"))
-      val pet    = PetView(ActorId(1), "李四", Span(1, 2), Span(1, 2), Span(1, 2), Camp.Bots("人机"))
+      val pet    = PetView(ActorId(1), "李四", Camp.Bots("人机"))
       val pkColors = PkStanding.values.map(Renderer.pkColor).toSet
       assertTrue(
         Renderer.humanName(person) == ("张三" -> Renderer.pkColor(PkStanding.Red)),

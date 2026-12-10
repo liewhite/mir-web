@@ -3,8 +3,8 @@ package mir.world
 import mir.core.*
 import mir.data.{MerchantDef, MonsterDef, MonsterLook, Span}
 import mir.model.*
-import mir.protocol.{ActionView, FieldView, GroundThing, GroundView, GuildTag, Look, PetView}
-import mir.rules.{Claim, PetBody, Pk, PkStanding, Stats, Summoning, Ward}
+import mir.protocol.{ActionView, FieldView, GroundThing, GroundView, GuildTag, Look, MonsterStats, PetView}
+import mir.rules.{Claim, PetBody, Pk, PkStanding, Rates, Stats, Summoning, Ward}
 import mir.model.Skill
 import mir.data.Behavior
 
@@ -325,7 +325,9 @@ final class Monster(id: ActorId, initDefn: MonsterDef, initSpawn: Option[SpawnKe
     if statuses.has(StatusKind.Seized) then Mood.Seized
     else if statuses.has(StatusKind.Crazy) && master.isEmpty then Mood.Crazy
     else Mood.Calm
-  def look: Look   = Look.Monster(defn.name, cover, liege.map(o => PetView(o.id, o.name, dc, ac, mac, o.camp)), mood)
+  /** 此刻实际的等级、攻防、经验（锁定卡显示，#1890）：攻防是自己身上的（刷出时定下、宝宝放大过），不是现查怪物表 */
+  def stats: MonsterStats = MonsterStats(defn.level, dc, ac, mac, Rates.killExp(defn.exp, expScale))
+  def look: Look   = Look.Monster(defn.name, cover, liege.map(o => PetView(o.id, o.name, o.camp)), stats, mood)
 
 /** 挨的一下：谁（by）、他当时是哪一家（house）、什么时候、掉了多少血（没掉血的动手记 0） */
 final case class Assault(by: ActorId, house: House, at: Millis, hp: Int)

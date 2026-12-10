@@ -400,7 +400,7 @@ final class Renderer(
           ctx.fillRect(x - 16, top - 62, 32, 4)
           // 血条：野怪和人机（含人机的宝宝，#1445）红，玩家、宝宝、NPC 绿
           ctx.fillStyle = a.look match
-            case Look.Monster(_, _, None, _) => "#e74c3c"
+            case Look.Monster(_, _, None, _, _) => "#e74c3c"
             case l if l.botSide => "#e74c3c"
             case _                           => "#2ecc71"
           ctx.fillRect(x - 16, top - 62, math.round(32 * ratio).toDouble, 4)
@@ -440,7 +440,7 @@ final class Renderer(
   private def nameOf(a: ActorView, targeted: Boolean, o: ViewOptions): Option[(String, String)] = a.look match
     case h: Look.Human => Some(Renderer.humanName(h))
     case Look.Npc(ref) => catalog.merchant(ref).map(_.title -> "#7fdcff")
-    case Look.Monster(kind, _, pet, mood) =>
+    case Look.Monster(kind, _, pet, _, mood) =>
       val base = catalog.displayName(kind).value
       // 名字颜色：宝宝绿（人机的宝宝跟主人用人机色，#1445）、发狂红（原版 0xF9）、被定住蓝紫（原版 0x7D，MonsterObject.GetChrColor）
       val tag = pet match

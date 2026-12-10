@@ -772,13 +772,42 @@ object SpellSpec extends ZIOSpecDefault:
       val want = SpellRules.summonedBody(m.defn, 3, 20)
       val wild = put(s, "蛤蟆", Cell(p.cell.x + 6, p.cell.y))
       s.run(100)
-      val pet = s.view.actors.get(m.id).map(_.look).collect { case l: Look.Monster => l.pet }.flatten
+      val look = s.view.actors.get(m.id).map(_.look).collect { case l: Look.Monster => l }
+      val pet  = look.flatMap(_.pet)
       assertTrue(
-        pet.contains(PetView(p.id, p.charName, want.dc, want.ac, want.mac)),
+        pet.contains(PetView(p.id, p.charName)),
+        look.map(l => (l.stats.dc, l.stats.ac, l.stats.mac)).contains((want.dc, want.ac, want.mac)),
         // 头顶名字「怪名(主人名)」（#1409，原版 GetShowName）
         pet.map(_.label("骷髅")).contains(s"骷髅(${p.charName})"),
         want.dc.hi > m.defn.dc.hi,
         s.view.actors.get(wild.id).map(_.look).exists { case l: Look.Monster => l.pet.isEmpty; case _ => false }
+      )
+    },
+    test("锁定卡的数是这只怪身上的（#1890）：换了怪物表攻击，已在地图上的老怪还按刷出时的数显示，新刷的按新表") {
+      import mir.tuning.{Builtin, MonsterTable, Tables, Tuning}
+      val toad  = MonsterName("蛤蟆")
+      val files = Builtin.files
+      // 怪物表第 12、13 列是攻下限、攻上限
+      val text  = files(MonsterTable.File).split("\n", -1).map { line =>
+        val cs = line.split("\t", -1)
+        if cs.head == toad.value then cs.updated(11, "50").updated(12, "60").mkString("\t") else line
+      }.mkString("\n")
+      val edited = Tables.decode(files.updated(MonsterTable.File, text)).toOption.get
+      val s      = sim()
+      val p      = caster(s, Job.Taoist, Nil)
+      val old    = put(s, toad.value, Cell(p.cell.x + 3, p.cell.y))
+      val was    = old.defn.dc
+      def shown(id: ActorId) = s.view.actors.get(id).map(_.look).collect { case l: Look.Monster => l.stats }
+      val (during, newer) = Tuning.withTables(edited) {
+        val fresh = put(s, toad.value, Cell(p.cell.x - 3, p.cell.y))
+        s.run(100)
+        (shown(old.id), shown(fresh.id))
+      }
+      assertTrue(
+        was != Span(50, 60),
+        during.map(_.dc).contains(was),
+        during.map(_.level).contains(old.defn.level),
+        newer.map(_.dc).contains(Span(50, 60))
       )
     },
     test("灵魂火符命中炸开用原版 1360 起的帧，不是幽灵盾的 1320（PlayScn.pas mtExploBujauk）") {

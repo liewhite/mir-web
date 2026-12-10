@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, Revival, PetBody, Progress, RandomUpgrade, Rates, Recovery, Refill, Rng, Rules, SpellRules, Watch}
+import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, Revival, PetBody, Progress, RandomUpgrade, Recovery, Refill, Rng, Rules, SpellRules, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
@@ -241,7 +241,7 @@ final class Vitals(w: World):
           val by = killer.flatMap(w.actor).flatMap(w.retinue.blame)
           w.out.chronicle(Chronicle.BossSlain(m.defn.name, m.cell, owner.map(_.charName), by, m.spawn.flatMap(w.spawner.nextRefill)))
         owner.foreach { o =>
-          killExp(o, Rates.killExp(m.defn.exp, m.expScale))
+          killExp(o, m.stats.exp) // 和锁定卡显示的是同一个数（#1890）
           dropLoot(m, o)
         }
         m.claim = None

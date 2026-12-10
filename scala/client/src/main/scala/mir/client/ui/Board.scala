@@ -5,8 +5,8 @@ import mir.client.render.Renderer
 import mir.core.*
 import mir.model.{Affliction, AttackMode, BodyTint, ItemInstance, ItemPlace, Job, LearnedSkill, PetMode}
 import mir.protocol.{GameCmd, GroupView, Look, SocialCmd}
-import mir.data.{SkillDef, Span}
-import mir.rules.{Rates, SpellRules}
+import mir.data.SkillDef
+import mir.rules.SpellRules
 import mir.rules.SkillCost
 import mir.tuning.{LinkParams, Tuning}
 
@@ -406,8 +406,9 @@ final class Board(ui: ClassicUi):
     case BodyTint.Ice   => "#8fd8ff"
 
   /**
-   * 信息卡的标题和文字行；野怪按怪物表显示攻防和经验，宝宝显示服务端发来的实际攻防（#1232，召唤的按技能等级和道术放大过），
-   * 自己召唤的再提醒属性在召唤那一刻定下（#1827；#1406 时是跟着道术变）。
+   * 信息卡的标题和文字行；等级、攻防、经验都显示服务端发来的这只怪的实际数（Look.Monster.stats）：野怪是刷出时那一行的数
+   * （#1890：换表后老怪不回改，原来照新表显示对不上），宝宝是召唤时按技能等级和道术放大过的（#1232），
+   * 自己召唤的再提醒属性在召唤那一刻定下（#1827；#1406 时是跟着道术变）。名字、不死系照怪物表。
    */
   private def targetCard(look: Look, me: ActorId): Option[TargetCard] = look match
     // 有主人的人机（雇佣兵）照宝宝（#1737：原来也写「主动打人」，实际打它会变灰、什么都不掉）
@@ -418,20 +419,20 @@ final class Board(ui: ClassicUi):
     case h: Look.Human => Some(TargetCard(Board.humanTitle(h), friend = true, h.guild.map(t => s"行会：${t.label}").toList ++ Describe.pkStandingLine(h.pk).toList))
     case m: Look.Monster =>
       ui.catalog.monster(m.kind).map { d =>
-        def stats(dc: Span, ac: Span, mac: Span) = s"攻击 ${dc.lo}-${dc.hi}  防御 ${ac.lo}-${ac.hi}  魔防 ${mac.lo}-${mac.hi}"
-        val kind = ui.catalog.displayName(d.name).value
-        val name = s"$kind  ${d.level} 级"
+        val s     = m.stats
+        val power = s"攻击 ${s.dc.lo}-${s.dc.hi}  防御 ${s.ac.lo}-${s.ac.hi}  魔防 ${s.mac.lo}-${s.mac.hi}"
+        val kind  = ui.catalog.displayName(d.name).value
         m.pet match
           case Some(pet) =>
             val resummon = pet.master == me && SpellRules.isSummoned(m.kind)
             TargetCard(
-              s"${Renderer.petName(pet, kind)._1}  ${d.level} 级",
+              s"${Renderer.petName(pet, kind)._1}  ${s.level} 级",
               friend = !look.botSide, // 人机的宝宝是敌人（#1445）
-              stats(pet.dc, pet.ac, pet.mac) :: Option.when(resummon)("属性按召唤时你的道术和技能等级定下，重新召唤才变").toList
+              power :: Option.when(resummon)("属性按召唤时你的道术和技能等级定下，重新召唤才变").toList
             )
           case None =>
             val tag = if SpellRules.kindOf(d) == mir.model.MonsterKind.Undead then "（不死系）" else ""
-            TargetCard(s"$name$tag", friend = false, List(stats(d.dc, d.ac, d.mac), s"经验 ${d.exp.toLong * Rates.exp}"))
+            TargetCard(s"$kind  ${s.level} 级$tag", friend = false, List(power, s"经验 ${s.exp.value}"))
       }
     case _: Look.Npc => None
 

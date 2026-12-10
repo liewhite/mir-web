@@ -147,7 +147,7 @@ final class StateWindow(ui: ClassicUi) extends Window:
   private def statLines(m: Me): List[Line] =
     val mons = ui.client.actors.flatMap { a =>
       a.look match
-        case Look.Monster(kind, _, None, _) if !a.dead => catalog.monster(kind)
+        case Look.Monster(kind, _, None, _, _) if !a.dead => catalog.monster(kind)
         case _                                     => None
     }.toList
     val avgA = if mons.isEmpty then 15 else math.round(mons.map(_.speed).sum.toDouble / mons.size).toInt

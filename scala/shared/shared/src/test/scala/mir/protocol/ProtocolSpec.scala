@@ -119,15 +119,17 @@ object ProtocolSpec extends ZIOSpecDefault:
     SessionCmd.Net(Device.Phone, NetReport.Rejoined(34_000L, 0L, 0L, hiddenAtDrop = false, 3_100L, 1006))
   )
 
+  private val wild = MonsterStats(12, Span(0, 5), Span(0, 0), Span(0, 0), Exp(15))
+
   val serverSamples: List[ServerMsg] = List(
     ServerMsg.LoggedIn("liewhite", "12af80f", "1-0123456789abcdef", "a1b2c3"),
     ServerMsg.CharList(List(CharSummary(CharId(1L), "小明", Job.Warrior, Sex.Male, 22))),
     ServerMsg.Kicked("账号在别处登录"),
     ServerMsg.EnterMap(me, MapId("0"), c1, Dir.Down, t0),
     ServerMsg.Appear(ActorView(me, Look.Human("小明", Job.Warrior, Sex.Male, 1, Some(ItemName("木剑")), None), c1, Dir.Down, Hp(19), Hp(19), act, false)),
-    ServerMsg.Appear(ActorView(ActorId(100), Look.Monster(MonsterName("食人花"), Cover.Buried, None), c1, Dir.Left, Hp(50), Hp(50), act, false)),
+    ServerMsg.Appear(ActorView(ActorId(100), Look.Monster(MonsterName("食人花"), Cover.Buried, None, wild), c1, Dir.Left, Hp(50), Hp(50), act, false)),
     ServerMsg.Appear(ActorView(ActorId(5), Look.Npc(MerchantRef(MapId("3"), "药店老板")), c1, Dir.Down, Hp(1), Hp(1), act, false)),
-    ServerMsg.Appear(ActorView(ActorId(102), Look.Monster(MonsterName("蛤蟆"), Cover.Open, None), c1, Dir.Left, Hp(9), Hp(50), act, false, Set(Affliction.RedPoison, Affliction.GreenPoison))),
+    ServerMsg.Appear(ActorView(ActorId(102), Look.Monster(MonsterName("蛤蟆"), Cover.Open, None, wild), c1, Dir.Left, Hp(9), Hp(50), act, false, Set(Affliction.RedPoison, Affliction.GreenPoison))),
     ServerMsg.AfflictionsChanged(ActorId(102), Set(Affliction.Paralyzed)),
     ServerMsg.AfflictionsChanged(ActorId(102), Set.empty),
     ServerMsg.Appear(ActorView(ActorId(103), Look.Human("小红", Job.Wizard, Sex.Female, 1, None, None), c1, Dir.Down, Hp(19), Hp(19), act, false, auras = Set(Aura.MagicShield))),
@@ -138,7 +140,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.Act(me, c1, Dir.Right, ActionView(ActKind.Attack, t0, 510, hit = Some(HitStyle.Fire))),
     ServerMsg.Act(me, c1, Dir.Right, ActionView(ActKind.Spell, t0, 600, spellEffect = Some(1))),
     ServerMsg.HpChanged(ActorId(100), Hp(3), Hp(50)),
-    ServerMsg.LookChanged(ActorId(100), Look.Monster(MonsterName("食人花"), Cover.Open, None)),
+    ServerMsg.LookChanged(ActorId(100), Look.Monster(MonsterName("食人花"), Cover.Open, None, wild)),
     ServerMsg.GroundAppear(GroundView(GroundId(9), c1, GroundThing.Item(ItemName("木剑")))),
     ServerMsg.GroundAppear(GroundView(GroundId(10), c1, GroundThing.Coins(Gold(77)))),
     ServerMsg.GroundAppear(GroundView(GroundId(11), c1, GroundThing.Coins(Gold(5)), Some(mir.rules.Ward("甲", Millis(60_000))))),
@@ -146,8 +148,8 @@ object ProtocolSpec extends ZIOSpecDefault:
     ServerMsg.FieldAppear(FieldView(FieldId(4), c1, FieldKind.Fire)),
     ServerMsg.FieldAppear(FieldView(FieldId(5), c1, FieldKind.HolyCurtain)),
     ServerMsg.FieldDisappear(FieldId(4)),
-    ServerMsg.LookChanged(ActorId(101), Look.Monster(MonsterName("骷髅"), Cover.Open, None, Mood.Seized)),
-    ServerMsg.LookChanged(ActorId(103), Look.Monster(MonsterName("变异骷髅"), Cover.Open, Some(PetView(me, "张三", Span(23, 43), Span(11, 11), Span(14, 14))))),
+    ServerMsg.LookChanged(ActorId(101), Look.Monster(MonsterName("骷髅"), Cover.Open, None, wild, Mood.Seized)),
+    ServerMsg.LookChanged(ActorId(103), Look.Monster(MonsterName("变异骷髅"), Cover.Open, Some(PetView(me, "张三")), MonsterStats(5, Span(23, 43), Span(11, 11), Span(14, 14), Exp(0)))),
     ServerMsg.Effect(EffectView("magic", 100, 10, 80, Anchor.OnActor(me), from = Some(c1), dir = Some(Dir.Up), dirStride = Some(10), blend = true, startedAt = t0, duration = 800)),
     ServerMsg.Effect(EffectView("magic2", 0, 5, 100, Anchor.OnCell(c1), blend = false, startedAt = t0, duration = 500)),
     ServerMsg.Sound(10, Some(c1)),
