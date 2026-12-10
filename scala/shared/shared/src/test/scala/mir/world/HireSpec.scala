@@ -28,6 +28,9 @@ object HireSpec extends ZIOSpecDefault:
     val worlds = scala.collection.mutable.Map(town.mapId -> town)
     def world(id: MapId): World = worlds.getOrElseUpdate(id, { val w = open(id); w.tick(town.now); w })
     val got    = scala.collection.mutable.Map.empty[String, Vector[ServerMsg]].withDefaultValue(Vector.empty)
+    /** 各图报给服务端记日志的事（#1882 看雇佣兵的几条） */
+    val logs   = scala.collection.mutable.ArrayBuffer.empty[Chronicle]
+    def hireLogs: Vector[Chronicle] = logs.toVector.collect { case e @ (_: Chronicle.HireSigned | _: Chronicle.HireEnded) => e }
 
     def run(ms: Long): Unit = (0L until ms by 50L).foreach { _ =>
       worlds.values.toVector.foreach(w => w.tick(w.now + 50))
@@ -41,6 +44,7 @@ object HireSpec extends ZIOSpecDefault:
         worlds.values.toVector.foreach { w =>
           val names = w.players.map(p => p.id -> p.charName).toMap
           val out   = w.flush()
+          logs ++= out.chronicle
           out.messages.foreach((id, ms) => names.get(id).foreach(n => got(n) = got(n) ++ ms))
           out.departures.foreach { d =>
             again = true
@@ -89,6 +93,12 @@ object HireSpec extends ZIOSpecDefault:
     val rank = f(BotRankTable.File).split("\n", -1).map(l => if l.startsWith("雇佣沃玛\t") then "雇佣沃玛二" + l.drop("雇佣沃玛".length) else l).mkString("\n")
     val hire = f(BotHireTable.File).replace("\t雇佣沃玛\t", "\t雇佣沃玛二\t")
     Tables.load(f.updated(BotRankTable.File, rank).updated(BotHireTable.File, hire), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
+
+  /** 雇佣表去掉沃玛档：存档里的沃玛契约放回时作废（#1882） */
+  private lazy val gone: Tables =
+    val f    = Builtin.files
+    val hire = f(BotHireTable.File).split("\n", -1).filterNot(_.contains("\t雇佣沃玛\t")).mkString("\n")
+    Tables.load(f.updated(BotHireTable.File, hire), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
   /** 每档只雇 1 分钟（#1733：按表里的 60 分钟逐 50 毫秒跑，Node 上一个用例一分多钟） */
   private lazy val oneMinute: Tables = ShortTerms(1, catalog)
@@ -353,6 +363,68 @@ object HireSpec extends ZIOSpecDefault:
       s.run(15_000)
       val b = hired(s.town, p).head
       assertTrue(!SafeZone.covers(s.town.mapId, out), SafeZone.covers(s.town.mapId, home), SafeZone.covers(s.town.mapId, b.cell), b.cell.chebyshev(home) <= 3)
+    },
+    test("日志（#1882）：雇用记谁、哪档、职业、多久、花多少、雇着几个；到期记一条结束")(Tuning.withTables(oneMinute) {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.hire(p, n, job = Job.Warrior)
+      val names = hired(s.town, p).map(_.charName)
+      s.run(termMs + 1000)
+      assertTrue(
+        s.hireLogs == Vector(
+          Chronicle.HireSigned("甲", names(0), GearTier.Woma, Job.Taoist, HireRules.terms.head, cost, 1),
+          Chronicle.HireSigned("甲", names(1), GearTier.Woma, Job.Warrior, HireRules.terms.head, cost, 2),
+          Chronicle.HireEnded("甲", names(0), GearTier.Woma, Job.Taoist, 0L, HireEnd.Expired),
+          Chronicle.HireEnded("甲", names(1), GearTier.Woma, Job.Warrior, 0L, HireEnd.Expired)
+        )
+      )
+    }),
+    test("日志（#1882）：战死记谁打死的和契约还剩多久；主人死了跟着死另记；上线时这档不雇了记作废") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.hire(p, n, job = Job.Warrior)
+      s.run(1000)
+      val Vector(b1, b2) = hired(s.town, p)
+      val (q, _) = s.join("乙")
+      s.town.vitals.damage(b1, b1.hp, Some(q.id))
+      s.settle()
+      s.town.vitals.killWithoutReward(p)
+      s.settle()
+      val ends = s.hireLogs.collect { case e: Chronicle.HireEnded => e }
+      // 存档里的契约放回身边时这档不雇了
+      val (r, _) = s.join("丙")
+      s.logs.clear()
+      Tuning.withTables(gone)(s.town.bots.rehire(r, Hireling(1L, GearTier.Woma, Job.Wizard, 5000L)))
+      s.settle()
+      assertTrue(
+        ends == Vector(
+          Chronicle.HireEnded("甲", b1.charName, GearTier.Woma, Job.Taoist, termMs - 1000, HireEnd.Slain(Some("「乙」"))),
+          Chronicle.HireEnded("甲", b2.charName, GearTier.Woma, Job.Warrior, termMs - 1000, HireEnd.MasterDied)
+        ),
+        s.hireLogs == Vector(Chronicle.HireEnded("丙", "沃玛法师", GearTier.Woma, Job.Wizard, 5000L, HireEnd.Withdrawn))
+      )
+    },
+    test("日志（#1882）：雇佣兵和它的宝宝打的，boss 死亡的「最后一下」写明是主人的哪个雇佣兵；主人亲手打的只写主人") {
+      val s      = Sim()
+      val (p, n) = s.join("甲")
+      s.hire(p, n)
+      s.run(1000)
+      val b    = hired(s.town, p).head
+      val pet  = s.town.retinue.retinueOf(p).collectFirst { case m: Monster => m }.get
+      val at   = p.cell.step(Dir.Right).step(Dir.Right)
+      def boss = s.town.spawner.spawnMonster(catalog.monster(MonsterName("牛魔王")).get, None, at, 0).get
+      val whos = List[Actor](b, pet, p).map { hit =>
+        val m = boss
+        s.logs.clear()
+        s.town.vitals.damage(m, m.hp, Some(hit.id))
+        s.settle()
+        s.logs.collectFirst { case e: Chronicle.BossSlain => e.killer }.flatten
+      }
+      val tag = s"甲的雇佣兵${b.charName}"
+      assertTrue(whos == List(Some(tag), Some(tag), Some("甲"))) &&
+      assertTrue(s.town.retinue.blame(b).contains(tag))
     },
     test("主人死了雇佣兵跟着死、契约没了，告诉主人") {
       val s      = Sim()

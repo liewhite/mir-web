@@ -55,6 +55,16 @@ final class Retinue(w: World):
           case _         => None
     up(a, Set.empty)
 
+  /**
+   * 日志里写「最后一下是谁打的」（boss、人机死亡日志）：背后的玩家名（同 ownerOf）；中间经过有主人的人机（雇佣兵本人或它的宝宝打的）
+   * 写明是哪个，如「甲的雇佣兵乙」（#1882）。背后没有玩家（野怪、没主人的人机、主人不在本图）为空。
+   */
+  private[world] def blame(a: Actor): Option[String] =
+    ownerOf(a).map { o =>
+      (Some(a) ++ a.master.flatMap(w.player)).collectFirst { case b: Bot if b.master.isDefined => b }
+        .fold(o.charName)(b => s"${o.charName}的${w.bots.title(b)}${b.charName}")
+    }
+
   /** 对象背后的真人（ownerOf 里不是人机的）：PK 只在真人之间算，打没主人的人机和它的宝宝、被它们打都是打怪（#1440）。 */
   private[world] def personOf(a: Actor): Option[Person] = ownerOf(a).collect { case p: Person => p }
 

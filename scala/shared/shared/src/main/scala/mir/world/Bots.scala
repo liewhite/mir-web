@@ -349,12 +349,14 @@ final class Bots(w: World):
    * 人机死了（Vitals.kill 调）：归属者拿经验（档表的经验，已含倍率；照打怪经验分给附近队友）、身上每件装备按档表的掉率掉地上
    * （交给 Vitals.shed，和玩家被杀共用；带归属者的掉落保护），另照人机爆率表掉火龙珠等（#1625）。试炼房的对手交给 Trials 判胜负，
    * 算赢才照同样的表给挑战者（#1658，用户 12-04 定和卧龙山庄统一）。
-   * 尸体照怪的时长留着。站点上的组记下从什么时候起缺人（补齐从这时算）；「boss报告」档的报一条死亡日志（#1620）。killer：最后一下是谁打的（宝宝算主人）。
+   * 尸体照怪的时长留着。站点上的组记下从什么时候起缺人（补齐从这时算）；「boss报告」档的报一条死亡日志（#1620），雇佣兵报一条契约结束（#1882）。
+   * by：最后一下的来源（已不在图上、没人杀为空）；赏金结算按背后的主人算（宝宝、雇佣兵算主人），日志写明是主人的哪个雇佣兵（Retinue.blame）。
    */
-  private[world] def slain(p: Bot, killer: Option[String]): Unit =
+  private[world] def slain(p: Bot, by: Option[Actor]): Unit =
     byBot.get(p.id).foreach { seat =>
-      val q     = seat.squad
-      val owner = w.vitals.spoilsTo(p)
+      val q      = seat.squad
+      val owner  = w.vitals.spoilsTo(p)
+      val killer = by.flatMap(w.retinue.ownerOf).map(_.charName)
       // 照档表给经验、掉身上装备、掷人机爆率表，掉的东西归 o
       def spoil(o: Player): Vector[ItemInstance] =
         BotSquads.rank(q.rank).fold(Vector.empty[ItemInstance]) { rk =>
@@ -366,13 +368,29 @@ final class Bots(w: World):
         case _             => owner.fold(Vector.empty[ItemInstance])(spoil)
       p.claim = None
       q.origin match
-        case Origin.Hired(_)  => p.master.flatMap(w.player).foreach(o => w.out.notice(o, s"你的雇佣兵${p.charName}死了", Tone.Bad))
+        case Origin.Hired(h) =>
+          p.master.flatMap(w.player).foreach { o =>
+            w.out.notice(o, s"你的雇佣兵${p.charName}死了", Tone.Bad)
+            val end = if o.dead then HireEnd.MasterDied else HireEnd.Slain(by.map(foe))
+            w.out.chronicle(Chronicle.HireEnded(o.charName, p.charName, h.tier, h.job, h.left(w.now).leftMs, end))
+          }
         case Origin.Hunter(c) => w.bounties.fell(c.id, p.charName, p.cell, killer, w.now)
         case _                => ()
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       vacate(q)
-      report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), killer, lost, refillAt(q)))
+      report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), by.flatMap(w.retinue.blame), lost, refillAt(q)))
     }
+
+  /** 日志里写打死雇佣兵的是谁（#1882）：背后有玩家的写玩家（经过雇佣兵的写明哪个，Retinue.blame），野怪写怪名，没主人的人机写人机名 */
+  private def foe(a: Actor): String = w.retinue.blame(a).map(n => s"「$n」").getOrElse(a match
+    case m: Monster => s"怪物「${m.defn.name.value}」"
+    case b: Player  => s"人机「${b.charName}」"
+    case _          => "不明来源")
+
+  /** 有主人的人机在日志里怎么称呼（#1882）：雇来的是「雇佣兵」，别的（测试里放的、没契约跟来的随从）是「人机随从」 */
+  private[world] def title(b: Bot): String = squadOf(b).map(_.origin) match
+    case Some(Origin.Hired(_)) => "雇佣兵"
+    case _                     => "人机随从"
 
   /** 身上装备之外另掉的：人机爆率表 bot-drops.tsv 这档的行（#1625），掷法同打怪、不限件数，给归属者 */
   private def extras(rk: BotRank, p: Bot, owner: Player): Vector[ItemInstance] =
@@ -424,6 +442,7 @@ final class Bots(w: World):
   private[world] def rehire(owner: Player, h: Hireling): Unit =
     if engage(owner, Hire.resume(h, w.now)).isEmpty then
       w.out.notice(owner, s"${h.tier.label}${h.job.label}雇佣兵现在不雇了，契约作废", Tone.System)
+      w.out.chronicle(Chronicle.HireEnded(owner.charName, HireRules.nameOf(h.tier, h.job), h.tier, h.job, h.leftMs, HireEnd.Withdrawn))
 
   private def engage(owner: Player, h: Hire): Option[Bot] =
     HireRules.open(h.tier).toOption.flatMap(row => attend(row.rank, h.job, owner, Origin.Hired(h)))
@@ -443,7 +462,10 @@ final class Bots(w: World):
   private def lapse(): Unit = squads.toVector.foreach { q =>
     q.origin match
       case Origin.Hired(h) if h.clock.over(w.now) =>
-        leave(q)(b => b.master.flatMap(w.player).foreach(o => w.out.notice(o, s"雇佣兵${b.charName}的雇佣期满，走了", Tone.System)))
+        leave(q)(b => b.master.flatMap(w.player).foreach { o =>
+          w.out.notice(o, s"雇佣兵${b.charName}的雇佣期满，走了", Tone.System)
+          w.out.chronicle(Chronicle.HireEnded(o.charName, b.charName, h.tier, h.job, 0L, HireEnd.Expired))
+        })
       case Origin.Hunter(c) if !w.bounties.active(c.id) => leave(q)(_ => ())
       case _                                             => ()
   }

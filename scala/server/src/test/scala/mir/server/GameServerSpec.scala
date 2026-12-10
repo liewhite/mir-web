@@ -9,7 +9,7 @@ import mir.server.game.{BossReport, ChronicleLog, Farewell, GameServer, Link, Li
 import mir.server.store.{Db, Freezer, Frozen, Snapshots}
 import mir.social.{ExchangeBoard, ExchangeEntry, Social}
 import mir.rules.PetBody
-import mir.world.{BossAlive, BossSpot, GarrisonMember, GarrisonSpot, Carried, CharacterData, Place, Chronicle, DeathVerdict, Loot, PetData, Slayer}
+import mir.world.{BossAlive, BossSpot, GarrisonMember, GarrisonSpot, Carried, CharacterData, Place, Chronicle, DeathVerdict, HireEnd, Loot, PetData, Slayer}
 import zio.test.*
 
 import java.nio.file.{Files, Path, Paths}
@@ -528,7 +528,16 @@ object GameServerSpec extends ZIOSpecDefault:
         ChronicleLog.line(catalog, MapId("D2079"), Chronicle.PlayerSlain("丙", 40, Cell(1, 2), Slayer.Human("丁"), DeathVerdict.Ordinary, 250, Vector(lostItem("金创药(中量)"), lostItem("裁决之杖", Some(mir.model.ItemBonus(dc = 2, luck = 1))))), _ => None) ==
           "玩家死亡：丙 40 级 牛魔寺庙大厅(D2079) (1,2)，被玩家「丁」杀死，不算 PK，死时 PK 值 250，掉了：金创药(中量)、裁决之杖(极品+4)",
         ChronicleLog.line(catalog, MapId("D2079"), Chronicle.PetSlain("甲", MonsterName("虎卫"), 3, Cell(5, 6), Slayer.Mob(MonsterName("虎卫"))), n => Option.when(n == "甲")("alice")) ==
-          "宝宝死亡：甲（账号 alice） 的宝宝「虎卫」3 级 牛魔寺庙大厅(D2079) (5,6)，被怪物「虎卫」杀死"
+          "宝宝死亡：甲（账号 alice） 的宝宝「虎卫」3 级 牛魔寺庙大厅(D2079) (5,6)，被怪物「虎卫」杀死",
+        // 雇佣兵雇用、契约结束（#1882）
+        ChronicleLog.line(catalog, MapId("3"), Chronicle.HireSigned("甲", "赤月道士【雇】", GearTier.Redmoon, Job.Taoist, 60, 1_200_000L, 2), n => Option.when(n == "甲")("alice")) ==
+          "雇佣兵雇用：甲（账号 alice） 在盟重省(3)雇了「赤月道士【雇】」（赤月档道士），1小时，花 1200000 金币，现在雇着 2 个",
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.HireEnded("甲", "赤月道士【雇】", GearTier.Redmoon, Job.Taoist, 90_001L, HireEnd.Slain(Some("「乙的雇佣兵赤月战士【雇】」"))), _ => None) ==
+          "雇佣兵结束：甲 的「赤月道士【雇】」（赤月档道士）卧龙山庄(HERO1)，战死，被「乙的雇佣兵赤月战士【雇】」打死，契约还剩 2分钟",
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.HireEnded("甲", "赤月道士【雇】", GearTier.Redmoon, Job.Taoist, 0L, HireEnd.Expired), _ => None) ==
+          "雇佣兵结束：甲 的「赤月道士【雇】」（赤月档道士）卧龙山庄(HERO1)，到期走了",
+        ChronicleLog.line(catalog, MapId("HERO1"), Chronicle.HireEnded("甲", "赤月道士", GearTier.Redmoon, Job.Taoist, 60_000L, HireEnd.Withdrawn), _ => None) ==
+          "雇佣兵结束：甲 的「赤月道士」（赤月档道士）卧龙山庄(HERO1)，这一档现在不雇了，契约作废，契约还剩 1分钟"
       )
     }
   )

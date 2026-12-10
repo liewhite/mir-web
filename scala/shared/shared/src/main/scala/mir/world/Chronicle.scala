@@ -12,7 +12,7 @@ enum Chronicle:
   /** 刷怪点刷出一只 boss */
   case BossSpawned(monster: MonsterName, at: Cell)
   /**
-   * boss 死了。owner：拿经验和掉落的归属者（Claim）；killer：最后一下是谁打的（宝宝算主人）；
+   * boss 死了。owner：拿经验和掉落的归属者（Claim）；killer：最后一下是谁打的（宝宝算主人；雇佣兵和它的宝宝写成「主人的雇佣兵X」，#1882）；
    * respawnAt：它的刷怪点下次补怪的时刻（到时图上没人就等有人进图再补；不是刷怪点刷的为空）。
    */
   case BossSlain(monster: MonsterName, at: Cell, owner: Option[String], killer: Option[String], respawnAt: Option[Millis])
@@ -44,7 +44,7 @@ enum Chronicle:
   /** 离开牌桌时金币加上筹码超过身上金币上限、又没有交易所记待领（只有本机、测试里的世界），多出来的没了（#1774；服务端多出的记待领，#1779） */
   case PokerOverflow(name: String, lost: Long)
   /**
-   * 人机站点上 bot-ranks.tsv「boss报告」档的人机死了（#1620，如卧龙庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人）；
+   * 人机站点上 bot-ranks.tsv「boss报告」档的人机死了（#1620，如卧龙庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人；雇佣兵写成「主人的雇佣兵X」，#1882）；
    * lost 掉在地上的（身上装备和火龙珠）；refillAt 这组最早几点补齐（从组里死第一个人起算；到点时这组还在打人、或图上没人就往后推；表里没这档了为空）。
    */
   case GarrisonSlain(name: String, at: Cell, owner: Option[String], killer: Option[String], lost: Vector[ItemInstance], refillAt: Option[Millis])
@@ -67,6 +67,24 @@ enum Chronicle:
   case BotStep(name: String, rank: String, at: Cell, picked: String, options: String)
   /** 一场试炼收场（#1515）：挑战者、档位、对手职业、结果、得到的奖励（打赢才有） */
   case TrialEnded(challenger: String, tier: mir.model.GearTier, foe: mir.model.Job, result: TrialResult, prizes: List[ItemName])
+  /**
+   * 雇了一个雇佣兵（#1882）：主人、雇佣兵头顶的名字、档位、职业、挑的时长（分钟）、花的金币、雇完后一共雇着几个（跟着的加在外面等的）。
+   * 查「某人是不是带着雇佣兵打的 boss」「金币花哪了」用（journalctl -u mir176 | grep 雇佣兵）。
+   */
+  case HireSigned(master: String, name: String, tier: mir.model.GearTier, job: mir.model.Job, minutes: Int, gold: Long, count: Int)
+  /** 一份雇佣契约结束了（#1882）：主人、雇佣兵名字、档位、职业、契约还剩多少毫秒（到期为 0）、怎么结束的 */
+  case HireEnded(master: String, name: String, tier: mir.model.GearTier, job: mir.model.Job, leftMs: Long, end: HireEnd)
+
+/** 雇佣契约怎么结束的（#1882） */
+enum HireEnd:
+  /** 雇佣期满，自己走了 */
+  case Expired
+  /** 主人死了，跟着死（Retinue.mourn） */
+  case MasterDied
+  /** 被打死；by 是日志里写的打死它的那个（为空：来源已不在图上，如下毒的走了） */
+  case Slain(by: Option[String])
+  /** 上线、换图要放回身边时这一档已经不雇了（换表删了），契约作废 */
+  case Withdrawn
 
 /** 打死玩家的最后一下是谁 */
 enum Slayer:

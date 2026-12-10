@@ -2,13 +2,13 @@ package mir.server.game
 
 import mir.core.*
 import mir.data.Catalog
-import mir.rules.RandomUpgrade
-import mir.world.{Chronicle, DeathVerdict, Slayer}
+import mir.rules.{HireRules, RandomUpgrade}
+import mir.world.{Chronicle, DeathVerdict, HireEnd, Slayer}
 
 /**
  * 世界报来的事（Chronicle）写成服务端日志的一行（journalctl 里查）：
  * boss 刷出、死亡、被诱惑（#1277、#1404，含虎卫、鹰卫；卧龙山庄的庄主、星王长老这类「boss报告」档人机的刷出、死亡，#1620；deploy/jvm/bosses.sh log 查），玩家死亡（#1338，deploy/jvm/deaths.sh 查），
- * 宝宝死亡（#1400，journalctl -u mir176 | grep 宝宝死亡），人机发呆（#1707，grep 人机发呆）。
+ * 宝宝死亡（#1400，journalctl -u mir176 | grep 宝宝死亡），人机发呆（#1707，grep 人机发呆），雇佣兵雇用和契约结束（#1882，grep 雇佣兵）。
  * 改这里的行首字样要同步改那两个脚本的 grep。
  */
 object ChronicleLog:
@@ -55,6 +55,13 @@ object ChronicleLog:
       val who  = account(name).fold(name)(a => s"$name（账号 $a）")
       val got  = if prizes.isEmpty then "" else s"，得到：${prizes.map(_.value).mkString("、")}"
       s"试炼：$who 挑战${tier.label}档${foe.label}人机（${map.value}），${result.label}$got"
+    case Chronicle.HireSigned(master, name, tier, job, minutes, gold, count) =>
+      val who = account(master).fold(master)(a => s"$master（账号 $a）")
+      s"雇佣兵雇用：$who 在${mapName(catalog, map)}雇了「$name」（${tier.label}档${job.label}），${HireRules.termText(minutes)}，花 $gold 金币，现在雇着 $count 个"
+    case Chronicle.HireEnded(master, name, tier, job, leftMs, end) =>
+      val who  = account(master).fold(master)(a => s"$master（账号 $a）")
+      val left = if leftMs > 0 then s"，契约还剩 ${Minutes.text((leftMs + Minutes.Ms - 1) / Minutes.Ms)}" else ""
+      s"雇佣兵结束：$who 的「$name」（${tier.label}档${job.label}）${mapName(catalog, map)}，${ended(end)}$left"
 
   private def slayer(s: Slayer): String = s match
     case Slayer.Mob(m)       => s"怪物「${m.value}」"
@@ -62,6 +69,12 @@ object ChronicleLog:
     case Slayer.Bot(n)       => s"人机「$n」"
     case Slayer.Pet(m, host) => s"${host.getOrElse("（主人不在图上）")}的宝宝「${m.value}」"
     case Slayer.Unknown      => "不明来源（如下毒的人已离开）"
+
+  private def ended(e: HireEnd): String = e match
+    case HireEnd.Expired      => "到期走了"
+    case HireEnd.MasterDied   => "主人死了跟着死"
+    case HireEnd.Slain(by)    => s"战死，被${by.getOrElse("不明来源（如下毒的已离开）")}打死"
+    case HireEnd.Withdrawn    => "这一档现在不雇了，契约作废"
 
   private def judged(v: DeathVerdict): String = v match
     case DeathVerdict.Arena       => "竞技地图不算 PK"

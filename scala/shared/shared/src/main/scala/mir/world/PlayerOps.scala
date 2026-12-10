@@ -616,6 +616,7 @@ object PlayerOps:
       who.gold = who.gold - Gold(cost.toInt)
       w.out.selfSound(who, Sounds.money)
       w.out.notice(who, s"花了 $cost 金币雇了${b.charName}，跟你 ${HireRules.termText(minutes)}（只算你在线的时间）", Tone.Good)
+      w.out.chronicle(Chronicle.HireSigned(who.charName, b.charName, tier, job, minutes, cost, w.bots.hirelings(who).size + who.parkedHires.size))
       w.out.checkpoint(who)
 
   /**

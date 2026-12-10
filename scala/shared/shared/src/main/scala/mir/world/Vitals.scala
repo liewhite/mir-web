@@ -237,8 +237,9 @@ final class Vitals(w: World):
         m.removeAt = w.now + CorpseMs
         val owner = spoilsTo(m)
         if Watch(m.defn.name) && m.master.isEmpty then
-          val by = killer.flatMap(w.actor).flatMap(w.retinue.ownerOf)
-          w.out.chronicle(Chronicle.BossSlain(m.defn.name, m.cell, owner.map(_.charName), by.map(_.charName), m.spawn.flatMap(w.spawner.nextRefill)))
+          // 最后一下写背后的玩家，雇佣兵打的写明哪个（#1882）
+          val by = killer.flatMap(w.actor).flatMap(w.retinue.blame)
+          w.out.chronicle(Chronicle.BossSlain(m.defn.name, m.cell, owner.map(_.charName), by, m.spawn.flatMap(w.spawner.nextRefill)))
         owner.foreach { o =>
           killExp(o, Rates.killExp(m.defn.exp, m.expScale))
           dropLoot(m, o)
@@ -252,7 +253,7 @@ final class Vitals(w: World):
       case p: Bot =>
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
-        w.bots.slain(p, killer.flatMap(w.actor).flatMap(w.retinue.ownerOf).map(_.charName))
+        w.bots.slain(p, killer.flatMap(w.actor))
         w.retinue.release(p): Unit
         w.retinue.mourn(p)
       case p: Person =>
