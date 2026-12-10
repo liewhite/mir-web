@@ -1331,7 +1331,7 @@ object ClientSpec extends ZIOSpecDefault:
             case List(one) => one
             case all       => s"${all.head}到${all.last}"
           val terms = HireRules.terms.map(HireRules.termText).mkString("、")
-          s"${d.title}：\\我手下有${span}各档的好手，战法道都有，不看你的等级，\\按档按小时收钱，药符我包了。雇来跟着你打怪、护着你，\\可以雇$terms，只算你在线的时间，最多同时雇 ${HireRules.max} 个。\\挑一档看看（一小时的价钱）："
+          s"${d.title}：\\我手下有${span}各档的好手，战法道都有，不看你的等级，\\按档按时长收钱，药符我包了。雇来跟着你打怪、护着你，\\可以雇$terms，只算你在线的时间，最多同时雇 ${HireRules.max} 个。\\挑一档看看（${HireRules.priceSpanText}的价钱）："
         case MerchantService.Bounty =>
           s"${d.title}：\\出钱雇赏金猎人追杀一个人：只算他在线的时间，\\杀死他一次就收工；猎人进不了城，在城外等。\\谁悬赏了谁、结果如何，「最近悬赏动态」里谁都看得到。\\挑一档（一个猎人的价钱）："
         case MerchantService.Poker =>

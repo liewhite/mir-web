@@ -7,7 +7,7 @@ import mir.tuning.{BotTerms, BotTermsRows, PaidUse}
 /**
  * 按档花钱叫人机（雇佣兵 HireRules #1712、赏金猎人 BountyRules #1723）共用的规矩（#1738：原来两边逐行抄了一份）：
  * 价目（人机雇佣表 bot-hire.tsv 里 use 这种用途的几行，#1743 两张表并成一张）开了哪些档、某档不开时的理由、名字给人看、试炼房进不进。
- * T 是价钱管多久（雇佣兵每小时单价、时长雇时挑；赏金猎人一份追多久，#1744），时长怎么给人看在各自那边。
+ * T 是价钱管多久（雇佣兵按 hirePriceMinutes 的单价、时长雇时挑；赏金猎人一份追多久，#1744），时长怎么给人看在各自那边。
  * table：现在生效的这种用途的价目；inTrial：试炼房许不许进（trial-room.tsv 那一项）。
  */
 abstract class PaidBots[T](use: PaidUse):

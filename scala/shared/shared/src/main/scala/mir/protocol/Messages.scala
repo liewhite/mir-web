@@ -218,7 +218,7 @@ enum GameCmd:
   case Barter(npc: ActorId, give: ItemName, get: ItemName)
   /**
    * 雇佣兵头领：交金币雇一个 tier 档、job 职业、跟 minutes 分钟的雇佣兵（#1712，规则见 mir.rules.HireRules；时长 #1744）。
-   * gold 是玩家确认时看到的总价（Long：每小时单价 × 小时数可能超过金币上限），和服务端此刻查表的不一样（换了表）就拒绝。
+   * gold 是玩家确认时看到的总价（Long：单价 × 时长可能超过金币上限），和服务端此刻查表的不一样（换了表）就拒绝。
    */
   case Hire(npc: ActorId, tier: GearTier, job: Job, minutes: Int, gold: Long)
   /**
