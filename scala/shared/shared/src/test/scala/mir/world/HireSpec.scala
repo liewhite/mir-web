@@ -108,8 +108,8 @@ object HireSpec extends ZIOSpecDefault:
       val s = Sim()
       val t = Tuning.current.botHire.hire
       assertTrue(
-        HireRules.terms == List(60, 180, 360, 1440, 10080),
-        HireRules.terms.map(HireRules.termText) == List("1小时", "3小时", "6小时", "1天", "1周"),
+        HireRules.terms == List(180, 360, 1440, 10080),
+        HireRules.terms.map(HireRules.termText) == List("3小时", "6小时", "1天", "1周"),
         catalog.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
@@ -175,7 +175,10 @@ object HireSpec extends ZIOSpecDefault:
       val st     = s.town.visibility.selfView(p).status.hirelings
       val star   = HireRules.open(GearTier.Star).toOption.get
       val week   = HireRules.price(star, 10_080)
-      p.gold = Gold(Int.MaxValue)
+      // 超过金币上限的总价照样算出来（表里的数改大时会碰到）
+      val huge   = HireRules.price(star.copy(price = Gold(Int.MaxValue / 100)), 10_080)
+      val short  = math.min(week - 1, Int.MaxValue.toLong).toInt
+      p.gold = Gold(short)
       val rich  = s.hire(p, n, tier = GearTier.Star, minutes = 10_080)
       val odd   = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, 120, wom.price.value.toLong * 2))
       assertTrue(
@@ -183,10 +186,10 @@ object HireSpec extends ZIOSpecDefault:
         st.size == 1 && st.head.endsAt.contains(Millis(0) + 3 * 3_600_000L),
         HireRules.price(wom, 180) == 3L * wom.price.value,
         HireRules.price(wom, 1440) == 24L * wom.price.value,
-        week == 168L * star.price.value && week > Int.MaxValue,
+        week == 168L * star.price.value && huge > Int.MaxValue,
         rich.exists(_.contains("金币不足")),
         odd.exists(_.contains("没有这个时长")),
-        p.gold == Gold(Int.MaxValue),
+        p.gold == Gold(short),
         hired(s.town, p).size == 1
       )
     },
