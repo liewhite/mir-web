@@ -5,11 +5,11 @@ import mir.client.audio.Audio
 import mir.client.game.{BadData, ClientEnv, Controller, Freshness, GameClient, LoadTimer, LoginForm}
 import mir.client.input.{Input, Joystick}
 import mir.client.net.{AccountApi, LocalServer, NetWatch, Retry, WsTransport}
-import mir.client.render.{Renderer, ViewOptions}
+import mir.client.render.{GpuName, Renderer, ViewOptions}
 import mir.client.ui.{ClassicUi, Gfx, Insets, Lobby, UiEnv, Viewport}
 import mir.core.*
 import mir.data.Catalog
-import mir.protocol.{Device, Release}
+import mir.protocol.{Device, DisplayInfo, Release}
 import org.scalajs.dom
 import org.scalajs.macrotaskexecutor.MacrotaskExecutor.Implicits.*
 import zio.json.*
@@ -102,7 +102,8 @@ object Main:
     var view     = Viewport.choose(dom.window.innerWidth, dom.window.innerHeight)
     val device   = Device.of(dom.window.navigator.userAgent, touch)
     def visible  = dom.document.visibilityState == "visible"
-    val net      = Option.unless(local)(NetWatch(device, dataAt, visible))
+    def display  = Some(DisplayInfo(canvas.width, canvas.height, renderer.pixelRatio, GpuName.value))
+    val net      = Option.unless(local)(NetWatch(device, dataAt, visible, () => display))
     // 本机素材库里旧版本的图开页一分钟后再清，不和进图抢（#1424）
     dom.window.setTimeout(() => assets.pruneStale(): Unit, 60000)
 
@@ -199,9 +200,9 @@ object Main:
     var cursor = ""
     // 一帧出错只上报、接着画下一帧（不接住的话异常抛出去就不再约下一帧，画面定住）
     lazy val frame: js.Function1[Double, Unit] = t =>
-      lastFrameAt = dom.window.performance.now()
+      val began = dom.window.performance.now()
+      lastFrameAt = began
       try
-        net.foreach(_.frame(t))
         input.frame()
         ctl.update()
         client.scene(t).foreach(renderer.draw)
@@ -215,6 +216,8 @@ object Main:
           canvas.style.cursor = want
           cursor = want
       catch case NonFatal(e) => ErrorReport.caught("画面一帧", e)
+      // 帧率、卡住按 requestAnimationFrame 的时刻算，每帧耗时是这一帧脚本从头到尾用的时间（#1905）
+      net.foreach(_.frame(t, dom.window.performance.now() - began))
       dom.window.requestAnimationFrame(frame): Unit
     dom.window.requestAnimationFrame(frame): Unit
 

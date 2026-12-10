@@ -1040,9 +1040,10 @@ object ClientSpec extends ZIOSpecDefault:
         )
       )
     },
-    test("网络统计（#1401）：每分钟报往返分布、没回应、前台卡住、后台时长；断线重连上后补报断前多久没消息、其间在不在后台") {
+    test("网络统计（#1401）：每分钟报往返分布、没回应、前台卡住、后台时长、前台帧率和每帧耗时（#1905，连上后第一份带画面环境）；断线重连上后补报断前多久没消息、其间在不在后台") {
       var now = 1000.0
-      val w = NetWatch(Device.Phone, now, visible = true)
+      val screen = DisplayInfo(1704, 786, 2.0, "Apple GPU")
+      val w = NetWatch(Device.Phone, now, visible = true, () => Some(screen))
       val c = GameClient(catalog, ClientEnv(() => now, _ => Future.never, (_, _, _) => (), net = Some(w)))
       def got(m: ServerMsg) = c.receive(LinkEvent.Received(m))
       def nets = c.recent.collect { case SessionCmd.Net(_, r) => r }
@@ -1053,15 +1054,19 @@ object ClientSpec extends ZIOSpecDefault:
         now = at; c.ping()
         now = back; got(ServerMsg.Pong(at.toLong, Millis(0)))
       now = 21000.0; c.ping() // 这次一直没回应
-      // 画面：前台 2.5 秒没出帧算卡一次；切到后台再回来，跨后台的间隔不算卡
-      w.frame(30000.0); w.frame(30016.0); w.frame(32516.0); w.frame(32532.0)
+      // 画面：前台 2.5 秒没出帧算卡一次（也算掉帧）；切到后台再回来，跨后台的间隔不算卡、后台里的帧不计
+      w.frame(30000.0, 1.0); w.frame(30016.0, 2.0); w.frame(32516.0, 3.0); w.frame(32532.0, 4.0)
       w.visibility(false, 40000.0)
-      w.frame(45000.0)
+      w.frame(45000.0, 99.0)
       w.visibility(true, 50000.0)
-      w.frame(50010.0); w.frame(50026.0)
+      w.frame(50010.0, 5.0); w.frame(50026.0, 30.0)
       now = 61000.0
       w.minute(now).foreach(c.send)
       val minute = nets.last
+      // 紧接着再报：没画帧、画面环境只在连上后第一份带
+      now = 61500.0
+      w.minute(now).foreach(c.send)
+      val quiet = nets.last
       // 第二分钟：没对时、没卡；断线前 34 秒最后收到消息，期间切后台 20 秒，发现断开时在后台；断开 3 秒后连上
       now = 70000.0; got(ServerMsg.MoveOk)
       w.visibility(false, 84000.0)
@@ -1076,15 +1081,23 @@ object ClientSpec extends ZIOSpecDefault:
       now = 150000.0; c.receive(LinkEvent.Down("连接断开，正在重连", 1006))
       now = 151000.0; c.receive(LinkEvent.Up)
       val frozen = nets.last
+      val pingedLast = c.recent.last.isInstanceOf[SessionCmd.Ping] // 连上先补报，再对时
+      now = 152000.0
+      w.minute(now).foreach(c.send)
+      val again = nets.last
+      // 6 帧、前台 50 秒；间隔 16、16、16、2500（掉帧 1 次，快的一成是 16 毫秒 ≈ 63 Hz）
+      val drawn = FrameStats(6, 0.1, 3.0, 30.0, 30.0, 1, 63)
       assertTrue(
-        minute == NetReport.Minute(60_000L, Some(RttStats(4, 80L, 1000L, 1000L)), 1, 1, 2_500L, 10_000L),
+        minute == NetReport.Minute(60_000L, Some(RttStats(4, 80L, 1000L, 1000L)), 1, 1, 2_500L, 10_000L, Some(drawn), Some(screen)),
+        quiet == NetReport.Minute(500L, None, 0, 0, 0L, 0L, None, None),
+        again.asInstanceOf[NetReport.Minute].display == Some(screen),
         RttStats.of(1L to 10L) == Some(RttStats(10, 5L, 9L, 10L)),
         RttStats.of(Nil).isEmpty,
-        whileDown == 1,
+        whileDown == 2,
         rejoined == NetReport.Rejoined(34_000L, 20_000L, 0L, hiddenAtDrop = true, 3_000L, 1006),
         frozen == NetReport.Rejoined(43_000L, 0L, 40_000L, hiddenAtDrop = false, 1_000L, 1006),
         c.recent.indexWhere(_.isInstanceOf[SessionCmd.Net]) > 0,
-        c.recent.last.isInstanceOf[SessionCmd.Ping] // 连上先补报，再对时
+        pingedLast
       )
     },
     test("地上出现达到档位的装备在聊天栏提示一次（#1301）：按装备所属职业那一行（#1485），「全部」入档的都提示、「不捡」不提示，进图后重新算") {

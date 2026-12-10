@@ -1,6 +1,6 @@
 package mir.client.net
 
-import mir.protocol.{Device, NetReport, RttStats, SessionCmd}
+import mir.protocol.{Device, DisplayInfo, NetReport, RttStats, SessionCmd}
 
 /**
  * 记这一页的网络和页面状况，攒成报告发给服务端记日志（#1401）：服务端只知道「30 秒没收到消息」，
@@ -8,11 +8,12 @@ import mir.protocol.{Device, NetReport, RttStats, SessionCmd}
  * - 对时（Ping/Pong）的往返和没回应的次数：网络好坏；
  * - 页面在前台时两帧隔了超过 1 秒：设备卡（主线程忙、手机发热降频等）；
  * - 页面在后台的时长：切 App、锁屏（iOS 会把整页冻住，连协议层的 pong 都不回）；
- * - 断线时：断前最后收到服务端消息隔了多久、那段里在不在后台、有没有卡住，重连上后补报。
+ * - 断线时：断前最后收到服务端消息隔了多久、那段里在不在后台、有没有卡住，重连上后补报；
+ * - 帧率和每帧耗时（#1905，见 FrameMeter），每次连上后的第一份报告另带画面环境（画布大小、显卡）。
  *
- * 不碰 DOM：时刻都由调用方给（本地单调时钟 performance.now，毫秒），在测试里能直接跑。
+ * 不碰 DOM：时刻都由调用方给（本地单调时钟 performance.now，毫秒），画面环境由 display 现取，在测试里能直接跑。
  */
-final class NetWatch(device: Device, start: Double, visible: Boolean):
+final class NetWatch(device: Device, start: Double, visible: Boolean, display: () => Option[DisplayInfo] = () => None):
   import NetWatch.*
 
   /** 连接现在通不通（断开时发的对时会被丢掉，不算没回应） */
@@ -39,11 +40,16 @@ final class NetWatch(device: Device, start: Double, visible: Boolean):
   private var stallSinceHeard = 0L
   /** 断开了、等重连上补报的经过 */
   private var drop: Option[Drop] = None
+  /** 这段在前台画的帧 */
+  private val frames = FrameMeter()
+  /** 下一份报告要带画面环境（连上后第一份：服务器重启后日志里也有） */
+  private var displayDue = false
 
   // ---------------- 连接 ----------------
 
   def linkUp(now: Double): Option[SessionCmd] =
     up = true
+    displayDue = true
     waiting = Vector.empty
     heard(now)
     val report = drop.map(d => d.report(math.round(now - d.at)))
@@ -82,8 +88,8 @@ final class NetWatch(device: Device, start: Double, visible: Boolean):
 
   // ---------------- 页面 ----------------
 
-  /** 画了一帧（requestAnimationFrame 的时刻） */
-  def frame(now: Double): Unit =
+  /** 画了一帧（requestAnimationFrame 的时刻），workMs 这帧脚本用了多久 */
+  def frame(now: Double, workMs: Double = 0.0): Unit =
     if hiddenSince.isEmpty then
       lastFrame.foreach { prev =>
         val gap = math.round(now - prev)
@@ -92,6 +98,7 @@ final class NetWatch(device: Device, start: Double, visible: Boolean):
           longestStall = math.max(longestStall, gap)
           stallSinceHeard = math.max(stallSinceHeard, gap)
       }
+      frames.frame(workMs, lastFrame.map(now - _))
       lastFrame = Some(now)
 
   /** 页面切到前台 / 后台 */
@@ -118,8 +125,11 @@ final class NetWatch(device: Device, start: Double, visible: Boolean):
         unanswered = late.size,
         stalls = stalls,
         longestStallMs = longestStall,
-        hiddenMs = math.round(hidden - hiddenAtSince)
+        hiddenMs = math.round(hidden - hiddenAtSince),
+        frames = frames.take(now - since - (hidden - hiddenAtSince)),
+        display = if displayDue then display() else None
       )
+      displayDue = false
       since = now
       hiddenAtSince = hidden
       rtts = Vector.empty

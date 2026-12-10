@@ -37,6 +37,8 @@ final class Renderer(
   private val tinter = Tinter()
   private val silhouettes = Silhouettes()
   private var dpr  = 1.0
+  /** 画布按多少倍设备像素画（网络统计报画面环境用，#1905） */
+  def pixelRatio: Double = dpr
 
   var camX = 0.0
   var camY = 0.0

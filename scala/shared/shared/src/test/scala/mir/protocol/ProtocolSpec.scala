@@ -116,6 +116,8 @@ object ProtocolSpec extends ZIOSpecDefault:
     SessionCmd.Ping(1700000000000L),
     SessionCmd.Net(Device.Phone, NetReport.Minute(60_000L, Some(RttStats(12, 80L, 240L, 1_200L)), 1, 2, 1_400L, 0L)),
     SessionCmd.Net(Device.Desktop, NetReport.Minute(60_000L, None, 0, 0, 0L, 60_000L)),
+    SessionCmd.Net(Device.Desktop, NetReport.Minute(60_000L, None, 0, 0, 0L, 0L, Some(FrameStats(3_480, 58.3, 2.1, 4.0, 30.2, 3, 144)),
+      Some(DisplayInfo(2560, 1440, 1.25, "ANGLE (NVIDIA, GeForce RTX 4070)")))),
     SessionCmd.Net(Device.Phone, NetReport.Rejoined(34_000L, 0L, 0L, hiddenAtDrop = false, 3_100L, 1006))
   )
 

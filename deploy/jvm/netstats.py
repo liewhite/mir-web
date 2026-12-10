@@ -3,7 +3,7 @@
 
 - 按时段：每档里报告的人数、往返、没回应、卡住、断线按原因分，以及服务端判掉线的次数。
   同一档里好几个人同时「网络」断线或对时没回应，像是网络事件（机房、运营商）；只有个别人，多半是他自己的网络或设备。
-- 按人：每个账号的往返分布、没回应、卡住、后台时长、断线按原因分。
+- 按人：每个账号的往返分布、没回应、卡住、后台时长、断线按原因分；画面（#1905）：帧率、每帧耗时、掉帧、刷新率、画布和显卡。
 - 线路（#1418）：「上线」行带的来源 IP 用离线 IP 库（ip2region 的 xdb，netstats.sh 下到 ~/.cache/mir176/）查省份和运营商；
   按时段表里列出出事那几档受影响的人各在哪家运营商（受影响/报告人数），一眼看出是不是同一条线路。没有 IP 库时只显示 IP 前两段。
 
@@ -25,7 +25,12 @@ WHO = r"(?:(?P<char>[^（\s]+)（(?P<acct1>[^）]+)）|(?P<acct2>[^：\s]+))"
 MINUTE = re.compile(
     TIME + r".*网络统计 " + WHO + r"：(?P<dev>[^，]+)，往返 (?:中位 (?P<p50>\d+) 毫秒、九成 (?P<p90>\d+)、最慢 (?P<max>\d+)（(?P<n>\d+) 次）|无样本)，"
     r"没回应 (?P<lost>\d+) 次；卡住 (?P<stalls>\d+) 次、最长 (?P<stall>[\d.]+) 秒；后台 (?P<hidden>[\d.]+) 秒；统计 (?P<span>[\d.]+) 秒"
+    r"(?:；画面 每秒 (?P<fps>[\d.]+) 帧（(?P<frames>\d+) 帧）、每帧耗时 中位 (?P<w50>[\d.]+) 毫秒、九成 (?P<w90>[\d.]+)、最慢 (?P<wmax>[\d.]+)"
+    r"、掉帧 (?P<hitches>\d+) 次、刷新约 (?P<hz>\d+) Hz)?"
+    r"(?:；显示 画布 (?P<cw>\d+)×(?P<ch>\d+)、像素比 (?P<dpr>[\d.]+)、显卡 (?P<gpu>.*))?"
 )
+# 显卡名里有这些字样是软件渲染（浏览器没开硬件加速），按人表里标出来
+SOFTWARE_GPU = re.compile(r"SwiftShader|llvmpipe|Software|Basic Render|无 WebGL", re.I)
 REJOIN = re.compile(
     TIME + r".*断线经过 " + WHO + r"：(?P<dev>[^，]+)，断前 (?P<silent>[\d.]+) 秒没收到消息.*断开 (?P<outage>[\d.]+) 秒后连上，"
     r"关闭码 (?P<code>\d+)，判断：(?P<cause>\S+)"
@@ -132,6 +137,25 @@ def med(xs):
     return int(statistics.median(xs)) if xs else None
 
 
+def frames_cell(p):
+    """按人表的「画面」格：每分钟帧率的中位 / 最差一分钟；每帧耗时中位的中位 / 最差一分钟的九成；掉帧合计；估计刷新率取各分钟的中位"""
+    if not p["fps"]:
+        return "-"
+    hz = statistics.median_high(p["hz"])
+    return (f"{statistics.median(p['fps']):.0f}/{min(p['fps']):.0f} 帧、耗时 {statistics.median(p['w50']):.1f}/{max(p['w90']):.1f} 毫秒、"
+            f"掉帧 {p['hitches']}、{hz} Hz")
+
+
+def screen_cell(p):
+    """按人表的「画布·显卡」格：最近一次报的；软件渲染标 ⚠"""
+    s = p["screen"]
+    if not s:
+        return "-"
+    cw, ch, dpr, gpu = s
+    warn = "⚠软件渲染 " if SOFTWARE_GPU.search(gpu) else ""
+    return f"{cw}×{ch}@{dpr} {warn}{gpu}"
+
+
 def show(x):
     return "-" if x is None else str(x)
 
@@ -217,7 +241,8 @@ def main():
     # ---- 按人 ----
     people = defaultdict(lambda: {"names": set(), "dev": set(), "n": 0, "p50": [], "p90": 0, "max": 0, "lost": 0,
                                   "stalls": 0, "stall": 0.0, "hidden": 0.0, "causes": defaultdict(int), "dropped": 0,
-                                  "ips": set()})
+                                  "ips": set(), "fps": [], "w50": [], "w90": [], "hitches": 0, "hz": [],
+                                  "screen": None})
     for m in minutes:
         p = people[account(m)]
         ip = where.ip_at(account(m), m.group("t"))
@@ -235,6 +260,14 @@ def main():
         p["stalls"] += int(m.group("stalls"))
         p["stall"] = max(p["stall"], float(m.group("stall")))
         p["hidden"] += float(m.group("hidden"))
+        if m.group("fps"):
+            p["fps"].append(float(m.group("fps")))
+            p["w50"].append(float(m.group("w50")))
+            p["w90"].append(float(m.group("w90")))
+            p["hitches"] += int(m.group("hitches"))
+            p["hz"].append(int(m.group("hz")))
+        if m.group("gpu") is not None:
+            p["screen"] = (m.group("cw"), m.group("ch"), m.group("dpr"), m.group("gpu").strip())
     for m in rejoins:
         p = people[account(m)]
         p["dev"].add(m.group("dev"))
@@ -243,7 +276,8 @@ def main():
         people[d.group("acct")]["dropped"] += 1
 
     print()
-    print("== 按人（往返：每分钟中位的中位 / 最差一分钟的九成 / 最慢一次，毫秒）==")
+    print("== 按人（往返：每分钟中位的中位 / 最差一分钟的九成 / 最慢一次，毫秒；"
+          "画面：每秒帧数 中位/最差一分钟、每帧耗时 中位/最差一分钟的九成、掉帧（两帧隔超过 50 毫秒）合计、估计刷新率）==")
     rows = []
     for acct in sorted(people, key=lambda a: (-sum(people[a]["causes"].values()) - people[a]["dropped"], a)):
         p = people[acct]
@@ -252,8 +286,10 @@ def main():
         trip = f"{show(med(p['p50']))}/{p['p90'] or '-'}/{p['max'] or '-'}"
         line = "、".join(sorted({book.label(ip) for ip in p["ips"]})) or "-"
         rows.append([who, "、".join(sorted(p["dev"])) or "-", line, p["n"], trip, p["lost"],
-                     f"{p['stalls']} 次/最长 {p['stall']:.1f} 秒", f"{p['hidden'] / 60:.1f} 分", causes, p["dropped"]])
-    table(["账号（角色）", "设备", "线路", "报告分钟数", "往返", "没回应", "卡住", "后台", "页面报的断线", "服务端判掉线"], rows)
+                     f"{p['stalls']} 次/最长 {p['stall']:.1f} 秒", f"{p['hidden'] / 60:.1f} 分", causes, p["dropped"],
+                     frames_cell(p), screen_cell(p)])
+    table(["账号（角色）", "设备", "线路", "报告分钟数", "往返", "没回应", "卡住", "后台", "页面报的断线", "服务端判掉线",
+           "画面", "画布·显卡"], rows)
 
 
 if __name__ == "__main__":

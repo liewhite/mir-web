@@ -106,9 +106,19 @@ enum NetReport:
   /**
    * 每分钟一次：spanMs 这份统计了多久；rtt 对时往返（这段里收到回应的，一次都没有为空）；
    * unanswered 发出超过 NetReport.AnswerWithinMs 还没回应的对时次数；
-   * stalls / longestStallMs 页面在前台时卡住（两帧间隔超过 NetReport.StallMs）的次数和最长一次；hiddenMs 页面在后台的时长
+   * stalls / longestStallMs 页面在前台时卡住（两帧间隔超过 NetReport.StallMs）的次数和最长一次；hiddenMs 页面在后台的时长；
+   * frames 这段里在前台画的帧（#1905，一帧都没画为空）；display 画面环境，每次连上后的第一份才带（#1905）
    */
-  case Minute(spanMs: Long, rtt: Option[RttStats], unanswered: Int, stalls: Int, longestStallMs: Long, hiddenMs: Long)
+  case Minute(
+    spanMs: Long,
+    rtt: Option[RttStats],
+    unanswered: Int,
+    stalls: Int,
+    longestStallMs: Long,
+    hiddenMs: Long,
+    frames: Option[FrameStats] = None,
+    display: Option[DisplayInfo] = None
+  )
   /**
    * 断线重连上后报一次断线经过：silentMs 断开前最后收到服务端消息到发现断开隔了多久，这段里页面在后台 hiddenMs、
    * 在前台时最长卡住 stallMs；hiddenAtDrop 发现断开时页面在不在后台；outageMs 发现断开到重新连上；closeCode 连接的关闭码
@@ -121,6 +131,8 @@ object NetReport:
   val AnswerWithinMs = 10_000L
   /** 两帧间隔超过这么久算页面卡住 */
   val StallMs = 1_000L
+  /** 两帧间隔超过这么久算掉帧（看得出一顿，#1905；超过 StallMs 的同时也算卡住） */
+  val HitchMs = 50L
 
 /** 一段时间里对时往返的分布（毫秒）：count 次数，p50 中位，p90，max 最慢一次。 */
 final case class RttStats(count: Int, p50: Long, p90: Long, max: Long)
@@ -135,6 +147,25 @@ object RttStats:
       def pct(p: Double) = s(math.min(s.size - 1, math.ceil(p * s.size).toInt - 1).max(0))
       RttStats(s.size, pct(0.5), pct(0.9), s.last)
     }
+
+/**
+ * 一段时间里页面在前台画的帧（#1905）：count 帧数，fps 平均每秒几帧（帧数 ÷ 在前台的时长），
+ * workP50Ms / workP90Ms / workMaxMs 每帧耗时（脚本算一帧画面用的时间，不含浏览器合成）中位、九成、最慢；
+ * hitches 两帧间隔超过 NetReport.HitchMs 的次数；refreshHz 估计的屏幕刷新率（画得快的那一成帧间隔折算，画不满时偏低）
+ */
+final case class FrameStats(count: Int, fps: Double, workP50Ms: Double, workP90Ms: Double, workMaxMs: Double, hitches: Int, refreshHz: Int)
+
+object FrameStats:
+  given JsonCodec[FrameStats] = DeriveJsonCodec.gen
+
+/**
+ * 画面环境（#1905）：canvasW / canvasH 画布实际像素，pixelRatio 设备像素比（画布按它放大，最多 2），
+ * gpu 浏览器报的显卡（WebGL 的渲染器名；含 SwiftShader、llvmpipe、Software、Basic Render 是软件渲染 = 没开硬件加速；取不到写「无 WebGL」）
+ */
+final case class DisplayInfo(canvasW: Int, canvasH: Int, pixelRatio: Double, gpu: String)
+
+object DisplayInfo:
+  given JsonCodec[DisplayInfo] = DeriveJsonCodec.gen
 
 /** 游戏指令：进了游戏后对世界的操作。 */
 enum GameCmd:
