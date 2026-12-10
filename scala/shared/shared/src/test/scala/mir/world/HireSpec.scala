@@ -94,15 +94,6 @@ object HireSpec extends ZIOSpecDefault:
     val hire = f(BotHireTable.File).replace("\t雇佣沃玛\t", "\t雇佣沃玛二\t")
     Tables.load(f.updated(BotRankTable.File, rank).updated(BotHireTable.File, hire), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
 
-  /** 可挑的时长加上 30 天（表的上限）：星王档总价超过身上金币上限（#1891 改按 3 小时计价后 1 周已不超） */
-  private lazy val longest: Tables =
-    val f = Builtin.files
-    val r = f(HireParams.file).split("\n", -1).map { line =>
-      val cs = line.split("\t", -1)
-      if cs.headOption.contains(HireParams.hireTerms.name) then cs.updated(1, "180 43200").mkString("\t") else line
-    }.mkString("\n")
-    Tables.load(f.updated(HireParams.file, r), catalog).fold(e => throw new AssertionError(e.mkString("；")), identity)
-
   /** 雇佣表去掉沃玛档：存档里的沃玛契约放回时作废（#1882） */
   private lazy val gone: Tables =
     val f    = Builtin.files
@@ -117,8 +108,8 @@ object HireSpec extends ZIOSpecDefault:
       val s = Sim()
       val t = Tuning.current.botHire.hire
       assertTrue(
-        HireRules.terms == List(180, 360, 1440, 10080),
-        HireRules.terms.map(HireRules.termText) == List("3小时", "6小时", "1天", "1周"),
+        HireRules.terms == List(60, 180, 360, 1440, 10080),
+        HireRules.terms.map(HireRules.termText) == List("1小时", "3小时", "6小时", "1天", "1周"),
         catalog.merchants.count(m => m.service == MerchantService.Hire && m.map == TrialRules.ExitMap) == 1,
         !SafeZone.covers(s.town.mapId, s.boss.cell), SafeZone.covers(s.town.mapId, s.boss.cell.step(Dir.Up)),
         t.offered.map(_._1) == GearTier.values.toList,
@@ -177,7 +168,7 @@ object HireSpec extends ZIOSpecDefault:
         hired(s.town, p).isEmpty
       )
     },
-    test("挑时长（#1744、#1891）：总价 = 单价 × 分钟 ÷ 计价分钟（表里 180 = 每 3 小时）、跟挑的时长；3 小时起租，1 小时、表里没有的时长拒绝；总价超过金币上限照样报价、只提示金币不足") {
+    test("挑时长（#1744）：总价 = 每小时单价 × 小时数、跟挑的时长；1 周高档总价超过金币上限照样报价、只提示金币不足；表里没有的时长拒绝") {
       val s      = Sim()
       val (p, n) = s.join("甲")
       val three  = s.hire(p, n, minutes = 180)
@@ -185,25 +176,15 @@ object HireSpec extends ZIOSpecDefault:
       val star   = HireRules.open(GearTier.Star).toOption.get
       val week   = HireRules.price(star, 10_080)
       p.gold = Gold(Int.MaxValue)
-      val (month, rich) = Tuning.withTables(longest) {
-        (HireRules.price(star, 43_200), s.hire(p, n, tier = GearTier.Star, minutes = 43_200))
-      }
-      val hour  = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, 60, (wom.price.value.toLong + 2) / 3))
-      val odd   = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, 120, (wom.price.value.toLong * 2 + 2) / 3))
+      val rich  = s.hire(p, n, tier = GearTier.Star, minutes = 10_080)
+      val odd   = s.cmd(p, GameCmd.Hire(n.id, GearTier.Woma, Job.Warrior, 120, wom.price.value.toLong * 2))
       assertTrue(
-        HireRules.priceMinutes == 180,
-        HireRules.priceSpanText == "3小时",
-        HireRules.terms == List(180, 360, 1440, 10_080),
-        wom.price == Gold(1_500_000),
         three.isEmpty,
         st.size == 1 && st.head.endsAt.contains(Millis(0) + 3 * 3_600_000L),
-        HireRules.price(wom, 180) == wom.price.value.toLong,
-        HireRules.price(wom, 360) == 2L * wom.price.value,
-        HireRules.price(wom, 1440) == 8L * wom.price.value,
-        week == 56L * star.price.value,
-        month == 240L * star.price.value && month > Int.MaxValue,
+        HireRules.price(wom, 180) == 3L * wom.price.value,
+        HireRules.price(wom, 1440) == 24L * wom.price.value,
+        week == 168L * star.price.value && week > Int.MaxValue,
         rich.exists(_.contains("金币不足")),
-        hour.exists(_.contains("没有这个时长")),
         odd.exists(_.contains("没有这个时长")),
         p.gold == Gold(Int.MaxValue),
         hired(s.town, p).size == 1

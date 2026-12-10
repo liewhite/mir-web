@@ -16,15 +16,15 @@ enum PaidUse(val label: String, val owned: Boolean):
 
 /**
  * 一档价目（人机雇佣表 bot-hire.tsv 的一行）：
- * - price：一个人机的金币（按档收、不分职业，药符包在里面）；雇佣兵是 hire-rules.tsv 的 hirePriceMinutes 那么久的单价（#1744 起按时长收；用户 12-10 #1891 定按 3 小时），赏金猎人是一份（term 那么久）的价；
- * - term：价钱管多久。雇佣兵是 PerSpan（时长雇的时候在 hire-rules.tsv 的 hireTerms 里挑，总价 = 单价 × 雇的分钟 ÷ hirePriceMinutes，#1744、#1891），
+ * - price：一个人机的金币（按档收、不分职业，药符包在里面）；雇佣兵是每小时的单价（#1744），赏金猎人是一份（term 那么久）的价；
+ * - term：价钱管多久。雇佣兵是 PerHour（时长雇的时候在 hire-rules.tsv 的 hireTerms 里挑，总价 = 单价 × 小时数，#1744），
  *   赏金猎人是一份追多久的毫秒数（只算目标在线的时间）；
  * - rank：人机档表 bot-ranks.tsv 的哪一档（名号；一档三个职业任雇主挑）。等级、装备、药符、打法风格照那一档。
  */
 final case class BotTerms[+T](price: Gold, term: T, rank: String)
 
-/** 雇佣兵价目的「管多久」：价钱是 hire-rules.tsv 的 hirePriceMinutes 那么久的单价，时长雇时挑（#1744、#1891） */
-case object PerSpan
+/** 雇佣兵价目的「管多久」：价钱是每小时的单价，时长雇时挑（#1744） */
+case object PerHour
 
 /** 一种用途按档位开的价目：写了哪档就开哪档 */
 final case class BotTermsRows[+T](rows: Map[GearTier, BotTerms[T]]):
@@ -33,8 +33,8 @@ final case class BotTermsRows[+T](rows: Map[GearTier, BotTerms[T]]):
   /** 开了的档，从低到高 */
   def offered: List[(GearTier, BotTerms[T])] = GearTier.values.toList.flatMap(t => rows.get(t).map(t -> _))
 
-/** 人机雇佣表 bot-hire.tsv：用途 × 档位一行，每种用途至少写一档。hire 雇佣兵（按时长的单价），bounty 赏金猎人（一份的价和追多久，毫秒）。 */
-final case class BotHireTable(hire: BotTermsRows[PerSpan.type], bounty: BotTermsRows[Long]):
+/** 人机雇佣表 bot-hire.tsv：用途 × 档位一行，每种用途至少写一档。hire 雇佣兵（每小时单价），bounty 赏金猎人（一份的价和追多久，毫秒）。 */
+final case class BotHireTable(hire: BotTermsRows[PerHour.type], bounty: BotTermsRows[Long]):
   /** 这种用途各档引用的人机档（校验用） */
   def ranks(u: PaidUse): List[(GearTier, String)] = u match
     case PaidUse.Hire   => hire.offered.map((t, r) => t -> r.rank)
@@ -55,7 +55,7 @@ object BotHireTable extends TableOf[BotHireTable]:
     s.rows.groupBy(row => (row(UseCol), row(TierCol))).collect {
       case ((u, t), rows) if rows.size > 1 => r.fail(s"$File：${u}的${t}档写了 ${rows.size} 行（第 ${rows.map(_.line).mkString("、")} 行）")
     }
-    type HireRow   = (GearTier, BotTerms[PerSpan.type])
+    type HireRow   = (GearTier, BotTerms[PerHour.type])
     type BountyRow = (GearTier, BotTerms[Long])
     val rows = s.rows.flatMap { row =>
       val at = s"$File 第 ${row.line} 行"
@@ -65,11 +65,11 @@ object BotHireTable extends TableOf[BotHireTable]:
         // 金币是 Int（身上金币的上限）
         price <- Sheet.int(row, File, PriceCol, 0, Int.MaxValue.toLong).map(p => Gold(p.toInt))
         rank  <- Either.cond(row(RankCol).nonEmpty, row(RankCol), s"$at：「$RankCol」是空的")
-        // 「分钟」：雇佣兵空着（价钱管多久在 hire-rules.tsv 的 hirePriceMinutes，时长雇时挑，#1744、#1891），赏金猎人写 1～1440（最多一天）
+        // 「分钟」：雇佣兵空着（价钱是每小时，时长雇时挑，#1744），赏金猎人写 1～1440（最多一天）
         terms <- use match
           case PaidUse.Hire =>
-            Either.cond(row(TermCol).isEmpty, Left(tier -> BotTerms(price, PerSpan, rank)),
-              s"$at：雇佣兵的「$TermCol」要空着（价钱管多久在 hire-rules.tsv 的 hirePriceMinutes，时长雇的时候在 hireTerms 里挑，#1744、#1891）")
+            Either.cond(row(TermCol).isEmpty, Left(tier -> BotTerms(price, PerHour, rank)),
+              s"$at：雇佣兵的「$TermCol」要空着（价钱是每小时的单价，时长雇的时候在 hire-rules.tsv 的 hireTerms 里挑，#1744）")
           case PaidUse.Bounty => Sheet.int(row, File, TermCol, 1, 1440).map(m => Right(tier -> BotTerms(price, Minutes.ms(m), rank)))
       yield terms
       parsed.fold(e => { r.fail(e); None }, Some(_))

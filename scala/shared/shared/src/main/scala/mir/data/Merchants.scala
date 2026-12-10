@@ -36,10 +36,9 @@ enum TalkSlot(val label: String, val service: MerchantService):
   case GuildGold   extends TalkSlot("建会金币", MerchantService.Guild)
   case WarGold     extends TalkSlot("行会战金币", MerchantService.Guild)
   case WarMinutes  extends TalkSlot("行会战分钟", MerchantService.Guild)
-  /** 雇佣：开了哪几档、能雇多久、价钱管多久（#1891）、最多几个 */
+  /** 雇佣：开了哪几档、能雇多久、最多几个 */
   case HireTiers   extends TalkSlot("雇佣档次", MerchantService.Hire)
   case HireTerms   extends TalkSlot("雇佣时长", MerchantService.Hire)
-  case HireSpan    extends TalkSlot("雇佣计价", MerchantService.Hire)
   case HireMax     extends TalkSlot("雇佣上限", MerchantService.Hire)
   /** 赌桌：凑够几人开局 */
   case PokerQuorum extends TalkSlot("开局人数", MerchantService.Poker)

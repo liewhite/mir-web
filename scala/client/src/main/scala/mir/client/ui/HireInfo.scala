@@ -8,10 +8,10 @@ import mir.tuning.{BotParams, BotTerms}
 
 /**
  * 雇佣兵（#1712）在界面上的话：头领的对话、选了一档后的说明和可挑的时长（#1744）、选了时长后的总价、身上雇着的还剩多久。
- * 纯函数，数值全部从 shared 的 HireRules 和数值表现算（价钱及其管多久、可挑的时长、等级、套装、出招都看表）。
+ * 纯函数，数值全部从 shared 的 HireRules 和数值表现算（每小时价钱、可挑的时长、等级、套装、出招都看表）。
  */
 object HireInfo:
-  /** 头领对话：head（名字和开场白，npcs.tsv，#1829）后面接各档链接（link：档 → 链接命令），各档写表里的价钱（hirePriceMinutes 那么久的，#1891） */
+  /** 头领对话：head（名字和开场白，npcs.tsv，#1829）后面接各档链接（link：档 → 链接命令），各档写一小时的价钱 */
   def talk(head: String, link: GearTier => String): String =
     val tiers = HireRules.offered.map((t, row) => s"<${t.label} ${money(row.price.value.toLong)}/${link(t)}>").mkString("  ")
     s"$head\\$tiers\\ \\<离开/@exit>"
@@ -36,7 +36,7 @@ object HireInfo:
         val lines =
           List(
             Line(s"${tier.label}档雇佣兵：${bodyText(row)}", Tint.Title),
-            Line(s"价钱：每${HireRules.priceSpanText} ${money(row.price.value.toLong)}金币一个（带的药符包在里面）；你已雇 $hired 个，最多 ${HireRules.max} 个", Tint.Plain)
+            Line(s"价钱：每小时 ${money(row.price.value.toLong)}金币一个（带的药符包在里面）；你已雇 $hired 个，最多 ${HireRules.max} 个", Tint.Plain)
           ) ++ full.map(Line(_, Tint.Bad)).toList ++
             Job.values.toList.map(j => Line(s"${j.label}：${movesText(row, j)}", Tint.Plain)) ++
             List(

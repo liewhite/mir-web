@@ -1,13 +1,13 @@
 package mir.rules
 
 import mir.core.*
-import mir.tuning.{BotTerms, BotTermsRows, HireParams, PaidUse, PerSpan, TrialRoomParams, Tuning}
+import mir.tuning.{BotTerms, BotTermsRows, HireParams, PaidUse, PerHour, TrialRoomParams, Tuning}
 
 /**
  * 雇佣兵（#1712，用户 12-07 #1708 定，原版没有）：在盟重找「雇佣兵头领」，挑一档（bot-hire.tsv 用途「雇佣兵」写了的档）和职业，交金币雇一个人机跟着自己打怪护主。
  *
- * - 不限玩家等级，按档收钱（bot-hire.tsv 的价钱是 hirePriceMinutes 那么久的单价，药符包在里面；用户 12-10 #1891 定每 3 小时）；时长雇时在 hireTerms 里挑
- *   （用户 12-07 #1744 定，12-10 #1891 定 3 小时起租），总价 = 单价 × 雇的分钟 ÷ hirePriceMinutes，钱不够（含超过身上金币上限）提示金币不足。一人最多同时 hireMax 个（hire-rules.tsv，用户 12-07 13:31 定 3）。
+ * - 不限玩家等级，按档收钱（bot-hire.tsv 的价钱是每小时单价，药符包在里面）；时长雇时在 hireTerms 里挑（用户 12-07 #1744 定 1小时～1周），
+ *   总价 = 单价 × 小时数，钱不够（含超过身上金币上限）提示金币不足。一人最多同时 hireMax 个（hire-rules.tsv，用户 12-07 13:31 定 3）。
  *   上限改小了已雇的不赶走，只是不能再雇。
  * - 雇的是人机档表 bot-ranks.tsv 里的一档（bot-hire.tsv 引用，职业由雇主挑）：等级、装备、药符、打法照那一档，挑目标用护主（#1710）。
  * - 时长只算主人在线的时间：主人下线它消失，上线回到身边接着算剩下的；进试炼房时在外面等、不计时（同诱惑宝宝，trial-room.tsv 的 hirelings）；
@@ -17,8 +17,8 @@ import mir.tuning.{BotTerms, BotTermsRows, HireParams, PaidUse, PerSpan, TrialRo
  * 开了哪些档、时长和名字给人看、试炼房进不进和赏金猎人共用（PaidBots，#1738）。
  * 世界那边（刷出、到期、跟着换图、下线上线）在 mir.world.Bots、Roster。
  */
-object HireRules extends PaidBots[PerSpan.type](PaidUse.Hire):
-  protected def table: BotTermsRows[PerSpan.type] = Tuning.current.botHire.hire
+object HireRules extends PaidBots[PerHour.type](PaidUse.Hire):
+  protected def table: BotTermsRows[PerHour.type] = Tuning.current.botHire.hire
   protected def inTrial: Boolean                  = Tuning.current.trialRoom(TrialRoomParams.hirelings)
 
   /** 一人最多同时几个 */
@@ -30,20 +30,13 @@ object HireRules extends PaidBots[PerSpan.type](PaidUse.Hire):
   /** minutes 是不是表里能挑的时长 */
   def offersTerm(minutes: Int): Boolean = terms.contains(minutes)
 
-  /** 表里的价钱管多少分钟（#1891） */
-  def priceMinutes: Int = Tuning.current.hireRules(HireParams.hirePriceMinutes)
-
-  /** 表里的价钱管多久给人看：「3小时」 */
-  def priceSpanText: String = termText(priceMinutes)
-
   /**
-   * 雇一个跟 minutes 分钟的总价：单价 × 分钟 ÷ hirePriceMinutes（不满按比例，不足一枚金币进一；#1744、#1891）。
-   * 算成 Long：1 周的高档总价会超过身上金币的上限（Int），那样的就是付不起（#1744）。
+   * 雇一个跟 minutes 分钟的总价：每小时单价 × 小时数（不满一小时按比例，不足一枚金币进一）。
+   * 算成 Long：1 周 168 小时，高档总价会超过身上金币的上限（Int），那样的就是付不起（#1744）。
    */
-  def price(row: BotTerms[PerSpan.type], minutes: Int): Long =
+  def price(row: BotTerms[PerHour.type], minutes: Int): Long =
     val cost = row.price.value.toLong * minutes
-    val per  = priceMinutes.toLong
-    cost / per + (if cost % per == 0 then 0L else 1L)
+    cost / Minutes.PerHour + (if cost % Minutes.PerHour == 0 then 0L else 1L)
 
   /** 时长给人看：「1小时」「1天」「1周」 */
   def termText(minutes: Int): String = Minutes.text(minutes.toLong)
@@ -64,5 +57,5 @@ object HireRules extends PaidBots[PerSpan.type](PaidUse.Hire):
   val ForfeitText = "你死或它战死，契约作废、不退钱"
 
   /** 雇不了的理由：满了、金币不够；雇得了为 None */
-  def refusal(have: Int, gold: Gold, row: BotTerms[PerSpan.type], minutes: Int): Option[String] =
+  def refusal(have: Int, gold: Gold, row: BotTerms[PerHour.type], minutes: Int): Option[String] =
     full(have).orElse(short(gold, price(row, minutes)))

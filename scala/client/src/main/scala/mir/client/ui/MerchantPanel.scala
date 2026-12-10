@@ -207,7 +207,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   }
 
   /**
-   * 雇佣兵头领（#1712）：选了一档，弹框列价钱（每 hirePriceMinutes 那么久，#1891）、各职业的打法和规矩，下面每个时长一个键（写总价，#1744）；满了只有「取消」。
+   * 雇佣兵头领（#1712）：选了一档，弹框列每小时价钱、各职业的打法和规矩，下面每个时长一个键（写总价，#1744）；满了只有「取消」。
    * 选了时长再选职业（hireJob）。
    */
   private def hire(s: Session, tier: GearTier): Unit = ui.me.foreach { m =>
@@ -571,7 +571,6 @@ object MerchantPanel:
       case TalkSlot.WarMinutes => s"${GuildRules.warMs / 60_000}"
       case TalkSlot.HireTiers  => HireInfo.tierSpan
       case TalkSlot.HireTerms  => HireInfo.termsText
-      case TalkSlot.HireSpan   => HireRules.priceSpanText
       case TalkSlot.HireMax    => s"${HireRules.max}"
       case TalkSlot.PokerQuorum => s"${PokerInfo.minPlayers}"
       case TalkSlot.LotRules   => ExchangeInfo.rulesText
