@@ -260,8 +260,7 @@ final class Vitals(w: World):
         w.out.sound(p.cell, if p.sex == Sex.Female then Sounds.womDie else Sounds.manDie)
         p.engaged = None
         w.out.tell(p, ServerMsg.Died)
-        w.out.notice(p, "你死了。点「回城复活」回到城里。", Tone.Bad)
-        w.justice.died(p, killer)
+        w.justice.died(p, killer) // 告诉本人死在哪、被谁杀、掉了什么（#1915）
         w.bots.felled(p, killer)
         w.retinue.mourn(p)
       case _: Npc => ()

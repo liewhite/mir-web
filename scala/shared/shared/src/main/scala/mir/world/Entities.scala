@@ -184,6 +184,8 @@ sealed abstract class Player(
   private[world] var revivedAt: Option[Millis] = None
   /** 进试炼房的凭证（#1515）：试炼使者收了门票后挂上，随 Carried 带进试炼房；在试炼房里一直带着（停服快照要），离开就没了 */
   private[world] var trial: Option[TrialPass] = None
+  /** 最近一次死亡的经过（#1915，Justice.died 记）：只在死着时进存档（Roster.snapshot），上线补报 */
+  private[world] var death: Option[DeathNote] = None
   // PK（#1225，规则见 mir.rules.Pk，由 Justice 改）
   /** PK 值（存档） */
   private[world] var pkPoints: Int = 0

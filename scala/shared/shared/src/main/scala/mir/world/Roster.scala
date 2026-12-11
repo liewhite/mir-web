@@ -15,6 +15,8 @@ final class Roster(w: World):
    */
   def join(data: CharacterData, carried: Carried = Carried(), account: Option[String] = None): ActorId =
     val p = place(data, carried)(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now, account))
+    // 死着下线（含页面在后台时死了、接着掉线）的已在城里复活：补报死在哪、被谁杀、掉了什么（#1915）
+    if data.hp.value <= 0 then w.out.notice(p, data.death.fold(DeathNote.unrecorded)(_.replay(w.catalog)), Tone.Bad)
     p.guild = w.hall.badge(p.charName)
     w.trials.arrive(p)
     w.bots.hunted(p)
@@ -158,7 +160,8 @@ final class Roster(w: World):
       bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
       social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p), trial = p.trial,
-      hires = w.bots.hirelings(p).map(_._2.left(w.now)).toList ++ p.parkedHires
+      hires = w.bots.hirelings(p).map(_._2.left(w.now)).toList ++ p.parkedHires,
+      death = if p.dead then p.death else None
     )
 
   /**

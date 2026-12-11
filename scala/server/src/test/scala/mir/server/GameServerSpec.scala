@@ -367,6 +367,29 @@ object GameServerSpec extends ZIOSpecDefault:
         alive.map(_.map) == Some(field.map)
       )
     },
+    test("死着下线的人再上线：聊天框补报死在哪、被谁杀、掉了什么，报过就清；旧存档没记经过的也说一句（#1915）") {
+      val f     = Fixture()
+      val field = Place(MapId("D601"), Cell(41, 24))
+      val title = catalog.map(field.map).get.title
+      def enter(link: Long): Vector[String] =
+        val l = f.connect(link)
+        f.say(l, SessionCmd.EnterGame(f.char.id))
+        f.game.post(LinkEvent.Closed(l)); f.game.step()
+        l.got.collect { case ServerMsg.Notice(t, _) => t }.toVector
+      val note = mir.world.DeathNote(field, Some("花吻蜘蛛"), List("雷霆战甲(男)", "雷霆战戒"))
+      f.store.chars.save(f.char.id, f.char.data.copy(place = field, hp = Hp(0), death = Some(note)))
+      val first  = enter(1)
+      val stored = f.store.chars.get(f.char.id).get.data.death
+      val second = enter(2)
+      f.store.chars.save(f.char.id, f.char.data.copy(place = field, hp = Hp(0)))
+      val old = enter(3)
+      f.store.db.close()
+      val told = s"你下线前在 $title (41,24) 被 花吻蜘蛛 杀死，掉了：雷霆战甲(男)、雷霆战戒；已回城复活。"
+      assertTrue(
+        first.contains(told), stored.isEmpty, !second.exists(_.contains("下线前")),
+        old.contains(mir.world.DeathNote.unrecorded)
+      )
+    },
     test("进空了一阵的图（#1846）：上线、换图带来的雇佣兵剩余时长从现在起算，不扣掉那张图空着的时间") {
       val f     = Fixture()
       val field = Place(MapId("D601"), Cell(41, 24))

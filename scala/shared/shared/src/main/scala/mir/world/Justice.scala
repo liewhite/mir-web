@@ -116,6 +116,9 @@ final class Justice(w: World):
             DeathVerdict.SelfDefense
         }
         (verdict, scatter(v, by))
+    val note = DeathNote(Place(w.mapId, v.cell), victimView(slayer(by), v), lost.map(RandomUpgrade.shownName).toList)
+    v.death = Some(note)
+    w.out.notice(v, note.now(w.catalog), Tone.Bad)
     w.out.chronicle(Chronicle.PlayerSlain(v.charName, v.level, v.cell, slayer(by), verdict, v.pkPoints, lost))
 
   /** 宝宝死了（Vitals.kill 调）：告诉主人是被谁打死的，并报一条 Chronicle.PetSlain 给服务端记日志（#1400）。 */
@@ -176,13 +179,11 @@ final class Justice(w: World):
             case _          => KillerKind.Oneself
     case None => KillerKind.Oneself
 
-  /** 照死亡掉落表把东西撒在 v 脚边（Vitals.shed，没有掉落保护），告诉死者掉了什么。返回掉了的东西。 */
+  /** 照死亡掉落表把东西撒在 v 脚边（Vitals.shed，没有掉落保护）。返回掉了的东西。 */
   private def scatter(v: Player, by: Option[Actor]): Vector[ItemInstance] =
-    val lost = w.vitals.shed(v, DeathDrops.slainBy(w.mapId, killerKind(v, by)), warden = None)
-    if lost.nonEmpty then
-      val names = lost.map(RandomUpgrade.shownName).mkString("、")
-      val cause = slayer(by) match
-        case Slayer.Pet(m, Some(h)) if h == v.charName => s"被你的宝宝 ${m.value} 杀死"
-        case s                                         => killerText(s, v).fold("你死了")(k => s"被 $k 杀死")
-      w.out.notice(v, s"$cause，掉了：$names", Tone.Bad)
-    lost
+    w.vitals.shed(v, DeathDrops.slainBy(w.mapId, killerKind(v, by)), warden = None)
+
+  /** 给死者看的凶手说法：自己的宝宝写「你的宝宝 X」，其余同 killerText；没有来源为空。 */
+  private def victimView(by: Slayer, v: Player): Option[String] = by match
+    case Slayer.Pet(m, Some(h)) if h == v.charName => Some(s"你的宝宝 ${m.value}")
+    case s                                         => killerText(s, v)

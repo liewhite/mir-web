@@ -54,7 +54,9 @@ final case class CharacterData(
      * 雇着的雇佣兵（#1712）：下线时它们消失，契约（剩多久）存在这里，上线在身边照现在的雇佣表刷回来接着算；
      * 进试炼房时在外面等的也在这里。旧存档没有这个字段算没有。
      */
-    hires: List[Hireling] = Nil
+    hires: List[Hireling] = Nil,
+    /** 死着下线时那次死亡（#1915）：上线回城复活时在聊天框补报；活着的存档、旧存档都是没有 */
+    death: Option[DeathNote] = None
 ):
   /**
    * 上线进哪儿：死着下线的（血为 0）照原版回城复活（UsrEngn.pas 上线时 HP≤0 放回城，#1510），不原地复活；
@@ -73,6 +75,30 @@ final case class Hireling(ticket: Long, tier: GearTier, job: Job, leftMs: Long)
 
 object Hireling:
   given JsonCodec[Hireling] = DeriveJsonCodec.gen
+
+/**
+ * 一次死亡的经过（#1915）：死在哪、被谁杀（给死者看的说法，Justice.killerText；没有来源为空）、掉了什么（显示名）。
+ * 死时发给本人；页面在后台、断线时死的人看不到，死着下线的存进存档（CharacterData.death），上线回城复活时补报一次。
+ */
+final case class DeathNote(place: Place, killer: Option[String], lost: List[String]):
+  private def story(catalog: Catalog): String =
+    val title = catalog.map(place.map).fold(place.map.value)(_.title)
+    val where = s"在 $title (${place.cell.x},${place.cell.y}) "
+    val how   = killer.fold(s"${where}死了")(k => s"${where}被 $k 杀死")
+    val drops = if lost.isEmpty then "没掉东西" else s"掉了：${lost.mkString("、")}"
+    s"$how，$drops"
+
+  /** 死的那一刻告诉本人 */
+  def now(catalog: Catalog): String = s"你${story(catalog)}。点「回城复活」回到城里。"
+
+  /** 死着下线、再上线时补报 */
+  def replay(catalog: Catalog): String = s"你下线前${story(catalog)}；已回城复活。"
+
+object DeathNote:
+  given JsonCodec[DeathNote] = DeriveJsonCodec.gen
+
+  /** 死着下线、存档里没有经过（#1915 之前的存档）时补报的话 */
+  val unrecorded: String = "你下线前死了，已回城复活。"
 
 object CharacterData:
   private val derived: JsonCodec[CharacterData] = DeriveJsonCodec.gen

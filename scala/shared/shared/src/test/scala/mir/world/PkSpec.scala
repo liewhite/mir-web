@@ -449,6 +449,45 @@ object PkSpec extends ZIOSpecDefault:
         byMob.map(r => (r.victim, r.at, r.by, r.verdict)) == Vector(("戊", Cell(50, 50), Slayer.Mob(MonsterName("鸡")), DeathVerdict.Ordinary))
       )
     },
+    test("玩家死了告诉本人死在哪、被谁杀、掉了什么（没掉也说），死着时存档带上这次经过、活着不带（#1915）") {
+      // 被怪杀身上全掉、包裹不掉，别的死法都不掉
+      val text   = "地图\t图名\t凶手\t包裹%\t身上%\n*\t\t*\t0\t0\n*\t\t怪\t0\t100\n"
+      val tables = mir.tuning.Tables.decode(mir.tuning.Builtin.files.updated(mir.tuning.DeathDropTable.File, text)).toOption.get
+      mir.tuning.Tuning.withTables(tables) {
+        val s = sim()
+        def victim(name: String, at: Cell): Player =
+          val v = join(s.w, name, at)
+          v.worn.clear()
+          v.worn(EquipSlot.Weapon) = s.w.newItem(ItemName("木剑")).get
+          v
+        def notes(v: Player, by: Option[ActorId]): Vector[String] =
+          s.w.flush(): Unit
+          s.w.vitals.damage(v, 1_000_000, by)
+          s.notices().getOrElse(v.id, Vector.empty)
+        val a   = victim("甲", Cell(50, 50))
+        val mob = put(s.w, "鸡", Cell(51, 50))
+        val byMob = notes(a, Some(mob.id))
+        val saved = s.w.snapshot(a.id).flatMap(_.death)
+        val b     = victim("乙", Cell(20, 20))
+        val byNone = notes(b, None)
+        val c   = victim("丙", Cell(40, 40))
+        val own = put(s.w, "蛤蟆", Cell(41, 40))
+        own.adopt(c)
+        c.followers += own.id
+        val byOwn = notes(c, Some(own.id))
+        // 复活后（活着）存档不带
+        b.dead = false
+        b.hp = 1
+        val alive = s.w.snapshot(b.id).map(_.death)
+        assertTrue(
+          byMob == Vector("你在 T (50,50) 被 鸡 杀死，掉了：木剑。点「回城复活」回到城里。"),
+          saved == Some(DeathNote(Place(MapId("T"), Cell(50, 50)), Some("鸡"), List("木剑"))),
+          byNone == Vector("你在 T (20,20) 死了，没掉东西。点「回城复活」回到城里。"),
+          byOwn.headOption == Some("你在 T (40,40) 被 你的宝宝 蛤蟆 杀死，没掉东西。点「回城复活」回到城里。"), // 接着是宝宝跟着主人死了那句
+          alive == Some(None)
+        )
+      }
+    },
     test("宝宝死了告诉主人被谁打死的，并报一条 PetSlain 给服务端记日志（#1400）") {
       val s = sim()
       val a = join(s.w, "甲", Cell(30, 30))
