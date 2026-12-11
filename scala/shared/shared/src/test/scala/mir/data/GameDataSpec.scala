@@ -18,12 +18,12 @@ object GameDataSpec extends ZIOSpecDefault:
     test("完整解码，条数对得上") {
       val d = catalog.data
       assertTrue(
-        d.maps.size == 265 + 16 + 10 + 1 + 20 + 1 + 1 + 1, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）+ 卧龙山庄（#1570）+ 火龙神殿（#1759）+ 群魔大厅（#1929）
-        d.routes.size == 1301 + 173 + 19 + 3 + 2,
+        d.maps.size == 265 + 16 + 10 + 1 + 20 + 1 + 1, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）+ 卧龙山庄（#1570）+ 火龙神殿（#1759）
+        d.routes.size == 1301 + 173 + 19 + 3,
         d.guards.size == 49,
         // NPC 在数值表 npcs.tsv（#1829），游戏数据里只剩货单：1.76 数据表里卖东西的店 + 魔龙城、魔龙关的店（#1313）
         d.shops.size == 58 + 6,
-        d.minimaps.size == 117 + 14 + 9 + 1 + 1 + 1,
+        d.minimaps.size == 117 + 14 + 9 + 1 + 1,
         // 刷怪点、怪的条数不在这里数（#1552：它们在数值表里，加一行就变；表本身的约束在 TuningSpec）。带数字的变体显示本名
         monsters.exists(m => m.display != m.name),
         monsters.filter(m => m.display != m.name).forall(m => m.name.value.startsWith(m.display.value) && m.name.value.drop(m.display.value.length).forall(_.isDigit)),
@@ -92,11 +92,11 @@ object GameDataSpec extends ZIOSpecDefault:
       val bossMaps  = spawns.filter(s => mir.rules.Rates.bosses(s.monster) && !elites(s.monster)).map(_.map).toSet
       val wild      = mir.tuning.Tables.builtin.teleports.rows.filter(_.group != "城市")
       val listed    = wild.map(_.map.value).toSet
-      // 未知暗殿、幻境一层没有路进去，只能传，留着；幻境二到五层的 boss 是本服随机加的，用户定传到五层；群魔大厅用户定传送直达（#1929）
+      // 未知暗殿、幻境一层没有路进去，只能传，留着；幻境二到五层的 boss 是本服随机加的，用户定传到五层
       val toBoss    = wild.filter(t => bossMaps(t.map)).map(_.map.value)
       val zumaMaze  = d.routes.find(r => r.from == MapId("D5061") && r.x == 66 && r.y == 16)
       assertTrue(
-        toBoss == List("M001", "H001", "H002", "H003", "H004", "H005", "QM01"),
+        toBoss == List("M001", "H001", "H002", "H003", "H004", "H005"),
         !wild.exists(t => t.name == "石墓阵" || t.name == "祖玛阁"),
         Set("D505", "D2076", "D1004", "D715").subsetOf(listed),
         Set("D5072", "D10052", "D716").intersect(listed).isEmpty,
@@ -105,7 +105,7 @@ object GameDataSpec extends ZIOSpecDefault:
         zumaMaze.map(_.to).contains(MapId("D5062"))
       )
     },
-    test("1.80 魔龙（#1313）：传送菜单「魔龙」一组到魔龙谷为止；从魔龙城走得到魔龙血域；教主是 boss；高级怪只在血域、龙源血路（#1245）、幻境十层（#1330）和群魔大厅（#1929）") {
+    test("1.80 魔龙（#1313）：传送菜单「魔龙」一组到魔龙谷为止；从魔龙城走得到魔龙血域；教主是 boss；高级怪只在血域、龙源血路（#1245）和幻境十层（#1330）") {
       val d      = catalog.data
       val molong = Set("6", "B357", "GA1", "61", "62", "611", "621", "612", "613", "622", "63", "632", "631", "64", "65", "66")
       val menu   = mir.tuning.Tables.builtin.teleports.rows.filter(t => molong(t.map.value)).map(t => (t.group, t.map.value))
@@ -120,8 +120,8 @@ object GameDataSpec extends ZIOSpecDefault:
       assertTrue(
         menu.toSet == (Set("6", "61", "62", "611", "621", "612", "613", "622", "63", "632", "631", "64").map(("魔龙", _)) + (("城市", "6"))),
         fromCity == molong,
-        boss.toSet == Set("66", "H010", "QM01"), // 幻境十层（#1329）、群魔大厅（#1929）也刷
-        highMaps == Set("66", "65", "H010", "QM01"),
+        boss.toSet == Set("66", "H010"), // 幻境十层也刷（#1329）
+        highMaps == Set("66", "65", "H010"),
         mir.rules.Rates.bosses(MonsterName("魔龙教主")),
         monsters.filter(_.name.value.startsWith("魔龙")).forall(m => catalog.actions(m).isDefined)
       )
