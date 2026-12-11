@@ -8,7 +8,7 @@ import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, Pa
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
-import mir.tuning.{Tuning, WorldParams}
+import mir.tuning.{PaidUse, Party, Tuning, WorldParams}
 
 /**
  * 血、蓝与生死：一下攻击的结算、扣血、死亡（经验、掉落）、复活、回血回蓝、属性重算。
@@ -21,7 +21,8 @@ final class Vitals(w: World):
   // ---------------- 挨打 ----------------
 
   /**
-   * 一下攻击的完整结算（所有攻击都走这里）：是不是敌人 → 命中 → 魔法躲避（只看扣魔防的，#1608） → 扣防/魔防 → damage（红毒、魔法盾、扣血）。
+   * 一下攻击的完整结算（所有攻击都走这里）：是不是敌人 → 命中 → 魔法躲避（只看扣魔防的，#1608） → 扣防/魔防 → 伤害系数（damage-vs.tsv，#1918）
+   * → damage（红毒、魔法盾、扣血）。
    * by 是攻击方，要还在这张图上、活着、打得了目标（canAttack：敌人、PK，或玩家亲手打守卫；范围攻击在调用方先按 harms 筛）；
    * None 是没有攻击方的伤害（冲撞撞墙自己挨的），不看敌我。
    */
@@ -34,11 +35,12 @@ final class Vitals(w: World):
       parried(target, by)
       StrikeResult.Dodged
     else
-      val dmg = blow.defence match
+      val raw = blow.defence match
         case Defence.Armor      => Rules.afterArmor(blow.power, target.ac)
         case Defence.MagicArmor => Rules.afterMagicArmor(blow.power, target.mac)
         case Defence.Pierce     => blow.power
         case Defence.Blast      => Rules.afterArmor(blow.power / 2, target.ac) + Rules.afterMagicArmor(blow.power / 2, target.mac)
+      val dmg = by.fold(raw)(versus(_, target, raw))
       if dmg <= 0 then
         parried(target, by)
         StrikeResult.Blocked
@@ -209,8 +211,25 @@ final class Vitals(w: World):
   private[world] def tickPoison(a: Actor): Unit =
     a.statuses.find { case p: Status.Poisoned if p.poison == PoisonKind.Green => p }.filter(p => !a.dead && w.now >= p.nextTick).foreach { p =>
       a.statuses.revise(p.copy(nextTick = w.now + SpellRules.PoisonTickMs))
-      damage(a, math.max(1, p.power), p.by, interrupt = false, struck = false)
+      val raw = math.max(1, p.power)
+      val hp  = p.by.flatMap(w.actor).fold(raw)(versus(_, a, raw))
+      if hp > 0 then damage(a, hp, p.by, interrupt = false, struck = false)
     }
+
+  /** 伤害系数表（damage-vs.tsv，#1918）：by 打 target 扣完防的 dmg 乘「攻击方类别 × 挨打方类别」那一格 */
+  private def versus(by: Actor, target: Actor, dmg: Int): Int =
+    Tuning.current.damageVs(partyOf(by), partyOf(target), dmg)
+
+  /** 对象在伤害系数表里算哪一类：有主人的怪是宝宝；人机按来路分雇佣兵、赏金猎人，其余是人机 */
+  private[world] def partyOf(a: Actor): Party = a match
+    case _: Person  => Party.Player
+    case b: Bot     =>
+      w.bots.squadOf(b).flatMap(_.origin.paid) match
+        case Some(PaidUse.Hire)   => Party.Mercenary
+        case Some(PaidUse.Bounty) => Party.Hunter
+        case None                 => Party.Bot
+    case m: Monster => if m.master.isDefined then Party.Pet else Party.Monster
+    case _: Npc     => Party.Monster
 
   // ---------------- 死与复活 ----------------
 

@@ -149,10 +149,13 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
    */
   private def threat(a: Actor): Int =
     val since = w.now + (-t(BotParams.threatMs))
-    val hands = a match
-      case q: Player if a.master.isEmpty => q.id +: w.retinue.retinueOf(q).map(_.id)
-      case _                             => Vector(a.id)
-    guarded.map(g => hands.map(g.assaults.from(_, since)).sum.toLong * t(BotParams.threatPct) * weight(g) / Percent.Whole / math.max(1, g.maxHp)).sum.toInt
+    val hands: Vector[Actor] = a match
+      case q: Player if a.master.isEmpty => q +: w.retinue.retinueOf(q)
+      case _                             => Vector(a)
+    val vs = mir.tuning.Tuning.current.damageVs
+    // 打掉的血按伤害系数表折回不乘系数的数（#1918）：人打人减半后威胁的分量照旧，挑目标不跟着变
+    def drained(g: Actor, h: Actor): Long = vs.atFull(w.vitals.partyOf(h), w.vitals.partyOf(g), g.assaults.from(h.id, since).toLong)
+    guarded.map(g => hands.map(drained(g, _)).sum * t(BotParams.threatPct) * weight(g) / Percent.Whole / math.max(1, g.maxHp)).sum.toInt
 
   /**
    * 挨打的轻重（百分数，#1863 用户 12-09 定）：人（真人、人机）全算；宝宝按随从的价值 worthPet 折算——

@@ -89,7 +89,7 @@ object PkSpec extends ZIOSpecDefault:
       assertTrue(
         SafeZone.covers(bichi.id, Cell(340, 276)), !SafeZone.covers(bichi.id, Cell(341, 266)),
         inside, edge,
-        s.w.canAttack(a, b), s.w.harms(a, b), !s.w.isEnemy(a, b), hit(s.w, a, b) == StrikeResult.Wounded(10),
+        s.w.canAttack(a, b), s.w.harms(a, b), !s.w.isEnemy(a, b), hit(s.w, a, b) == StrikeResult.Wounded(5), // 伤害系数表：玩家打玩家减半（#1918）
         s.w.harms(b, pet), petSafe
       )
     },

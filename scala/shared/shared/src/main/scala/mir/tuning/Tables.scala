@@ -27,6 +27,7 @@ final class Tables private (val files: Map[String, String], values: Map[String, 
 
   def rates: GlobalRates.Values              = this(GlobalRates)
   def spellVs: SpellVsTable                  = this(SpellVsTable)
+  def damageVs: DamageVsTable                = this(DamageVsTable)
   def jobs: JobTable                         = this(JobTable)
   def pets: PetTable                         = this(PetTable)
   def shield: ShieldTable                    = this(ShieldTable)
@@ -87,7 +88,7 @@ object Tables:
    * 解好整份后按这个顺序各自 verify（和别的表、游戏数据对）。
    */
   val Registry: List[TableDef] = List(
-    GlobalRates, SpellVsTable, JobTable, PetTable, ShieldTable, ForgeTable, ForgeGoldTable, BlessOilTable, GearTierTable, CampTable, BotRankTable, BotOutfitTable, BotSupplyTable,
+    GlobalRates, SpellVsTable, DamageVsTable, JobTable, PetTable, ShieldTable, ForgeTable, ForgeGoldTable, BlessOilTable, GearTierTable, CampTable, BotRankTable, BotOutfitTable, BotSupplyTable,
     TrialTable, DropTable, SpawnTable, MonsterTable, ItemTable, SkillTable, MapTable, TeleportTable, DeathDropTable, SkillParams, CombatParams,
     BotParams, BotRuleParams, AutoParams, PaceParams, EconomyParams, GrowthParams, ExpTable, UpgradePointsTable, UpgradeStatTable, UpgradeDuraTable, LevelVitals, LevelStats, PkParams, SocialParams,
     TrialRoomParams, MonsterAiParams, WorldParams, StarterKitTable, MineOreTable, BestiaryTable,
