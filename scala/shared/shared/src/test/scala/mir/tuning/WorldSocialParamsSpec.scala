@@ -147,7 +147,8 @@ object WorldSocialParamsSpec extends ZIOSpecDefault:
     },
     test("祖玛教主召的小怪、地图的脚步声和搬表前一样") {
       val zuma = Tuning.current.monsterAi
-      val feet = catalog.data.maps.map(m => (Tables.builtin.maps.footing(m.id) == Footing.Cave) == m.id.value.startsWith("D"))
+      // 搬表后加的图不比：群魔大厅（#1929）用祖玛六层大厅的地图，照它放洞穴脚步声
+      val feet = catalog.data.maps.filterNot(_.id.value == "QM01").map(m => (Tables.builtin.maps.footing(m.id) == Footing.Cave) == m.id.value.startsWith("D"))
       assertTrue(
         MonsterAiParams.zumaMinionNames(zuma) == Vector("祖玛卫士", "祖玛雕像", "祖玛弓箭手", "楔蛾").map(MonsterName(_)),
         feet.nonEmpty, feet.forall(identity), catalog.data.maps.exists(_.id.value.startsWith("D"))
