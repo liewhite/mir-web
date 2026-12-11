@@ -92,11 +92,11 @@ object GameDataSpec extends ZIOSpecDefault:
       val bossMaps  = spawns.filter(s => mir.rules.Rates.bosses(s.monster) && !elites(s.monster)).map(_.map).toSet
       val wild      = mir.tuning.Tables.builtin.teleports.rows.filter(_.group != "城市")
       val listed    = wild.map(_.map.value).toSet
-      // 未知暗殿、幻境一层没有路进去，只能传，留着；幻境二到五层的 boss 是本服随机加的，用户定传到五层
+      // 未知暗殿、幻境一层没有路进去，只能传，留着；幻境二到五层的 boss 是本服随机加的，用户定传到五层；祖玛六层大厅改成全 boss 大厅、用户定传送直达（#1929）
       val toBoss    = wild.filter(t => bossMaps(t.map)).map(_.map.value)
       val zumaMaze  = d.routes.find(r => r.from == MapId("D5061") && r.x == 66 && r.y == 16)
       assertTrue(
-        toBoss == List("M001", "H001", "H002", "H003", "H004", "H005"),
+        toBoss == List("M001", "H001", "H002", "H003", "H004", "H005", "D5071"),
         !wild.exists(t => t.name == "石墓阵" || t.name == "祖玛阁"),
         Set("D505", "D2076", "D1004", "D715").subsetOf(listed),
         Set("D5072", "D10052", "D716").intersect(listed).isEmpty,
@@ -105,7 +105,7 @@ object GameDataSpec extends ZIOSpecDefault:
         zumaMaze.map(_.to).contains(MapId("D5062"))
       )
     },
-    test("1.80 魔龙（#1313）：传送菜单「魔龙」一组到魔龙谷为止；从魔龙城走得到魔龙血域；教主是 boss；高级怪只在血域、龙源血路（#1245）和幻境十层（#1330）") {
+    test("1.80 魔龙（#1313）：传送菜单「魔龙」一组到魔龙谷为止；从魔龙城走得到魔龙血域；教主是 boss；高级怪只在血域、龙源血路（#1245）、幻境十层（#1330）和祖玛六层大厅（#1929）") {
       val d      = catalog.data
       val molong = Set("6", "B357", "GA1", "61", "62", "611", "621", "612", "613", "622", "63", "632", "631", "64", "65", "66")
       val menu   = mir.tuning.Tables.builtin.teleports.rows.filter(t => molong(t.map.value)).map(t => (t.group, t.map.value))
@@ -120,8 +120,8 @@ object GameDataSpec extends ZIOSpecDefault:
       assertTrue(
         menu.toSet == (Set("6", "61", "62", "611", "621", "612", "613", "622", "63", "632", "631", "64").map(("魔龙", _)) + (("城市", "6"))),
         fromCity == molong,
-        boss.toSet == Set("66", "H010"), // 幻境十层也刷（#1329）
-        highMaps == Set("66", "65", "H010"),
+        boss.toSet == Set("66", "H010", "D5071"), // 幻境十层（#1329）、祖玛六层大厅（全 boss 大厅 #1929）也刷
+        highMaps == Set("66", "65", "H010", "D5071"),
         mir.rules.Rates.bosses(MonsterName("魔龙教主")),
         monsters.filter(_.name.value.startsWith("魔龙")).forall(m => catalog.actions(m).isDefined)
       )
