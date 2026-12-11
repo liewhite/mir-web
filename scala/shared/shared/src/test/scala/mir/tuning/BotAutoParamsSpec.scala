@@ -130,13 +130,13 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
         rush.exists(_.contains("rushMinDist"))
       )
     },
-    test("特殊名单（#1715、#1750）：内置是用户定的五样加 20 种荣誉勋章，名单里的归「特殊」、别的按原来的类别；换表立刻按新名单；名单里写了物品表没有的就报错") {
+    test("特殊名单（#1715、#1750）：内置是用户定的五样、七样特戒项链（#1916）加 20 种荣誉勋章，名单里的归「特殊」、别的按原来的类别；换表立刻按新名单；名单里写了物品表没有的就报错") {
       import mir.core.ItemName
       import mir.model.PickupKind
       import mir.rules.PickupClass
       def cls(n: String) = AutoRules.pickupClass(Tuning.current.items.item(ItemName(n)).get)
       val medals  = for a <- 1 to 4; b <- 1 to 5 yield s"荣誉勋章${a}${b}号"
-      val five    = List("麻痹戒指", "超级祝福油", "火龙珠", "沃玛号角", "祖玛头像") ++ medals
+      val five    = List("麻痹戒指", "传送戒指", "隐身戒指", "火焰戒指", "超负载戒指", "复活戒指", "护身戒指", "探测项链", "超级祝福油", "火龙珠", "沃玛号角", "祖玛头像") ++ medals
       val edited  = Tables.decode(setKeys(AutoParams.File, "specialPickups" -> "铁剑")).toOption.get
       val during  = Tuning.withTables(edited)((cls("铁剑"), cls("麻痹戒指")))
       val bad     = Tables.decode(setKeys(AutoParams.File, "specialPickups" -> "铁剑 不存在的东西")).toOption.get
