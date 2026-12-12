@@ -311,8 +311,11 @@ final class GameServer(
         pushQueue ++= conns.values.filter(_.tablesHeld.isDefined).map(_.link.id)
         val told = pushQueue.size
         val what = if changed.isEmpty then "和线上的一样，没有变化" else s"改了 ${changed.mkString("、")}"
-        val sent = if changed.isEmpty then "" else s"；约 ${(told * tablePushGapMs + 999) / 1000} 秒内陆续发给 $told 个连接"
-        System.err.println(s"数值表：换上 $source（$what）")
+        val sent =
+          if changed.isEmpty then ""
+          else if told == 0 then "；没有收过表的连接，不用发"
+          else s"；约 ${(told * tablePushGapMs + 999) / 1000} 秒内陆续发给 $told 个连接"
+        System.err.println(s"数值表：换上 $source（$what）$sent")
         AdminReply.Done(s"已换上数值表：$what$sent")
 
   /**
