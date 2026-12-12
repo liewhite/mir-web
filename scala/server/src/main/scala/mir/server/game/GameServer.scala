@@ -79,7 +79,9 @@ final class GameServer(
     exchange: ExchangeBoard = ExchangeBoard(),
     freezer: Freezer = Freezer.Off,
     /** 本服的版本（登录时发给页面比，#1289）；测试里没有 game.json 原文就用空数据 */
-    release: Release = Release.of("")
+    release: Release = Release.of(""),
+    /** 换表后给收过表的连接推新表，两个连接之间隔多久（见 pushTables，#1942） */
+    tablePushGapMs: Long = TablePushGapMs
 ):
   import GameServer.*
 
@@ -88,8 +90,17 @@ final class GameServer(
   /** 任何线程都可以调用。 */
   def post(e: LinkEvent): Unit = inbox.add(e): Unit
 
-  /** 管理指令（#1243，管理入口 AdminSocket 来的）：任何线程都可以调用，游戏线程下一步执行后调 reply。 */
-  def admin(cmd: AdminCmd, reply: AdminReply => Unit): Unit = inbox.add(AdminRequest(cmd, reply)): Unit
+  /**
+   * 管理指令（#1243，管理入口 AdminSocket 来的）：任何线程都可以调用，游戏线程下一步执行后调 reply。
+   * 换表先在调用方线程整份解码、对游戏数据校验（纯计算，几十张表要几百毫秒，#1942：放在游戏线程上全服卡一步），
+   * 不过就当场回话；过了才交给游戏线程查和在场状态有关的（落点、线上不许的改动）并换引用。
+   */
+  def admin(cmd: AdminCmd, reply: AdminReply => Unit): Unit = cmd match
+    case c: (AdminCmd.Announce | AdminCmd.Bosses) => inbox.add(AdminRequest(AdminJob.Run(c), reply)): Unit
+    case AdminCmd.ReloadTables(source, files) =>
+      mir.tuning.Tables.load(files, catalog) match
+        case Left(errs) => reply(tablesRefused(errs))
+        case Right(t)   => inbox.add(AdminRequest(AdminJob.SwapTables(source, t), reply)): Unit
 
   /** 同上，等游戏线程回话（管理入口的连接线程用）；游戏线程 5 秒没回就当它卡住了。 */
   def adminAndWait(cmd: AdminCmd): AdminReply =
@@ -106,8 +117,8 @@ final class GameServer(
    */
   private final class Conn(val link: Link, var playing: Option[CharId], var heardAt: Millis):
     var reloading = false
-    /** 这个连接收过数值表没有（选人、进游戏只发一次；换表时另行广播） */
-    var tablesSent = false
+    /** 发给这个连接的最后一份数值表（页面上现用的）：选人、进游戏时发一次；换表后由 pushTables 陆续补成新的 */
+    var tablesHeld = Option.empty[mir.tuning.Tables]
     /** 页面报来的设备（#1327，连上后第一条就报）：「上线」那行日志带上 */
     var device = Option.empty[Device]
   /** 一个在线角色：哪个连接、在哪张图、在图里的对象编号。 */
@@ -120,6 +131,9 @@ final class GameServer(
   /** 这一步里有人进出的图：没人了也要再 flush 一次 */
   private val touched = mutable.Set.empty[MapId]
   private var lastSave = clock()
+  /** 换表后等着推新表的连接，先来先推（pushTables）；下一次推的最早时刻 */
+  private val pushQueue  = mutable.LinkedHashSet.empty[LinkId]
+  private var nextPushAt = clock()
   /** 停服快照里还没回来的角色带的东西（按角色名）：进游戏时领走；下次停服还没领的接着存 */
   private val unclaimed = mutable.Map.empty[String, Carried]
   /** 恢复的小组等到这时还没回来的人按下线处理 */
@@ -141,6 +155,7 @@ final class GameServer(
     // 行会（#1603）：先对时（这一步发的邀请按它算过期），邀请过期、行会战到点，发出上一步世界那边建会、宣战的消息
     guard("行会")(post(social.tick(now)))
     Iterator.continually(inbox.poll()).takeWhile(_ != null).foreach(e => guard(s"处理 $e")(handle(e, now)))
+    guard("推数值表")(pushTables(now))
     conns.values.filter(c => now - c.heardAt > idleTimeoutMs).toVector.foreach { c =>
       guard(s"掉线超时 ${c.link.id.value}") {
         System.err.println(s"连接 ${c.link.id.value}（${c.link.account.name}）${now - c.heardAt} 毫秒没有消息，按掉线处理")
@@ -241,7 +256,8 @@ final class GameServer(
     conns.clear()
 
   private def handle(e: LinkEvent | AdminRequest, now: Millis): Unit = e match
-    case AdminRequest(cmd, reply) => reply(execute(cmd))
+    case AdminRequest(AdminJob.Run(cmd), reply)              => reply(execute(cmd))
+    case AdminRequest(AdminJob.SwapTables(source, t), reply) => reply(swapTables(source, t))
     case LinkEvent.Opened(link) =>
       conns(link.id) = Conn(link, None, now)
       link.send(ServerMsg.loggedIn(link.account.name, release))
@@ -268,7 +284,7 @@ final class GameServer(
       }
 
   /** 公告：发给全部连接（含还在选人的），回话里列出游戏里在线的角色（部署前看有没有人在玩）；boss：列各 boss 刷怪点现状（#1277）。 */
-  private def execute(cmd: AdminCmd): AdminReply = cmd match
+  private def execute(cmd: AdminCmd.Announce | AdminCmd.Bosses): AdminReply = cmd match
     case AdminCmd.Announce(text) =>
       broadcast(text)
       val names = online.values.map(_.name).toVector.sorted
@@ -278,24 +294,54 @@ final class GameServer(
       AdminReply.Done(s"已$sent")
     case AdminCmd.Bosses() =>
       AdminReply.Done(BossReport.status(catalog, maps.opened(_).map(_.bossSpots), maps.opened(_).map(_.garrisonSpots), clock()))
-    case AdminCmd.ReloadTables(dir, files) =>
-      mir.tuning.Tables.load(files, catalog).flatMap(t => landingErrors(t) ++ mir.tuning.Tables.swapErrors(Tuning.current, t) match
-        case Nil  => Right(t)
-        case errs => Left(errs)) match
-        case Left(errs) => AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")
-        case Right(t) =>
-          val patch   = mir.tuning.TablePatch.onReload(Tuning.current, t)
-          val changed = patch.files.keys.toList.sorted
-          // 在游戏线程两步之间换：这一步之后算的伤害、掉落、刷新都用新表
-          Tuning.install(t)
-          maps.loaded.foreach(w => guard(s"换表后重算属性 ${w.mapId}")(w.retune()))
-          // 只发这次改了的表（#1529），只发给收过表的连接：没收过的选人、进游戏时按「和内置不同的表」拿，已经是新的
-          val told = conns.values.filter(_.tablesSent).toList
-          if changed.nonEmpty then told.foreach(_.link.send(ServerMsg.Tables(patch)))
-          val what = if changed.isEmpty then "和线上的一样，没有变化" else s"改了 ${changed.mkString("、")}"
-          val sent = if changed.isEmpty then "" else s"；已发给 ${told.size} 个连接"
-          System.err.println(s"数值表：换上 $dir（$what）")
-          AdminReply.Done(s"已换上数值表：$what$sent")
+
+  /**
+   * 换上已解码、校验过的数值表（admin 里做的）：这里只查和在场状态有关的——新落点能不能走、线上不许的改动（对着现在生效的那份）——再换引用。
+   * 不当场发给连接：由 pushTables 陆续推，回话里说大约多久推完。
+   */
+  private def swapTables(source: String, t: mir.tuning.Tables): AdminReply =
+    landingErrors(t) ++ mir.tuning.Tables.swapErrors(Tuning.current, t) match
+      case errs @ (_ :: _) => tablesRefused(errs)
+      case Nil =>
+        val changed = mir.tuning.TablePatch.onReload(Tuning.current, t).files.keys.toList.sorted
+        // 在游戏线程两步之间换：这一步之后算的伤害、掉落、刷新都用新表
+        Tuning.install(t)
+        maps.loaded.foreach(w => guard(s"换表后重算属性 ${w.mapId}")(w.retune()))
+        // 已在队里的不换位置、推到时拿并起来的差量；刚推过的排到后面
+        pushQueue ++= conns.values.filter(_.tablesHeld.isDefined).map(_.link.id)
+        val told = pushQueue.size
+        val what = if changed.isEmpty then "和线上的一样，没有变化" else s"改了 ${changed.mkString("、")}"
+        val sent = if changed.isEmpty then "" else s"；约 ${(told * tablePushGapMs + 999) / 1000} 秒内陆续发给 $told 个连接"
+        System.err.println(s"数值表：换上 $source（$what）")
+        AdminReply.Done(s"已换上数值表：$what$sent")
+
+  /**
+   * 换表后把新表推给收过表的连接（#1942）：每隔 tablePushGapMs 推一个，只带它手上那份和现在的不同的表（#1529 只发改了的）。
+   * 以前换表当场发给全部连接：改了爆率表时一份压缩后约 86KB，58 人就是 5MB，服务器出网 5Mbps 要七八秒才发完，
+   * 期间每个人的游戏消息都排在它后面，往返延迟冲到 3–11 秒。陆续推时同一时刻只有一个人在收，别人不受影响。
+   * 推的期间又换了表：没推到的人直接拿到并起来的差量（按它手上那份算）；期间新选人、进游戏的照 sendTables 拿现在的。
+   * 只改了说明之类、差量是空的连接不占间隔。伤害、掉落都以服务端为准，页面晚一会儿拿到新表只影响说明、预测。
+   */
+  private def pushTables(now: Millis): Unit =
+    if now >= nextPushAt then
+      val current = Tuning.current
+      val sent = Iterator.continually(pushQueue.headOption).takeWhile(_.isDefined).flatten.exists { id =>
+        pushQueue -= id
+        conns.get(id).exists(catchUp(_, current))
+      }
+      if sent then nextPushAt = now + tablePushGapMs
+
+  /** 把连接手上的表补成 current：手上没有（还没选人）或已是它就不动；真发了消息才返回 true */
+  private def catchUp(c: Conn, current: mir.tuning.Tables): Boolean =
+    c.tablesHeld.filter(_ ne current).exists { held =>
+      val patch = mir.tuning.TablePatch.onReload(held, current)
+      c.tablesHeld = Some(current)
+      if patch.files.nonEmpty then c.link.send(ServerMsg.Tables(patch))
+      patch.files.nonEmpty
+    }
+
+  private def tablesRefused(errs: List[String]): AdminReply =
+    AdminReply.Failed(s"数值表不对，没换（线上照旧）：\n${errs.mkString("\n")}")
 
   /**
    * 换表时传送菜单的落点、地图表里城的那一点（出生、回城也落在这里，#1545）、试炼房的落点（#1577）、试炼出口（#1581）、花钱进的场所的入口（#1591、#1759）、人机站点的中心和路线（#1626）、NPC 站的格子（#1829）要能走
@@ -325,9 +371,10 @@ final class GameServer(
 
   /** 选人、进游戏前给这个连接发一次数值表：只发和内置不同的那几张（#1529；都一样就是空的，页面用内置的） */
   private def sendTables(c: Conn): Unit =
-    if !c.tablesSent then
-      c.tablesSent = true
-      c.link.send(ServerMsg.Tables(mir.tuning.TablePatch.onEnter(Tuning.current)))
+    if c.tablesHeld.isEmpty then
+      val current = Tuning.current
+      c.tablesHeld = Some(current)
+      c.link.send(ServerMsg.Tables(mir.tuning.TablePatch.onEnter(current)))
 
   /** 全服公告：发给全部连接（含还在选人的）。 */
   private def broadcast(text: String): Unit = conns.values.foreach(_.link.send(ServerMsg.Announce(text)))
@@ -471,8 +518,20 @@ object GameServer:
   /** 开服后等队员重连多久：过了还没回来的按下线处理（队长没回来全队解散） */
   val RegroupMs: Long = 2 * 60_000L
 
-  /** 一条管理指令和回话的去处（在游戏线程里调） */
-  private final case class AdminRequest(cmd: AdminCmd, reply: AdminReply => Unit)
+  /**
+   * 换表后给连接推新表的间隔（#1942）：爆率表这种大改一份压缩后约 86KB，隔 500 毫秒推一个约占 170KB/s，
+   * 是游戏服出网 5Mbps（约 610KB/s）的三成；58 人约 30 秒推完。和掉线超时、存档间隔一样是服务端运行参数，不进数值表。
+   */
+  val TablePushGapMs: Long = 500
+
+  /** 游戏线程上要办的管理事（调用方线程先把能在外面做的做完，见 admin） */
+  private enum AdminJob:
+    case Run(cmd: AdminCmd.Announce | AdminCmd.Bosses)
+    /** 已解码、对游戏数据校验过的表 */
+    case SwapTables(source: String, tables: mir.tuning.Tables)
+
+  /** 一条管理指令和回话的去处（在游戏线程里调；换表没过校验时在调用方线程当场调） */
+  private final case class AdminRequest(job: AdminJob, reply: AdminReply => Unit)
 
   def summary(sc: StoredChar): CharSummary = CharSummary(sc.id, sc.data.name, sc.data.job, sc.data.sex, sc.data.level)
 
