@@ -16,7 +16,13 @@ EnvironmentFile=/etc/mir176.env
 # Serial GC（单线程、全停顿），老年代回收一次卡 0.5–1.2 秒，全服玩家一起卡。MaxGCPauseMillis 是 G1 的停顿目标
 # GC 日志（#1564）：每次回收一行（停顿时长、回收前后堆占用），写 /var/lib/mir176/gc.log，10MB 一份轮转留 5 份，
 # 看活数据是不是在往 600m 涨（巡检时 `sudo tail /var/lib/mir176/gc.log`）
-ExecStart=/opt/mir176/jre/bin/java -Xms128m -Xmx600m -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xlog:gc:file=/var/lib/mir176/gc.log:time,uptime:filecount=5,filesize=10m -Dfile.encoding=UTF-8 -XX:SharedArchiveFile=/opt/mir176/current/mir176.jsa -jar /opt/mir176/current/mir176.jar serve
+# #1950 起每次回收多一行 gc+cpu（User/Sys/Real：Real 远大于 User+Sys = 停顿时在等盘，多半是碰到换出的页；
+# 差不多 = 真在算），每份放大到 20MB，仍留约 5 天；-Xlog:async 让写日志不拖住停顿。
+# 并发标记停顿（Remark/Cleanup）各步耗时用 JFR 记（#1950）：只开 GCPhasePauseLevel1/2 两种事件（这两种只记并发
+# 标记的停顿，不记小回收），一天约 2MB，留 20MB/30 天，多占约 10MB 内存。gc.log 只有 Remark 总时长，分不出慢在
+# 类卸载、引用处理还是别的步；UL 的 gc+phases=debug 能分，但每次小回收都打上百行（一天 1GB 以上），不用。
+# 读法：skill mir176-dev-deploy 的 scripts/gc-phases.sh（经 attach 现导出，按 GC 编号和 gc.log 对上）。
+ExecStart=/opt/mir176/jre/bin/java -Xms128m -Xmx600m -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xlog:async -Xlog:gc,gc+cpu:file=/var/lib/mir176/gc.log:time,uptime:filecount=5,filesize=20m -XX:FlightRecorderOptions:repository=/var/lib/mir176/jfr/repo,memorysize=1m -XX:StartFlightRecording:name=gcpause,settings=none,+jdk.GCPhasePauseLevel1#enabled=true,+jdk.GCPhasePauseLevel1#threshold=0ms,+jdk.GCPhasePauseLevel2#enabled=true,+jdk.GCPhasePauseLevel2#threshold=0ms,disk=true,maxage=30d,maxsize=20m,dumponexit=true,filename=/var/lib/mir176/jfr/gcpause-exit.jfr -Dfile.encoding=UTF-8 -XX:SharedArchiveFile=/opt/mir176/current/mir176.jsa -jar /opt/mir176/current/mir176.jar serve
 # 停服时游戏线程把在线角色存档，给足时间
 TimeoutStopSec=30
 # JVM 收到 SIGTERM 正常退出时退出码是 143，不算失败
