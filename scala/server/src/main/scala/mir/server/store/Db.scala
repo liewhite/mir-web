@@ -11,7 +11,7 @@ import scala.util.Using
  * - WAL 模式：服务端在跑时也能用命令行开号（另一个进程），互不锁死。
  * - 表结构按版本号升级（user_version），只加不删。
  */
-final class Db private (conn: Connection):
+final class Db private (file: Path, conn: Connection):
 
   /** 在锁内用这条连接做事。 */
   def run[A](f: Connection => A): A = synchronized(f(conn))
@@ -30,14 +30,24 @@ final class Db private (conn: Connection):
       conn.setAutoCommit(true)
   }
 
-  /** 把整个库拷到 to（一致的快照，服务端在写也没关系）。 */
-  def backupTo(to: Path): Unit = run { c =>
-    Files.deleteIfExists(to)
-    Using.resource(c.prepareStatement("VACUUM INTO ?")) { st =>
-      st.setString(1, to.toString)
-      st.execute(): Unit
+  /**
+   * 把整个库拷到 to（一致的快照，服务端在写也没关系）。
+   *
+   * 另开一条连接、只读着拷，不占上面那把锁（#1952：原先在锁里跑 VACUUM INTO，游戏线程存档要等它，每天零点全服顿约 0.6 秒）。
+   * WAL 模式下读不挡写：拷的过程中存档照常写进主连接，快照是开拷那一刻的。
+   * 先写到 to 旁边的 .part，写完才改名成 to：半路停服不会留下一份坏的、又被当成「今天已备份」。
+   */
+  def backupTo(to: Path): Unit =
+    val part = to.resolveSibling(s"${to.getFileName}.part")
+    Files.deleteIfExists(part)
+    Using.resource(DriverManager.getConnection(s"jdbc:sqlite:${file.toAbsolutePath}")) { c =>
+      Using.resource(c.createStatement())(_.execute("PRAGMA busy_timeout=5000"): Unit)
+      Using.resource(c.prepareStatement("VACUUM INTO ?")) { st =>
+        st.setString(1, part.toString)
+        st.execute(): Unit
+      }
     }
-  }
+    Files.move(part, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE): Unit
 
   def close(): Unit = synchronized(conn.close())
 
@@ -52,7 +62,7 @@ object Db:
       st.execute("PRAGMA foreign_keys=ON")
       st.execute("PRAGMA busy_timeout=5000")
     }
-    val db = Db(conn)
+    val db = Db(file, conn)
     db.transaction(migrate)
     db
 
