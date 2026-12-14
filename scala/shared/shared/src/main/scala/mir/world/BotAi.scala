@@ -48,7 +48,7 @@ object BotAi:
    * 走路时按它站的那一边现查（Hostility.shunsSafeZone：有主人的跟主人，同宝宝）；还没上图的（刷出、追上来的落点）按档表的阵营和来路算（Bots.shuns）。
    */
   def allowed(w: World, c: Cell, shuns: Boolean): Boolean =
-    !(shuns && SafeZone.covers(w.mapId, c)) && !w.catalog.routesByMap.getOrElse(w.mapId, Nil).exists(_.at == c)
+    !(shuns && SafeZone.covers(w.mapId, c)) && !w.doorCells.contains(c)
 
   /**
    * 离 from near～far 格（切比雪夫距离）、能站、人机能去（安全区外、不是传送点）的随机一格，试 randomSpotTries 次

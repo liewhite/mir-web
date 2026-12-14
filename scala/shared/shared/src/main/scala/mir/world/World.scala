@@ -113,6 +113,14 @@ object World:
   /** 东西掉地上时在周围几格内找没东西的格 */
   def DropSearchRadius: Int = k(mir.tuning.WorldParams.dropSearchRadius)
 
+  /** 离 c 正好 r 格（切比雪夫距离）的一圈格子，从上到下、从左到右 */
+  def ring(c: Cell, r: Int): Iterator[Cell] =
+    for
+      dy <- (-r to r).iterator
+      dx <- (-r to r).iterator
+      if math.max(math.abs(dx), math.abs(dy)) == r
+    yield Cell(c.x + dx, c.y + dy)
+
 /**
  * 一张地图的世界：地图上的玩家、怪物、NPC、地上的东西，时间推进和玩家指令。
  *
@@ -315,17 +323,21 @@ final class World(
 
   // ---------------- 地上的东西 ----------------
 
-  /** 放到 at 附近没有东西的可走格上。 */
+  /** 本图的出入口格（踩上去就传走）：东西不放在这上面，人机也不踩（#1963） */
+  private[world] lazy val doorCells: Set[Cell] = catalog.routesByMap.getOrElse(mapId, Nil).map(_.at).toSet
+
+  /**
+   * 放到 at 附近没有东西的可走格上；出入口格不放（站上去就被传走、捡不到，#1963）。
+   * 附近都占满了就叠在 at 上；at 正好是出入口格时，往外找最近的非出入口可走格（不管有没有东西）。
+   */
   private[world] def dropAt(at: Cell, loot: Loot, warden: Option[String] = None): Unit =
     val taken = ground.valuesIterator.map(_.cell).toSet
-    val cell = (0 to World.DropSearchRadius).iterator.flatMap { r =>
-      for
-        dy <- (-r to r).iterator
-        dx <- (-r to r).iterator
-        c = Cell(at.x + dx, at.y + dy)
-        if terrain.walkable(c) && !taken.contains(c)
-      yield c
-    }.nextOption().getOrElse(at)
+    def open(c: Cell) = terrain.walkable(c) && !doorCells.contains(c)
+    def rings(upTo: Int) = (0 to upTo).iterator.flatMap(r => World.ring(at, r))
+    val cell = rings(World.DropSearchRadius).find(c => open(c) && !taken.contains(c))
+      .orElse(Option.when(!doorCells.contains(at))(at))
+      .orElse(rings(math.max(terrain.width, terrain.height)).find(open))
+      .getOrElse(at)
     val g = GroundItem(GroundId(nextGround), cell, loot, clock, warden)
     nextGround += 1
     ground(g.id) = g

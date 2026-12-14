@@ -789,6 +789,29 @@ object WorldSpec extends ZIOSpecDefault:
           s.views(a.id).ground.isEmpty, s.views(b.id).ground.isEmpty
         )
       },
+      test("地上的东西不落在出入口格上：门上、门边打死怪或丢东西，附近占满了也换到别的格（#1963）") {
+        henDrops(line("木剑", 1, 1)) {
+        val (mapId, routes) = catalog.routesByMap.find(_._2.nonEmpty).get
+        val map   = catalog.map(mapId).get
+        val w     = world(map)
+        val doors = routes.map(_.at).toSet
+        val door  = routes.head.at
+        val p     = join(w, "甲", Cell(door.x + 5, door.y))
+        p.settings = p.settings.copy(autoPickup = false)
+        // 门上掉 60 堆（半径内的格子不够放，逼出「叠放」那条路），门边再掉几堆
+        (1 to 60).foreach(i => w.dropAt(door, Loot.Coins(Gold(i))))
+        (1 to 5).foreach(i => w.dropAt(Cell(door.x + 1, door.y), Loot.Coins(Gold(i))))
+        val hen = put(w, "鸡", door)
+        w.vitals.damage(hen, 100_000, Some(p.id))
+        val swords = w.groundItems.count(_.loot match { case Loot.Item(it) => it.name == ItemName("木剑"); case _ => false })
+        assertTrue(
+          hen.dead, swords == 1,
+          w.groundItems.size == 66,
+          w.groundItems.forall(g => !doors.contains(g.cell)),
+          w.groundItems.forall(_.cell.chebyshev(door) <= World.DropSearchRadius + 1)
+        )
+        }
+      },
       test("一只怪最多掉 10 件：掷中 13 件时留最稀有的，金币照掉不占名额（#1241）；金币、药和祝福油直接进归属者身上（#1328、#1389）") {
         // 药掷 11 次各一叠（必中）+ 祝福油（99/100，比药稀有）+ 裁决之杖（49/50，最稀有）+ 金币；种子 1 下都掷中
         henDrops(line("金创药(小量)", 1, 1, rolls = 11), line("祝福油", 99, 100), line("裁决之杖", 49, 50), line("金币", 1, 1, 100)) {

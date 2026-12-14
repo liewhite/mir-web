@@ -80,15 +80,7 @@ final class Placement(w: World):
 
   /** p 周围由近到远第一个能放的格（canSettle）。 */
   def freeCellNear(p: Cell, radius: Int = Tuning.current.world(WorldParams.freeCellRadius), ok: Cell => Boolean = _ => true): Option[Cell] =
-    (0 to radius).iterator.flatMap { r =>
-      for
-        dy <- (-r to r).iterator
-        dx <- (-r to r).iterator
-        if math.max(math.abs(dx), math.abs(dy)) == r
-        c = Cell(p.x + dx, p.y + dy)
-        if canSettle(c) && ok(c)
-      yield c
-    }.nextOption()
+    (0 to radius).iterator.flatMap(World.ring(p, _)).find(c => canSettle(c) && ok(c))
 
   private[world] def setAction(a: Actor, kind: ActKind, duration: Int, from: Option[Cell] = None, hit: Option[HitStyle] = None, spellEffect: Option[Int] = None): Unit =
     a.action = ActionView(kind, w.now, duration, from, hit, spellEffect)
