@@ -190,6 +190,27 @@ object BotUtilitySpec extends ZIOSpecDefault:
         pick(pet, mpet).isDefined
       ) ?? s"价值 东家/雇佣兵/宝宝/雇佣兵的宝宝/没主人的人机 = $worths"
     },
+    test("打主人的按家认、宝宝的威胁只记在主人头上（#1962，用户 12-14 定）：人机的神兽贴身咬了东家，雇佣兵去打站在后面的人机道士本人，不追神兽") {
+      val w    = world()
+      val b    = guard(w, Job.Taoist, Cell(56, 50))
+      val boss = join(w, "东家", Cell(50, 50))
+      val merc = w.bots.enlist("雇佣赤月", Job.Warrior, boss, Some(45)).get
+      w.grid.teleportActor(merc, Cell(50, 51))
+      val pet  = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, Cell(51, 51), 0).get
+      w.retinue.bind(pet, b)
+      w.houses.note(boss, pet, boss.maxHp / 5)
+      given t: mir.rules.BotTactics = mir.rules.BotTactics.standard
+      val aim   = w.bots.squadOf(merc).get.crew.aim
+      val value = Valuer(w, merc, aim, Vector(merc, boss))
+      val picked = aim.pickNow(w, merc, w.bots.minds(merc.id)).map(_.id)
+      assertTrue(
+        value(pet) == t(mir.tuning.BotParams.worthPet),            // 宝宝自己没有威胁，「打主人的」加分也不进挑目标
+        value(b) > t(mir.tuning.BotParams.worthPetTaoist),         // 宝宝咬的记在主人头上
+        value.worth(b) == value.worth(pet) - t(mir.tuning.BotParams.worthPet) + t(mir.tuning.BotParams.worthPetTaoist), // 出招打分两个都加 worthHitMaster
+        aim.urgent(w, merc, b),               // 人机本人也算「打主人的」
+        picked.contains(b.id)
+      ) ?? s"挑了 $picked（人机 ${b.id} 价值 ${value(b)}，神兽 ${pet.id} 价值 ${value(pet)}）"
+    },
     test("目标走不到不卡住（#1860）：战士盯上被墙围死的人，看门狗报发呆后放下他、去打走得到的那个") {
       // 围住的人站在 (56,50)，周围 5 格内全是墙（逐日也砍不进去）
       val stuckAt = Cell(56, 50)

@@ -54,8 +54,15 @@ trait Targeting:
   /** a 算不算我的敌人（冲撞推得动、半月数人头、躲谁、范围招波及谁都按它） */
   def foe(w: World, me: Player, a: Actor): Boolean
 
-  /** 策略另加的价值（护主：打主人的、主人的目标；追杀：悬赏的目标） */
+  /** 策略另加的价值，挑目标和出招打分都算（护主：主人的目标） */
   def bonus(w: World, me: Player, a: Actor)(using BotTactics): Int = 0
+
+  /**
+   * 只加在出招打分上的价值（护主：打主人的；追杀：悬赏的目标）：硬规矩（urgent）认的对象挑目标时人人都有，
+   * 加进挑目标的价值不但分不出高低，还会把「价值 ÷ 走过去的时间」压成只看远近（#1962：贴身的宝宝压过后面的人机本人），
+   * 所以只抬高范围招落在他们身上的分
+   */
+  def castBonus(w: World, me: Player, a: Actor)(using BotTactics): Int = 0
 
   /**
    * 敌人（foe）里范围招要避开的（#1873）：打得到、却不该我打的。一次想事情里先算好、对很多对象问。
@@ -119,20 +126,23 @@ object Targeting:
  *  - 基础：没主人的玩家角色（真人和人机）按职业（带宝宝的道士用 worthPetTaoist），有主人的人机（雇佣兵）worthHireling（#1962），
  *    宝宝（有主人的怪）worthPet，野怪 worthMonster；
  *  - 残血（血低于 switchLowHpPct）加 worthLowHp；
- *  - 威胁：threatMs 内打掉 guarded（我、同伴、主人和他们的宝宝）多少血，每打掉一人血上限的 1% 加 threatPct÷100，
+ *  - 威胁：threatMs 内打掉 guarded（我、同伴、主人和他们的宝宝）多少血，每打掉一人血上限的 1% 加 threatPct÷100（宝宝打的只记在主人头上，#1962），
  *    再按挨打的那个的轻重折算（#1863）：人（真人、人机）全算，宝宝只算 worthPet%；
  *  - 策略另加的（Targeting.bonus）。
  * 威胁只用来挑目标（apply），出招打分用不含威胁的 worth（用户 12-09 18:5x #1860 定）。一次想事情内按对象缓存。
  */
 final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])(using t: BotTactics):
+  private val owns   = scala.collection.mutable.HashMap.empty[ActorId, Int]
   private val worths = scala.collection.mutable.HashMap.empty[ActorId, Int]
   private val totals = scala.collection.mutable.HashMap.empty[ActorId, Int]
 
-  /** 挑目标用的价值：基础 + 残血 + 威胁 + 策略另加的 */
-  def apply(a: Actor): Int = totals.getOrElseUpdate(a.id, worth(a) + threat(a))
+  /** 挑目标用的价值：基础 + 残血 + 策略另加的 + 威胁 */
+  def apply(a: Actor): Int = totals.getOrElseUpdate(a.id, own(a) + threat(a))
 
-  /** 出招打分用的价值：基础 + 残血 + 策略另加的（不含威胁，#1860） */
-  def worth(a: Actor): Int = worths.getOrElseUpdate(a.id, base(a) + mir.rules.CastScore.lowHp(a.hp, a.maxHp) + aim.bonus(w, me, a))
+  /** 出招打分用的价值：基础 + 残血 + 策略另加的 + 只给出招的（不含威胁，#1860；castBonus 见 Targeting，#1962） */
+  def worth(a: Actor): Int = worths.getOrElseUpdate(a.id, own(a) + aim.castBonus(w, me, a))
+
+  private def own(a: Actor): Int = owns.getOrElseUpdate(a.id, base(a) + mir.rules.CastScore.lowHp(a.hp, a.maxHp) + aim.bonus(w, me, a))
 
   private def base(a: Actor): Int = a match
     case q: Player if q.master.isDefined => t(BotParams.worthHireling)
@@ -146,14 +156,16 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
     case _: Npc     => 0
 
   /**
-   * 打掉的血 ÷ 血上限 × 100 是百分之几，再 × threatPct ÷ 100，再 × 挨打那个的轻重（weight）。玩家角色连他的随从（宝宝、雇佣兵）打掉的一起算
-   * （宝宝打的算主人，主人躲在后面放宝宝打，主人也是威胁）；随从只算它自己打的
+   * 打掉的血 ÷ 血上限 × 100 是百分之几，再 × threatPct ÷ 100，再 × 挨打那个的轻重（weight）。玩家角色（真人、人机、雇佣兵）连他的随从
+   * （宝宝、雇佣兵、雇佣兵的宝宝）打掉的一起算（主人躲在后面放宝宝打，主人也是威胁）；宝宝打的只记在主人头上，宝宝自己没有威胁
+   * （#1962 用户 12-14 定：原来宝宝和主人各算一遍，宝宝贴身时压过主人）；主人不在本图的宝宝算它自己打的
    */
   private def threat(a: Actor): Int =
     val since = w.now + (-t(BotParams.threatMs))
     val hands: Vector[Actor] = a match
-      case q: Player if a.master.isEmpty => q +: w.retinue.retinueOf(q)
-      case _                             => Vector(a)
+      case q: Player                                          => q +: w.retinue.retinueOf(q)
+      case m: Monster if m.master.flatMap(w.player).isDefined => Vector.empty
+      case _                                                  => Vector(a)
     val vs = mir.tuning.Tuning.current.damageVs
     // 打掉的血按伤害系数表折回不乘系数的数（#1918）：人打人减半后威胁的分量照旧，挑目标不跟着变
     def drained(g: Actor, h: Actor): Long = vs.atFull(w.vitals.partyOf(h), w.vitals.partyOf(g), g.assaults.from(h.id, since).toLong)
@@ -226,7 +238,8 @@ final class Sentry(f: Formation) extends Targeting:
  *    人身子的人机（猎人、强盗、卧龙）只在结了仇、或主人在打它时才打（用户 12-07 #1737）；都要离主人 escortLeash 格内、是敌人
  *    （打人看护主那套：Hostility.isEnemy → Justice.defends，主人和平模式就不碰路人，#1438）；
  *  - 先打谁按对象价值（用户 12-07 定的仇恨顺序 打主人的 → 打自己的 → 主人的目标 → 附近的怪，#1851 起写成价值：
- *    打主人的加 worthHitMaster、主人的目标加 worthMasterTarget，打自己和主人掉的血算威胁）；#1860 起打主人的是硬规矩 urgent，
+ *    打主人的加 worthHitMaster、主人的目标加 worthMasterTarget，打自己和主人掉的血算威胁）；#1860 起打主人的是硬规矩 urgent
+ *    （#1962 起按家认：宝宝咬了主人，它的主人也算），
  *    worthHitMaster 在挑目标里不起作用，只抬高范围招落在他们身上的分；
  *  - 自己离主人超过 escortLeash 格（bot-rules.tsv）就没目标（组层带着走回主人身边）；主人不在本图、死了也没目标。
  */
@@ -269,18 +282,21 @@ object Bodyguard extends Targeting:
     (mind.focus.iterator ++ m.flatMap(_.recentHitter(w.now)) ++ me.recentHitter(w.now) ++ m.flatMap(_.foe(w.now))).flatMap(w.actor) ++ w.eachActor
 
   override def bonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
-    me.master.flatMap(w.player).fold(0) { m =>
-      (if hitsMaster(w, m, a) then t(BotParams.worthHitMaster) else 0) +
-        (if m.foe(w.now).contains(a.id) then t(BotParams.worthMasterTarget) else 0)
-    }
+    me.master.flatMap(w.player).fold(0)(m => if m.foe(w.now).contains(a.id) then t(BotParams.worthMasterTarget) else 0)
+
+  override def castBonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
+    if urgent(w, me, a) then t(BotParams.worthHitMaster) else 0
 
   /** 打主人的排第一、冷却里也马上回头（#1708；pool 已限在主人 escortLeash 格内，#1860） */
   override def urgent(w: World, me: Player, a: Actor): Boolean =
     me.master.flatMap(w.player).exists(hitsMaster(w, _, a))
 
-  /** a 刚打过主人 m（Grudge.Ms 内） */
+  /**
+   * a 这一家刚打过主人 m（Grudge.Ms 内）：按家认（#1962 用户 12-14 定），宝宝咬了主人，它的主人和同一家的都算「打主人的」
+   * （原来只认动手的那个，站在后面放宝宝的人机本人轮不到打）
+   */
   private def hitsMaster(w: World, m: Player, a: Actor): Boolean =
-    m.assaults.struck(a.id, w.now + (-Grudge.Ms))
+    m.assaults.byAny(Set(w.houses.of(a)), w.now + (-Grudge.Ms))
 
   /** 不是别人的：没人归属，或归属者是主人这边（主人、他的队友，Hostility.allied） */
   private def free(w: World, me: Player, a: Actor): Boolean = a match
@@ -312,7 +328,7 @@ final class Hunt(target: () => Option[Player]) extends Targeting:
       (mind.focus.iterator ++ me.recentHitter(w.now)).flatMap(w.actor) ++
       w.houses.feuds(List(me)).strikers.iterator.flatMap(w.houses.members)
 
-  override def bonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
+  override def castBonus(w: World, me: Player, a: Actor)(using t: BotTactics): Int =
     if urgent(w, me, a) then t(BotParams.worthMark) else 0
 
   /** 悬赏的目标排第一（用户 12-07 定的先后，#1860 写成硬规矩） */
