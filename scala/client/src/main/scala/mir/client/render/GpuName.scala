@@ -9,7 +9,7 @@ import scala.util.control.NonFatal
  * 浏览器报的显卡名（#1905，查「电脑配置高还卡」）：临时建一个 WebGL 上下文读 WEBGL_debug_renderer_info，读完就释放。
  * 游戏用的是 Canvas 2D，没有直接问「是不是 GPU 画的」的接口；浏览器关了硬件加速或显卡进了黑名单时，这里会是
  * SwiftShader、llvmpipe、Software、Basic Render 这类软件渲染器，或者干脆建不出 WebGL，2D 画布这时也多半是 CPU 画的。
- * 只在页面打开时取一次（建上下文有开销）。
+ * 只取一次（建上下文有开销），页面一打开、还在登录页时就取（Main.main）。
  */
 object GpuName:
   /** 渲染器名的最大长度（日志一行别太长） */

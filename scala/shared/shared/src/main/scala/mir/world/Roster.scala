@@ -5,18 +5,23 @@ import mir.model.*
 import mir.protocol.*
 import mir.data.MonsterDef
 
+/** 玩家怎么进的这张图：上线（登录、顶号、掉线重连）还是从别的图换过来（#1968：死亡补报只在上线时发） */
+enum Entry:
+  case Login, Travel
+
 /** 玩家进出本图：上线进图（从存档建人、带上宝宝和状态）、下线、存档快照、传送和换图。 */
 final class Roster(w: World):
 
   /**
    * 玩家进图：位置用存档里的格子（被占就找附近空格）。返回他在本图的对象编号。
    * account 是登录的账号（卧龙山庄没开放时按它放行，#1570）；本机模式、测试为空。
-   * 数据表里已不存在的物品、技能丢掉（旧存档不会把游戏弄坏）。
+   * 数据表里已不存在的物品、技能丢掉（旧存档不会把游戏弄坏）。entry：上线还是换图过来。
    */
-  def join(data: CharacterData, carried: Carried = Carried(), account: Option[String] = None): ActorId =
+  def join(data: CharacterData, carried: Carried = Carried(), account: Option[String] = None, entry: Entry = Entry.Login): ActorId =
     val p = place(data, carried)(Person(_, data.name, data.job, data.sex, data.hair, _, data.dir, w.now, account))
-    // 死着下线（含页面在后台时死了、接着掉线）的已在城里复活：补报死在哪、被谁杀、掉了什么（#1915）
-    if data.hp.value <= 0 then w.out.notice(p, data.death.fold(DeathNote.unrecorded)(_.replay(w.catalog)), Tone.Bad)
+    // 死着下线（含页面在后台时死了、接着掉线）的已在城里复活：补报死在哪、被谁杀、掉了什么（#1915）。
+    // 只在上线时补：死着被送出图的（试炼打赢后在房里死了，#1968）当时已看到死亡提示，不报「你下线前……」
+    if entry == Entry.Login && data.hp.value <= 0 then w.out.notice(p, data.death.fold(DeathNote.unrecorded)(_.replay(w.catalog)), Tone.Bad)
     p.guild = w.hall.badge(p.charName)
     w.trials.arrive(p)
     w.bots.hunted(p)

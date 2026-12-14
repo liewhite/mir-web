@@ -186,7 +186,7 @@ final class GameServer(
     }
     departures.foreach((o, d) => guard(s"换图 ${o.id}") {
       save(o.id, d.data)
-      enter(o, d.data, d.carried)
+      enter(o, d.data, d.carried, mir.world.Entry.Travel)
     })
     guard("队友位置")(post(social.mateRadar(now, spot)))
     // 悬赏（#1723）：到时间的结束，发出这一步世界那边下单、结束的通知（目标、雇主可能在别的图）
@@ -447,7 +447,7 @@ final class GameServer(
     if online.contains(sc.id) then post(social.online(o.name, data.social))
 
   /** 把角色放进存档里那张图（死着下线的回城，见 CharacterData.landing）；那张图开不了（数据表或素材缺了）就送回城，再不行送新手村。 */
-  private def enter(o: Online, data: CharacterData, carried: Carried = Carried()): Unit =
+  private def enter(o: Online, data: CharacterData, carried: Carried = Carried(), entry: mir.world.Entry = mir.world.Entry.Login): Unit =
     val tries = List(data.landing, CharacterData.start).distinct
     val placed = tries.iterator.map(p => p -> maps.get(p.map)).collectFirst { case (p, Right(w)) => (p, w) }
     placed match
@@ -456,7 +456,7 @@ final class GameServer(
         o.map = w.mapId
         // 空着的图时钟停在最后有人那一刻：先对到现在再进，带来的剩余时长才不会被扣掉空着的那段（#1846）
         w.catchUp(clock())
-        o.actor = w.join(data.copy(place = p), carried, Some(o.conn.link.account.name))
+        o.actor = w.join(data.copy(place = p), carried, Some(o.conn.link.account.name), entry)
         byActor((w.mapId, o.actor)) = o.id
         touched += w.mapId
       case None =>

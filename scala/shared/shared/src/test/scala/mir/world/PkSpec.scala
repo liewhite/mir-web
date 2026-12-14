@@ -71,6 +71,14 @@ object PkSpec extends ZIOSpecDefault:
     case _             => throw new AssertionError("不是玩家")
 
   def spec = suite("PK（#1225）")(
+    test("死着进图：上线补报死亡经过，换图过来（如试炼打赢后在房里死了被送出）不补报（#1968）") {
+      def told(entry: Entry): Vector[String] =
+        val s = sim()
+        val d = CharacterData.newbie(catalog, "补报", Job.Warrior, Sex.Male, UidSource.counter(19681L))
+        val id = s.w.join(d.copy(place = Place(s.w.mapId, Cell(30, 30)), hp = Hp(0)), entry = entry)
+        s.notices().getOrElse(id, Vector.empty)
+      assertTrue(told(Entry.Login).contains(DeathNote.unrecorded), !told(Entry.Travel).contains(DeathNote.unrecorded))
+    },
     test("安全区（出生点横竖 10 格）里打不了人、也挨不了人打；两人都在区外才能打") {
       val s  = sim(bichi)
       val a  = join(s.w, "甲", Cell(330, 270))

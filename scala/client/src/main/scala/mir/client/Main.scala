@@ -42,6 +42,8 @@ object Main:
     val local = new dom.URLSearchParams(dom.window.location.search).has("local")
     cleanUrl()
     if !local then ErrorReport.install()
+    // 显卡名要临时建一个 WebGL 上下文：在登录页闲着时取好，别在游戏里第一次报统计时才建、卡一帧（#1968）
+    dom.window.setTimeout(() => GpuName.value: Unit, 0)
     Lobby.status("读取游戏数据…")
     // 素材要登录后才给，先登录再读数据（旧版留下的 cookie 新服务端不认，也会走到登录表单）
     val boot =
@@ -216,9 +218,11 @@ object Main:
           canvas.style.cursor = want
           cursor = want
       catch case NonFatal(e) => ErrorReport.caught("画面一帧", e)
-      // 帧率、卡住按 requestAnimationFrame 的时刻算，每帧耗时是这一帧脚本从头到尾用的时间（#1905）
-      net.foreach(_.frame(t, dom.window.performance.now() - began))
+      // 帧率、卡住按 requestAnimationFrame 的时刻算，每帧耗时是这一帧脚本从头到尾用的时间（#1905）。
+      // 先约下一帧再记：记帧出错也不会让画面定住（#1968）
+      val spent = dom.window.performance.now() - began
       dom.window.requestAnimationFrame(frame): Unit
+      try net.foreach(_.frame(t, spent)) catch case NonFatal(e) => ErrorReport.caught("记帧", e)
     dom.window.requestAnimationFrame(frame): Unit
 
     DebugHandle.install(client, ctl, renderer, ui)
