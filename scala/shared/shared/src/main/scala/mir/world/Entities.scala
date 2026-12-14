@@ -128,7 +128,7 @@ sealed abstract class Player(
   private[world] val bag: Array[Option[ItemInstance]]  = Array.fill(Capacity.bag)(None)
   private[world] val belt: Array[Option[ItemInstance]] = Array.fill(Capacity.belt)(None)
   private[world] val worn: mutable.Map[EquipSlot, ItemInstance] = mutable.Map.empty
-  private[world] val storage: mutable.ArrayBuffer[ItemInstance] = mutable.ArrayBuffer.empty
+  private[world] val storage: StorageBox = StorageBox()
   private[world] val skills: mutable.ArrayBuffer[LearnedSkill]  = mutable.ArrayBuffer.empty
   private[world] var settings: CharSettings = CharSettings()
   /** 社交偏好：世界不用，只原样从存档带到存档（当前值归服务端 mir.social，#1220） */

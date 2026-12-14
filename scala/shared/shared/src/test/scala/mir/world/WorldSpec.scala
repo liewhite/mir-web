@@ -1529,7 +1529,7 @@ object WorldSpec extends ZIOSpecDefault:
         s.cmd(p, GameCmd.Deposit(StorageAccess.AtNpc(npc.id), reds.head.uid, Some(3)))
         s.cmd(p, GameCmd.Deposit(StorageAccess.AtNpc(npc.id), reds.head.uid, Some(2)))
         val stored = p.storage.toList.map(x => x.name -> x.count)
-        s.cmd(p, GameCmd.Withdraw(StorageAccess.AtNpc(npc.id), p.storage.head.uid, Some(4)))
+        s.cmd(p, GameCmd.Withdraw(StorageAccess.AtNpc(npc.id), p.storage.toList.head.uid, Some(4)))
         val back   = (reds.map(_.count), p.storage.toList.map(_.count))
         val sword  = ItemName("木剑")
         (1 to 2).foreach(_ => s.w.newItem(sword).foreach(PlayerOps.addToBag(s.w, p, _)))

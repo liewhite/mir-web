@@ -8,7 +8,7 @@ import mir.rules.{Charges, Room}
 import scala.collection.mutable
 
 /**
- * 身上（包裹 40 格 + 快捷栏 6 格）和仓库里物品的进出（#1159）：
+ * 身上（包裹 40 格 + 快捷栏 6 格）物品的进出（#1159；仓库见 StorageBox）：
  * 可叠的（ItemKind.stacks）同名并成一叠、不设上限；格子按「格」算满（不限重量）。
  * 护身符、药粉的数量是剩余次数（#1213，Charges）：进来的先 settle 成按次计数再并。
  * 用一个只减数量；卖、存、取可以只动一叠里的几个（分出一件新编号的）。
@@ -56,7 +56,7 @@ private[world] object Inventory:
             slot.isDefined
 
   /** 从一件里拿走 n 个（None = 整件）：(拿走的, 剩下的)。拿一部分时拿走的那份换新编号。 */
-  private def split(it: ItemInstance, n: Option[Int], uids: () => ItemUid): (ItemInstance, Option[ItemInstance]) =
+  def split(it: ItemInstance, n: Option[Int], uids: () => ItemUid): (ItemInstance, Option[ItemInstance]) =
     val k = n.fold(it.count)(_.max(1).min(it.count))
     if k >= it.count then (it, None)
     else (it.copy(uid = uids(), count = k), Some(it.copy(count = it.count - k)))
@@ -69,26 +69,10 @@ private[world] object Inventory:
       taken
     }
 
-  /** 存进仓库：并进同名一叠。 */
-  def store(catalog: Catalog, storage: mutable.ArrayBuffer[ItemInstance], item: ItemInstance): Unit =
-    val d  = catalog.item(item.name)
-    val it = d.fold(item)(Charges.settle(_, item))
-    val i  = if d.exists(ItemKind.stacks) then storage.indexWhere(_.name == it.name) else -1
-    if i >= 0 then storage(i) = storage(i).copy(count = storage(i).count + it.count)
-    else storage += it
-
-  /** 从仓库拿走 n 个（None = 整件）。 */
-  def unstore(storage: mutable.ArrayBuffer[ItemInstance], uid: ItemUid, n: Option[Int], uids: () => ItemUid): Option[ItemInstance] =
-    Some(storage.indexWhere(_.uid == uid)).filter(_ >= 0).map { i =>
-      val (taken, rest) = split(storage(i), n, uids)
-      rest.fold(storage.remove(i): Unit)(storage(i) = _)
-      taken
-    }
-
   /**
    * 进图整理（旧存档、早期单机版迁移过来的存档）：数量不合法的改成 1，不可叠的一律 1；
    * 护身符、药粉换成按次计数（#1213，一份一格的旧档按每份剩余次数加起来，次数用完的丢掉）；
-   * 身上（快捷栏在前、再包裹）和仓库各自把同名可叠的并成一叠，留第一次出现的那格。
+   * 身上（快捷栏在前、再包裹）和仓库的每一页（#1961）各自把同名可叠的并成一叠，留第一次出现的那格。
    */
   def normalize(catalog: Catalog, p: Player): Unit =
     def stacks(it: ItemInstance) = catalog.item(it.name).exists(ItemKind.stacks)
@@ -111,7 +95,5 @@ private[world] object Inventory:
     val carried = merge(p.belt.toVector ++ p.bag.toVector)
     carried.take(Capacity.belt).zipWithIndex.foreach((it, i) => p.belt(i) = it)
     carried.drop(Capacity.belt).zipWithIndex.foreach((it, i) => p.bag(i) = it)
-    val st = merge(p.storage.toVector.map(Some(_))).flatten
-    p.storage.clear()
-    p.storage ++= st
+    p.storage.tidy(page => merge(page.map(Some(_))).flatten)
     p.worn.toList.foreach((slot, it) => fix(it).fold(p.worn.remove(slot): Unit)(p.worn(slot) = _))

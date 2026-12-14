@@ -36,7 +36,7 @@ final class Roster(w: World):
     data.bag.take(Capacity.bag).zipWithIndex.foreach((it, i) => p.bag(i) = it.flatMap(valid))
     data.belt.take(Capacity.belt).zipWithIndex.foreach((it, i) => p.belt(i) = it.flatMap(valid))
     data.worn.foreach((s, it) => valid(it).foreach(p.worn(s) = _))
-    p.storage ++= data.storage.flatMap(valid)
+    p.storage.load(data.storage.flatMap(valid), data.shelves)
     Inventory.normalize(w.catalog, p) // 旧存档补数量、同名可叠的并成一叠（#1159）
     p.skills ++= data.skills.filter(s => w.catalog.skill(s.id).isDefined)
     p.settings = data.settings
@@ -154,10 +154,11 @@ final class Roster(w: World):
   def snapshot(id: ActorId): Option[CharacterData] = w.player(id).map(snapshot)
 
   private[world] def snapshot(p: Player): CharacterData =
+    val (stored, shelves) = p.storage.save
     CharacterData(
       name = p.charName, job = p.job, sex = p.sex, hair = p.hair, level = p.level, exp = p.exp, gold = withChips(p),
       hp = Hp(p.hp), mp = Mp(p.mp), place = Place(w.mapId, p.cell), dir = p.dir,
-      bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList,
+      bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = stored, shelves = shelves,
       skills = p.skills.toList, settings = p.settings, longHitOn = p.longHitOn, wideHitOn = p.wideHitOn,
       social = p.social, pkPoints = p.pkPoints, attackMode = p.attackMode, pets = petsOf(p), trial = p.trial,
       hires = w.bots.hirelings(p).map(_._2.left(w.now)).toList ++ p.parkedHires,

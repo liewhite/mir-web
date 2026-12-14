@@ -219,10 +219,12 @@ enum GameCmd:
   case Buy(npc: ActorId, item: ItemName, count: Int = 1)
   /** 卖出；count 是一叠里卖几个，空为整叠（#1159） */
   case Sell(npc: ActorId, uid: ItemUid, count: Option[Int] = None)
-  /** 存进仓库（在仓库 NPC 处或随身仓库，#1487）；count 同上 */
-  case Deposit(at: StorageAccess, uid: ItemUid, count: Option[Int] = None)
+  /** 存进仓库（在仓库 NPC 处或随身仓库，#1487）；count 同上；shelf：存进哪一页（#1961，空 = 默认页） */
+  case Deposit(at: StorageAccess, uid: ItemUid, count: Option[Int] = None, shelf: Option[String] = None)
   /** 从仓库取；at、count 同上 */
   case Withdraw(at: StorageAccess, uid: ItemUid, count: Option[Int] = None)
+  /** 整理仓库的页（#1961）：建页、改名、删页、把东西挪到别的页。东西不出仓库，不用在仓库 NPC 旁、打架后也能做 */
+  case Shelve(op: ShelfOp)
   /**
    * 铁匠强化手上武器的一项属性（#1661，规则见 mir.rules.Forge，取代 #1286 的武器升级）：item 是玩家确认时手上拿的武器，换了就拒绝。
    * jewels、gold、chance、back（成功率、倒退率，万分之）是玩家确认时看到的要收走的首饰、金币和成功率：和服务端此刻算出的不一样（包裹变了、换了表）就拒绝，
@@ -317,6 +319,20 @@ enum StorageAccess:
 
 object StorageAccess:
   given JsonCodec[StorageAccess] = DeriveJsonCodec.gen
+
+/** 整理仓库的页（#1961，规矩见 mir.rules.Shelves）：页按名字指（一个仓库里不重名）。 */
+enum ShelfOp:
+  /** 新建一页，排在最后 */
+  case Add(name: String)
+  /** 自建页改名（默认页不行） */
+  case Rename(shelf: String, to: String)
+  /** 删掉一个自建页，里面的东西退回默认页（同名可叠的并进默认页那一叠） */
+  case Remove(shelf: String)
+  /** 把仓库里的一件（整叠）挪到另一页（同名可叠的并进那页的一叠） */
+  case Move(uid: ItemUid, to: String)
+
+object ShelfOp:
+  given JsonCodec[ShelfOp] = DeriveJsonCodec.gen
 
 /**
  * 社交指令：牵涉别的在线玩家、不管在哪张图的事，由服务端的 mir.social 处理（不进某张图的世界）。
@@ -456,7 +472,8 @@ enum ServerMsg:
   /** 包裹 40 格、快捷栏 6 格（空格为 None） */
   case Bag(bag: Vector[Option[ItemInstance]], belt: Vector[Option[ItemInstance]])
   case Equipment(worn: Map[EquipSlot, ItemInstance])
-  case Storage(items: List[ItemInstance])
+  /** 仓库：按先后排好的各页，第一页是默认页（#1961） */
+  case Storage(shelves: List[Shelf])
   case Skills(skills: List[LearnedSkill])
   /** 技能冷却：技能 → 可再用的时刻（服务端时钟；界面画技能键上的冷却遮罩） */
   case Cooldowns(ready: Map[SkillId, Millis])

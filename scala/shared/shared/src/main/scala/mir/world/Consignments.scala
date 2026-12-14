@@ -42,7 +42,7 @@ private[world] object Consignments:
     case c: Due.Credit =>
       gold(w, p, c.amount, s"${c.what}：${c.amount} 金币到账")
     case back: Due.Returned =>
-      Inventory.store(w.catalog, p.storage, back.item)
+      p.storage.store(w.catalog, back.item)
       w.out.notice(p, s"交易所：你挂的 ${ExchangeRules.label(back.item)} 到期没人买，已退回你的仓库", Tone.System)
 
   private def gold(w: World, p: Person, amount: Long, text: String): Unit =

@@ -309,11 +309,14 @@ final class ClassicUi(
 
   /** 随身仓库（#1487）：打开时连包裹一起开、关掉商人（NPC 仓库和它是同一个，不同时开） */
   private def toggleStorage(): Unit =
-    if storage.isOpen then storage.close()
-    else
-      merchant.close()
-      storage.show()
-      bag.show()
+    if storage.isOpen then storage.close() else openStorage(StorageAccess.Pocket)
+
+  /** 打开仓库窗（随身仓库，或仓库 NPC 对话里的「打开仓库」，#1961）：连包裹一起开、关掉商人对话 */
+  def openStorage(at: StorageAccess): Unit =
+    merchant.close()
+    itemMenu.close()
+    storage.openAt(at)
+    bag.show()
 
   /** 底栏交易键：和锁定的玩家（没有就身边最近的玩家）请求交易。 */
   def tryTrade(): Unit = me.foreach { m =>
@@ -378,10 +381,14 @@ final class ClassicUi(
   /** 组队等社交指令（服务端跨地图处理） */
   def social(cmd: SocialCmd): Unit = client.send(cmd)
 
-  /** 点身上一格（包裹、快捷栏、装备位）。电脑随身仓库开着时按住 Ctrl 点包裹、快捷栏里的东西是存进去（#1487）。 */
+  /**
+   * 点身上一格（包裹、快捷栏、装备位）。电脑随身仓库开着时按住 Ctrl 点包裹、快捷栏里的东西是存进去（#1487）；
+   * 拿着仓库里的东西点包裹、快捷栏是取回（#1961）。
+   */
   def clickPlace(place: ItemPlace, there: Option[ItemInstance], anchor: Rect): Unit =
     if pointer == PointerMode.Sell then
       apply(BulkSell.click(place, there, sellable(_).isDefined, deal.offers))
+    else if !touch && hand.isEmpty && storage.dropLiftedOnBag() then ()
     else if ctrlPress && storage.isOpen && hand.isEmpty && !touch then
       place match
         case ItemPlace.Worn(_) => there.foreach(_ => message("先把装备脱下来放进包裹", Tone.Bad))
@@ -439,10 +446,11 @@ final class ClassicUi(
     miniMap.draw(m)
     board.draw(m)
     windows.foreach(w => if w.isOpen then w.draw(m))
-    if !itemMenu.isOpen && hand.isEmpty && !touch then drawHover(m)
+    if !itemMenu.isOpen && hand.isEmpty && !storage.lifting && !touch then drawHover(m)
     hand.foreach { h =>
       catalog.item(h.item.name).foreach(d => g.item(d.look, h.item.count, Rect(mouse.x - 20, mouse.y - 16, 40, 32)))
     }
+    storage.drawLifted(m)
     if dead && m.actor.dead then drawDeath()
 
   private def openTop: List[Window] = windows.reverse.filter(_.isOpen)
@@ -506,6 +514,7 @@ final class ClassicUi(
     if button == 2 && hand.isDefined then
       hand = None
       Press.Ui
+    else if button == 2 && storage.cancelLift() then Press.Ui
     else if button == 2 && pointer == PointerMode.Sell then
       endBulkSell()
       Press.Ui
@@ -560,6 +569,8 @@ final class ClassicUi(
     case Screen.Game if hits.buttonAt(p.x, p.y, 0).exists(board.onChat) =>
       chatLog.scroll(-wheelSteps.move(deltaPx))
       true
+    // 仓库格子上滚：翻屏（#1961）
+    case Screen.Game if storage.wheel(p, deltaPx) => true
     case _ => false
 
   def pointerUp(p: Pt, pointer: Double): Unit =

@@ -56,7 +56,9 @@ final case class CharacterData(
      */
     hires: List[Hireling] = Nil,
     /** 死着下线时那次死亡（#1915）：上线回城复活时在聊天框补报；活着的存档、旧存档都是没有 */
-    death: Option[DeathNote] = None
+    death: Option[DeathNote] = None,
+    /** 仓库的自建页（#1961）：名字和各记哪些物品编号，东西本身在 storage 里；没写进哪页的算默认页，旧存档没有这个字段算只有默认页 */
+    shelves: List[ShelfTag] = Nil
 ):
   /**
    * 上线进哪儿：死着下线的（血为 0）照原版回城复活（UsrEngn.pas 上线时 HP≤0 放回城，#1510），不原地复活；
@@ -64,7 +66,7 @@ final case class CharacterData(
    */
   def landing: Place = if hp.value <= 0 then CharacterData.start else place
 
-  /** 身上和仓库里全部物品（找最大编号、查重用）。 */
+  /** 身上和仓库里全部物品（找最大编号、查重用；仓库各页的东西都在 storage 里）。 */
   def allItems: List[ItemInstance] = bag.flatten.toList ++ belt.flatten ++ worn.values ++ storage
 
 /**

@@ -3,7 +3,7 @@ package mir.server.tools
 import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemEffects, ItemKind}
 import mir.model.*
-import mir.rules.{Charges, PassiveSkills, Rules, Wear}
+import mir.rules.{Charges, PassiveSkills, Rules, Shelves, Wear}
 import mir.server.auth.Passwords
 import mir.server.store.{Characters, Db}
 import mir.server.Store
@@ -23,7 +23,8 @@ import zio.json.*
  *    "worn":["裁决之杖","天魔神甲",{"slot":"左戒指","name":"麻痹戒指"}],   不写位置的自动找能放的空位
  *    "bag":["强效金创药",{"name":"祝福油","count":5}],
  *    "belt":[{"name":"强效金创药","count":50}],
- *    "storage":["屠龙"],
+ *    "storage":["屠龙"],                                            仓库的默认页
+ *    "shelves":[{"name":"药品","items":[{"name":"强效金创药","count":20}]}],   仓库的自建页（#1961），可不写
  *    "skills":[{"name":"烈火剑法","level":3,"key":1}],
  *    "pkPoints":0}]}
  */
@@ -33,6 +34,11 @@ object TestSeed:
     private val obj: JsonDecoder[Item] = DeriveJsonDecoder.gen
     given JsonDecoder[Item] = JsonDecoder[String].map(n => Item(n)).orElse(obj)
 
+  /** 仓库的一个自建页（#1961） */
+  final case class SeedShelf(name: String, items: List[Item] = Nil)
+  object SeedShelf:
+    given JsonDecoder[SeedShelf] = DeriveJsonDecoder.gen
+
   final case class Skill(name: String, level: Int = 3, key: Option[Int] = None)
   object Skill:
     given JsonDecoder[Skill] = DeriveJsonDecoder.gen
@@ -41,7 +47,7 @@ object TestSeed:
       name: String, job: String, sex: String = "男", level: Int, gold: Long = 0,
       map: Option[String] = None, x: Option[Int] = None, y: Option[Int] = None,
       worn: List[Item] = Nil, bag: List[Item] = Nil, belt: List[Item] = Nil, storage: List[Item] = Nil,
-      skills: List[Skill] = Nil, pkPoints: Int = 0
+      shelves: List[SeedShelf] = Nil, skills: List[Skill] = Nil, pkPoints: Int = 0
   )
   object Char:
     given JsonDecoder[Char] = DeriveJsonDecoder.gen
@@ -114,6 +120,14 @@ object TestSeed:
       bag   <- expand(c.bag).flatMap(all)
       belt  <- all(c.belt)
       store <- expand(c.storage).flatMap(all)
+      paged <- c.shelves.foldLeft[Either[String, List[(String, List[ItemInstance])]]](Right(Nil)) { (acc, sh) =>
+                 for
+                   l     <- acc
+                   name  <- Shelves.name(sh.name, l.map(_._1)).left.map(e => s"$where：仓库页「${sh.name}」：$e")
+                   items <- expand(sh.items).flatMap(all)
+                 yield l :+ (name -> items)
+               }
+      _     <- Either.cond(paged.size < Shelves.max, (), s"$where：仓库最多 ${Shelves.max} 页（连默认页）")
       _     <- Either.cond(bag.size <= Capacity.bag, (), s"$where：包裹最多 ${Capacity.bag} 格")
       _     <- Either.cond(belt.size <= Capacity.belt, (), s"$where：快捷栏最多 ${Capacity.belt} 格")
       // 快捷栏和游戏里一样只放药品、卷轴（捆装的药要先拆，12-07 造号时把一捆超级金创药放进了快捷栏）
@@ -132,7 +146,8 @@ object TestSeed:
         hp = Hp(stats.maxHp), mp = Mp(stats.maxMp), place = place, dir = Dir.Down,
         bag = bag.map(Some(_)).toVector.padTo(Capacity.bag, None),
         belt = belt.map(Some(_)).toVector.padTo(Capacity.belt, None),
-        worn = worn, storage = store, skills = skills, settings = CharSettings(),
+        worn = worn, storage = store ++ paged.flatMap(_._2), shelves = paged.map((n, its) => ShelfTag(n, its.map(_.uid))),
+        skills = skills, settings = CharSettings(),
         longHitOn = true, wideHitOn = false, pkPoints = c.pkPoints, attackMode = mir.rules.Pk.DefaultAttackMode
       )
       (d, warns)

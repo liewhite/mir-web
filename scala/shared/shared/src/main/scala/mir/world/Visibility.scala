@@ -70,7 +70,7 @@ final class Visibility(w: World):
     SelfView(
       stats = SelfStats(p.level, p.exp, Leveling.expToNext(p.level), Hp(p.hp), Mp(p.mp), p.gold, p.stats, p.pkPoints,
         p.refill.fold(0)(_.pools.hp), p.refill.fold(0)(_.pools.mp)),
-      bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.toList, skills = p.skills.toList,
+      bag = p.bag.toVector, belt = p.belt.toVector, worn = p.worn.toMap, storage = p.storage.shelves, skills = p.skills.toList,
       cooldowns = p.cooldown.toMap,
       status = selfStatus(p),
       sword = SwordState(p.longHitOn, p.wideHitOn, p.fireReady, p.sunReady),
@@ -195,7 +195,7 @@ final case class SelfView(
     bag: Vector[Option[ItemInstance]],
     belt: Vector[Option[ItemInstance]],
     worn: Map[EquipSlot, ItemInstance],
-    storage: List[ItemInstance],
+    storage: List[Shelf],
     skills: List[LearnedSkill],
     cooldowns: Map[SkillId, Millis],
     status: SelfStatus,

@@ -3,10 +3,10 @@ package mir.world
 import mir.core.*
 import mir.data.{ItemDef, ItemKind, MerchantService, ScrollEffect}
 import mir.model.*
-import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, StorageAccess, Tone}
+import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, ShelfOp, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules, ExchangeRules}
+import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, Shelves, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules, ExchangeRules}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -55,8 +55,9 @@ object PlayerOps:
     case GameCmd.QuickSell(uid, n)      => result(w, p, quickSell(w, p, uid, n))
     case GameCmd.Buy(npc, item, n)      => result(w, p, buy(w, p, npc, item, n))
     case GameCmd.Sell(npc, uid, n)      => result(w, p, sell(w, p, npc, uid, n))
-    case GameCmd.Deposit(at, uid, n)    => result(w, p, deposit(w, p, at, uid, n))
+    case GameCmd.Deposit(at, uid, n, shelf) => result(w, p, deposit(w, p, at, uid, n, shelf))
     case GameCmd.Withdraw(at, uid, n)   => result(w, p, withdraw(w, p, at, uid, n))
+    case GameCmd.Shelve(op)             => result(w, p, shelve(w, p, op))
     case GameCmd.Forge(npc, item, stat, jewels, gold, chance, back) => result(w, p, forge(w, p, npc, item, stat, (jewels, gold, chance, back)))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.SwapDress(npc, uid, gold) => result(w, p, swapDress(w, p, npc, uid, Gold(gold)))
@@ -515,23 +516,55 @@ object PlayerOps:
         _ <- PocketStorage.refusal(p.brawlAt, w.now).toLeft(())
       yield ()
 
-  /** 存进仓库一件的 n 个（None = 整叠），并进同名一叠。 */
-  def deposit(w: World, p: Player, at: StorageAccess, uid: ItemUid, n: Option[Int] = None): Result =
+  /** 存进仓库某一页（None = 默认页，#1961）一件的 n 个（None = 整叠），并进这页的同名一叠。 */
+  def deposit(w: World, p: Player, at: StorageAccess, uid: ItemUid, n: Option[Int] = None, shelf: Option[String] = None): Result =
+    val page = shelf.getOrElse(Shelf.Default)
     for
       _  <- storageOpen(w, p, at)
+      _  <- Either.cond(p.storage.has(page), (), s"仓库里没有「$page」页")
       it <- takeOwned(w, p, uid, n)
     yield
-      Inventory.store(w.catalog, p.storage, it)
+      p.storage.store(w.catalog, it, page)
       w.out.notice(p, s"保管了 ${label(it)}", Tone.Item)
+
+  /**
+   * 整理仓库的页（#1961，规矩见 Shelves）：建页、改名、删页（东西退回默认页）、把一件挪到别的页。
+   * 东西不出仓库，不用在仓库 NPC 旁边、打架后也能做；死了也行（只是整理）。
+   */
+  def shelve(w: World, p: Player, op: ShelfOp): Result =
+    val st = p.storage
+    def existing(name: String): Result = Either.cond(st.has(name), (), s"仓库里没有「$name」页")
+    op match
+      case ShelfOp.Add(raw) =>
+        for
+          _    <- Shelves.addRefusal(st.names).toLeft(())
+          name <- Shelves.name(raw, st.names)
+        yield st.add(name)
+      case ShelfOp.Rename(from, raw) =>
+        for
+          _    <- existing(from)
+          _    <- Shelves.fixedRefusal(from).toLeft(())
+          name <- Shelves.name(raw, st.names.filterNot(_ == from))
+        yield st.rename(from, name)
+      case ShelfOp.Remove(name) =>
+        for
+          _ <- existing(name)
+          _ <- Shelves.fixedRefusal(name).toLeft(())
+        yield st.remove(w.catalog, name)
+      case ShelfOp.Move(uid, to) =>
+        for
+          _ <- existing(to)
+          _ <- st.find(uid).toRight("仓库里没有这件物品")
+        yield st.move(w.catalog, uid, to)
 
   /** 从仓库取回一件的 n 个（None = 整叠）。 */
   def withdraw(w: World, p: Player, at: StorageAccess, uid: ItemUid, n: Option[Int] = None): Result =
     for
       _  <- storageOpen(w, p, at)
-      it <- p.storage.find(_.uid == uid).toRight("仓库里没有这件物品")
+      it <- p.storage.find(uid).toRight("仓库里没有这件物品")
       d  <- defOf(w, it)
       _  <- fits(p, d)
-      got = Inventory.unstore(p.storage, uid, n, () => w.newUid()).get
+      got = p.storage.unstore(uid, n, () => w.newUid()).get
     yield
       addToBag(w, p, got)
       w.out.notice(p, s"取回 ${label(got)}", Tone.Item)

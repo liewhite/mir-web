@@ -86,13 +86,14 @@ final class BagWindow(ui: ClassicUi) extends ToggleWindow:
     m.view.bag.indices.collectFirst { case i if gridCell(i).contains(p.x, p.y) => m.view.bag(i) }.flatten
 
 object BagWindow:
-  /** 随身仓库开着时包裹的横坐标（仓库窗宽 308，留一点缝） */
-  val BesideStorage = 320.0
+  /** 随身仓库开着时包裹的横坐标（仓库窗宽 StorageWindow.Width，留一点缝） */
+  val BesideStorage: Double = StorageWindow.Width + 12
 
   private def storageHelp: List[Line] = List(
     Line("随身仓库", Tint.Title),
     Line("点一下开关左边的仓库窗口（快捷键 J），和仓库 NPC 那里是同一个仓库"),
-    Line("存：拿起包裹里的物品点进仓库窗口，或按住 Ctrl 点包裹里的物品"),
-    Line("取：双击仓库里那一行"),
-    Line(s"打过人或挨过打之后 ${mir.rules.PocketStorage.calmMs / 1000} 秒内不能用")
+    Line("存：拿起包裹里的物品点进仓库格子或某个页签，或按住 Ctrl 点包裹里的物品"),
+    Line("取：双击仓库里的物品，或点一下拿起再点包裹"),
+    Line("分页：左边「＋ 新建」加一页，拿起仓库里的物品点别的页签就挪过去；再点一下选着的页可改名、删除"),
+    Line(s"打过人或挨过打之后 ${mir.rules.PocketStorage.calmMs / 1000} 秒内不能存取")
   )

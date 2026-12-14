@@ -19,7 +19,8 @@ final case class ViewState(
     bag: Vector[Option[ItemInstance]] = Vector.fill(Capacity.bag)(None),
     belt: Vector[Option[ItemInstance]] = Vector.fill(Capacity.belt)(None),
     worn: Map[EquipSlot, ItemInstance] = Map.empty,
-    storage: List[ItemInstance] = Nil,
+    /** 仓库各页（#1961，第一页是默认页；进图后服务端发来） */
+    storage: List[Shelf] = List(Shelf(Shelf.Default, Nil)),
     skills: List[LearnedSkill] = Nil,
     /** 技能 → 可再用的时刻（服务端时钟） */
     cooldowns: Map[SkillId, Millis] = Map.empty,
@@ -67,7 +68,7 @@ final case class ViewState(
     case ServerMsg.Stats(s)                 => copy(stats = Some(s))
     case ServerMsg.Bag(b, t)                => copy(bag = b, belt = t)
     case ServerMsg.Equipment(w)             => copy(worn = w)
-    case ServerMsg.Storage(items)           => copy(storage = items)
+    case ServerMsg.Storage(shelves)         => copy(storage = shelves)
     case ServerMsg.Skills(s)                => copy(skills = s)
     case ServerMsg.Cooldowns(c)             => copy(cooldowns = c)
     case ServerMsg.Status(s)                => copy(status = s)

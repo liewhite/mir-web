@@ -1,77 +1,339 @@
 package mir.client.ui
 
 import mir.client.input.Pt
-import mir.data.{Catalog, ItemKind}
-import mir.model.{ItemInstance, ItemPlace}
-import mir.protocol.{GameCmd, StorageAccess, Tone}
-import mir.rules.{Durability, PocketStorage, RandomUpgrade}
+import mir.core.ItemUid
+import mir.model.{ItemInstance, ItemPlace, Shelf}
+import mir.protocol.{GameCmd, ShelfOp, StorageAccess, Tone}
+import mir.rules.{PocketStorage, RandomUpgrade, Shelves}
 
 /**
- * 随身仓库（#1487，原版没有）：包裹底部「仓库」键（电脑 J 键）在包裹左边打开，和仓库 NPC 那里是同一个仓库，
- * 列表沿用 NPC 仓库的「保管物品」框（ItemList）。
- * 存：电脑拿起包裹里的物品点进这个窗口，或按住 Ctrl 点包裹里的物品；手机点包裹物品选「存仓库」。成叠的先问存几个。
- * 取：电脑双击列表里那一行；手机点那一行选「取回」。
- * 打过人或挨过打之后一段时间不能存取（PocketStorage，服务端同一条），窗口里显示还剩几秒。
+ * 仓库窗（#1487 随身仓库；#1961 改成包裹那样的格子 + 分页，NPC 仓库也用它）：在包裹左边打开。随身仓库是包裹「仓库」键（电脑 J 键），
+ * NPC 仓库是仓库 NPC 对话里的「打开仓库」，两处是同一个仓库。
+ *
+ * 左边一列是页签：第一页「默认」，下面是自建的页，最下面「＋」新建一页；点一页切过去，再点一下选着的自建页弹「改名 / 删除」
+ * （删了东西退回「默认」页）。右边是这一页的格子（6×5，多了用 ▲▼ 翻）。
+ * - 存：电脑拿起包裹里的物品点进格子（存进这一页）或点到某个页签上（存进那一页），或按住 Ctrl 点包裹里的物品；
+ *   手机点包裹物品选「存仓库」（存进正在看的页）。成叠的先问存几个。
+ * - 取：电脑双击格子里的物品，或点一下拿起再点包裹；手机点物品选「取回」。
+ * - 挪页：电脑点一下拿起，点到别的页签上；手机点物品选「移到…」。
+ * 随身仓库打过人或挨过打之后一段时间不能存取（PocketStorage，服务端同一条），窗口里显示还剩几秒；挪页、管页不受限。
  */
 final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
+  import StorageWindow.*
   import ui.{catalog, g}
 
-  private val list = ItemList(ui)
+  /** 在哪儿开的（随身 / 某个仓库 NPC） */
+  private var access: StorageAccess = StorageAccess.Pocket
+  /** 正在看哪一页（名字；这页没了就看默认页） */
+  private var current: String = Shelf.Default
+  /** 刚新建、改名的页：服务端回来（各页里出现这个名字）就切过去；在那之前不把「正在看的页」退回默认页 */
+  private var pending = Option.empty[String]
+  /** 格子翻到第几屏 */
+  private var screen = 0
+  /** 电脑：拿起的仓库里的一件（编号） */
+  private var lifted = Option.empty[ItemUid]
 
   def origin: Pt = Pt(ui.safe.left, 0)
 
-  override def show(): Unit =
+  /** 在某处打开（随身仓库、仓库 NPC） */
+  def openAt(a: StorageAccess): Unit =
+    access = a
+    screen = 0
+    lifted = None
     super.show()
-    list.reset()
+
+  override def show(): Unit = openAt(StorageAccess.Pocket)
+
+  override def close(): Unit =
+    super.close()
+    lifted = None
+
+  /** 现在的各页（第一页是默认页） */
+  private def shelves(m: Me): List[Shelf] = m.view.storage
+
+  /** 正在看的那页 */
+  private def page(m: Me): Shelf =
+    val all = shelves(m)
+    all.find(_.name == current).getOrElse(all.headOption.getOrElse(Shelf(Shelf.Default, Nil)))
+
+  private def title: String = access match
+    case StorageAccess.Pocket   => "随身仓库"
+    case StorageAccess.AtNpc(_) => "保管物品"
 
   def draw(m: Me): Unit =
+    access match
+      // NPC 不在视野里了（走远、换图）：关掉
+      case StorageAccess.AtNpc(npc) if !ui.client.view.actors.contains(npc) => close()
+      case _ => drawOpen(m)
+
+  private def drawOpen(m: Me): Unit =
+    val all   = shelves(m)
+    val names = all.map(_.name)
+    pending.filter(names.contains).foreach { n =>
+      current = n
+      pending = None
+    }
+    if !names.contains(current) && pending.isEmpty then current = Shelf.Default
+    lifted = lifted.filter(uid => all.exists(_.items.exists(_.uid == uid)))
+    val o  = origin
+    val pg = page(m)
+    ui.area(Rect(o.x, o.y, Width, Height))
+    g.frame(Rect(o.x, o.y, Width, Height), "#0e0a06", "#8a6a3a")
+    g.text(s"$title（${all.map(_.items.size).sum} 件）", o.x + 10, o.y + 7, "#ffe08a", bold = true)
+    val x = Rect(o.x + Width - 24, o.y + 4, 20, 18)
+    g.frame(x, if ui.isPressed(x) then "#b8862a" else "#3a2a16", "#c9a060")
+    g.text("×", x.x + (x.w - g.width("×")) / 2, x.y + 3, "#ffe08a", bold = true)
+    ui.button(Button(x, () => close()))
+    drawTabs(m, all, o)
+    drawGrid(m, pg, o)
+    drawFooter(pg, o)
+
+  // ---------------- 页签 ----------------
+
+  private def tabRect(o: Pt, i: Int, count: Int): Rect =
+    val h = math.min(TabH, (GridRows * CellH) / count)
+    Rect(o.x + 8, o.y + Top + i * h, TabW, h - 2)
+
+  private def drawTabs(m: Me, all: List[Shelf], o: Pt): Unit =
+    val canAdd = Shelves.addRefusal(all.map(_.name)).isEmpty
+    val count  = all.size + (if canAdd then 1 else 0)
+    all.zipWithIndex.foreach { (s, i) =>
+      val r  = tabRect(o, i, count)
+      val on = s.name == current
+      g.frame(r, if on then "#b8862a" else if ui.isPressed(r) then "#5a4220" else "#3a2a16", if on then "#ffe08a" else "#c9a060")
+      g.text(s.name, r.x + 5, r.y + (r.h - 12) / 2, if on then "#fff" else "#ffe08a", bold = on)
+      if s.items.nonEmpty then
+        val n = s.items.size.toString
+        g.text(n, r.x + r.w - g.width(n) - 4, r.y + (r.h - 12) / 2, "#aaa")
+      ui.hit(r)(clickTab(m, s, r))
+    }
+    if canAdd then
+      val r = tabRect(o, all.size, count)
+      g.frame(r, if ui.isPressed(r) then "#5a4220" else "#20170c", "#8a6a3a")
+      g.text("＋ 新建", r.x + 5, r.y + (r.h - 12) / 2, "#c9a060")
+      ui.hit(r)(addShelf(m))
+
+  /** 点页签：拿着东西就存进 / 挪到那页；没拿东西点别的页就切过去，点正在看的自建页弹「改名 / 删除」 */
+  private def clickTab(m: Me, s: Shelf, r: Rect): Unit =
+    (ui.hand, lifted) match
+      case (Some(h), _) => dropHand(h, s.name)
+      case (None, Some(uid)) =>
+        lifted = None
+        // 拿起的总是正在看的这页里的（切页要点页签，拿着东西点页签就是挪）
+        if s.name != current then ui.send(GameCmd.Shelve(ShelfOp.Move(uid, s.name)))
+      case (None, None) =>
+        if s.name != current then
+          current = s.name
+          screen = 0
+        else if Shelves.fixedRefusal(s.name).isEmpty then shelfMenu(s, r)
+
+  private def addShelf(m: Me): Unit =
+    val names = shelves(m).map(_.name)
+    Shelves.addRefusal(names) match
+      case Some(why) => ui.message(why, Tone.Bad)
+      case None =>
+        ui.ask(s"新建仓库页：输入页名（最多 ${Shelves.nameMax} 个字，如 小极品、药品）", "") { raw =>
+          Shelves.name(raw, names) match
+            case Left(why) => ui.message(why, Tone.Bad)
+            case Right(n) =>
+              pending = Some(n)
+              screen = 0
+              ui.send(GameCmd.Shelve(ShelfOp.Add(n)))
+        }
+
+  /** 自建页的「改名 / 删除」 */
+  private def shelfMenu(s: Shelf, r: Rect): Unit =
+    val lines = List(Line(s"「${s.name}」页", Tint.Title), Line(s"${s.items.size} 件东西"))
+    ui.itemMenu.show(ItemMenu(lines, List(
+      MenuAction("改名", () => renameShelf(s)),
+      MenuAction("删除", () => removeShelf(s, r)),
+      MenuAction("取消", () => ())
+    ), r))
+
+  private def renameShelf(s: Shelf): Unit = ui.me.foreach { m =>
+    ui.ask(s"「${s.name}」页改名（最多 ${Shelves.nameMax} 个字）", s.name) { raw =>
+      Shelves.name(raw, shelves(m).map(_.name).filterNot(_ == s.name)) match
+        case Left(why) => ui.message(why, Tone.Bad)
+        case Right(n) =>
+          if current == s.name then pending = Some(n)
+          ui.send(GameCmd.Shelve(ShelfOp.Rename(s.name, n)))
+    }
+  }
+
+  private def removeShelf(s: Shelf, r: Rect): Unit =
+    val lines =
+      if s.items.isEmpty then List(Line(s"删除「${s.name}」页？", Tint.Title))
+      else List(Line(s"删除「${s.name}」页？", Tint.Title), Line(s"里面的 ${s.items.size} 件东西会退回「${Shelf.Default}」页，不会丢"))
+    ui.itemMenu.show(ItemMenu(lines, List(
+      MenuAction("确定删除", () => ui.send(GameCmd.Shelve(ShelfOp.Remove(s.name)))),
+      MenuAction("取消", () => ())
+    ), r))
+
+  // ---------------- 格子 ----------------
+
+  private def cellRect(o: Pt, k: Int): Rect =
+    Rect(o.x + GridX + (k % GridCols) * CellW, o.y + Top + (k / GridCols) * CellH, CellW, CellH)
+
+  private def screens(pg: Shelf): Int = math.max(1, (pg.items.size + PerScreen - 1) / PerScreen)
+
+  private def drawGrid(m: Me, pg: Shelf, o: Pt): Unit =
+    screen = math.min(screen, screens(pg) - 1)
+    val shown = pg.items.slice(screen * PerScreen, (screen + 1) * PerScreen).toVector
+    (0 until PerScreen).foreach { k =>
+      val r  = cellRect(o, k)
+      val it = shown.lift(k)
+      g.frame(r, if it.exists(i => lifted.contains(i.uid)) then "#4a3a1a" else "#1a130a", "#3a2a16")
+      it.filterNot(i => lifted.contains(i.uid)).foreach(i => catalog.item(i.name).foreach(d => g.item(d.look, i.count, r.moved(-1, 1))))
+      ui.itemHit(r)(clickCell(m, it, r))
+    }
+
+  /** 点一格：拿着包裹里的东西就存进这页；手机点物品弹说明和操作；电脑点一下拿起（再点放下），双击取回 */
+  private def clickCell(m: Me, there: Option[ItemInstance], r: Rect): Unit =
+    ui.hand match
+      case Some(h) => dropHand(h, current)
+      case None =>
+        there match
+          case None => lifted = None
+          case Some(it) if ui.touch =>
+            ui.clink(it)
+            itemMenu(m, it, r)
+          case Some(it) =>
+            if ui.isDouble(s"storage${it.uid}") then
+              lifted = None
+              withdraw(it)
+            else if lifted.contains(it.uid) then lifted = None
+            else
+              ui.clink(it)
+              lifted = Some(it.uid)
+
+  /** 手机：点了仓库里的一件，弹说明和「取回」「移到…」 */
+  private def itemMenu(m: Me, it: ItemInstance, r: Rect): Unit =
+    val others = shelves(m).map(_.name).filterNot(_ == current)
+    val move   = Option.when(others.nonEmpty)(MenuAction("移到…", () => moveMenu(it, others, r)))
+    ui.itemMenu.show(ItemMenu(ui.describe(m, it), MenuAction("取回", () => withdraw(it)) :: move.toList, r))
+
+  private def moveMenu(it: ItemInstance, others: List[String], r: Rect): Unit =
+    val picks = others.map(n => MenuAction(n, () => ui.send(GameCmd.Shelve(ShelfOp.Move(it.uid, n)))))
+    ui.itemMenu.show(ItemMenu(List(Line(s"把 ${label(it)} 移到哪一页", Tint.Title)), picks :+ MenuAction("取消", () => ()), r))
+
+  private def drawFooter(pg: Shelf, o: Pt): Unit =
+    val y = o.y + Top + GridRows * CellH + 6
+    waitLeft.fold {
+      val n = screens(pg)
+      if n > 1 then g.text(s"${screen + 1}/$n", o.x + GridX, y + 4, "#c9a060")
+    }(ms => g.text(s"${(ms + 999) / 1000} 秒后可用", o.x + GridX, y + 4, "#f66", bold = true))
+    arrow(Rect(o.x + Width - 64, y, 26, 20), "▲", () => screen = math.max(0, screen - 1))
+    arrow(Rect(o.x + Width - 34, y, 26, 20), "▼", () => screen = math.min(screens(pg) - 1, screen + 1))
+
+  private def arrow(r: Rect, label: String, act: () => Unit): Unit =
+    g.frame(r, if ui.isPressed(r) then "#b8862a" else "#3a2a16", "#c9a060")
+    g.text(label, r.x + (r.w - g.width(label)) / 2, r.y + 4, "#ffe08a")
+    ui.button(Button(r, act))
+
+  /** 滚轮翻格子（电脑）：滚在格子上才算；接了返回 true */
+  def wheel(p: Pt, deltaPx: Double): Boolean =
     val o = origin
-    list.draw(m, o, ListHeads(s"随身仓库（${m.view.storage.size} 件）", "持久", None), rows(m), keepOpen = false, () => close())
-    waitLeft.foreach(ms => g.text(s"${(ms + 999) / 1000} 秒后可用", o.x + 122, o.y + 180, "#f66", bold = true))
-    // 电脑拿着物品：整个窗口都是放入处（盖在列表各行上面）
-    if ui.hand.isDefined then ui.itemHit(list.frame(o))(ui.hand.foreach(dropHand))
+    val grid = Rect(o.x + GridX, o.y + Top, GridCols * CellW, GridRows * CellH)
+    isOpen && grid.contains(p.x, p.y) && {
+      ui.me.foreach(m => screen = (screen + (if deltaPx > 0 then 1 else -1)).max(0).min(screens(page(m)) - 1))
+      true
+    }
 
-  override def hover(m: Me, p: Pt): Option[List[Line]] = list.hover(m, p, origin, rows(m))
+  /** 电脑悬停：格子里的物品说明，页签怎么用 */
+  override def hover(m: Me, p: Pt): Option[List[Line]] =
+    val o   = origin
+    val pg  = page(m)
+    val all = shelves(m)
+    val count = all.size + (if Shelves.addRefusal(all.map(_.name)).isEmpty then 1 else 0)
+    val cell = (0 until PerScreen).find(k => cellRect(o, k).contains(p.x, p.y)).flatMap(k => pg.items.lift(screen * PerScreen + k))
+    cell.map(ui.describe(m, _)).orElse {
+      all.indices.find(i => tabRect(o, i, count).contains(p.x, p.y)).map { i =>
+        val s = all(i)
+        List(Line(s"「${s.name}」页（${s.items.size} 件）", Tint.Title)) ++
+          (if Shelves.fixedRefusal(s.name).isEmpty then List(Line("选着时再点一下：改名、删除（东西退回「默认」页）")) else Nil) ++
+          List(Line("拿着东西点这里：存进 / 挪到这一页"))
+      }
+    }
 
-  private def rows(m: Me): Vector[MenuRow] = StorageWindow.rows(catalog, m, withdraw)
+  /** 电脑：拿起的那件跟着鼠标画（ClassicUi 在所有窗口之后调，盖在包裹上面） */
+  def drawLifted(m: Me): Unit =
+    for
+      uid <- lifted
+      if isOpen && !ui.touch
+      it  <- shelves(m).iterator.flatMap(_.items).find(_.uid == uid)
+      d   <- catalog.item(it.name)
+    do g.item(d.look, it.count, Rect(ui.mouse.x - 20, ui.mouse.y - 16, 40, 32))
 
-  /** 还要等多少毫秒才能用；能用为空 */
-  private def waitLeft: Option[Long] = PocketStorage.waitMs(ui.client.view.status.brawlAt, ui.client.serverNow)
+  /** 电脑：拿着仓库里的东西点包裹、快捷栏：取回。接了返回 true */
+  def dropLiftedOnBag(): Boolean =
+    lifted.flatMap(uid => ui.me.flatMap(shelves(_).iterator.flatMap(_.items).find(_.uid == uid))) match
+      case Some(it) =>
+        lifted = None
+        withdraw(it)
+        true
+      case None => false
+
+  /** 电脑：手上拿着仓库里的一件（这时不弹悬停说明） */
+  def lifting: Boolean = isOpen && lifted.isDefined
+
+  /** 右键：放下拿起的那件。接了返回 true */
+  def cancelLift(): Boolean =
+    val had = lifted.isDefined
+    lifted = None
+    had
+
+  // ---------------- 存、取 ----------------
+
+  /** 还要等多少毫秒才能用；能用为空（只有随身仓库有这个限制） */
+  private def waitLeft: Option[Long] = access match
+    case StorageAccess.Pocket   => PocketStorage.waitMs(ui.client.view.status.brawlAt, ui.client.serverNow)
+    case StorageAccess.AtNpc(_) => None
 
   /** 能用就做，不能用提示原因（和服务端同一条） */
-  private def whenUsable(f: => Unit): Unit =
-    PocketStorage.refusal(ui.client.view.status.brawlAt, ui.client.serverNow).fold(f)(ui.message(_, Tone.Bad))
+  private def whenUsable(f: => Unit): Unit = access match
+    case StorageAccess.Pocket   => PocketStorage.refusal(ui.client.view.status.brawlAt, ui.client.serverNow).fold(f)(ui.message(_, Tone.Bad))
+    case StorageAccess.AtNpc(_) => f
 
   private def withdraw(it: ItemInstance): Unit = whenUsable {
-    ui.askCount(it, s"取回 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Withdraw(StorageAccess.Pocket, it.uid, Some(n))))
+    ui.askCount(it, s"取回 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Withdraw(access, it.uid, Some(n))))
   }
 
-  /** 存一件（包裹或快捷栏里的）：成叠的先问几个 */
-  def deposit(it: ItemInstance): Unit = whenUsable {
+  /** 存一件（包裹或快捷栏里的）进正在看的页：成叠的先问几个 */
+  def deposit(it: ItemInstance): Unit = depositTo(it, current)
+
+  private def depositTo(it: ItemInstance, shelf: String): Unit = whenUsable {
+    val to = Option.unless(shelf == Shelf.Default)(shelf)
     if ui.deal.offers(it.uid) then ui.message("交易栏里的东西先拿回来再存", Tone.Bad)
-    else ui.askCount(it, s"存仓库 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Deposit(StorageAccess.Pocket, it.uid, Some(n))))
+    else ui.askCount(it, s"存进「$shelf」页 ${RandomUpgrade.shownName(it)}", _ => None, n => ui.send(GameCmd.Deposit(access, it.uid, Some(n), to)))
   }
 
-  /** 电脑：拿着物品点进窗口 */
-  private def dropHand(h: Hand): Unit =
+  /** 拿着包裹里的东西点进格子或页签 */
+  private def dropHand(h: Hand, shelf: String): Unit =
     ui.hand = None
     h.from match
       case ItemPlace.Worn(_) => ui.message("先把装备脱下来放进包裹", Tone.Bad)
-      case _                 => deposit(h.item)
+      case _                 => depositTo(h.item, shelf)
 
-  /** 手机点包裹、快捷栏里的物品：窗口开着时加「存仓库」 */
+  /** 手机点包裹、快捷栏里的物品：窗口开着时加「存仓库」（存进正在看的页） */
   def bagActions(it: ItemInstance): List[MenuAction] =
-    if isOpen then List(MenuAction("存仓库", () => deposit(it))) else Nil
+    if isOpen then List(MenuAction(if current == Shelf.Default then "存仓库" else s"存进「$current」", () => deposit(it))) else Nil
 
 object StorageWindow:
-  /** 仓库里的东西做成列表行（NPC 仓库「取回」页和随身仓库共用）：名字（成叠带数量）、装备的持久；act 取回 */
-  def rows(catalog: Catalog, m: Me, withdraw: ItemInstance => Unit): Vector[MenuRow] =
-    m.view.storage.toVector.flatMap { it =>
-      catalog.item(it.name).map { d =>
-        val dura = d.kind match
-          case ItemKind.Equip(_, _) => s"${Durability.shown(it.dura)}/${Durability.shown(it.duraMax)}"
-          case _                 => "-"
-        val label = if it.count > 1 then s"${it.name.value} ×${it.count}" else RandomUpgrade.shownName(it)
-        MenuRow(label, dura, "", d, Some(it), MenuAction("取回", () => withdraw(it)))
-      }
-    }
+  /** 窗口大小（包裹摆在它右边，BagWindow.BesideStorage） */
+  val Width  = 308.0
+  val Height = 222.0
+  /** 页签和格子的顶边 */
+  private val Top   = 28.0
+  /** 页签列：宽、每个高 */
+  private val TabW  = 66.0
+  private val TabH  = 24.0
+  /** 格子：左边、列数行数、格子大小（同包裹） */
+  private val GridX    = 80.0
+  private val GridCols = 6
+  private val GridRows = 5
+  private val CellW    = 36.0
+  private val CellH    = 32.0
+  private val PerScreen = GridCols * GridRows
+
+  /** 名字（成叠带数量、装备带极品） */
+  def label(it: ItemInstance): String = if it.count > 1 then s"${it.name.value} ×${it.count}" else RandomUpgrade.shownName(it)
