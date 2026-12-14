@@ -62,10 +62,8 @@ trait AttackBoard[A]:
  * 辅助局面（#1852 起道士的辅助进出招池；#1861 从攻击局面拆出来，只有人机有：玩家挂机的辅助走设置里的自动开关、不打分）
  */
 trait SupportBoard[A] extends AttackBoard[A]:
-  /** 加血加防给谁（含自己；活着、在本图的） */
-  def allies: Iterable[A]
-  /** 加血的次一档：allies 里没有要加的才看（同一主人的其他雇佣兵，#1848） */
-  def wards: Iterable[A]
+  /** 加血加防给谁、各是什么关系（含自己；活着、在本图的）：价值按关系取（Kin，#1965），全部一起按分比 */
+  def kin: Iterable[(A, Kin)]
   def level(a: A): Int
   /** 治愈术已经落到身上、还没回完的血 */
   def mending(a: A): Int
@@ -75,6 +73,23 @@ trait SupportBoard[A] extends AttackBoard[A]:
   def enhanced: Boolean
   /** 补召这一种（召唤骷髅 / 召唤神兽）的名额还没满 */
   def canSummon(s: Skill): Boolean
+
+/**
+ * 辅助招的对象和我是什么关系（#1965，用户 12-14 16:26 定：「分为主人、自己、队友，优先级依次降低，和打法中其他出招统一计算分数」）：
+ * 治愈、加防的价值按关系取，所有自己人一起按「价值 × 效果」比，不再分档——主人只少 1% 血时，残血的队友分更高、先救队友。
+ */
+enum Kin:
+  /** 自己；守点的组里的同伴、追同一份悬赏的猎人（没有主人的组层，自己人都是这一档）：worthAlly */
+  case Ally
+  /** 雇佣兵的主人：worthAllyMaster */
+  case Master
+  /** 雇佣兵的队友：主人组队里在本图的玩家、他们的雇佣兵，和同一主人的其他雇佣兵（#1848）：worthAllyMate */
+  case Mate
+
+  def worth(using t: BotTactics): Worth = Worth(t(this match
+    case Ally   => BotParams.worthAlly
+    case Master => BotParams.worthAllyMaster
+    case Mate   => BotParams.worthAllyMate))
 
 /** 打分用到的预计数：平时由 Estimate 从局面的原始数据现算 */
 private[rules] trait Effects[A]:
@@ -150,7 +165,7 @@ final case class Pick[A](move: PoolMove, target: Option[A], cell: Cell, score: S
  *   分 = 波及的每个对象「价值 × 对它的效果占它血上限的多少」之和 − 蓝耗 × manaWorth（#1852 起按占血上限算，用户 12-09 17:51 定；单位见 Tally）；
  * 效果是预计伤害（不超过它剩下的血；预计打得死的再加 killBonusPct%），各招怎么算见 Shape（攻击）和 Aid（辅助），这里按它们穷举。
  * 放不出来的招（冷却、没蓝、没符、不在距离内）不参与。
- * 辅助招（#1852，用户 12-09 定「和攻击同一把尺子」）同样是「价值 × 效果」：自己人的价值是 worthAlly（治愈残血的另加 worthLowHp）；
+ * 辅助招（#1852，用户 12-09 定「和攻击同一把尺子」）同样是「价值 × 效果」：自己人的价值按关系（Kin：自己 worthAlly、主人 worthAllyMaster、队友 worthAllyMate，#1965；治愈残血的另加 worthLowHp）；
  * 谁在打我方（敌人的威胁、自己人正在挨打）只用来决定打谁，不抬高出招的分（用户 12-09 18:5x #1860 定：两边一起涨，治愈永远追不上）。
  * 再按这一列的锐度挑（像大模型的温度，用户 12-09 16:14）：只在分数不低于最高分 castShortlistPct% 的里面按分的 k 次方占比抽，
  * castSharpness 写「最高」= 固定选最高分（分一样先选省蓝的、再选冷却短的，#1860：秒杀小怪时别拿流星火雨、灭天火去打）。
@@ -288,27 +303,25 @@ object CastScore:
       def dist(a: A): Int = b.cellOf(a).chebyshev(me)
       lazy val cost = manaCost(s, b)
       def scored(tg: Option[A], at: Cell, value: Score) = Pick(move, tg, at, value - cost)
-      lazy val friends = b.allies.filter(dist(_) <= SpellRules.CastRange).toVector
+      lazy val friends = b.kin.filter((a, _) => dist(a) <= SpellRules.CastRange).toVector
       val allyWorth = Worth(t(BotParams.worthAlly))
-      // 自己人的价值：worthAlly（正在挨打不另加，#1860）；治愈救急，残血的另加（加防是往后慢慢挡的，不另加）
-      def ally(a: A, hp: Hp, urgent: Boolean = false): Score =
-        (if urgent then allyWorth + Worth(lowHp(b.hp(a), b.maxHp(a))) else allyWorth).of(Share.of(hp, b.maxHp(a)))
+      // 自己人的价值按关系（Kin，#1965；正在挨打不另加，#1860）；治愈救急，残血的另加（加防是往后慢慢挡的，不另加）
+      def ally(a: A, kin: Kin, hp: Hp, urgent: Boolean = false): Score =
+        (if urgent then kin.worth + Worth(lowHp(b.hp(a), b.maxHp(a))) else kin.worth).of(Share.of(hp, b.maxHp(a)))
       val picks = move.aid match
-        // 治愈：回得上的血（少掉的血扣掉待回的）；allies 里没有要加的才看 wards（#1848 排在主人和自己之后）
+        // 治愈：回得上的血（少掉的血扣掉待回的）；主人、自己、队友一起按分比（#1965 起不再分档）
         case Aid.Heal =>
           val amount = est.heal
-          def mend(xs: Vector[A]) = xs.map { a =>
+          friends.flatMap { (a, kin) =>
             val gap = Hp(math.max(0, b.maxHp(a) - b.hp(a) - b.mending(a)).toLong)
-            a -> amount.min(gap).pctOf(t(BotParams.healWorthPct))
-          }.filter(_._2.value > 0)
-          val first = mend(friends)
-          val heals = if first.nonEmpty then first else mend(b.wards.filter(dist(_) <= SpellRules.CastRange).toVector)
-          heals.map((a, hp) => scored(Some(a), b.cellOf(a), ally(a, hp, urgent = true)))
-        // 神圣战甲、幽灵盾：落在哪个自己人身上，周围 DefenceRadius 格内没有这种防的都加上
+            val hp  = amount.min(gap).pctOf(t(BotParams.healWorthPct))
+            Option.when(hp.value > 0)(scored(Some(a), b.cellOf(a), ally(a, kin, hp, urgent = true)))
+          }
+        // 神圣战甲、幽灵盾：落在哪个自己人身上，周围 DefenceRadius 格内没有这种防的都加上，各按各的关系算价值
         case Aid.Armor =>
-          friends.map { c =>
-            val covered = friends.filter(a => b.cellOf(a).chebyshev(b.cellOf(c)) <= SpellRules.DefenceRadius && !b.armored(s, a))
-            scored(Some(c), b.cellOf(c), Score.sum(covered.map(a => ally(a, Hp(SpellRules.defenceUpAmount(b.level(a)).toLong) * t(BotParams.armorHits)))))
+          friends.map { (c, _) =>
+            val covered = friends.filter((a, _) => b.cellOf(a).chebyshev(b.cellOf(c)) <= SpellRules.DefenceRadius && !b.armored(s, a))
+            scored(Some(c), b.cellOf(c), Score.sum(covered.map((a, kin) => ally(a, kin, Hp(SpellRules.defenceUpAmount(b.level(a)).toLong) * t(BotParams.armorHits)))))
           }
         // 无极真气：往后 enhanceHits 下攻击魔法各多打 enhancePct%，按这一下最好的攻击招折
         case Aid.Enhance => Seq(scored(None, me, strongest * est.enhancePct(b.enhanced).toLong * t(BotParams.enhanceHits).toLong / Percent.Whole))

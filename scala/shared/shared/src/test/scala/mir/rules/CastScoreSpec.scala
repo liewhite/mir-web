@@ -31,7 +31,8 @@ object CastScoreSpec extends ZIOSpecDefault:
       roll: Rng = Rng.lowest,
       aimable: Thing => Boolean = _ => true,
       allies: Vector[Thing] = Vector.empty,
-      wards: Vector[Thing] = Vector.empty,
+      masters: Vector[Thing] = Vector.empty,
+      mates: Vector[Thing] = Vector.empty,
       healAmount: Int = 0,
       enhancePct: Int = 0,
       pets: Set[Skill] = Set.empty,
@@ -40,6 +41,7 @@ object CastScoreSpec extends ZIOSpecDefault:
       cooldowns: Map[Skill, Int] = Map.empty
   ) extends SupportBoard[Thing]:
     self =>
+    def kin: Iterable[(Thing, Kin)]            = allies.map(_ -> Kin.Ally) ++ masters.map(_ -> Kin.Master) ++ mates.map(_ -> Kin.Mate)
     def canSummon(s: Skill): Boolean           = pets(s)
     def level(a: Thing): Int                   = a.level
     def mending(a: Thing): Int                 = a.mending
@@ -236,7 +238,7 @@ object CastScoreSpec extends ZIOSpecDefault:
         top.toSet == Set(Skill.HeavenFire)
       )
     },
-    test("治愈（#1852）：按回得上的血（扣掉待回的）× 自己人价值，和攻击同一把尺子比；残血的另加（加防不加）；allies 里没有要加的才看 wards") {
+    test("治愈（#1852）：按回得上的血（扣掉待回的）× 自己人价值，和攻击同一把尺子比；残血的另加（加防不加）；队友和自己人一起按分比（#1965 起不分档）") {
       val taoist = any(SupportSpell.Healing, AttackSpell.SoulFireBall)
       val foe    = at(5, 0)
       val hurt   = at(1, 0).copy(hp = 700)                  // 少 300
@@ -253,12 +255,42 @@ object CastScoreSpec extends ZIOSpecDefault:
         skillOf(best(taoist, b.copy(allies = Vector(hurt.copy(mending = 300))))).contains(Skill.SoulFireBall),
         // 两个都少血且都回得满 100：残血的价值另加 worthLowHp，先加它
         best(any(SupportSpell.Healing), b.copy(allies = Vector(hurt, low))).flatMap(_.target).contains(low),
-        // allies 里有要加的（哪怕只少 10）就不看 wards；allies 都满血才加 wards
-        best(any(SupportSpell.Healing), b.copy(allies = Vector(scrape), wards = Vector(ward))).flatMap(_.target).contains(scrape),
-        best(any(SupportSpell.Healing), b.copy(allies = Vector(at(1, 0)), wards = Vector(ward))).flatMap(_.target).contains(ward),
+        // 自己人只少 10、队友少 500：一起按分比（#1965 前队友要等自己人都不用加才轮到），先加队友
+        best(any(SupportSpell.Healing), b.copy(allies = Vector(scrape), mates = Vector(ward))).flatMap(_.target).contains(ward),
+        best(any(SupportSpell.Healing), b.copy(allies = Vector(at(1, 0)), mates = Vector(ward))).flatMap(_.target).contains(ward),
         // 超出施法距离的不加
         best(any(SupportSpell.Healing), b.copy(allies = Vector(at(SpellRules.CastRange + 1, 0).copy(hp = 100)))).isEmpty
       )
+    },
+    test("主人、自己、队友（#1965，用户 12-14 16:26）：价值依次降低，和别的出招一起按分比；主人只少一点血时先救残血的队友，同样掉一半先主人、再自己、再队友") {
+      val t      = BotTactics.standard
+      val heal   = any(SupportSpell.Healing)
+      val b      = Fake(me, Vector.empty, healAmount = 300)
+      val master = at(1, 0).copy(hp = 990)                       // 99% 血
+      val dying  = at(-1, 0).copy(hp = 80, maxHp = 800)          // 10% 血、残血
+      val half   = (dx: Int) => at(dx, 1).copy(hp = 500)         // 掉一半，不算残血
+      def target(x: Fake) = best(heal, x).flatMap(_.target)
+      // 主人 99%：120 × 10 × 300% ÷ 1000；队友 10%：(60 + 100) × 300 × 300% ÷ 800
+      val masterScore = t(BotParams.worthAllyMaster).toLong * 30 * 100 * 100 / 1000
+      val dyingScore  = (t(BotParams.worthAllyMate) + t(BotParams.worthLowHp)).toLong * 900 * 100 * 100 / 800
+      assertTrue(
+        t(BotParams.worthAllyMaster) > t(BotParams.worthAlly), t(BotParams.worthAlly) > t(BotParams.worthAllyMate),
+        best(heal, b.copy(masters = Vector(master), mates = Vector(dying))).map(p => (p.target, p.score.value)) == Some((Some(dying), dyingScore)),
+        best(heal, b.copy(masters = Vector(master))).map(_.score.value).contains(masterScore),
+        // 同样掉一半：主人 > 自己 > 队友
+        target(b.copy(masters = Vector(half(1)), mates = Vector(half(-1)))).contains(half(1)),
+        target(b.copy(allies = Vector(half(2)), mates = Vector(half(-1)))).contains(half(2)),
+        target(b.copy(masters = Vector(half(1)), allies = Vector(half(2)))).contains(half(1))
+      )
+    },
+    test("加防覆盖到队友也算分（#1965）：一个人的主人离得远，落在自己和队友中间盖住两个比只盖主人分高") {
+      val armor  = any(SupportSpell.HolyArmor)
+      val r      = SpellRules.DefenceRadius
+      val master = at(-r - 2, 0)
+      val self   = at(0, 1)
+      val mate   = at(1, 1)
+      val b      = Fake(me, Vector.empty, allies = Vector(self), masters = Vector(master), mates = Vector(mate))
+      assertTrue(best(armor, b).flatMap(_.target).exists(t => t == self || t == mate))
     },
     test("神圣战甲、幽灵盾（#1852）：落在哪个自己人身上，周围几格内还没有的都算；加的防 × armorHits；都有了就不放") {
       val r     = SpellRules.DefenceRadius

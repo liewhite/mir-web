@@ -267,8 +267,12 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val healWorthPct   = int("healWorthPct", 0, 10_000)
 
   // ---------- 辅助招打分（#1852）：和攻击招同一把尺子，「对象价值 × 挡掉或回复的血」 ----------
-  /** 自己人（自己、组里的同伴、主人、同一主人的其他雇佣兵）的价值；治愈残血（低于 switchLowHpPct）的另加 worthLowHp */
+  /** 自己人（自己、守点组里的同伴、同追的猎人）的价值；治愈残血（低于 switchLowHpPct）的另加 worthLowHp */
   val worthAlly      = int("worthAlly", 0, 10_000)
+  /** 雇佣兵的主人的价值（#1965，用户 12-14 定：主人 > 自己 > 队友），残血同样另加 worthLowHp */
+  val worthAllyMaster = int("worthAllyMaster", 0, 10_000)
+  /** 雇佣兵的队友（主人组队里的玩家和他们的雇佣兵、同一主人的其他雇佣兵）的价值（#1965），残血同样另加 worthLowHp */
+  val worthAllyMate  = int("worthAllyMate", 0, 10_000)
   /** 神圣战甲、幽灵盾：加的防（防御/魔防上限）× 这个数 = 预计挡掉的血 */
   val armorHits      = int("armorHits", 0, 1_000)
   /** 无极真气：这一下最好的攻击招的分 × 多打的百分数 × 这个数（往后几下攻击魔法都多打几成） */

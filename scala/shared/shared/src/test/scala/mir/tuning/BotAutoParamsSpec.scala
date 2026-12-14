@@ -66,6 +66,8 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     "focusEdgePct",
     // #1962 雇佣兵单独一档价值，在 BotUtilitySpec 测
     "worthHireling", "escortBots",
+    // #1965 雇佣兵道士加血加防分主人、自己、队友，在 CastScoreSpec、BotEscortSpec 测
+    "worthAllyMaster", "worthAllyMate",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =

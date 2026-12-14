@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.model.Job
-import mir.rules.{Arsenal, BotSquads, BotTactics, Caster, CastScore, Charge, Guard, Rng, SafeZone, Score, SpellRules, SupportBoard, Worth}
+import mir.rules.{Arsenal, BotSquads, BotTactics, Caster, CastScore, Charge, Guard, Kin, Rng, SafeZone, Score, SpellRules, SupportBoard, Worth}
 import mir.model.Skill
 import mir.terrain.{Approach, MeleeReach, Reach, Stride, Striking}
 import mir.tuning.{BotMove, BotParams, BotPlay, BotRuleParams, Drill, Percent, PoolMove, SupplyUse, Tuning, WorldParams}
@@ -164,8 +164,7 @@ object BotAi:
    */
   private def fight(w: World, p: Player, mind: BotMind, crew: Crew, focus: Option[Actor], scene: Scene)(using t: BotTactics, aim: Targeting): Step =
     val alternates = BotSquads.alternates(p.job)
-    val mates = crew.allies(w, p)
-    lazy val board = BotBoard(w, p, scene, mates, crew.wards(p))
+    lazy val board = BotBoard(w, p, scene, crew.aided(w, p))
     // 放完辅助下一招要先攻击（#1604）：只在此刻真有攻击魔法能对目标放时才跳过辅助（#1860：目标在施法距离外、攻击在冷却时以前一直挡着加血；
     // #1862：攻击都 0 分（目标已中毒、火符打不穿魔防）时也不跳过，不然辅助跳过、攻击也不放，站着等看门狗报发呆）
     val skipSupport = alternates && mind.owesAttack && focus.exists(tg => attackReady(w, p, tg, board))
@@ -255,9 +254,9 @@ object BotAi:
    * 人机看到的局面（#1834；#1851 起给攻击招打分，#1852 起还有辅助；#1861 只填原始数据，伤害、蓝耗由 CastScore 算）：这里把服务端世界里的东西填进去。
    * 会波及的敌人按挑目标策略认（Targeting.foe，和半月数敌人同一口径），其中轮不到我打的落点要避开（spared = Scene.spares，#1873），
    * 能瞄的是策略此刻认的（Scene.pool），价值是 Scene.value；
-   * 加血加防给组层的同伴 mates（含自己），加血的次一档是组层的 wards（#1848）。
+   * 加血加防给组层给的自己人 aided（含自己，带关系，#1965）。
    */
-  private[world] final class BotBoard(w: World, p: Player, scene: Scene, mates: Vector[Player], others: Vector[Player])(using aim: Targeting, t: BotTactics)
+  private[world] final class BotBoard(w: World, p: Player, scene: Scene, aided: Vector[(Player, Kin)])(using aim: Targeting, t: BotTactics)
       extends SupportBoard[Actor]:
     def me: Cell                        = p.cell
     def cellOf(a: Actor): Cell          = a.cell
@@ -285,8 +284,7 @@ object BotAi:
     /** 过 ms 毫秒放得出（走位打分问「挪完这一步能放什么」，#1853）：动作、施法间隔、冷却那时都好了，蓝和符按现在的算 */
     def readyWithin(s: Skill, ms: Long): Boolean = Combat.affordable(w, p, s) && freeAt(w, p, s, w.now + ms)
     def rng: Rng                        = w.rngOf
-    def allies: Iterable[Actor]         = mates
-    def wards: Iterable[Actor]          = others
+    def kin: Iterable[(Actor, Kin)]     = aided
     def level(a: Actor): Int            = mir.world.skills.SpellCtx.levelOf(a)
     def mending(a: Actor): Int          = a.mendingLeft
     def armored(s: Skill, a: Actor): Boolean = s match

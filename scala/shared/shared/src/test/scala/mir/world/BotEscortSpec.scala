@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.data.*
 import mir.model.*
-import mir.rules.{BotSquads, BotTactics, Claim, Pk, Rng}
+import mir.rules.{BotSquads, BotTactics, Claim, Kin, Pk, Rng}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
 import mir.tuning.{BotParams, BotRuleParams, Tuning}
@@ -20,8 +20,8 @@ object BotEscortSpec extends ZIOSpecDefault:
   private val Rank  = "雇佣祖玛"
   private val Tao   = "雇佣祖玛"
 
-  private def world(): World =
-    val w = World(catalog, field, Terrain.open(100, 100), Rng.seeded(11), UidSource.counter(1_000_000), Millis(0))
+  private def world(company: Company = Company.Alone): World =
+    val w = World(catalog, field, Terrain.open(100, 100), Rng.seeded(11), UidSource.counter(1_000_000), Millis(0), company)
     w.monsters.filter(_.master.isEmpty).foreach(w.remove)
     w
 
@@ -274,7 +274,7 @@ object BotEscortSpec extends ZIOSpecDefault:
         )
       }
     },
-    test("道士给同一主人的其他雇佣兵加血（次一档，#1848）：主人和自己满血时加它，别的雇主的不加") {
+    test("道士给同一主人的其他雇佣兵加血（#1848，#1965 起算队友）：主人和自己满血时加它，别的雇主的不加") {
       locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
@@ -291,13 +291,13 @@ object BotEscortSpec extends ZIOSpecDefault:
           mate.mendingLeft > 0
         }
         assertTrue(
-          crew.wards(tao).map(_.id) == Vector(mate.id),
+          crew.aided(w, tao).map((p, k) => (p.id, k)) == Vector((tao.id, Kin.Ally), (master.id, Kin.Master), (mate.id, Kin.Mate)),
           healed,
           other.mendingLeft == 0
         )
       }
     },
-    test("加血先后（#1848）：主人残血、另一个雇佣兵更残时先加主人") {
+    test("加血先后（#1965，用户 12-14 16:26）：主人只少一点血、另一个雇佣兵残血时先救雇佣兵（#1848 时先加主人）") {
       locally {
         val w      = world()
         val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
@@ -305,13 +305,46 @@ object BotEscortSpec extends ZIOSpecDefault:
         val mate   = hire(w, master)
         run(w, 100)
         w.vitals.recalc(master)
-        master.hp = master.maxHp / 2
-        mate.hp = mate.maxHp / 5
+        master.hp = master.maxHp * 99 / 100
+        mate.hp = mate.maxHp / 10
         val first = (1 to 120).iterator.map { _ =>
           run(w, 50)
           (master.mendingLeft > 0, mate.mendingLeft > 0)
         }.find((a, b) => a || b)
-        assertTrue(first == Some((true, false)))
+        assertTrue(first == Some((false, true)))
+      }
+    },
+    test("队友（#1965）：主人组队里的玩家和他的雇佣兵算队友、道士给他们加血；不同组的路人和路人的雇佣兵不加") {
+      locally {
+        val team: Company = n => if Set("主人", "队友")(n) then Vector("主人", "队友") else Vector.empty
+        val w      = world(team)
+        val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
+        val buddy  = join(w, "队友", Cell(52, 50), AttackMode.Peace)
+        val walker = join(w, "路人", Cell(48, 50), AttackMode.Peace)
+        val tao    = hire(w, master, Tao, Job.Taoist)
+        val merc   = hire(w, buddy)
+        val stray  = hire(w, walker)
+        val crew   = w.bots.squadOf(tao).get.crew
+        run(w, 100)
+        Vector(buddy, walker).foreach(w.vitals.recalc)
+        buddy.hp = buddy.maxHp / 2
+        walker.hp = walker.maxHp / 3
+        stray.hp = stray.maxHp / 3
+        val buddyHealed = (1 to 120).exists { _ =>
+          run(w, 50)
+          buddy.mendingLeft > 0
+        }
+        merc.hp = merc.maxHp / 2
+        val mercHealed = (1 to 120).exists { _ =>
+          run(w, 50)
+          merc.mendingLeft > 0
+        }
+        val kin = crew.aided(w, tao).map((p, k) => p.id -> k).toMap
+        assertTrue(
+          kin == Map(tao.id -> Kin.Ally, master.id -> Kin.Master, buddy.id -> Kin.Mate, merc.id -> Kin.Mate),
+          buddyHealed, mercHealed,
+          walker.mendingLeft == 0, stray.mendingLeft == 0
+        )
       }
     }
   )

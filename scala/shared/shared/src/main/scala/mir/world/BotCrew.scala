@@ -1,7 +1,7 @@
 package mir.world
 
 import mir.core.*
-import mir.rules.SpellRules
+import mir.rules.{Kin, SpellRules}
 import mir.tuning.{BotRuleParams, Tuning}
 
 /**
@@ -19,7 +19,7 @@ trait Crew:
 
   /**
    * 自己人（含自己；活着、在本图的）。个人层拿它当三样用（#1860 写明）：
-   *  - 加血、加防给谁（CastScore 的 Board.allies）；
+   *  - 加血、加防给谁（默认的 aided；跟着主人的 Escort 另给，#1965）；
    *  - 威胁算谁挨的打（Valuer 的 guarded：这些人连他们的宝宝挨的打都算进打人者的价值）；
    *  - 走位时的靠山（BotSteps 的 mates：分一样时挑离同伴近的格子，躲到同伴身后让敌人得绕路）。
    * 守点的组（Formation）还拿它记仇（Sentry：自己人挨打一起追打打的人），#1863 起四处同一口径。
@@ -28,11 +28,10 @@ trait Crew:
   def allies(w: World, me: Player): Vector[Player]
 
   /**
-   * 加血的次一档对象（不含 allies 里的人；活着、在本图的）：allies 里都不用加（满血、在回血、够不着）时才在这里挑。
-   * 跟着主人的（Escort）：同一个主人的其他人机（用户 12-09 #1848「道士要给队伍里的其他雇佣兵回血，优先级在主人和自己之下」）；别的组层没有。
-   * 只管加血，加防仍只给 allies（用户只说回血）。
+   * 加血加防给谁、各是什么关系（含自己；活着、在本图的；#1965）：辅助招按关系取价值，全部一起按分比（CastScore 的 SupportBoard.kin）。
+   * 默认是 allies 全算「自己」这一档；跟着主人的（Escort）分主人、自己、队友。
    */
-  def wards(me: Player): Vector[Player] = Vector.empty
+  def aided(w: World, me: Player): Vector[(Player, Kin)] = allies(w, me).map(_ -> Kin.Ally)
 
   /** 放下目标时怎么收队（#1710）：守点的追出警戒圈就瞬移回站点，巡逻的、跟着主人的、追人的不动（之后照 errand 走回去） */
   def disengage(w: World, me: Player): Unit
@@ -196,16 +195,17 @@ final class Solo(initial: BotOrder) extends Formation(initial):
 /**
  * 跟着主人的人机（雇佣兵、跟着主人换图来的人机随从，#1710），挑目标用护主（Bodyguard）：没目标时离主人超过 followNear 格就走过去，否则原地；
  * 主人不在本图（或死了）原地不动。同伴是自己和主人（用户 12-07 #1708：道士治愈自己和主人、不治宝宝）；
- * 加血的次一档是同一个主人的其他人机（用户 12-09 #1848，主人和自己都不用加时才加它们）。
+ * 加血加防另给队友（用户 12-14 #1965：主人、自己、队友优先级依次降低，和别的出招一起按分比；代替 #1848 的「主人和自己都不用加才加」）。
  * leader：某个人机的主人此刻（按它的 master，活着、在本图的），由 Bots 给（#1738：主人只认 master 一处，组层不另存）；
- * fellows：和它同一个主人的其他人机（活着、在本图的，不含自己），由 Bots 给。
+ * mates：它的队友（主人组队里的玩家、他们的雇佣兵，和同一个主人的其他人机；活着、在本图的，不含自己和主人），由 Bots 给。
  */
-final class Escort(leader: Player => Option[Player], fellows: Player => Vector[Player]) extends Crew:
+final class Escort(leader: Player => Option[Player], mates: Player => Vector[Player]) extends Crew:
   def aim: Targeting = Bodyguard
 
   def allies(w: World, me: Player): Vector[Player] = (me +: leader(me).toVector).distinctBy(_.id)
 
-  override def wards(me: Player): Vector[Player] = fellows(me)
+  override def aided(w: World, me: Player): Vector[(Player, Kin)] =
+    ((me -> Kin.Ally) +: (leader(me).toVector.map(_ -> Kin.Master) ++ mates(me).map(_ -> Kin.Mate))).distinctBy(_._1.id)
 
   /** 放下目标不瞬移：照 errand 走回主人身边（太远了由跟随拴绳 Retinue.leash 瞬移） */
   def disengage(w: World, me: Player): Unit = ()

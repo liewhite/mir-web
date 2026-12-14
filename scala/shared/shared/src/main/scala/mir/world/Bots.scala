@@ -48,17 +48,25 @@ final class Bots(w: World):
     case Origin.Drill(order)      => Band(order, members)
     // 房里只有它一个，不叫帮手
     case Origin.Foe(at)           => Solo(BotOrder.Hold(at, Watch(TrialRules.FoeGuard, help = 0)))
-    case Origin.Hired(_)          => Escort(masterOf, fellowsOf)
-    case Origin.Tagalong          => Escort(masterOf, fellowsOf)
+    case Origin.Hired(_)          => Escort(masterOf, matesOf)
+    case Origin.Tagalong          => Escort(masterOf, matesOf)
     case Origin.Hunter(chase)     => Pursue(() => w.players.find(p => p.charName == chase.target && !p.dead && w.present(p)), members)
 
   /** 跟着主人的人机的主人：此刻活着、在本图才算（#1710） */
   private def masterOf(me: Player): Option[Player] = me.master.flatMap(w.player).filter(m => !m.dead && w.present(m))
 
-  /** 和 me 同一个主人的其他人机（雇佣兵、跟来的随从）：活着、在本图的，不含自己（#1848） */
-  private def fellowsOf(me: Player): Vector[Player] =
+  /**
+   * 跟着主人的人机 me 的队友（#1965，用户 12-14 定「编组内的玩家和其雇佣兵算队友」）：主人组队里的其他玩家，
+   * 加上主人和这些玩家的人机（雇佣兵、跟来的随从；同一主人的其他雇佣兵 #1848 也在这里）。活着、在本图的，不含自己和主人，不含宝宝（#1708）。
+   * 主人不在本图时只剩同一主人的其他人机（组队按主人的名字查，查不到他）。
+   */
+  private def matesOf(me: Player): Vector[Player] =
     me.master.toVector.flatMap { m =>
-      seats.iterator.flatMap(_.bot).filter(b => b.id != me.id && b.master.contains(m) && !b.dead && w.present(b)).toVector
+      val team   = w.player(m).toVector.flatMap(lord => w.company.mates(lord.charName)).toSet
+      val people = w.players.filter(p => team(p.charName) && p.id != m && p.id != me.id && !p.dead && w.present(p)).toVector
+      val houses = people.map(_.id).toSet + m
+      val bots   = seats.iterator.flatMap(_.bot).filter(b => b.id != me.id && b.master.exists(houses) && !b.dead && w.present(b)).toVector
+      people ++ bots
     }
 
   /** 新开一组（组号接着本图已有的往下编） */
