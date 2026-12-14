@@ -16,7 +16,8 @@
 # 网页入口是服务器上的 Caddy（HTTPS 终结后转 127.0.0.1:18176，WebSocket 同一路，#1446）；脚本不碰它。
 # 服务器上：
 #   /opt/mir176/jre                       JRE 21（第一次从本机上传）
-#   /opt/mir176/releases/<时间>-<提交>/    每次部署一个版本：mir176.jar、web/（客户端页面）、mir176.jsa（类缓存，试启动时生成，#1290）
+#   /opt/mir176/releases/<时间>-<提交>/    每次部署一个版本：mir176.jar、web/（客户端页面）、mir176.jsa（类缓存，试启动时生成，#1290）、
+#                                         mir176.service（这版的 systemd 单元，切到这版时连单元一起换，#1968）
 #   /opt/mir176/current -> releases/…     在用的版本（systemd 单元和 mir176ctl 都经它找 jar）；留最近 3 版
 #   /opt/mir176/public/assets/            素材（各版本共用）
 #   /var/lib/mir176/mir.db                账号和角色；backup/ 每天一份留 30 天，另外每次部署、回滚前一份 predeploy-*.db 留 10 份
@@ -73,8 +74,16 @@ switch_to() {
     echo "停服后备份数据库（换版前最后一份）：${b}"
   fi
   ln -sfn "releases/$1" $OPT/current.tmp && mv -T $OPT/current.tmp $OPT/current
+  use_unit "$1"
   sudo systemctl start mir176
   health "$HEALTH" 60
+}
+# systemd 单元换成版本 $1 目录里存的那份（#1968：回滚、自动切回时 JVM 参数也回到那一版的）；#1968 之前的版本没存，照旧用现在的
+use_unit() {
+  local f=$OPT/releases/$1/mir176.service
+  if [[ -f $f ]] && ! cmp -s "$f" /etc/systemd/system/mir176.service; then
+    sudo install -m 644 "$f" /etc/systemd/system/mir176.service && sudo systemctl daemon-reload && echo "systemd 单元换成 $1 那一版的"
+  fi
 }
 current_release() { local c; c=$(readlink $OPT/current 2>/dev/null) || return 0; basename "$c"; }
 # 库里跑过、版本 $1 却不认得的一次性数据迁移（#1873）：版本目录里的 migrations.txt 是部署时记的「这版认得的」，
@@ -134,6 +143,24 @@ echo "== 部署 $(git log --oneline -1)"
 # 素材同步会让哪些目录的版本变、玩家要重下多少（#1595）：超过上限先停下，确认过加 MIR_ASSETS_OK=1；--dry-run 不连服务器，不查
 if [[ $MODE != --dry-run ]]; then deploy/jvm/asset-diff.sh || { echo "素材检查没过，没打包、没动服务器"; exit 1; }; fi
 
+# 新 systemd 单元的 JVM 参数先验一遍（#1968）：试启动用的是自己的省内存参数，不读单元，写错的参数（拼错的 -XX、
+# 日志/JFR 写法不对）要到换版开服才暴露、而且自动切回也还是这份单元。这里取 ExecStart 里 -jar 之前的参数，
+# 路径换成临时目录、去掉类缓存，在本机 JDK 21 上跑 java <参数> -version（服务器上的是同一大版本的 JRE）。
+unit_check() {
+  local T args w x opts=()
+  T=$(mktemp -d)
+  args=$(sed -n 's/^ExecStart=//p' deploy/jvm/mir176.service | sed "s|/var/lib/mir176|${T}|g")
+  read -ra w <<<"${args}"
+  for x in "${w[@]:1}"; do
+    [[ ${x} == -jar ]] && break
+    [[ ${x} == -XX:SharedArchiveFile=* ]] && continue
+    opts+=("${x}")
+  done
+  if "${JAVA_HOME}/bin/java" "${opts[@]}" -version > "${T}/out.txt" 2>&1; then rm -rf "${T}"
+  else echo "mir176.service 的 JVM 参数起不来（没打包、没动服务器）："; cat "${T}/out.txt"; rm -rf "${T}"; exit 1; fi
+}
+[[ $MODE == --rollback ]] || { unit_check; echo "== mir176.service 的 JVM 参数验过"; }
+
 echo "== 打包"
 (cd scala && sbt -batch server/assembly client/fullLinkJS)
 test -f "$JAR"
@@ -186,7 +213,7 @@ rsync -az --delete scala/client/web/ $H:/opt/mir176/releases/$REL/web/
 rsync -az --delete public/assets/ $H:/opt/mir176/public/assets/
 # 这一版认得的数据迁移记进版本目录（#1873：以后回滚到它时查库里跑过的它认不认得）
 "$JAVA_HOME/bin/java" -jar "$JAR" migrations | ssh $H "cat > /opt/mir176/releases/$REL/migrations.txt"
-scp -q deploy/jvm/mir176.service $H:/tmp/mir176.service
+scp -q deploy/jvm/mir176.service $H:/opt/mir176/releases/$REL/mir176.service
 scp -q deploy/jvm/mir176ctl $H:/tmp/mir176ctl
 
 # 本机试启动（#1378）：在服务器上备份线上库，拉到本机临时目录，用刚打的 jar 跑 存档检查 → 开服 → 冒烟，试完删掉库副本。
@@ -331,7 +358,7 @@ fi
 echo "== 换上新版并重启"
 remote REL="$REL" HEALTH="$HEALTH" <<'R'
 prev=$(current_release)
-sudo install -m 644 /tmp/mir176.service /etc/systemd/system/mir176.service && rm -f /tmp/mir176.service
+sudo install -m 644 $OPT/releases/$REL/mir176.service /etc/systemd/system/mir176.service
 install -m 755 /tmp/mir176ctl $OPT/bin/mir176ctl && rm -f /tmp/mir176ctl
 # 环境：沿用原有的 PORT/HOST/MIR_SESSION_SECRET；页面跟着版本走（current/web），其余补上缺的
 setenv() { if sudo grep -q "^$1=" /etc/mir176.env; then sudo sed -i "s|^$1=.*|$1=$2|" /etc/mir176.env; else echo "$1=$2" | sudo tee -a /etc/mir176.env >/dev/null; fi; }
