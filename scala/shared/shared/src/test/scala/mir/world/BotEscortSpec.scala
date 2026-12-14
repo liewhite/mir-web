@@ -183,6 +183,38 @@ object BotEscortSpec extends ZIOSpecDefault:
       val results = List("主动打", "盯上就打").map(scene)
       assertTrue(results.forall((theirs, spared, ours, id) => theirs.isEmpty && spared && ours.contains(id))) ?? results.mkString("\n")
     },
+    test("主动打档（内置表）的场面（#1968 补测）：没雇佣兵时玩家宝宝不打路过的人机；雇佣兵打上去后主人不变灰、不涨 PK 值，宝宝跟着一家一起上（用户 12-14 定保持）") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50))
+      val pet    = put(w, "变异骷髅", Cell(51, 51))
+      w.retinue.bind(pet, master)
+      val bandit = loneBot(w, Cell(54, 50))
+      bandit.stats = bandit.stats.copy(maxHp = 10_000_000)
+      bandit.hp = 10_000_000
+      run(w, 3_000)
+      val calm = bandit.hp == bandit.maxHp && !pet.target.contains(bandit.id)
+      val b = hire(w, master, Hired)
+      run(w, 6_000)
+      assertTrue(
+        calm, bandit.hp < bandit.maxHp, w.bots.minds(b.id).focus.contains(bandit.id),
+        !master.brawler, master.pkPoints == 0, pet.target.contains(bandit.id)
+      )
+    },
+    test("加血先后（#1968 补测）：主人和另一个雇佣兵掉得一样多（都剩一半）时先加主人") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50), AttackMode.Peace)
+      hire(w, master, Tao, Job.Taoist): Unit
+      val mate   = hire(w, master)
+      run(w, 100)
+      w.vitals.recalc(master)
+      master.hp = master.maxHp / 2
+      mate.hp = mate.maxHp / 2
+      val first = (1 to 120).iterator.map { _ =>
+        run(w, 50)
+        (master.mendingLeft > 0, mate.mendingLeft > 0)
+      }.find((a, b) => a || b)
+      assertTrue(first == Some((true, false)))
+    },
     test("日志写谁打的（#1968）：没主人的人机背后没有真人，blame 为空（由调用方写「人机」）；boss 日志的最后一下照旧写它的名字") {
       val w      = world()
       val master = join(w, "主人", Cell(50, 50))

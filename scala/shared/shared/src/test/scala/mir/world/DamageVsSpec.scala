@@ -151,6 +151,51 @@ object DamageVsSpec extends ZIOSpecDefault:
       val (lostB, lostW) = (hb - b.hp, hw - wild.hp)
       assertTrue(lostW > 0, lostW % 10 == 0, lostB * 2 == lostW)
     },
+    test("火墙每跳按放火的人乘（#1968 补测）：玩家的火烧玩家减半、烧怪全额") {
+      val w    = world()
+      val a    = join(w, "甲", Cell(50, 50))
+      val b    = join(w, "乙", Cell(60, 50))
+      val wild = put(w, "半兽人", Cell(60, 60))
+      wild.busyUntil = Millis(Long.MaxValue / 4) // 别走出火
+      w.conditions.addField(b.cell, FieldEffect.Fire(a.id, 40), 60_000): Unit
+      w.conditions.addField(wild.cell, FieldEffect.Fire(a.id, 40), 60_000): Unit
+      val (hb, hw) = (b.hp, wild.hp)
+      run(w, SpellRules.FireWallTickMs * 2 + 100)
+      val (lostB, lostW) = (hb - b.hp, hw - wild.hp)
+      assertTrue(lostW > 0, lostW % 40 == 0, lostB * 2 == lostW)
+    },
+    test("野蛮冲撞撞到人按冲的人乘（#1968 补测）：撞玩家减半、撞怪全额；冲撞撞墙自己挨的没有攻击方，不乘") {
+      // 0 级（不连推两个）、被撞的身后挡着一只怪推不动：两边推了几格一样（都是 0），冲击力只差在系数上
+      def impact(victim: World => Actor): Int =
+        val w = world()
+        val a = join(w, "甲", Cell(50, 50))
+        val v = victim(w)
+        put(w, "半兽人", Cell(52, 50)): Unit
+        val before = v.hp
+        Rush(w, a, Dir.Right, 0)(using Rng.lowest): Unit
+        before - v.hp
+      // 冲撞只撞得动比自己等级低的
+      val toPlayer = impact { w => val b = join(w, "乙", Cell(51, 50)); b.level = 1; b }
+      val toMob    = impact(w => put(w, "半兽人", Cell(51, 50)))
+      val crash =
+        val w = world()
+        val a = join(w, "甲", Cell(98, 50))
+        val before = a.hp
+        Rush(w, a, Dir.Right, 3)(using Rng.lowest): Unit
+        (before - a.hp, SpellRules.rushCrash(3)(using Rng.lowest))
+      assertTrue(toMob > 0, math.abs(toPlayer * 2 - toMob) <= 1, crash._1 == crash._2) ?? s"$toPlayer $toMob $crash"
+    },
+    test("先乘系数再进魔法盾（#1968 补测）：玩家打开着盾的玩家 1000，和怪打他 500 掉的血一样") {
+      def taken(byPlayer: Boolean, power: Int): Int =
+        val w = world()
+        val b = join(w, "乙", Cell(51, 50))
+        w.conditions.addStatus(b, Status.Shielded(3), 60_000)
+        val by: Actor = if byPlayer then join(w, "甲", Cell(50, 50)) else put(w, "半兽人", Cell(50, 50))
+        hit(w, by, b, power)
+      val viaPlayer = taken(byPlayer = true, 1000)
+      val viaMob    = taken(byPlayer = false, 500)
+      assertTrue(viaMob > 0, viaMob < 500, viaPlayer == viaMob)
+    },
     test("换表立即生效：把玩家打玩家改成 200%") {
       val w      = world()
       val a      = join(w, "甲", Cell(50, 50))
