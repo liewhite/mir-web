@@ -142,7 +142,7 @@ final class Placement(w: World):
     // 人机（#1440）只待在自己的图上：踩到传送点不走（它本来也绕开传送点，见 BotAi）
     p match
       case person: Person =>
-        w.catalog.routesByMap.getOrElse(w.mapDef.id, Nil).find(_.at == p.cell).foreach(r => w.roster.transfer(person, Place(r.to, r.target)))
+        w.doors.get(p.cell).foreach(r => w.roster.transfer(person, Place(r.to, r.target)))
       case _: Bot => ()
 
   /** a 能不能被往 dir 推一格：活着、那一格能走又没人（抗拒火环、冲撞推人都看它；人机也用它判断推不推得动，#1527） */

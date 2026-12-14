@@ -221,9 +221,8 @@ final class World(
   private[world] def reachable: Reachable =
     reach.map(_._2).getOrElse {
       val teleports = teleportLandings
-      val doors     = catalog.routesByMap.getOrElse(mapId, Nil).map(_.at)
       val arrivals  = catalog.data.routes.filter(_.to == mapId).map(_.target)
-      val r         = Reachable.of(terrain, doors ++ arrivals ++ teleports)
+      val r         = Reachable.of(terrain, doorCells.toVector ++ arrivals ++ teleports)
       reach = Some(teleports -> r)
       r
     }
@@ -323,8 +322,15 @@ final class World(
 
   // ---------------- 地上的东西 ----------------
 
+  /**
+   * 本图的出入口：格 → 踩上去传到哪（同一格写了几条的取数据表里第一条）。踩门传送（Placement.arrived）、地上东西避门、
+   * 人机不踩门、算走得到的区域都认这一份（#1963、#1968）。
+   */
+  private[world] lazy val doors: Map[Cell, mir.data.RouteDef] =
+    catalog.routesByMap.getOrElse(mapId, Nil).foldLeft(Map.empty[Cell, mir.data.RouteDef])((m, r) => if m.contains(r.at) then m else m.updated(r.at, r))
+
   /** 本图的出入口格（踩上去就传走）：东西不放在这上面，人机也不踩（#1963） */
-  private[world] lazy val doorCells: Set[Cell] = catalog.routesByMap.getOrElse(mapId, Nil).map(_.at).toSet
+  private[world] def doorCells: collection.Set[Cell] = doors.keySet
 
   /**
    * 放到 at 附近没有东西的可走格上；出入口格不放（站上去就被传走、捡不到，#1963）。
