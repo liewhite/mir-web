@@ -13,7 +13,7 @@ final class BagWindow(ui: ClassicUi) extends ToggleWindow:
   import ui.{catalog, g}
 
   def origin: Pt =
-    val x = if ui.merchant.isOpen then 475 else if ui.storage.isOpen then BagWindow.BesideStorage else 0
+    val x = if ui.merchant.isOpen then 475 else if ui.storage.isOpen then ui.storage.outerWidth + BagWindow.StorageGap else 0
     Pt(x + ui.safe.left, 0)
 
   def gridCell(i: Int): Rect =
@@ -22,7 +22,7 @@ final class BagWindow(ui: ClassicUi) extends ToggleWindow:
 
   def draw(m: Me): Unit =
     val o = origin
-    ui.area(Rect(o.x, o.y, 336, 270))
+    ui.area(Rect(o.x, o.y, BagWindow.Width, 270))
     g.img(Gfx.Main, 3, o.x, o.y)
     m.view.bag.zipWithIndex.foreach { (slot, i) =>
       val r = gridCell(i)
@@ -86,8 +86,10 @@ final class BagWindow(ui: ClassicUi) extends ToggleWindow:
     m.view.bag.indices.collectFirst { case i if gridCell(i).contains(p.x, p.y) => m.view.bag(i) }.flatten
 
 object BagWindow:
-  /** 随身仓库开着时包裹的横坐标（仓库窗宽 StorageWindow.Width，留一点缝） */
-  val BesideStorage: Double = StorageWindow.Width + 12
+  /** 包裹窗宽（底图 3 号） */
+  val Width: Double = 336
+  /** 随身仓库开着时包裹和仓库窗之间留的缝（包裹横坐标 = 仓库窗放大后的宽 + 这道缝，#1968） */
+  val StorageGap: Double = 12
 
   private def storageHelp: List[Line] = List(
     Line("随身仓库", Tint.Title),

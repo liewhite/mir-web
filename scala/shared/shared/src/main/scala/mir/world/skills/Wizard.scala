@@ -73,7 +73,8 @@ object Wizard:
 
   /**
    * 灭天火（#1765，照 GxxM2 服务端 MagMakeFireDay）：单体，heavenFireDelayMs 后打中；打不死系 ×1.5 在技能伤害比例表；
-   * 打中玩家另烧掉他的魔法值（heavenFireDrainPct，按扣魔防前的威力，被魔法躲避躲开的不烧）。
+   * 打中玩家另烧掉他的魔法值 = 实际打掉的血 × heavenFireDrainPct%（扣魔防、乘伤害系数表之后，魔法盾之前；躲开、全被防住的不烧）。
+   * 不按原版的扣魔防前威力：伤害系数（PK 减半等）自然带上（用户 12-14 #1968 定）。
    * 特效照 GxxM2 客户端：起手 magic2 130 起 6 帧（Effect 34），目标身上 140 起 10 帧。
    */
   object HeavenFire extends SkillHandler:
@@ -86,8 +87,8 @@ object Wizard:
         w.afterOn(t, SpellRules.HeavenFireDelayMs) { t =>
           sound(t.cell, SpellPhase.Burst)
           strikeMagic(t, power) match
-            case StrikeResult.Ignored | StrikeResult.Dodged => ()
-            case _                                          => w.vitals.burnMp(t, SpellRules.heavenFireDrain(vsPower(t, power)))
+            case StrikeResult.Wounded(dmg)                                       => w.vitals.burnMp(t, SpellRules.heavenFireDrain(dmg))
+            case StrikeResult.Ignored | StrikeResult.Dodged | StrikeResult.Blocked => ()
         }
       })
 

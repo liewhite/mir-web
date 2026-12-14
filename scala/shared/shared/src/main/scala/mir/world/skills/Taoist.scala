@@ -193,7 +193,8 @@ object Taoist:
 
   /**
    * 噬血术（#1766，照 GxxM2 服务端 MagAbsorbBlood）：用 1 张护身符打一个目标，bloodBiteDelayMs 后打中（魔法，判魔法躲避、扣魔防）；
-   * 打中了（没被躲开）就在 bloodBiteHealMs 时给自己回 威力 × bloodBiteHealPct%（扣魔防之前），一下回上。
+   * 打掉了血就在 bloodBiteHealMs 时给自己回 实际打掉的血 × bloodBiteHealPct%，一下回上。按实际打掉的（扣魔防、乘伤害系数表之后，
+   * 魔法盾之前）算，不按原版的扣魔防前威力：伤害系数（PK 减半等）自然带上，全被防住的不回（用户 12-14 #1968 定）。
    * 特效照 GxxM2 客户端：起手 magic2 1040（Effect 48），打中目标 1060 起 20 帧 × 50 毫秒（画在目标当时所在的格子上、不跟人，#1775），自己身上吸血光 1090 起 10 帧（RM_10205）。
    */
   object BloodBite extends SkillHandler:
@@ -209,10 +210,10 @@ object Taoist:
             sound(t.cell, SpellPhase.Burst)
             c.fx("magic2", 1060, 20, 50, Anchor.OnCell(t.cell))
             strikeMagic(t, power) match
-              case StrikeResult.Ignored | StrikeResult.Dodged => ()
-              case _ =>
+              case StrikeResult.Wounded(dmg) =>
                 w.afterOn(p, math.max(0, SpellRules.BloodBiteSuckMs - hitMs))(p => c.fx("magic2", 1090, 10, 50, Anchor.OnActor(p.id)))
-                w.afterOn(p, math.max(0, SpellRules.BloodBiteHealMs - hitMs))(w.vitals.heal(_, SpellRules.bloodBiteHeal(power)): Unit)
+                w.afterOn(p, math.max(0, SpellRules.BloodBiteHealMs - hitMs))(w.vitals.heal(_, SpellRules.bloodBiteHeal(dmg)): Unit)
+              case StrikeResult.Ignored | StrikeResult.Dodged | StrikeResult.Blocked => ()
           }
         }
       })

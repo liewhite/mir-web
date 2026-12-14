@@ -195,7 +195,7 @@ object WizardNewSkillsSpec extends ZIOSpecDefault:
         s.run(500)
         assertTrue(early == 0, hit > 0, lost(m) == hit, s.effects.contains("magic2" -> 130), s.effects.contains("magic2" -> 140))
       },
-      test("打中玩家另烧掉他的魔法值（按扣魔防前的威力，至少不比掉的血少）；烧蓝比例写 0 就不烧") {
+      test("打中玩家另烧掉他的魔法值 = 实际打掉的血 × 烧蓝比例（扣魔防、乘伤害系数表之后，#1968 用户 12-14 定）；烧蓝比例写 0 就不烧") {
         def burn(t: Tables): (Int, Int) = Tuning.withTables(t) {
           val s = sim()
           val p = wizard(s, List(Skill.HeavenFire))
@@ -207,7 +207,7 @@ object WizardNewSkillsSpec extends ZIOSpecDefault:
         }
         val (hp, mp)   = burn(Tuning.current)
         val (hp0, mp0) = burn(skillsWith("heavenFireDrainPct" -> "0"))
-        assertTrue(hp > 0, mp >= hp, hp0 > 0, mp0 <= 0)
+        assertTrue(hp > 0, mp == Percent.of(hp, SpellRules.HeavenFireDrainPct), hp0 > 0, mp0 <= 0)
       }
     ),
     suite("流星火雨")(

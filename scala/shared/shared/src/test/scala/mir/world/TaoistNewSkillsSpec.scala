@@ -183,7 +183,7 @@ object TaoistNewSkillsSpec extends ZIOSpecDefault:
       }
     ),
     suite("噬血术")(
-      test("用 1 张护身符打一个目标：300 毫秒打中，1 秒时给自己回 威力的一半（扣魔防前）；特效 1040 起手、1060 打中、1090 吸血") {
+      test("用 1 张护身符打一个目标：300 毫秒打中，1 秒时给自己回 实际打掉的血的一半（#1968）；特效 1040 起手、1060 打中、1090 吸血") {
         val s = sim()
         val p = taoist(s, List(Skill.BloodBite), charm = true)
         p.lastRegen = Millis(Long.MaxValue / 2)
@@ -202,6 +202,21 @@ object TaoistNewSkillsSpec extends ZIOSpecDefault:
           s.effects.contains("magic2" -> 1040), s.effects.contains("magic2" -> 1060), s.effects.contains("magic2" -> 1090),
           p.cooldown.get(Skill.BloodBite.id).exists(_ >= Millis(2900))
         )
+      },
+      test("打玩家（#1968 用户 12-14 定）：回的血按实际打掉的算——扣了魔防、乘了伤害系数表（PK 打人）之后的那份的一半") {
+        val s = sim()
+        val p = taoist(s, List(Skill.BloodBite), charm = true)
+        p.lastRegen = Millis(Long.MaxValue / 2)
+        p.hp = 10
+        p.attackMode = AttackMode.All
+        val q = taoist(s, Nil, at = Cell(34, 30), name = "乙")
+        q.stats = q.stats.copy(maxHp = 100_000)
+        q.hp = 100_000
+        q.lastRegen = Millis(Long.MaxValue / 2)
+        s.cast(p, Skill.BloodBite, Some(q))
+        s.run(1100)
+        val hit = 100_000 - q.hp
+        assertTrue(hit > 0, p.hp - 10 == Percent.of(hit, SpellRules.BloodBiteHealPct))
       },
       test("威力 = GetPower(技能威力) + 道术下限×2 起，上下限之差×2 的随机；没有护身符放不出") {
         val s   = sim()

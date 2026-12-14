@@ -17,6 +17,9 @@ import mir.rules.{PocketStorage, RandomUpgrade, Shelves}
  * - 取：电脑双击格子里的物品，或点一下拿起再点包裹；手机点物品选「取回」。
  * - 挪页：电脑点一下拿起，点到别的页签上；手机点物品选「移到…」。
  * 随身仓库打过人或挨过打之后一段时间不能存取（PocketStorage，服务端同一条），窗口里显示还剩几秒；挪页、管页不受限。
+ *
+ * 手机上整个窗口按触屏倍数放大（#1968，同行会窗：倍数取 ctlScale 和「右边还放得下包裹」的较小者），包裹跟着往右挪（outerWidth）。
+ * 下面的版面都写窗口里的坐标（左上角 0,0、放大前），画时整体放大，点按、说明框位置经 scr 换成界面坐标。
  */
 final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
   import StorageWindow.*
@@ -26,8 +29,11 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
   private var access: StorageAccess = StorageAccess.Pocket
   /** 正在看哪一页（名字；这页没了就看默认页） */
   private var current: String = Shelf.Default
-  /** 刚新建、改名的页：服务端回来（各页里出现这个名字）就切过去；在那之前不把「正在看的页」退回默认页 */
-  private var pending = Option.empty[String]
+  /**
+   * 刚新建、改名的页（名字，发出时的各页名）：服务端回来（各页里出现这个名字）就切过去；各页变了却没有它（被拒、别处改了）就作罢（#1968）。
+   * 在那之前不把「正在看的页」退回默认页。
+   */
+  private var pending = Option.empty[(String, List[String])]
   /** 页签列从第几个开始显示（页多了上下翻） */
   private var tabTop = 0
   /** 格子翻到第几屏 */
@@ -37,11 +43,32 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
 
   def origin: Pt = Pt(ui.safe.left, 0)
 
+  /** 放大倍数：电脑 1；手机按触屏倍数放大，右边要放得下包裹、上下放得下（#1968） */
+  def scale: Double =
+    val room = math.min((ui.W - ui.safe.left - ui.safe.right - BagWindow.Width - BagWindow.StorageGap) / Width, (ui.H - 8) / Height)
+    math.max(1.0, math.min(ui.ctlScale, room))
+
+  /** 窗口在界面上占多宽（包裹摆在它右边） */
+  def outerWidth: Double = Width * scale
+
+  /** 窗口里的坐标 → 界面坐标 */
+  private def scr(r: Rect): Rect =
+    val o = origin
+    val s = scale
+    Rect(o.x + r.x * s, o.y + r.y * s, r.w * s, r.h * s)
+
+  /** 界面上的一点 → 窗口里的坐标 */
+  private def local(p: Pt): Pt =
+    val o = origin
+    val s = scale
+    Pt((p.x - o.x) / s, (p.y - o.y) / s)
+
   /** 在某处打开（随身仓库、仓库 NPC） */
   def openAt(a: StorageAccess): Unit =
     access = a
     screen = 0
     lifted = None
+    pending = None
     super.show()
 
   override def show(): Unit = openAt(StorageAccess.Pocket)
@@ -71,12 +98,14 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
   private def drawOpen(m: Me): Unit =
     val all   = shelves(m)
     val names = all.map(_.name)
-    pending.filter(names.contains).foreach { n =>
-      current = n
-      pending = None
-      // 刚建、刚改名的页翻到看得见
-      val at = names.indexOf(n)
-      tabTop = tabTop.min(at).max(at - TabRows + 1)
+    pending.foreach { (n, before) =>
+      if names.contains(n) then
+        current = n
+        pending = None
+        // 刚建、刚改名的页翻到看得见
+        val at = names.indexOf(n)
+        tabTop = tabTop.min(at).max(at - TabRows + 1)
+      else if names != before then pending = None
     }
     if !names.contains(current) && pending.isEmpty then
       current = Shelf.Default
@@ -86,46 +115,57 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
     lifted = lifted.filter(uid => all.exists(_.items.exists(_.uid == uid)))
     val o  = origin
     val pg = page(m)
-    ui.area(Rect(o.x, o.y, Width, Height))
-    g.frame(Rect(o.x, o.y, Width, Height), "#0e0a06", "#8a6a3a")
-    g.text(s"$title（${all.map(_.items.size).sum} 件）", o.x + 10, o.y + 7, "#ffe08a", bold = true)
-    val x = Rect(o.x + Width - 24, o.y + 4, 20, 18)
-    g.frame(x, if ui.isPressed(x) then "#b8862a" else "#3a2a16", "#c9a060")
-    g.text("×", x.x + (x.w - g.width("×")) / 2, x.y + 3, "#ffe08a", bold = true)
-    ui.button(Button(x, () => close()))
-    waitLeft.foreach(ms => g.text(s"${(ms + 999) / 1000} 秒后才能存取", o.x + 150, o.y + 7, "#f66", bold = true))
-    drawTabs(m, all, o)
-    drawGrid(m, pg, o)
-    drawFooter(pg, o)
+    ui.area(scr(Rect(0, 0, Width, Height)))
+    g.scaled(o.x, o.y, scale) {
+      g.frame(Rect(0, 0, Width, Height), "#0e0a06", "#8a6a3a")
+      g.text(s"$title（${all.map(_.items.size).sum} 件）", 10, 7, "#ffe08a", bold = true)
+      val x = Rect(Width - 24, 4, 20, 18)
+      g.frame(x, if ui.isPressed(scr(x)) then "#b8862a" else "#3a2a16", "#c9a060")
+      g.text("×", x.x + (x.w - g.width("×")) / 2, x.y + 3, "#ffe08a", bold = true)
+      ui.button(Button(scr(x), () => close()))
+      waitLeft.foreach(ms => g.text(s"${(ms + 999) / 1000} 秒后才能存取", 150, 7, "#f66", bold = true))
+      drawTabs(m, all)
+      drawGrid(m, pg)
+      drawFooter(pg)
+    }
 
   // ---------------- 页签 ----------------
 
   /** 页签列里第 i 个（从 0 起，含看不见的）；翻出去看不见的没有 */
-  private def tabRect(o: Pt, i: Int): Option[Rect] =
-    Option.when(i >= tabTop && i < tabTop + TabRows)(Rect(o.x + 8, o.y + Top + (i - tabTop) * TabH, TabW, TabH - 2))
+  private def tabRect(i: Int): Option[Rect] =
+    Option.when(i >= tabTop && i < tabTop + TabRows)(Rect(8, Top + (i - tabTop) * TabH, TabW, TabH - 2))
 
-  private def drawTabs(m: Me, all: List[Shelf], o: Pt): Unit =
+  private def drawTabs(m: Me, all: List[Shelf]): Unit =
     val canAdd = Shelves.addRefusal(all.map(_.name)).isEmpty
-    all.zipWithIndex.foreach { (s, i) => tabRect(o, i).foreach { r =>
+    all.zipWithIndex.foreach { (s, i) => tabRect(i).foreach { r =>
       val on = s.name == current
-      g.frame(r, if on then "#b8862a" else if ui.isPressed(r) then "#5a4220" else "#3a2a16", if on then "#ffe08a" else "#c9a060")
-      g.text(s.name, r.x + 5, r.y + (r.h - 12) / 2, if on then "#fff" else "#ffe08a", bold = on)
-      if s.items.nonEmpty then
-        val n = s.items.size.toString
-        g.text(n, r.x + r.w - g.width(n) - 4, r.y + (r.h - 12) / 2, "#aaa")
-      ui.hit(r)(clickTab(m, s, r))
+      g.frame(r, if on then "#b8862a" else if ui.isPressed(scr(r)) then "#5a4220" else "#3a2a16", if on then "#ffe08a" else "#c9a060")
+      val n    = Option.when(s.items.nonEmpty)(s.items.size.toString)
+      val nW   = n.fold(0.0)(x => g.width(x) + 4)
+      // 页名和件数挤不下时页名截短（#1968：宽字的页名和两位数件数会叠在一起）
+      g.text(fit(s.name, r.w - 9 - nW), r.x + 5, r.y + (r.h - 12) / 2, if on then "#fff" else "#ffe08a", bold = on)
+      n.foreach(x => g.text(x, r.x + r.w - g.width(x) - 4, r.y + (r.h - 12) / 2, "#aaa"))
+      ui.hit(scr(r))(clickTab(m, s, scr(r)))
     } }
-    if canAdd then tabRect(o, all.size).foreach { r =>
-      g.frame(r, if ui.isPressed(r) then "#5a4220" else "#20170c", "#8a6a3a")
+    if canAdd then tabRect(all.size).foreach { r =>
+      g.frame(r, if ui.isPressed(scr(r)) then "#5a4220" else "#20170c", "#8a6a3a")
       g.text("＋ 新建", r.x + 5, r.y + (r.h - 12) / 2, "#c9a060")
-      ui.hit(r)(addShelf(m))
+      ui.hit(scr(r))(addShelf(m))
     }
     // 页签多了放不下：页签列下面翻
     val entries = all.size + (if canAdd then 1 else 0)
     if entries > TabRows then
-      val y = o.y + Top + GridRows * CellH + 6
-      arrow(Rect(o.x + 8, y, 31, 20), "▲", () => tabTop = (tabTop - 1).max(0))
-      arrow(Rect(o.x + 43, y, 31, 20), "▼", () => tabTop = (tabTop + 1).min(entries - TabRows))
+      val y = Top + GridRows * CellH + 6
+      arrow(Rect(8, y, 31, 20), "▲", () => tabTop = (tabTop - 1).max(0))
+      arrow(Rect(43, y, 31, 20), "▼", () => tabTop = (tabTop + 1).min(entries - TabRows))
+
+  /** 名字放进 w 宽：放不下就逐字截短、末尾加「…」（按码点截，表情不拆半） */
+  private def fit(name: String, w: Double): String =
+    if g.width(name) <= w then name
+    else
+      // 每个码点的结束位置（Scala.js 没有 String.codePoints 的流），从长到短试
+      val ends = Iterator.iterate(0)(i => i + Character.charCount(name.codePointAt(i))).drop(1).takeWhile(_ <= name.length).toVector
+      ends.reverseIterator.drop(1).map(e => name.substring(0, e) + "…").find(g.width(_) <= w).getOrElse("…")
 
   /** 点页签：拿着东西就存进 / 挪到那页；没拿东西点别的页就切过去，点正在看的自建页弹「改名 / 删除」 */
   private def clickTab(m: Me, s: Shelf, r: Rect): Unit =
@@ -150,7 +190,7 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
           Shelves.name(raw, names) match
             case Left(why) => ui.message(why, Tone.Bad)
             case Right(n) =>
-              pending = Some(n)
+              pending = Some((n, names))
               screen = 0
               ui.send(GameCmd.Shelve(ShelfOp.Add(n)))
         }
@@ -169,7 +209,7 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
       Shelves.name(raw, shelves(m).map(_.name).filterNot(_ == s.name)) match
         case Left(why) => ui.message(why, Tone.Bad)
         case Right(n) =>
-          if current == s.name then pending = Some(n)
+          if current == s.name then pending = Some((n, shelves(m).map(_.name)))
           ui.send(GameCmd.Shelve(ShelfOp.Rename(s.name, n)))
     }
   }
@@ -185,20 +225,20 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
 
   // ---------------- 格子 ----------------
 
-  private def cellRect(o: Pt, k: Int): Rect =
-    Rect(o.x + GridX + (k % GridCols) * CellW, o.y + Top + (k / GridCols) * CellH, CellW, CellH)
+  private def cellRect(k: Int): Rect =
+    Rect(GridX + (k % GridCols) * CellW, Top + (k / GridCols) * CellH, CellW, CellH)
 
   private def screens(pg: Shelf): Int = math.max(1, (pg.items.size + PerScreen - 1) / PerScreen)
 
-  private def drawGrid(m: Me, pg: Shelf, o: Pt): Unit =
+  private def drawGrid(m: Me, pg: Shelf): Unit =
     screen = math.min(screen, screens(pg) - 1)
     val shown = pg.items.slice(screen * PerScreen, (screen + 1) * PerScreen).toVector
     (0 until PerScreen).foreach { k =>
-      val r  = cellRect(o, k)
+      val r  = cellRect(k)
       val it = shown.lift(k)
       g.frame(r, if it.exists(i => lifted.contains(i.uid)) then "#4a3a1a" else "#1a130a", "#3a2a16")
       it.filterNot(i => lifted.contains(i.uid)).foreach(i => catalog.item(i.name).foreach(d => g.item(d.look, i.count, r.moved(-1, 1))))
-      ui.itemHit(r)(clickCell(m, it, r))
+      ui.itemHit(scr(r))(clickCell(m, it, scr(r)))
     }
 
   /** 点一格：拿着包裹里的东西就存进这页；手机点物品弹说明和操作；电脑点一下拿起（再点放下），双击取回 */
@@ -231,40 +271,41 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
     ui.itemMenu.show(ItemMenu(List(Line(s"把 ${label(it)} 移到哪一页", Tint.Title)), picks :+ MenuAction("取消", () => ()), r))
 
   /** 格子下面：自建页的「改名」「删除」键（#1961 用户 12-14 反映找不到删除）、第几屏、翻屏 */
-  private def drawFooter(pg: Shelf, o: Pt): Unit =
-    val y = o.y + Top + GridRows * CellH + 6
+  private def drawFooter(pg: Shelf): Unit =
+    val y = Top + GridRows * CellH + 6
     if Shelves.fixedRefusal(pg.name).isEmpty then
-      val ren = Rect(o.x + GridX, y, 38, 20)
-      val del = Rect(o.x + GridX + 42, y, 38, 20)
+      val ren = Rect(GridX, y, 38, 20)
+      val del = Rect(GridX + 42, y, 38, 20)
       arrow(ren, "改名", () => renameShelf(pg))
-      arrow(del, "删除", () => removeShelf(pg, del))
+      arrow(del, "删除", () => removeShelf(pg, scr(del)))
     val n = screens(pg)
-    if n > 1 then g.text(s"${screen + 1}/$n", o.x + GridX + 88, y + 4, "#c9a060")
-    arrow(Rect(o.x + Width - 64, y, 26, 20), "▲", () => screen = math.max(0, screen - 1))
-    arrow(Rect(o.x + Width - 34, y, 26, 20), "▼", () => screen = math.min(screens(pg) - 1, screen + 1))
+    if n > 1 then g.text(s"${screen + 1}/$n", GridX + 88, y + 4, "#c9a060")
+    arrow(Rect(Width - 64, y, 26, 20), "▲", () => screen = math.max(0, screen - 1))
+    arrow(Rect(Width - 34, y, 26, 20), "▼", () => screen = math.min(screens(pg) - 1, screen + 1))
 
+  /** 窗口里的一个文字键（r 是窗口里的坐标，在 g.scaled 里画） */
   private def arrow(r: Rect, label: String, act: () => Unit): Unit =
-    g.frame(r, if ui.isPressed(r) then "#b8862a" else "#3a2a16", "#c9a060")
+    g.frame(r, if ui.isPressed(scr(r)) then "#b8862a" else "#3a2a16", "#c9a060")
     g.text(label, r.x + (r.w - g.width(label)) / 2, r.y + 4, "#ffe08a")
-    ui.button(Button(r, act))
+    ui.button(Button(scr(r), act))
 
   /** 滚轮翻格子（电脑）：滚在格子上才算；接了返回 true */
   def wheel(p: Pt, deltaPx: Double): Boolean =
-    val o = origin
-    val grid = Rect(o.x + GridX, o.y + Top, GridCols * CellW, GridRows * CellH)
-    isOpen && grid.contains(p.x, p.y) && {
+    val q    = local(p)
+    val grid = Rect(GridX, Top, GridCols * CellW, GridRows * CellH)
+    isOpen && grid.contains(q.x, q.y) && {
       ui.me.foreach(m => screen = (screen + (if deltaPx > 0 then 1 else -1)).max(0).min(screens(page(m)) - 1))
       true
     }
 
   /** 电脑悬停：格子里的物品说明，页签怎么用 */
   override def hover(m: Me, p: Pt): Option[List[Line]] =
-    val o   = origin
+    val q   = local(p)
     val pg  = page(m)
     val all = shelves(m)
-    val cell = (0 until PerScreen).find(k => cellRect(o, k).contains(p.x, p.y)).flatMap(k => pg.items.lift(screen * PerScreen + k))
+    val cell = (0 until PerScreen).find(k => cellRect(k).contains(q.x, q.y)).flatMap(k => pg.items.lift(screen * PerScreen + k))
     cell.map(ui.describe(m, _)).orElse {
-      all.indices.find(i => tabRect(o, i).exists(_.contains(p.x, p.y))).map { i =>
+      all.indices.find(i => tabRect(i).exists(_.contains(q.x, q.y))).map { i =>
         val s = all(i)
         List(Line(s"「${s.name}」页（${s.items.size} 件）", Tint.Title)) ++
           (if Shelves.fixedRefusal(s.name).isEmpty then List(Line("选着时下面有「改名」「删除」（删了东西退回「默认」页），再点一下页签也行")) else Nil) ++
@@ -336,7 +377,7 @@ final class StorageWindow(ui: ClassicUi) extends ToggleWindow:
     if isOpen then List(MenuAction(if current == Shelf.Default then "存仓库" else s"存进「$current」", () => deposit(it))) else Nil
 
 object StorageWindow:
-  /** 窗口大小（包裹摆在它右边，BagWindow.BesideStorage） */
+  /** 窗口大小（放大前；包裹摆在它右边，outerWidth） */
   val Width  = 308.0
   val Height = 222.0
   /** 页签和格子的顶边 */

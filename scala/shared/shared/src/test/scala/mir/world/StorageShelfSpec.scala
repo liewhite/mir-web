@@ -82,6 +82,14 @@ object StorageShelfSpec extends ZIOSpecDefault:
         p.storage.names.size == Shelves.max, full == Vector(s"仓库最多 ${Shelves.max} 页")
       )
     },
+    test("页名不许看不见的字（#1968）：零宽空格、方向符、换行、控制字符都拒；中文、表情照常") {
+      val bad = List("药\u200b", "\u200d药", "药\u202e品", "药\n品", "药\u0007品", "药\u2028品")
+      val good = List("药品", "小极品😀", "A 页")
+      assertTrue(
+        bad.forall(n => Shelves.name(n, Nil) == Left("页名里有看不见的字符")),
+        good.forall(n => Shelves.name(n, Nil) == Right(n))
+      )
+    },
     test("改名：自建页能改（可以改回同名），默认页不能；改名后按旧名存被拒") {
       val w = world()
       val p = join(w, newbie("甲"))
