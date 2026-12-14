@@ -10,17 +10,22 @@
 #   MIR_ASSETS_LIMIT_MB   上限（默认 20，按会作废的目录整个算）
 #   MIR_ASSETS_OK=1       确认过这些目录确实要让玩家重下（如新加了地图、换了图）：只列出、不拦
 #   MIR_DEPLOY_HOST       ssh 目标（默认 mir）
-# 只读：rsync 只做 --dry-run。服务器上还没有素材目录（第一次部署）时不拦。
+# 只读：rsync 只做 --dry-run。服务器上还没有素材目录（第一次部署）时不拦；ssh 连不上退出码 4。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 H=${MIR_DEPLOY_HOST:-mir}
 LIMIT_MB=${MIR_ASSETS_LIMIT_MB:-20}
 DST=/opt/mir176/public/assets
 
-if ! ssh "${H}" "test -d ${DST}"; then
-  echo "== 素材：服务器上还没有 ${DST}，第一次全量同步"
-  exit 0
-fi
+# ssh 自身失败（连不上、证书过期、ssh 配置坏了）退出码是 255，只有远端 test 返回 1 才是真没有这个目录；
+# 别把连不上当成「第一次部署」放行（12-14 19:10 ~/.ssh/config 坏了时就被放行过，#1974）
+rc=0
+ssh -o ConnectTimeout=15 "${H}" "test -d ${DST}" || rc=$?
+case ${rc} in
+  0) ;;
+  1) echo "== 素材：服务器上还没有 ${DST}，第一次全量同步"; exit 0 ;;
+  *) echo "== 素材：连不上 ${H}（ssh 退出码 ${rc}），没法比对素材；先查 ssh（ssh -G ${H} 看 hostname 对不对、证书过没过期）" >&2; exit 4 ;;
+esac
 
 # 和 deploy.sh 同步素材那行同样的参数，只加 --dry-run；%i 是变化种类（<f 要传到远端的文件（本机同步时是 >f）、*deleting 要删的、cd+++ 新目录）
 changes=$(rsync -az --delete --dry-run --out-format='%i %n' public/assets/ "${H}:${DST}/")

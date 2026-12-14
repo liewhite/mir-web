@@ -141,7 +141,7 @@ exec 9>/tmp/mir176-deploy.lock
 COMMIT=$(git rev-parse --short HEAD)
 echo "== 部署 $(git log --oneline -1)"
 # 素材同步会让哪些目录的版本变、玩家要重下多少（#1595）：超过上限先停下，确认过加 MIR_ASSETS_OK=1；--dry-run 不连服务器，不查
-if [[ $MODE != --dry-run ]]; then deploy/jvm/asset-diff.sh || { echo "素材检查没过，没打包、没动服务器"; exit 1; }; fi
+if [[ $MODE != --dry-run ]]; then deploy/jvm/asset-diff.sh || { echo "素材检查没过（原因见上），没打包、没动服务器"; exit 1; }; fi
 
 # 新 systemd 单元的 JVM 参数先验一遍（#1968）：试启动用的是自己的省内存参数，不读单元，写错的参数（拼错的 -XX、
 # 日志/JFR 写法不对）要到换版开服才暴露、而且自动切回也还是这份单元。这里取 ExecStart 里 -jar 之前的参数，
