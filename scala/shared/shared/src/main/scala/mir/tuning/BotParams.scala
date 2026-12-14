@@ -135,6 +135,18 @@ enum BotMark(val label: String):
     case Beast  => !isPerson
 
 /**
+ * 护主的人机（雇佣兵）对别的人机一家（没主人的人机和它的宝宝：站点、强盗、赏金猎人）什么时候动手（#1962，用户 12-14 定做成表）：
+ *  - Retaliate 还手：只打和主人一家结了仇的、主人正打着的那一家（#1737 起的规矩）；
+ *  - Locked 盯上就打：另加一家里有谁正锁定着主人一家（主人、他的宝宝和雇佣兵）的任何一个；
+ *  - Always 主动打：护主范围内的人机一家都打，同野怪。
+ * 真人一家照旧只看仇和主人的攻击模式，不受它管。
+ */
+enum BotRivalry(val label: String):
+  case Retaliate extends BotRivalry("还手")
+  case Locked    extends BotRivalry("盯上就打")
+  case Always    extends BotRivalry("主动打")
+
+/**
  * 出招里的一项（#1711）：一招 move（M 是哪一种招，#1861：挂机的出招池只能是 AttackSpell），可带条件 on（空 = 不限）。
  * 表里写「招式」或「招式@条件」，如「雷电@怪 冰咆哮@人」。只有对敌人的招（不是辅助）能带条件。
  */
@@ -222,6 +234,8 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val worthMonster   = int("worthMonster", 0, 10_000)
   /** 残血（血低于 switchLowHpPct）另加 */
   val worthLowHp     = int("worthLowHp", 0, 10_000)
+  /** 护主：对别的人机一家什么时候动手（还手 / 盯上就打 / 主动打，#1962） */
+  val escortBots     = choice("escortBots", BotRivalry.values.toSeq, _.label)
   /** 护主：Grudge.Ms 内打过主人的另加 */
   val worthHitMaster = int("worthHitMaster", 0, 10_000)
   /** 护主：主人正在打的另加 */

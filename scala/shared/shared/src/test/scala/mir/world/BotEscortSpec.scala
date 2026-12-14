@@ -136,14 +136,34 @@ object BotEscortSpec extends ZIOSpecDefault:
       assertTrue(first.contains(mob.id), turned.contains(bully.id))
     },
     test("主人附近的怪只收怪身子（用户 12-07 #1737）：路过的人机不主动打；它打了主人才打") {
-      val w      = world()
-      val master = join(w, "主人", Cell(50, 50))
-      val b      = hire(w, master, Hired)
-      val bandit = loneBot(w, Cell(53, 50))
-      val idle   = pickAs(w, b, Hired)
-      w.houses.note(master, bandit, 0)
-      val hit    = pickAs(w, b, Hired)
-      assertTrue(idle.isEmpty, hit.contains(bandit.id))
+      escortBotsAs("还手") { // 「还手」这一档（#1962 起表里可选，雇佣兵列默认主动打）
+        val w      = world()
+        val master = join(w, "主人", Cell(50, 50))
+        val b      = hire(w, master, Hired)
+        val bandit = loneBot(w, Cell(53, 50))
+        val idle   = pickAs(w, b, Hired)
+        w.houses.note(master, bandit, 0)
+        val hit    = pickAs(w, b, Hired)
+        assertTrue(idle.isEmpty, hit.contains(bandit.id))
+      }
+    },
+    test("雇佣兵对人机三档（#1962，用户 12-14 定，打法表 escortBots）：还手 = 它打了主人才打；盯上就打 = 它锁定主人就打；主动打 = 见了就打（内置表雇佣兵列）") {
+      def scene(mode: Option[String]) =
+        def go =
+          val w      = world()
+          val master = join(w, "主人", Cell(50, 50))
+          val b      = hire(w, master, Hired)
+          val bandit = loneBot(w, Cell(53, 50))
+          val idle   = pickAs(w, b, Hired)
+          bandit.engaged = Some(Engaged(master.id, w.now))
+          val eyed   = pickAs(w, b, Hired)
+          (idle, eyed, bandit.id)
+        mode.fold(go)(escortBotsAs(_)(go))
+      val (rIdle, rEyed, _)  = scene(Some("还手"))
+      val (lIdle, lEyed, l)  = scene(Some("盯上就打"))
+      val (aIdle, _, a)      = scene(Some("主动打"))
+      val (dIdle, _, d)      = scene(None)
+      assertTrue(rIdle.isEmpty, rEyed.isEmpty, lIdle.isEmpty, lEyed.contains(l), aIdle.contains(a), dIdle.contains(d))
     },
     test("追杀同一类里也要过冷却（#1737）：两个人轮流打猎人不来回换，目标一出现马上换") {
       val w      = world()

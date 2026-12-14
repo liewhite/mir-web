@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.Job
 import mir.rules.{BotTactics, Pace, SpellRules}
-import mir.tuning.{BotParams, BotRuleParams, Percent}
+import mir.tuning.{BotParams, BotRivalry, BotRuleParams, Percent}
 
 /**
  * 人机挑目标的策略（#1710）：个人打法层（BotAi）每次想事情问它「这一下打谁」，出招、喝药、走位不管目标是怎么挑的。
@@ -264,7 +264,28 @@ object Bodyguard extends Targeting:
    */
   private def entitled(w: World, me: Player, mind: BotMind, m: Player): Actor => Boolean =
     val house = w.houses.PersonDuty(m)
-    a => mind.focus.contains(a.id) || house.provoked(a) || (!w.houses.headed(a) && free(w, me, a))
+    val rival = rivals(w, me, m)
+    a => mind.focus.contains(a.id) || house.provoked(a) || (!w.houses.headed(a) && free(w, me, a)) || rival(a)
+
+  /**
+   * 别的人机一家（领头的是没主人的人机）按打法表 escortBots 另认能打的（#1962 用户 12-14 定）：还手 = 不另认（只靠上面的仇），
+   * 盯上就打 = 那一家里有谁正锁定着主人一家的，主动打 = 都认。真人一家不经这里。
+   */
+  private def rivals(w: World, me: Player, m: Player): Actor => Boolean =
+    val mode = me match
+      case b: Bot => BotAi.tactics(b)(BotParams.escortBots)
+      case _      => BotRivalry.Retaliate
+    def botHouse(a: Actor): Boolean = w.retinue.ownerOf(a).exists { case _: Bot => true; case _ => false }
+    mode match
+      case BotRivalry.Retaliate => _ => false
+      case BotRivalry.Always    => botHouse
+      case BotRivalry.Locked =>
+        val ours = w.houses.of(m)
+        def eyeing(x: Actor): Option[ActorId] = x match
+          case p: Player  => p.foe(w.now)
+          case k: Monster => k.target
+          case _          => None
+        a => botHouse(a) && w.houses.members(w.houses.of(a)).exists(x => eyeing(x).flatMap(w.actor).exists(w.houses.of(_) == ours))
 
   /**
    * 范围招要避开的（#1873）：敌人里轮不到我打的——没结仇的人机（擦到就结仇，等于绕开 #1737「雇佣兵不主动打人机」）、

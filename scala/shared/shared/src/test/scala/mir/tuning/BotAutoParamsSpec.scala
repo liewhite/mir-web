@@ -65,7 +65,7 @@ object BotAutoParamsSpec extends ZIOSpecDefault:
     // #1860 出招打分时正锁定的目标另加，在 BotUtilitySpec、CastScoreSpec 测（#1772 的 fireWallNear 删了）
     "focusEdgePct",
     // #1962 雇佣兵单独一档价值，在 BotUtilitySpec 测
-    "worthHireling",
+    "worthHireling", "escortBots",
     // #1715 auto.tsv 的「特殊」捡物名单，在下面「特殊名单」那条测
     "specialPickups")
   private def tsvValues(file: String): Map[String, Int] =

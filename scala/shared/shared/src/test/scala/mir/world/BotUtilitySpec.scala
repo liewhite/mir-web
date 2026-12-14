@@ -52,26 +52,28 @@ object BotUtilitySpec extends ZIOSpecDefault:
 
   def spec = suite("人机出招重做（#1851）")(
     test("雇佣兵打人机、道士在远处（警戒圈里）：人机还手打雇佣兵（或它的主人：雇佣兵打掉的血算主人的威胁），不一直追道士（用户 12-09 16:08）") {
-      val results = for job <- List(Job.Warrior, Job.Wizard, Job.Taoist) yield
-        val w      = world()
-        val b      = guard(w, job, Cell(50, 50), range = 6)
-        val taoist = join(w, "道长", Cell(55, 50), Job.Taoist)
-        // 雇佣兵的主人站在警戒圈外（雇佣兵离主人 escortLeash 格内，不然被拴回主人身边）
-        val boss   = join(w, "东家", Cell(50, 57))
-        val merc   = w.bots.enlist("雇佣赤月", Job.Warrior, boss, Some(45)).get
-        merc.arrivedAt = Millis(-Pk.ArrivalGraceMs)
-        merc.stats = merc.stats.copy(maxHp = 1_000_000)
-        merc.hp = 1_000_000
-        w.grid.teleportActor(merc, Cell(50, 51))
-        run(w, 1_000)()
-        val before = focus(w, b)
-        // 主人盯着人机打（雇佣兵护主就去打它）；人机别被打死
-        run(w, 6_000) {
-          boss.engaged = Some(Engaged(b.id, w.now))
-          b.hp = math.max(b.hp, b.maxHp / 2)
-        }
-        (job, before, focus(w, b), taoist.id, Set(merc.id, boss.id))
-      assertTrue(results.forall((_, before, after, t, m) => before.contains(t) && after.exists(m))) ?? results.mkString("\n")
+      escortBotsAs("还手") { // 雇佣兵按「还手」才看得出人机还手（#1962 起雇佣兵列默认主动打）
+        val results = for job <- List(Job.Warrior, Job.Wizard, Job.Taoist) yield
+          val w      = world()
+          val b      = guard(w, job, Cell(50, 50), range = 6)
+          val taoist = join(w, "道长", Cell(55, 50), Job.Taoist)
+          // 雇佣兵的主人站在警戒圈外（雇佣兵离主人 escortLeash 格内，不然被拴回主人身边）
+          val boss   = join(w, "东家", Cell(50, 57))
+          val merc   = w.bots.enlist("雇佣赤月", Job.Warrior, boss, Some(45)).get
+          merc.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+          merc.stats = merc.stats.copy(maxHp = 1_000_000)
+          merc.hp = 1_000_000
+          w.grid.teleportActor(merc, Cell(50, 51))
+          run(w, 1_000)()
+          val before = focus(w, b)
+          // 主人盯着人机打（雇佣兵护主就去打它）；人机别被打死
+          run(w, 6_000) {
+            boss.engaged = Some(Engaged(b.id, w.now))
+            b.hp = math.max(b.hp, b.maxHp / 2)
+          }
+          (job, before, focus(w, b), taoist.id, Set(merc.id, boss.id))
+        assertTrue(results.forall((_, before, after, t, m) => before.contains(t) && after.exists(m))) ?? results.mkString("\n")
+      }
     },
     test("两个人轮流上去拉仇恨（各砍一刀就走开），人机不来回换目标（用户 12-09 16:08）") {
       val w = world()

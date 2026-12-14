@@ -61,7 +61,7 @@ object BotAi:
       .find(c => from.chebyshev(c) >= near && w.terrain.inside(c) && w.grid.canSettle(c) && allowed(w, c, shuns))
 
   /** 这个人机现在用的风格（档表「风格」那一列，现取） */
-  private def tactics(p: Bot): BotTactics = p.rank.fold(BotTactics.standard)(BotSquads.tactics)
+  private[world] def tactics(p: Bot): BotTactics = p.rank.fold(BotTactics.standard)(BotSquads.tactics)
 
   /**
    * 想一次（到点了、手不忙时）：crew 是它所在的组层（同伴、警戒、没目标时去哪）。

@@ -181,16 +181,18 @@ object HousesSpec extends ZIOSpecDefault:
       assertTrue(has(mark), !splashed, has(by))
     },
     test("雇佣兵的范围招避开没结仇的人机（#1873，不然擦到就结仇、绕开 #1737）；结了仇就不避") {
-      val w    = world()
-      val boss = join(w, "东家", Cell(50, 50))
-      val merc = w.bots.enlist("雇佣赤月", Job.Wizard, boss, Some(45)).get
-      merc.arrivedAt = Millis(-Pk.ArrivalGraceMs)
-      val b = dummy(w, Cell(56, 50))
-      run(w, 500)()
-      val mind = w.bots.minds(merc.id)
-      val calm = Bodyguard.spares(w, merc, mind)(b)
-      hit(w, b, boss)
-      assertTrue(w.isEnemy(merc, b), calm, !Bodyguard.spares(w, merc, mind)(b))
+      escortBotsAs("还手") { // 「还手」这一档才避（#1962 起雇佣兵列默认主动打）
+        val w    = world()
+        val boss = join(w, "东家", Cell(50, 50))
+        val merc = w.bots.enlist("雇佣赤月", Job.Wizard, boss, Some(45)).get
+        merc.arrivedAt = Millis(-Pk.ArrivalGraceMs)
+        val b = dummy(w, Cell(56, 50))
+        run(w, 500)()
+        val mind = w.bots.minds(merc.id)
+        val calm = Bodyguard.spares(w, merc, mind)(b)
+        hit(w, b, boss)
+        assertTrue(w.isEnemy(merc, b), calm, !Bodyguard.spares(w, merc, mind)(b))
+      }
     },
     test("一家人互相不算敌人、不结仇：主人、雇佣兵、雇佣兵的宝宝") {
       val w    = world()
