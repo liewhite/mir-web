@@ -26,12 +26,21 @@ rel=$(ssh -o ConnectTimeout=10 "${H}" 'basename "$(readlink -f /opt/mir176/curre
 remote=$(ssh -o ConnectTimeout=10 "${H}" "cd /opt/mir176/releases/${rel} && if [ -d tables ]; then cd tables && sha256sum -- *.tsv; else echo BUILTIN; fi")
 echo "线上版本 ${rel}"
 skip=()
+newkeys=()
+# 键值表（列名第一格是「键」）master 上多出线上那份没有的键：线上旧版代码多半不认，整份会被拒（#1968 审查）。
+# $1 表名，$2 线上那份的原文；有就列出并记进 newkeys
+keys_of() { grep -v '^#' | awk -F'\t' 'NR==1{kv=($1=="键")} NR>1&&kv&&$1!=""{print $1}' | sort -u; }
+check_keys() {
+  local extra
+  extra=$(comm -13 <(keys_of <<<"$2") <(keys_of < "tables/$1") | tr '\n' ' ')
+  if [[ -n ${extra} ]]; then echo "    其中有线上那份没有的键：${extra}（线上版本不认就会整份拒绝，见 skill 第 6c 步「克隆里换回线上那份」）"; newkeys+=("$1"); fi
+}
 if [[ ${remote} == BUILTIN ]]; then
   base=${rel##*-}
   echo "线上用的是这个版本编译进去的表（提交 ${base}），和 master 比："
   for f in ${files}; do
     if ! git cat-file -e "${base}:tables/${f}" 2>/dev/null; then echo "  ${f}：线上没有这张表（新表要发版，这次不传）"; skip+=("${f}")
-    elif ! git diff --quiet "${base}" HEAD -- "tables/${f}"; then echo "  ${f}：不同"; fi
+    elif ! git diff --quiet "${base}" HEAD -- "tables/${f}"; then echo "  ${f}：不同"; check_keys "${f}" "$(git show "${base}:tables/${f}")"; fi
   done
 else
   echo "线上用的是热换过的表，和 master 比："
@@ -39,10 +48,14 @@ else
     want=$(shasum -a 256 "tables/${f}" | cut -d' ' -f1)
     have=$(awk -v f="${f}" '$2==f{print $1}' <<<"${remote}")
     [[ -z ${have} ]] && { echo "  ${f}：线上没有这张表（新表要发版，这次不传）"; skip+=("${f}"); continue; }
-    [[ ${have} != "${want}" ]] && echo "  ${f}：不同"
+    if [[ ${have} != "${want}" ]]; then
+      echo "  ${f}：不同"
+      check_keys "${f}" "$(ssh -o ConnectTimeout=10 "${H}" "cat /opt/mir176/releases/${rel}/tables/${f}")"
+    fi
   done
 fi
 echo "（没列出的表和线上一样）"
+[[ ${#newkeys[@]} -eq 0 ]] || echo "注意：${newkeys[*]} 有线上没有的键，照这样传多半整份被拒（线上照旧，不会坏）"
 for f in "${skip[@]+"${skip[@]}"}"; do files=$(grep -vxF -- "${f}" <<<"${files}"); done
 [[ ${DRY:-} == 1 ]] && { echo "（DRY=1：没传）"; exit 0; }
 
