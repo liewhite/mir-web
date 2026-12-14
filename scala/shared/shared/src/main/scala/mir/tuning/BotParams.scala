@@ -214,7 +214,9 @@ object BotParams extends StyledKeySchema("bot-tactics.tsv", "标准"):
   val worthWizard    = int("worthWizard", 0, 10_000)
   val worthTaoist    = int("worthTaoist", 0, 10_000)
   val worthPetTaoist = int("worthPetTaoist", 0, 10_000)
-  /** 随从（宝宝、雇佣兵这类有主人的） */
+  /** 有主人的人机（雇佣兵）的基础价值（#1962，用户 12-14 定：玩家 > 雇佣兵 > 宝宝） */
+  val worthHireling  = int("worthHireling", 0, 10_000)
+  /** 宝宝（有主人的怪：召唤、诱惑来的，连人机和雇佣兵的宝宝）的基础价值；另当宝宝挨打的威胁折算百分数 */
   val worthPet       = int("worthPet", 0, 10_000)
   /** 野怪 */
   val worthMonster   = int("worthMonster", 0, 10_000)

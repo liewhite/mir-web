@@ -164,6 +164,32 @@ object BotUtilitySpec extends ZIOSpecDefault:
       val petPct = t(mir.tuning.BotParams.worthPet)
       assertTrue(ty > 0, tx < ty, math.abs(tx * 100 - ty * petPct) <= 100) ?? s"砍宝宝 $tx 砍人机 $ty worthPet $petPct"
     },
+    test("雇佣兵单独一档价值（#1962，用户 12-14 定）：玩家 > 雇佣兵 > 宝宝；雇佣兵的宝宝算宝宝、没主人的人机按职业；同样远时人机先打玩家、再雇佣兵、再宝宝") {
+      val w     = world()
+      val b     = guard(w, Job.Wizard, Cell(50, 50))
+      // 没主人的战士人机先刷（guard 按职业找，别和雇佣兵混了）
+      val loner = guard(w, Job.Warrior, Cell(80, 80))
+      val boss  = join(w, "东家", Cell(54, 50))
+      val merc  = w.bots.enlist("雇佣赤月", Job.Warrior, boss, Some(45)).get
+      w.grid.teleportActor(merc, Cell(46, 50))
+      val pet   = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, Cell(50, 54), 0).get
+      w.retinue.bind(pet, boss)
+      val mpet  = w.spawner.spawnMonster(catalog.monster(MonsterName("神兽")).get, None, Cell(50, 46), 0).get
+      w.retinue.bind(mpet, merc)
+      given t: mir.rules.BotTactics = mir.rules.BotTactics.standard
+      import mir.tuning.BotParams as P
+      val value = Valuer(w, b, w.bots.squadOf(b).get.crew.aim, Vector(b))
+      val mind  = w.bots.minds(b.id)
+      def pick(pool: Actor*) = { mind.forget(); w.bots.squadOf(b).get.crew.aim.pick(w, b, mind, pool.toVector, value).map(_.id) }
+      val worths = (value.worth(boss), value.worth(merc), value.worth(pet), value.worth(mpet), value.worth(loner))
+      assertTrue(
+        worths == (t(P.worthWarrior), t(P.worthHireling), t(P.worthPet), t(P.worthPet), t(P.worthWarrior)),
+        t(P.worthWarrior) > t(P.worthHireling), t(P.worthHireling) > t(P.worthPet),
+        pick(pet, merc, boss).contains(boss.id),
+        pick(pet, merc).contains(merc.id),
+        pick(pet, mpet).isDefined
+      ) ?? s"价值 东家/雇佣兵/宝宝/雇佣兵的宝宝/没主人的人机 = $worths"
+    },
     test("目标走不到不卡住（#1860）：战士盯上被墙围死的人，看门狗报发呆后放下他、去打走得到的那个") {
       // 围住的人站在 (56,50)，周围 5 格内全是墙（逐日也砍不进去）
       val stuckAt = Cell(56, 50)

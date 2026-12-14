@@ -116,7 +116,8 @@ object Targeting:
 
 /**
  * 对象价值（#1851，打法表 worth* 键，100 = 一只普通的怪）：
- *  - 基础：玩家角色（真人和人机）按职业（带宝宝的道士用 worthPetTaoist），随从（宝宝、雇佣兵这类有主人的）worthPet，野怪 worthMonster；
+ *  - 基础：没主人的玩家角色（真人和人机）按职业（带宝宝的道士用 worthPetTaoist），有主人的人机（雇佣兵）worthHireling（#1962），
+ *    宝宝（有主人的怪）worthPet，野怪 worthMonster；
  *  - 残血（血低于 switchLowHpPct）加 worthLowHp；
  *  - 威胁：threatMs 内打掉 guarded（我、同伴、主人和他们的宝宝）多少血，每打掉一人血上限的 1% 加 threatPct÷100，
  *    再按挨打的那个的轻重折算（#1863）：人（真人、人机）全算，宝宝只算 worthPet%；
@@ -134,7 +135,8 @@ final class Valuer(w: World, me: Player, aim: Targeting, guarded: Vector[Actor])
   def worth(a: Actor): Int = worths.getOrElseUpdate(a.id, base(a) + mir.rules.CastScore.lowHp(a.hp, a.maxHp) + aim.bonus(w, me, a))
 
   private def base(a: Actor): Int = a match
-    case _ if a.master.isDefined => t(BotParams.worthPet)
+    case q: Player if q.master.isDefined => t(BotParams.worthHireling)
+    case m: Monster if m.master.isDefined => t(BotParams.worthPet)
     case q: Player =>
       q.job match
         case Job.Warrior => t(BotParams.worthWarrior)
