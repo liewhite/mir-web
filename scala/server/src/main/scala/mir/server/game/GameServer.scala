@@ -94,13 +94,15 @@ final class GameServer(
    * 管理指令（#1243，管理入口 AdminSocket 来的）：任何线程都可以调用，游戏线程下一步执行后调 reply。
    * 换表先在调用方线程整份解码、对游戏数据校验（纯计算，几十张表要几百毫秒，#1942：放在游戏线程上全服卡一步），
    * 不过就当场回话；过了才交给游戏线程查和在场状态有关的（落点、线上不许的改动）并换引用。
+   * 解码里抛了异常（表写法的漏网情况）也按「没换」回话，不让命令行干等到断开（#1968）。
    */
   def admin(cmd: AdminCmd, reply: AdminReply => Unit): Unit = cmd match
     case c: (AdminCmd.Announce | AdminCmd.Bosses) => inbox.add(AdminRequest(AdminJob.Run(c), reply)): Unit
     case AdminCmd.ReloadTables(source, files) =>
-      mir.tuning.Tables.load(files, catalog) match
+      try mir.tuning.Tables.load(files, catalog) match
         case Left(errs) => reply(tablesRefused(errs))
         case Right(t)   => inbox.add(AdminRequest(AdminJob.SwapTables(source, t), reply)): Unit
+      catch case NonFatal(e) => reply(tablesRefused(List(s"读表时出错：$e")))
 
   /** 同上，等游戏线程回话（管理入口的连接线程用）；游戏线程 5 秒没回就当它卡住了。 */
   def adminAndWait(cmd: AdminCmd): AdminReply =

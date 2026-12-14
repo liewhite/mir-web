@@ -42,15 +42,18 @@ object BackupsSpec extends ZIOSpecDefault:
       db.close()
       assertTrue(names(dir) == List("mir-2026-12-13.db", "mir-2026-12-14.db"))
     },
-    test("拷失败记日志、不抛到游戏线程，下次再试") {
+    test("拷失败记日志、不抛到游戏线程，隔 RetryMs 再试（#1968：不每次存档都整库重拷）") {
       val (db, dir) = fresh()
       Files.createDirectories(dir.getParent)
       Files.writeString(dir, "占着备份目录名的文件"): Unit // 建不了目录 → 失败
-      val b = Backups(db, dir)
-      b.daily(at("2026-12-14")); b.settle(10_000)
+      val b  = Backups(db, dir)
+      val t0 = at("2026-12-14")
+      b.daily(t0); b.settle(10_000)
       Files.delete(dir)
-      b.daily(at("2026-12-14")); b.settle(10_000)
+      b.daily(t0 + Backups.RetryMs - 1); b.settle(10_000)
+      val tooSoon = Files.exists(dir)
+      b.daily(t0 + Backups.RetryMs); b.settle(10_000)
       db.close()
-      assertTrue(names(dir) == List("mir-2026-12-14.db"))
+      assertTrue(!tooSoon, names(dir) == List("mir-2026-12-14.db"))
     }
   )

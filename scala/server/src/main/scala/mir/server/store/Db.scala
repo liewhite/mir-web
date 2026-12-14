@@ -35,19 +35,23 @@ final class Db private (file: Path, conn: Connection):
    *
    * 另开一条连接、只读着拷，不占上面那把锁（#1952：原先在锁里跑 VACUUM INTO，游戏线程存档要等它，每天零点全服顿约 0.6 秒）。
    * WAL 模式下读不挡写：拷的过程中存档照常写进主连接，快照是开拷那一刻的。
-   * 先写到 to 旁边的 .part，写完才改名成 to：半路停服不会留下一份坏的、又被当成「今天已备份」。
+   * 先写到 to 旁边的 .part，写完才改名成 to：半路停服不会留下一份坏的、又被当成「今天已备份」；拷失败了删掉半份（#1968）。
    */
   def backupTo(to: Path): Unit =
     val part = to.resolveSibling(s"${to.getFileName}.part")
     Files.deleteIfExists(part)
-    Using.resource(DriverManager.getConnection(s"jdbc:sqlite:${file.toAbsolutePath}")) { c =>
-      Using.resource(c.createStatement())(_.execute("PRAGMA busy_timeout=5000"): Unit)
-      Using.resource(c.prepareStatement("VACUUM INTO ?")) { st =>
-        st.setString(1, part.toString)
-        st.execute(): Unit
+    var moved = false
+    try
+      Using.resource(DriverManager.getConnection(s"jdbc:sqlite:${file.toAbsolutePath}")) { c =>
+        Using.resource(c.createStatement())(_.execute("PRAGMA busy_timeout=5000"): Unit)
+        Using.resource(c.prepareStatement("VACUUM INTO ?")) { st =>
+          st.setString(1, part.toString)
+          st.execute(): Unit
+        }
       }
-    }
-    Files.move(part, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE): Unit
+      Files.move(part, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE): Unit
+      moved = true
+    finally if !moved then Files.deleteIfExists(part): Unit
 
   def close(): Unit = synchronized(conn.close())
 

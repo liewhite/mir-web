@@ -70,7 +70,10 @@ object AdminSocket:
     try
       val reply = readLine(Channels.newInputStream(ch)) match
         case Left(why)  => AdminReply.Failed(why)
-        case Right(req) => req.fromJson[AdminCmd].fold(e => AdminReply.Failed(s"看不懂的指令：$e"), exec)
+        case Right(req) =>
+          req.fromJson[AdminCmd].fold(e => AdminReply.Failed(s"看不懂的指令：$e"), c =>
+            // 执行时抛了异常也回一句，命令行不至于只看到连接断开（#1968）
+            try exec(c) catch case NonFatal(e) => AdminReply.Failed(s"执行出错：$e"))
       writeLine(ch, reply.toJson)
     catch case NonFatal(e) => System.err.println(s"管理连接出错：$e")
     finally ch.close()

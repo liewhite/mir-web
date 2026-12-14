@@ -443,6 +443,7 @@ object GameServerSpec extends ZIOSpecDefault:
       f.say(a, SessionCmd.ListChars)
       val onOpen  = tables(a)
       val before  = Tuning.current
+      try { // 中途断言失败也要换回内置表：别的测试同时在跑（#1968）
       // 只改说明行：数值不变（别的测试同时在跑，不能真改倍率），但算一次换表
       val same    = ask(write(Builtin.files.updated("rates.tsv", Builtin.files("rates.tsv") + "# 测试加的一行说明\n")))
       val pushed  = tables(a)
@@ -456,7 +457,6 @@ object GameServerSpec extends ZIOSpecDefault:
       val typo    = ask(write(Builtin.files.updated("spell-vs.tsv", Builtin.files("spell-vs.tsv") + "雷电数\t\t200\n")))
       val noDir   = ask(Paths.get("/nonexistent/mir-tables"))
       val after   = Tuning.current
-      Tuning.install(before)
       f.store.db.close()
       assertTrue(
         atOpen.isEmpty, onOpen == List(TablePatch.OverBuiltin(Map.empty)), before.files == Builtin.files,
@@ -468,11 +468,13 @@ object GameServerSpec extends ZIOSpecDefault:
         noDir match { case AdminReply.Failed(t) => t.contains("没有目录"); case _ => false },
         after eq kept
       )
+      } finally Tuning.install(before)
     },
     test("换表不卡全服（#1942）：解码校验在调用方线程做完，坏表不经游戏线程当场回话；新表隔一段时间推给一个连接，推的期间再换表，没推到的人拿并起来的差量") {
       import mir.tuning.{Builtin, TablePatch, Tuning}
       val f      = Fixture()
       val before = Tuning.current
+      try { // 中途断言失败也要换回内置表（#1968）
       def reload(files: Map[String, String]): Option[AdminReply] =
         var got: Option[AdminReply] = None
         f.game.admin(AdminCmd.ReloadTables("测试", files), r => got = Some(r))
@@ -498,7 +500,6 @@ object GameServerSpec extends ZIOSpecDefault:
       (1 to 4).foreach(_ => f.advance(500))
       val done    = pushes
       val current = Tuning.current
-      Tuning.install(before)
       f.store.db.close()
       def replay(l: FakeLink) = all(l).foldLeft(Builtin.files)((files, p) => p.applyTo(Builtin.files, files))
       val order = links.map(got(_).size)
@@ -510,6 +511,35 @@ object GameServerSpec extends ZIOSpecDefault:
         order.sorted == List(1, 1, 2), // 先推到的那个第二次换表后排到最后，另两个先拿到并起来的差量
         links.flatMap(got).forall { case TablePatch.OverCurrent(fs) => fs.keySet.subsetOf(Set("rates.tsv", "world.tsv")); case _ => false }
       )
+      } finally Tuning.install(before)
+    },
+    test("推表期间（#1968）：排着队的连接断开了就跳过、不占间隔；推的期间新选人的照现在的表拿一份，不再另推") {
+      import mir.tuning.{Builtin, Tuning}
+      val f      = Fixture()
+      val before = Tuning.current
+      try {
+        val links = (1L to 3L).map(f.connect).toList
+        links.foreach(l => f.say(l, SessionCmd.ListChars))
+        def got(l: FakeLink) = l.got.collect { case ServerMsg.Tables(p) => p }.toList.drop(1)
+        f.game.admin(AdminCmd.ReloadTables("测试", Builtin.files.updated("rates.tsv", Builtin.files("rates.tsv") + "# 测试加的说明 1968\n")), _ => ())
+        f.game.step()
+        val first = links.filter(got(_).nonEmpty)
+        // 还排着的两个里断开一个，再来一个新连接选人
+        val Vector(gone, waiting) = links.filterNot(first.contains).toVector
+        f.game.post(LinkEvent.Closed(gone)); f.game.step()
+        val late = f.connect(4)
+        f.say(late, SessionCmd.ListChars)
+        val lateOnSelect = late.got.collect { case ServerMsg.Tables(p) => p }.toList
+        f.advance(500)
+        val waitingGot = got(waiting)
+        (1 to 4).foreach(_ => f.advance(500))
+        f.store.db.close()
+        assertTrue(
+          first.size == 1, got(gone).isEmpty, waitingGot.size == 1,
+          lateOnSelect.size == 1 && lateOnSelect.head.applyTo(Builtin.files, Builtin.files) == Tuning.current.files,
+          late.got.count { case ServerMsg.Tables(_) => true; case _ => false } == 1
+        )
+      } finally Tuning.install(before)
     },
     test("传送菜单（#1532）、城的那一点（#1545）、试炼房的落点（#1577）、试炼出口（#1581）、卧龙山庄和火龙神殿入口（#1591、#1759）、人机站点的中心和路线（#1626）、NPC 站的格子（#1829）：内置表的落点都能走；换表时新加、挪了的落点或城不能走就整份不换") {
       import mir.tuning.{BotSpotTable, Builtin, ManorParams, MapTable, NpcTable, TeleportTable, TrialRoomParams}
