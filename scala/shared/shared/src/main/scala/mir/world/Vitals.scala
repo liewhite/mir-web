@@ -8,7 +8,7 @@ import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, Pa
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
-import mir.tuning.{PaidUse, Party, Tuning, WorldParams}
+import mir.tuning.{Party, Tuning, WorldParams}
 
 /**
  * 血、蓝与生死：一下攻击的结算、扣血、死亡（经验、掉落）、复活、回血回蓝、属性重算。
@@ -220,14 +220,17 @@ final class Vitals(w: World):
   private def versus(by: Actor, target: Actor, dmg: Int): Int =
     Tuning.current.damageVs(partyOf(by), partyOf(target), dmg)
 
-  /** 对象在伤害系数表里算哪一类：有主人的怪是宝宝；人机按来路分雇佣兵、赏金猎人，其余是人机 */
+  /**
+   * 对象在伤害系数表里算哪一类：有主人的怪是宝宝；人机按来路分雇佣兵（含没契约跟着主人的随从 Tagalong，同雇佣兵护主，#1968）、
+   * 赏金猎人，其余是人机
+   */
   private[world] def partyOf(a: Actor): Party = a match
     case _: Person  => Party.Player
     case b: Bot     =>
-      w.bots.squadOf(b).flatMap(_.origin.paid) match
-        case Some(PaidUse.Hire)   => Party.Mercenary
-        case Some(PaidUse.Bounty) => Party.Hunter
-        case None                 => Party.Bot
+      w.bots.squadOf(b).map(_.origin) match
+        case Some(Origin.Hired(_) | Origin.Tagalong) => Party.Mercenary
+        case Some(Origin.Hunter(_))                  => Party.Hunter
+        case _                                       => Party.Bot
     case m: Monster => if m.master.isDefined then Party.Pet else Party.Monster
     case _: Npc     => Party.Monster
 
@@ -257,7 +260,7 @@ final class Vitals(w: World):
         val owner = spoilsTo(m)
         if Watch(m.defn.name) && m.master.isEmpty then
           // 最后一下写背后的玩家，雇佣兵打的写明哪个（#1882）
-          val by = killer.flatMap(w.actor).flatMap(w.retinue.blame)
+          val by = killer.flatMap(w.actor).flatMap(w.retinue.lastHit)
           w.out.chronicle(Chronicle.BossSlain(m.defn.name, m.cell, owner.map(_.charName), by, m.spawn.flatMap(w.spawner.nextRefill)))
         owner.foreach { o =>
           killExp(o, m.stats.exp) // 和锁定卡显示的是同一个数（#1890）

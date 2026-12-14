@@ -57,13 +57,17 @@ final class Retinue(w: World):
 
   /**
    * 日志里写「最后一下是谁打的」（boss、人机死亡日志）：背后的玩家名（同 ownerOf）；中间经过有主人的人机（雇佣兵本人或它的宝宝打的）
-   * 写明是哪个，如「甲的雇佣兵乙」（#1882）。背后没有玩家（野怪、没主人的人机、主人不在本图）为空。
+   * 写明是哪个，如「甲的雇佣兵乙」（#1882）。背后没有真人（野怪、没主人的人机和它的宝宝、主人不在本图）为空，
+   * 由调用方写怪名、人机名（#1968：原来按 ownerOf 取，没主人的人机返回了它自己的名字）。
    */
   private[world] def blame(a: Actor): Option[String] =
-    ownerOf(a).map { o =>
+    personOf(a).map { o =>
       (Some(a) ++ a.master.flatMap(w.player)).collectFirst { case b: Bot if b.master.isDefined => b }
         .fold(o.charName)(b => s"${o.charName}的${w.bots.title(b)}${b.charName}")
     }
+
+  /** boss、人机站点死亡日志的「最后一下」：背后有真人写 blame，没主人的人机（和它的宝宝）写那个人机的名字，野怪为空 */
+  private[world] def lastHit(a: Actor): Option[String] = blame(a).orElse(ownerOf(a).map(_.charName))
 
   /** 对象背后的真人（ownerOf 里不是人机的）：PK 只在真人之间算，打没主人的人机和它的宝宝、被它们打都是打怪（#1440）。 */
   private[world] def personOf(a: Actor): Option[Person] = ownerOf(a).collect { case p: Person => p }

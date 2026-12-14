@@ -270,22 +270,24 @@ object Bodyguard extends Targeting:
   /**
    * 别的人机一家（领头的是没主人的人机）按打法表 escortBots 另认能打的（#1962 用户 12-14 定）：还手 = 不另认（只靠上面的仇），
    * 盯上就打 = 那一家里有谁正锁定着主人一家的，主动打 = 都认。真人一家不经这里。
+   * 两档都只认没归别人的（#1968：路人正打着的站点人机不去抢，免得那家人机转去追路人；记了仇的照样由 provoked 认）。
    */
   private def rivals(w: World, me: Player, m: Player): Actor => Boolean =
     val mode = me match
       case b: Bot => BotAi.tactics(b)(BotParams.escortBots)
       case _      => BotRivalry.Retaliate
-    def botHouse(a: Actor): Boolean = w.retinue.ownerOf(a).exists { case _: Bot => true; case _ => false }
+    def unclaimedBot(a: Actor): Boolean =
+      w.retinue.ownerOf(a).exists { case _: Bot => true; case _ => false } && free(w, me, a)
     mode match
       case BotRivalry.Retaliate => _ => false
-      case BotRivalry.Always    => botHouse
+      case BotRivalry.Always    => unclaimedBot
       case BotRivalry.Locked =>
         val ours = w.houses.of(m)
         def eyeing(x: Actor): Option[ActorId] = x match
           case p: Player  => p.foe(w.now)
           case k: Monster => k.target
           case _          => None
-        a => botHouse(a) && w.houses.members(w.houses.of(a)).exists(x => eyeing(x).flatMap(w.actor).exists(w.houses.of(_) == ours))
+        a => unclaimedBot(a) && w.houses.members(w.houses.of(a)).exists(x => eyeing(x).flatMap(w.actor).exists(w.houses.of(_) == ours))
 
   /**
    * 范围招要避开的（#1873）：敌人里轮不到我打的——没结仇的人机（擦到就结仇，等于绕开 #1737「雇佣兵不主动打人机」）、

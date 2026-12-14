@@ -386,14 +386,19 @@ final class Bots(w: World):
         case _                => ()
       seat.corpseGoneAt = Some(w.now + World.CorpseMs)
       vacate(q)
-      report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), by.flatMap(w.retinue.blame), lost, refillAt(q)))
+      report(q)(Chronicle.GarrisonSlain(p.charName, p.cell, owner.map(_.charName), by.flatMap(w.retinue.lastHit), lost, refillAt(q)))
     }
 
-  /** 日志里写打死雇佣兵的是谁（#1882）：背后有玩家的写玩家（经过雇佣兵的写明哪个，Retinue.blame），野怪写怪名，没主人的人机写人机名 */
-  private def foe(a: Actor): String = w.retinue.blame(a).map(n => s"「$n」").getOrElse(a match
-    case m: Monster => s"怪物「${m.defn.name.value}」"
-    case b: Player  => s"人机「${b.charName}」"
-    case _          => "不明来源")
+  /**
+   * 日志里写打死雇佣兵的是谁（#1882）：背后有玩家的写玩家（经过雇佣兵的写明哪个，Retinue.blame），没主人的人机和它的宝宝写人机名，
+   * 野怪写怪名
+   */
+  private def foe(a: Actor): String =
+    w.retinue.blame(a).map(n => s"「$n」")
+      .orElse(w.retinue.ownerOf(a).map(b => s"人机「${b.charName}」"))
+      .getOrElse(a match
+        case m: Monster => s"怪物「${m.defn.name.value}」"
+        case _          => "不明来源")
 
   /** 有主人的人机在日志里怎么称呼（#1882）：雇来的是「雇佣兵」，别的（测试里放的、没契约跟来的随从）是「人机随从」 */
   private[world] def title(b: Bot): String = squadOf(b).map(_.origin) match

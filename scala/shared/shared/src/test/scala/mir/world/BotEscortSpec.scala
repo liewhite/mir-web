@@ -165,6 +165,36 @@ object BotEscortSpec extends ZIOSpecDefault:
       val (dIdle, _, d)      = scene(None)
       assertTrue(rIdle.isEmpty, rEyed.isEmpty, lIdle.isEmpty, lEyed.contains(l), aIdle.contains(a), dIdle.contains(d))
     },
+    test("别人归属的人机（路人正打着），主动打、盯上就打两档都不去抢，范围招也避开；归主人的照打（#1968）") {
+      def scene(mode: String) = escortBotsAs(mode) {
+        val w      = world()
+        val master = join(w, "主人", Cell(50, 50))
+        val other  = join(w, "路人", Cell(70, 70))
+        val b      = hire(w, master, Hired)
+        val bandit = loneBot(w, Cell(53, 50))
+        bandit.engaged = Some(Engaged(master.id, w.now))
+        bandit.claim = Some(Claim(other.id, w.now))
+        val theirs = pickAs(w, b, Hired)
+        val spared = Bodyguard.spares(w, b, w.bots.minds(b.id))(bandit)
+        bandit.claim = Some(Claim(master.id, w.now))
+        val ours = pickAs(w, b, Hired)
+        (theirs, spared, ours, bandit.id)
+      }
+      val results = List("主动打", "盯上就打").map(scene)
+      assertTrue(results.forall((theirs, spared, ours, id) => theirs.isEmpty && spared && ours.contains(id))) ?? results.mkString("\n")
+    },
+    test("日志写谁打的（#1968）：没主人的人机背后没有真人，blame 为空（由调用方写「人机」）；boss 日志的最后一下照旧写它的名字") {
+      val w      = world()
+      val master = join(w, "主人", Cell(50, 50))
+      val b      = hire(w, master)
+      val bandit = loneBot(w, Cell(53, 50))
+      assertTrue(
+        w.retinue.blame(bandit).isEmpty,
+        w.retinue.lastHit(bandit).contains(bandit.charName),
+        w.retinue.blame(b).contains(s"主人的${w.bots.title(b)}${b.charName}"),
+        w.retinue.lastHit(b) == w.retinue.blame(b)
+      )
+    },
     test("追杀同一类里也要过冷却（#1737）：两个人轮流打猎人不来回换，目标一出现马上换") {
       val w      = world()
       val hunter = loneBot(w, Cell(50, 50))
