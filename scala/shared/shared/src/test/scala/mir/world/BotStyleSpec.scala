@@ -228,7 +228,7 @@ object BotStyleSpec extends ZIOSpecDefault:
         // 法师：开盾；打怪不止雷电（#1867 按分挑），寒冰掌只打人
         mage(BotMark.Beast)(Skill.MagicShield), mage(BotMark.Beast)(Skill.Thunder), (mage(BotMark.Beast) - Skill.MagicShield - Skill.Thunder).nonEmpty,
         !mage(BotMark.Beast)(Skill.FrostPalm),
-        mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.IceStorm),
+        mage(BotMark.Person)(Skill.MagicShield), mage(BotMark.Person)(Skill.FrostPalm), // 打单个人很少挑冰咆哮（#1970 随机数走法变了后不再碰巧放出）
         // 战士：蓄烈火（不冲撞：列里没有）；只一个敌人不开半月（#1746）
         !war(BotMark.Beast).wide, !war(BotMark.Person).wide, war(BotMark.Beast).fire, war(BotMark.Person).fire,
         Tables.builtin.botTactics("雇佣兵").get(BotParams.warriorMoves) == Vector(Drill.SunSword, Drill.FireSword, Drill.Strike).map(BotPlay.any),

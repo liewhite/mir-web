@@ -522,7 +522,10 @@ final case class SelfStats(
 object SelfStats:
   given JsonCodec[SelfStats] = DeriveJsonCodec.gen
 
-/** 自己身上的状态：中毒、魔法盾、隐身、麻痹、神圣战甲术（加防御）、幽灵盾（加魔防）的结束时刻（没有为空）。 */
+/**
+ * 自己身上的状态：中毒、魔法盾、隐身、麻痹、神圣战甲术（加防御）、幽灵盾（加魔防）的结束时刻（没有为空）。
+ * 魔法盾 #1970 起没有时限，开着时 shieldUntil 是 `Millis.never`。
+ */
 final case class SelfStatus(
     poison: Option[PoisonKind] = None,
     poisonUntil: Option[Millis] = None,

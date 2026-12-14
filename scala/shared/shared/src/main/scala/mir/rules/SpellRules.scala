@@ -185,10 +185,6 @@ object SpellRules:
   def fireWallSecs(d: SkillDef, level: Int, mc: Span)(using Rng): Int =
     Rules.skillPower(k(K.fireWallBase), level, d.defPower) + Rules.rpow(mc) / k(K.fireWallMcDiv)
 
-  /** 魔法盾持续：GetPower(魔法随机值 + 15)。 */
-  def shieldSecs(d: SkillDef, level: Int, mc: Span)(using Rng): Int =
-    Rules.skillPower(k(K.shieldBase) + Rules.rpow(mc), level, d.defPower)
-
   /** 幽灵盾、神圣战甲术持续：GetAttackPower(GetPower13(60) + 道术下限×10, 道术上限 - 下限 + 1)。 */
   def defenceUpSecs(d: SkillDef, level: Int, sc: Span, luck: Int)(using Rng): Int =
     Rules.luckyPower(Rules.skillPower13(k(K.defenceUpBase), level, d.defPower) + sc.lo * k(K.defenceUpScLoMul), sc.hi - sc.lo + 1, luck)

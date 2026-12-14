@@ -212,7 +212,7 @@ object SkillInfo:
       case Skill.UltEnhancer => Some(l => s"道术上限 +${ultUp(l)}，${sec(SpellRules.ultEnhancerMs(l))}")
       case Skill.BloodBite => Some(l => s"威力 ${biteDmg(l)}${vsBrief(biteVs(l))}，吸血 ${biteHeal(l)}")
       case Skill.SpaceMove => Some(l => s"成功 ${chance(r => SpellRules.spaceMoveWorks(l)(using r))}")
-      case Skill.MagicShield => Some(l => s"挡 ${SpellRules.shield(l).absorbPct}%，共 ${SpellRules.shield(l).cap} 点，${span(r => SpellRules.shieldSecs(d, l, mc)(using r))} 秒")
+      case Skill.MagicShield => Some(l => s"挡 ${SpellRules.shield(l).absorbPct}%，共 ${SpellRules.shield(l).cap} 点")
       case Skill.Tame => Some(l => s"收服 ${tamePct(l, "收服")}")
       case Skill.Healing | Skill.GroupHealing => Some(l => s"回血共 ${heal(l)}")
       case Skill.SoulFireBall => Some(l => s"威力 ${scDmg(l)}${vsBrief(scVs(l))}")
@@ -313,10 +313,11 @@ object SkillInfo:
         )
       case Skill.MagicShield =>
         List(
-          say(s"持续 ${span(r => SpellRules.shieldSecs(d, l, mc)(using r))} 秒"),
-          say(s"期间挨打的伤害少 ${SpellRules.shield(l).absorbPct}%"),
+          say(s"开着时挨打的伤害少 ${SpellRules.shield(l).absorbPct}%"),
           say(s"一共能挡掉 ${SpellRules.shield(l).cap} 点伤害，挡满盾就破"),
-          note("每下至少掉 1 点")
+          say("没有时限，不破一直开着；再放一次换成新盾"),
+          note("每下至少掉 1 点；死了、下线盾就没了"),
+          note("刺杀隔一格的那下不经魔法盾")
         )
       case Skill.Tame =>
         def tame(hp: Int) = pct(SpellRules.tameChance(l, SpellRules.TameTarget(hp, SpellRules.TameKind.Ordinary)))

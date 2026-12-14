@@ -33,6 +33,9 @@ final class Conditions(w: World):
   /** 给对象上一个持续 ms 毫秒的状态（同种覆盖）。 */
   private[world] def addStatus(a: Actor, s: Status, ms: Long): Unit = a.statuses.put(s, w.now + ms)
 
+  /** 给对象上一个没有时限的状态（同种覆盖）：只靠别的条件去掉（魔法盾挡满上限、死亡，#1970）。 */
+  private[world] def addLasting(a: Actor, s: Status): Unit = a.statuses.put(s, Millis.never)
+
   /**
    * 中毒：绿毒 PoisonTickMs 后掉第一次血。已中同种毒再下（#1212）：强度取新旧较大的，持续时间从现在重新算，
    * 下一跳的时刻不变（再下毒不推迟掉血），经验归新下毒的人。

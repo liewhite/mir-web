@@ -142,6 +142,8 @@ opaque type Millis = Long
 object Millis:
   def apply(n: Long): Millis = n
   val zero: Millis           = 0L
+  /** 永不到期（没有时限的状态，如魔法盾 #1970，按挡伤上限破） */
+  val never: Millis          = Long.MaxValue
   extension (t: Millis)
     def value: Long               = t
     def +(ms: Long): Millis       = t + ms

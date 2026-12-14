@@ -29,7 +29,6 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val fireWallBase      = int("fireWallBase", 0, 1_000)
   val fireWallTickMs    = int("fireWallTickMs", 100, 60_000)
   val fireWallMcDiv     = int("fireWallMcDiv", 1, 100)
-  val shieldBase        = int("shieldBase", 0, 1_000)
   val defenceUpBase     = int("defenceUpBase", 0, 1_000)
   val defenceUpScLoMul  = int("defenceUpScLoMul", 0, 100)
   val defenceUpLevelDiv = int("defenceUpLevelDiv", 1, 100)

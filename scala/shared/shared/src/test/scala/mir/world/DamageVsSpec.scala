@@ -191,7 +191,10 @@ object DamageVsSpec extends ZIOSpecDefault:
         val b = join(w, "乙", Cell(51, 50))
         w.conditions.addStatus(b, Status.Shielded(3), 60_000)
         val by: Actor = if byPlayer then join(w, "甲", Cell(50, 50)) else put(w, "半兽人", Cell(50, 50))
-        hit(w, by, b, power)
+        // 刺杀那下（Pierce）不进魔法盾（#1970），这里用扣防的一下（防 0）
+        val before = b.hp
+        w.vitals.strike(Some(by), b, Blow(Defence.Armor, power)): Unit
+        before - b.hp
       val viaPlayer = taken(byPlayer = true, 1000)
       val viaMob    = taken(byPlayer = false, 500)
       assertTrue(viaMob > 0, viaMob < 500, viaPlayer == viaMob)

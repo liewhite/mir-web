@@ -30,7 +30,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
   private val oldSkills = Map(
     "castRange" -> 8, "spellIntervalMs" -> 800, "spellIntervalMinMs" -> 600, "skillCutStepPct" -> 5, "skillCutMaxPct" -> 40, "power13FixedDiv" -> 3, "blastRadius" -> 1, "thunderStormRadius" -> 2,
     "hellFireLength" -> 5, "lightningLength" -> 8, "groupRadius" -> 1, "defenceRadius" -> 3,
-    "fireWallBase" -> 10, "fireWallTickMs" -> 3000, "shieldBase" -> 15, "defenceUpBase" -> 60, "defenceUpScLoMul" -> 10,
+    "fireWallBase" -> 10, "fireWallTickMs" -> 3000, "defenceUpBase" -> 60, "defenceUpScLoMul" -> 10,
     "defenceUpLevelDiv" -> 7, "invisibleBase" -> 30, "invisibleScMul" -> 3, "holyCurtainBase" -> 40, "holyCurtainScMul" -> 3,
     "showHpSecsBase" -> 30, "showHpSecsScMul" -> 2,
     "healScMul" -> 2, "healDelayMs" -> 800, "healPoolCap" -> 300, "healPerTick" -> 10, "healTickBaseMs" -> 600,
@@ -181,7 +181,6 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
       def oldWears(s: Int)(using rng: Rng) = rng.random(3 * 4) < math.max(0, rng.random(5) + 2 - s)
       val checks = skillDefs.flatMap(d => levels.map(l => (d, l))).forall { (d, l) =>
         sameDraws(r => SpellRules.fireWallSecs(d, l, sc)(using r), r => { given Rng = r; gp(10, l, d.defPower) + (rpow(sc) >> 1) }) &&
-        sameDraws(r => SpellRules.shieldSecs(d, l, sc)(using r), r => { given Rng = r; gp(15 + rpow(sc), l, d.defPower) }) &&
         sameDraws(r => SpellRules.invisibleSecs(d, l, sc)(using r), r => { given Rng = r; gp13(30, l, d.defPower) + rpow(sc) * 3 }) &&
         sameDraws(r => SpellRules.holyCurtainSecs(d, l, sc)(using r), r => { given Rng = r; gp13(40, l, d.defPower) + rpow(sc) * 3 }) &&
         sameDraws(r => SpellRules.showHpSecs(d, l, sc)(using r), r => { given Rng = r; gp13(rpow(sc) * 2 + 30, l, d.defPower) }) &&

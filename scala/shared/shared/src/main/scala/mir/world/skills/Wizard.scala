@@ -203,7 +203,8 @@ object Wizard:
     override val castFx = Some(CastFx("magic", 3880, 10, 60))
     def cast(c: SpellCtx)(using Rng): Effect =
       import c.*
-      w.conditions.addStatus(p, Status.Shielded(lv), SpellRules.shieldSecs(d, lv, mc) * 1000L)
+      // 没有时限，只按挡伤上限破；开着再放一次就换成新盾（已挡量从 0 算）（用户 12-14 #1970 定；原版按 GetPower(魔法+15) 秒到期）
+      w.conditions.addLasting(p, Status.Shielded(lv))
       w.out.notice(p, "魔法盾开启", Tone.System)
       Effect.Cast
 

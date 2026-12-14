@@ -45,11 +45,12 @@ final class Vitals(w: World):
         parried(target, by)
         StrikeResult.Blocked
       else
-        damage(target, dmg, by.map(_.id), interrupt = blow.staggers)
+        damage(target, dmg, by.map(_.id), interrupt = blow.staggers, shieldable = blow.defence.shieldable)
         StrikeResult.Wounded(dmg)
 
   /** 扣血：红毒加伤、魔法盾减伤、护身戒指先扣蓝、被打动作、复活戒指、死亡、经验。攻击走 strike；这里直接用的是不判敌我防御的（毒发、秒杀）。 */
-  private[world] def damage(target: Actor, amount: Int, source: Option[ActorId], interrupt: Boolean = true, struck: Boolean = true): Unit =
+  private[world] def damage(target: Actor, amount: Int, source: Option[ActorId], interrupt: Boolean = true, struck: Boolean = true,
+      shieldable: Boolean = true): Unit =
     target match
       case _: Npc => ()
       case _ if target.dead => ()
@@ -58,7 +59,7 @@ final class Vitals(w: World):
         val redPct   = target.statuses.find { case p: Status.Poisoned if p.poison == PoisonKind.Red => p.power }
         val poisoned = redPct.filter(_ => struck).fold(amount)(SpellRules.redPoisonDamage(amount, _))
         val dmg = target match
-          case p: Player => Wards.foldLeft(poisoned)((left, ward) => ward(p, left))
+          case p: Player => (if shieldable then Wards else UnshieldedWards).foldLeft(poisoned)((left, ward) => ward(p, left))
           case _         => poisoned
         target.hp -= dmg
         if struck then w.conditions.jolt(target)
@@ -165,6 +166,9 @@ final class Vitals(w: World):
    */
   private val Wards: List[(Player, Int) => Int] = List(shield, manaGuard)
 
+  /** 不进魔法盾的伤害（刺杀隔一格那下，`Defence.shieldable`，#1970）只过魔法盾以外的几步 */
+  private val UnshieldedWards: List[(Player, Int) => Int] = List(manaGuard)
+
   /** 魔法盾：身上有盾就挡一部分 */
   private def shield(p: Player, incoming: Int): Int =
     p.statuses.find { case s: Status.Shielded => s }.fold(incoming)(shieldBlock(p, _, incoming))
@@ -251,7 +255,8 @@ final class Vitals(w: World):
     target.dead = true
     w.grid.vacate(target) // 尸体不挡路（#1624）
     target.refill = None
-    StatusKind.poisons.foreach(target.statuses.remove)
+    // 魔法盾没有时限（#1970），死了要清掉，不然复活回城还带着
+    (StatusKind.Shield :: StatusKind.poisons).foreach(target.statuses.remove)
     w.grid.setAction(target, ActKind.Die, 1200)
     target match
       case m: Monster =>

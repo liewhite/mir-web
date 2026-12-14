@@ -1,13 +1,18 @@
 package mir.world
 
-/** 一下攻击的伤害怎么被挡。 */
-enum Defence:
+/**
+ * 一下攻击的伤害怎么被挡。shieldable：扣完防之后还进不进魔法盾（护身戒指等其余减伤照旧）。
+ */
+enum Defence(val shieldable: Boolean = true):
   /** 扣防御（物理） */
   case Armor
   /** 扣魔防（魔法） */
   case MagicArmor
-  /** 不扣（刺杀剑术隔一格的那下） */
-  case Pierce
+  /**
+   * 不扣防、也不进魔法盾（刺杀剑术隔一格的那下）：原版 SwordLongAttack → DirectAttack 直接 StruckDamage，
+   * 跳过 GetHitStruckDamage（减防御和魔法盾都在那里），也不磨盾（ObjBase.pas；用户 12-14 #1970 定照原版）
+   */
+  case Pierce extends Defence(shieldable = false)
   /** 一半扣防御、一半扣魔防，两半相加（自爆） */
   case Blast
 
