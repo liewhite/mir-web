@@ -6,7 +6,7 @@ import mir.model.*
 import mir.rules.{Pk, Rng, SpellRules}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
-import mir.tuning.{DamageVsTable, Party, Tables, Tuning}
+import mir.tuning.{DamageVsTable, Party, Percent, Tables, Tuning}
 import zio.test.*
 
 /** 伤害系数表 damage-vs.tsv（#1918）：攻击方 × 挨打方的百分比，扣防之后、扣血之前乘；绿毒每跳也乘。 */
@@ -72,16 +72,20 @@ object DamageVsSpec extends ZIOSpecDefault:
 
   private val People = List(Party.Player, Party.Bot, Party.Mercenary, Party.Hunter, Party.Pet)
 
+  /** 内置表里人和人之间互打的系数（各格一样，用户 12-14 定 85%，以后可能再调；机制用例按它算，不写死） */
+  private def pp: Int = Tables.builtin.damageVs.percent(Party.Player, Party.Player)
+  private def cut(v: Int): Int = Percent.of(v, pp)
+
   def spec = suite("伤害系数表（#1918）")(
-    test("内置表：玩家、人机、雇佣兵、赏金猎人、宝宝两两之间 50%，怪打谁、谁打怪都 100%") {
+    test("内置表：玩家、人机、雇佣兵、赏金猎人、宝宝两两之间 85%（用户 12-14），怪打谁、谁打怪都 100%") {
       val t = Tables.builtin.damageVs
       assertTrue(
-        People.forall(a => People.forall(b => t.percent(a, b) == 50)),
+        People.forall(a => People.forall(b => t.percent(a, b) == 85)),
         Party.values.forall(p => t.percent(Party.Monster, p) == 100 && t.percent(p, Party.Monster) == 100)
       )
     },
     test("乘法：四舍五入，有伤害至少 1；0 还是 0；格子写 0 就不掉血") {
-      val t    = Tables.builtin.damageVs
+      val t    = DamageVsTable(Map(Party.Player -> Map(Party.Player -> 50)))
       val zero = DamageVsTable(Map(Party.Player -> Map(Party.Player -> 0)))
       assertTrue(
         t(Party.Player, Party.Player, 100) == 50,
@@ -113,7 +117,7 @@ object DamageVsSpec extends ZIOSpecDefault:
         w.vitals.partyOf(guard) == Party.Monster
       )
     },
-    test("打人减半、打怪全额：玩家打玩家、宝宝打人机、玩家打人机 50%，玩家打怪、怪打玩家 100%") {
+    test("打人打折、打怪全额：玩家打玩家、宝宝打人机、玩家打人机按表，玩家打怪、怪打玩家 100%") {
       val w    = world()
       val a    = join(w, "甲", Cell(50, 50))
       val b    = join(w, "乙", Cell(51, 50))
@@ -121,25 +125,26 @@ object DamageVsSpec extends ZIOSpecDefault:
       val lone = loneBot(w, Cell(53, 50))
       val wild = put(w, "半兽人", Cell(50, 52))
       assertTrue(
-        hit(w, a, b, 100) == 50,
-        hit(w, pet, lone, 100) == 50,
-        hit(w, a, lone, 100) == 50,
-        hit(w, lone, a, 100) == 50,
+        pp < 100,
+        hit(w, a, b, 100) == cut(100),
+        hit(w, pet, lone, 100) == cut(100),
+        hit(w, a, lone, 100) == cut(100),
+        hit(w, lone, a, 100) == cut(100),
         hit(w, a, wild, 100) == 100,
         hit(w, wild, a, 100) == 100,
         hit(w, pet, wild, 100) == 100
       )
     },
-    test("扣防之后才乘：防御挡掉一部分，剩下的再减半") {
+    test("扣防之后才乘：防御挡掉一部分，剩下的再打折") {
       val w = world()
       val a = join(w, "甲", Cell(50, 50))
       val b = join(w, "乙", Cell(51, 50))
       b.stats = b.stats.copy(ac = Span(40, 40))
       val before = b.hp
       w.vitals.strike(Some(a), b, Blow(Defence.Armor, 100)): Unit
-      assertTrue(before - b.hp == 30)
+      assertTrue(before - b.hp == cut(60))
     },
-    test("绿毒每跳按下毒的人乘：玩家毒玩家减半（至少 1），玩家毒怪全额") {
+    test("绿毒每跳按下毒的人乘：玩家毒玩家打折（至少 1），玩家毒怪全额") {
       val w    = world()
       val a    = join(w, "甲", Cell(50, 50))
       val b    = join(w, "乙", Cell(51, 50))
@@ -149,9 +154,9 @@ object DamageVsSpec extends ZIOSpecDefault:
       val (hb, hw) = (b.hp, wild.hp)
       run(w, SpellRules.PoisonTickMs * 3 + 100)
       val (lostB, lostW) = (hb - b.hp, hw - wild.hp)
-      assertTrue(lostW > 0, lostW % 10 == 0, lostB * 2 == lostW)
+      assertTrue(lostW > 0, lostW % 10 == 0, lostB == lostW / 10 * cut(10))
     },
-    test("火墙每跳按放火的人乘（#1968 补测）：玩家的火烧玩家减半、烧怪全额") {
+    test("火墙每跳按放火的人乘（#1968 补测）：玩家的火烧玩家打折、烧怪全额") {
       val w    = world()
       val a    = join(w, "甲", Cell(50, 50))
       val b    = join(w, "乙", Cell(60, 50))
@@ -162,9 +167,9 @@ object DamageVsSpec extends ZIOSpecDefault:
       val (hb, hw) = (b.hp, wild.hp)
       run(w, SpellRules.FireWallTickMs * 2 + 100)
       val (lostB, lostW) = (hb - b.hp, hw - wild.hp)
-      assertTrue(lostW > 0, lostW % 40 == 0, lostB * 2 == lostW)
+      assertTrue(lostW > 0, lostW % 40 == 0, lostB == lostW / 40 * cut(40))
     },
-    test("野蛮冲撞撞到人按冲的人乘（#1968 补测）：撞玩家减半、撞怪全额；冲撞撞墙自己挨的没有攻击方，不乘") {
+    test("野蛮冲撞撞到人按冲的人乘（#1968 补测）：撞玩家打折、撞怪全额；冲撞撞墙自己挨的没有攻击方，不乘") {
       // 0 级（不连推两个）、被撞的身后挡着一只怪推不动：两边推了几格一样（都是 0），冲击力只差在系数上
       def impact(victim: World => Actor): Int =
         val w = world()
@@ -183,9 +188,9 @@ object DamageVsSpec extends ZIOSpecDefault:
         val before = a.hp
         Rush(w, a, Dir.Right, 3)(using Rng.lowest): Unit
         (before - a.hp, SpellRules.rushCrash(3)(using Rng.lowest))
-      assertTrue(toMob > 0, math.abs(toPlayer * 2 - toMob) <= 1, crash._1 == crash._2) ?? s"$toPlayer $toMob $crash"
+      assertTrue(toMob > 0, math.abs(toPlayer - cut(toMob)) <= 1, crash._1 == crash._2) ?? s"$toPlayer $toMob $crash"
     },
-    test("先乘系数再进魔法盾（#1968 补测）：玩家打开着盾的玩家 1000，和怪打他 500 掉的血一样") {
+    test("先乘系数再进魔法盾（#1968 补测）：玩家打开着盾的玩家 1000，和怪打他「1000 打折后」掉的血一样") {
       def taken(byPlayer: Boolean, power: Int): Int =
         val w = world()
         val b = join(w, "乙", Cell(51, 50))
@@ -196,21 +201,21 @@ object DamageVsSpec extends ZIOSpecDefault:
         w.vitals.strike(Some(by), b, Blow(Defence.Armor, power)): Unit
         before - b.hp
       val viaPlayer = taken(byPlayer = true, 1000)
-      val viaMob    = taken(byPlayer = false, 500)
-      assertTrue(viaMob > 0, viaMob < 500, viaPlayer == viaMob)
+      val viaMob    = taken(byPlayer = false, cut(1000))
+      assertTrue(viaMob > 0, viaMob < cut(1000), viaPlayer == viaMob)
     },
     test("换表立即生效：把玩家打玩家改成 200%") {
       val w      = world()
       val a      = join(w, "甲", Cell(50, 50))
       val b      = join(w, "乙", Cell(51, 50))
       val edited = Tables.decode(Tables.builtin.files.updated(DamageVsTable.File,
-        Tables.builtin.files(DamageVsTable.File).replace("玩家\t50\t50", "玩家\t200\t50"))).toOption.get
-      assertTrue(Tuning.withTables(edited)(hit(w, a, b, 100)) == 200, hit(w, a, b, 100) == 50)
+        Tables.builtin.files(DamageVsTable.File).replace(s"玩家\t$pp\t$pp", s"玩家\t200\t$pp"))).toOption.get
+      assertTrue(Tuning.withTables(edited)(hit(w, a, b, 100)) == 200, hit(w, a, b, 100) == cut(100))
     },
     test("表写错整份不要：少一类攻击方、格子超范围") {
       val text    = Tables.builtin.files(DamageVsTable.File)
       val noPet   = text.linesIterator.filterNot(_.startsWith("宝宝\t")).mkString("\n")
-      val tooBig  = text.replace("玩家\t50\t50", "玩家\t99999\t50")
+      val tooBig  = text.replace(s"玩家\t$pp\t$pp", s"玩家\t99999\t$pp")
       def bad(s: String) = Tables.decode(Tables.builtin.files.updated(DamageVsTable.File, s)).isLeft
       assertTrue(bad(noPet), bad(tooBig))
     }
