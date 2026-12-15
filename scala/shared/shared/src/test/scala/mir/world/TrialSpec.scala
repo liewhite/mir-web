@@ -442,7 +442,7 @@ object TrialSpec extends ZIOSpecDefault:
       s.settle()
       assertTrue(data.trial.isEmpty, s.rooms.busy(room.now) == 0)
     },
-    test("奖励（#1658 走人机表）：各档各职业的对手必掉祝福油（终极档超级祝福油），另掉的都是高一档、这个职业或谁都能穿的装备，合计 20%；终极档没有") {
+    test("奖励（#1658 走人机表）：各档各职业的对手必掉祝福油（终极档超级祝福油），另掉的都是高一档、这个职业或谁都能穿的装备，合计 20%；终极档另掉星王档合计 5%（#2014）") {
       def reward(g: GearTier, j: Job) = TrialRules.reward(TrialRules.tierOf(g).get, j)
       val all = for (t, row) <- TrialRules.offered; j <- Job.values.toList yield (t, j, TrialRules.reward(row, j))
       val zumaWiz = reward(GearTier.Zuma, Job.Wizard).chancy.map(_.item)
@@ -451,7 +451,7 @@ object TrialSpec extends ZIOSpecDefault:
         all.forall((t, j, r) =>
           r.chancy.forall(l => mir.rules.GearTiers.of(l.item) == t.next && catalog.item(l.item).exists(d => mir.rules.GearTiers.jobOf(d).forall(_ == j)))
         ),
-        all.forall((t, _, r) => if t == GearTier.Ultimate then r.chancy.isEmpty else math.abs(r.chancyMean - 0.2) < 1e-9), // 终极档不掉星王档（#1705）
+        all.forall((t, _, r) => math.abs(r.chancyMean - (if t == GearTier.Ultimate then 0.05 else 0.2)) < 1e-9), // 终极档掉星王档 5%（用户 12-15 #2014；#1705 时不掉）
         zumaWiz.contains(ItemName("法神项链")),
         zumaWiz.contains(ItemName("霓裳羽衣")),
         !zumaWiz.contains(ItemName("圣战项链")),
