@@ -1188,14 +1188,14 @@ object SpellSpec extends ZIOSpecDefault:
         m.statuses.until(StatusKind.GreenPoison).contains(s.w.now + 10_000)
       )
     },
-    test("施毒术：道术和技能等级确定持续时间与强度（3 级、道术 10 → 绿毒 60 秒每跳 9 血，红毒 50 秒加深 30%）") {
+    test("施毒术：道术和技能等级确定持续时间与强度（3 级、道术 10 → 绿毒 20 秒每跳 9 血，红毒 20 秒加深 30%；#2015 基数 10、道术×1）") {
       val d = catalog.skill(SkillId(6)).get
       given Rng = Rng.seeded(1)
       val sc    = Span(10, 10)
       assertTrue(
-        SpellRules.poisonDose(d, 3, sc, PoisonKind.Green) == PoisonDose(60, 9),
-        SpellRules.poisonDose(d, 3, sc, PoisonKind.Red) == PoisonDose(50, 30),
-        SpellRules.poisonDose(d, 0, Span(0, 0), PoisonKind.Green) == PoisonDose(20, 1)
+        SpellRules.poisonDose(d, 3, sc, PoisonKind.Green) == PoisonDose(20, 9),
+        SpellRules.poisonDose(d, 3, sc, PoisonKind.Red) == PoisonDose(20, 30),
+        SpellRules.poisonDose(d, 0, Span(0, 0), PoisonKind.Green) == PoisonDose(5, 1)
       )
     },
     test("地狱雷光、爆裂火焰打到范围里的怪") {

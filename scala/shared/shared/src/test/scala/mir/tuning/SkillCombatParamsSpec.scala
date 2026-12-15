@@ -35,7 +35,7 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "showHpSecsBase" -> 30, "showHpSecsScMul" -> 2,
     "healScMul" -> 2, "healDelayMs" -> 800, "healPoolCap" -> 300, "healPerTick" -> 10, "healTickBaseMs" -> 600,
     "healTickPerLevelMs" -> 10, "healTickMaxCutMs" -> 400,
-    "poisonTickMs" -> 2000, "poisonSecsScMul" -> 2, "poisonRollDiv" -> 2, "greenPoisonSecsBase" -> 40, "redPoisonSecsBase" -> 30,
+    "poisonTickMs" -> 2000, "poisonSecsScMul" -> 1, "poisonRollDiv" -> 2, "greenPoisonSecsBase" -> 10, "redPoisonSecsBase" -> 10,
     "redPoisonBasePct" -> 10, "redPoisonPerLevelPct" -> 5,
     "holyCurtainRoll" -> 4, "spaceMoveRoll" -> 11, "spaceMoveBase" -> 4, "spaceMovePerLevel" -> 2, "showHpRoll" -> 6,
     "showHpOddsBase" -> 3, "turnUndeadLevelRoll" -> 2, "turnUndeadLevelLimit" -> 50, "turnUndeadBasePct" -> 15,
@@ -167,8 +167,8 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
       def oldPoison(d: SkillDef, l: Int, k: PoisonKind)(using rng: Rng) =
         val roll = rpow(sc)
         k match
-          case PoisonKind.Green => PoisonDose(gp13(40, l, d.defPower) + roll * 2, roll / 2 + l + 1)
-          case PoisonKind.Red   => PoisonDose(gp13(30, l, d.defPower) + roll * 2, 10 + l * 5 + roll / 2)
+          case PoisonKind.Green => PoisonDose(gp13(10, l, d.defPower) + roll, roll / 2 + l + 1)
+          case PoisonKind.Red   => PoisonDose(gp13(10, l, d.defPower) + roll, 10 + l * 5 + roll / 2)
       def oldTame(l: Int, hp: Int)(using rng: Rng): SpellRules.TameOutcome =
         import SpellRules.TameOutcome.*
         val n0 = hp / 100
