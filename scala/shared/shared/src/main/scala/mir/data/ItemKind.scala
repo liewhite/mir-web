@@ -51,6 +51,8 @@ enum EquipPower(val label: String):
   case Teleport extends EquipPower("传送")
   /** 隐身（原版隐身戒指 Shape/AniCount 111 → m_boHideMode）：戴着一直隐身，怪看不见（mir.rules.HideRing，#2089） */
   case Hide extends EquipPower("隐身")
+  /** 技巧（原版技巧项链 Shape/AniCount 120 → m_boFastTrain）：戴着技能熟练度涨得快，倍数在 skills.tsv（mir.rules.FastTrain，#2090） */
+  case FastTrain extends EquipPower("技巧")
 
 object ItemKind:
   /** 能放哪些装备位（不能穿戴的为空）。 */

@@ -161,6 +161,8 @@ object SkillParams extends KeyValueSchema("skills.tsv"):
   val trainRoll           = int("trainRoll", 1, 1_000)
   /** 本服改过（#1584 从 rates.tsv 搬来）：技能每级要的熟练度除以这个数（向上取整、至少 1） */
   val skillTrain          = int("skillTrain", 1, 10_000)
+  /** 原版：戴技巧项链时每次涨的熟练度乘这个数（#2090） */
+  val fastTrainMul        = int("fastTrainMul", 1, 100)
 
   /** 「底数 − 等级 × 每级」的走路、出手间隔：宝宝最高到技能最高等级（召唤、诱惑的宝宝等级就是技能等级） */
   private val paces = List(

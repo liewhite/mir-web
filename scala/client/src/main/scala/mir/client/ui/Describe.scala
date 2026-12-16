@@ -242,6 +242,8 @@ object Describe:
         Line(s"传送：打开大地图，点「传送」后点图上哪里就传到哪里（本图、能走到的地方），${mir.rules.PositionMove.cooldownMs / 1000} 秒一次；试炼房、卧龙山庄这类地方和祖玛阁等不能用", Tint.Good)
       case mir.data.EquipPower.Hide =>
         Line("隐身：戴着就一直隐身，怪物不会主动找你（会看穿隐身的怪除外）；打怪、走路都不现身，但挨了打的怪会还手；摘下就没了；人机看得见", Tint.Good)
+      case mir.data.EquipPower.FastTrain =>
+        Line(s"技巧：戴着时技能每次涨的熟练度变成 ${mir.rules.FastTrain.mul} 倍", Tint.Good)
     }
 
   /** 鹤嘴锄（#1286） */

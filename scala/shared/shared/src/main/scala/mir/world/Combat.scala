@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.{Anchor, RefuseKind, Tone}
-import mir.rules.{Durability, Pace, Paralysis, Rates, Rng, Rules, SwordRules}
+import mir.rules.{Durability, FastTrain, Pace, Paralysis, Rates, Rng, Rules, SwordRules}
 import mir.model.Skill
 import mir.world.skills.{Amulets, Effect, SkillHandlers, SpellCtx}
 import mir.rules.SkillCost
@@ -30,7 +30,7 @@ object Combat:
 
   // ---------------- 技能熟练度 ----------------
 
-  /** 练技能：熟练度够了且人物等级够了就升级（最高 3 级）。 */
+  /** 练技能：熟练度够了且人物等级够了就升级（最高 3 级）。戴技巧项链时 amount 乘倍数（FastTrain，#2090）。 */
   def train(w: World, p: Player, id: SkillId, amount: Int): Unit =
     for
       i   <- Some(p.skills.indexWhere(_.id == id)).filter(_ >= 0)
@@ -38,7 +38,7 @@ object Combat:
       d   <- w.catalog.skill(id)
       if s.level < Skill.MaxLevel && p.level >= d.needLevel(s.level)
     do
-      val trained = s.train + amount
+      val trained = s.train + FastTrain.gain(amount, p.worn.values, w.catalog.item)
       if trained >= Rates.trainNeed(d, s.level) then
         p.skills(i) = s.copy(level = s.level + 1, train = 0)
         w.vitals.recalc(p)

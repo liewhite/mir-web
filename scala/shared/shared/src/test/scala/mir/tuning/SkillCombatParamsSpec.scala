@@ -64,7 +64,9 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     // #1773 新加：寒冰掌减速（官服公告 2 秒；速度降到七成是用户 12-08 15:02 定的）
     "frostPalmSlowMs" -> 2000, "frostPalmSlowStepPct" -> 143,
     // #1766 新加：噬血术（GxxM2 默认值，来历见表的备注）
-    "bloodBiteScMul" -> 2, "bloodBiteDelayMs" -> 300, "bloodBiteSuckMs" -> 600, "bloodBiteHealMs" -> 1000, "bloodBiteHealPct" -> 50
+    "bloodBiteScMul" -> 2, "bloodBiteDelayMs" -> 300, "bloodBiteSuckMs" -> 600, "bloodBiteHealMs" -> 1000, "bloodBiteHealPct" -> 50,
+    // #2090 新加：技巧项链熟练度倍数（原版 TrainSkill × 3）
+    "fastTrainMul" -> 3
   )
   /** 不是单个整数的键：半月弯刀打的方向（#1582，搬表前 Combat 里的 List(1, 2, 6, 7, 3, 5, 4)）；狮子吼各级范围、时长（#1764）；流星火雨砸几下的时刻（#1765）；无极真气各级加成、时长（#1766） */
   private val oldSkillLists =
