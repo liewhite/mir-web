@@ -49,6 +49,8 @@ enum EquipPower(val label: String):
   case Revive extends EquipPower("复活")
   /** 传送（原版传送戒指 Shape/AniCount 112 → m_boTeleport）：本图点哪传到哪，冷却在 combat.tsv（mir.rules.PositionMove，#1975） */
   case Teleport extends EquipPower("传送")
+  /** 隐身（原版隐身戒指 Shape/AniCount 111 → m_boHideMode）：戴着一直隐身，怪看不见（mir.rules.HideRing，#2089） */
+  case Hide extends EquipPower("隐身")
 
 object ItemKind:
   /** 能放哪些装备位（不能穿戴的为空）。 */

@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.Tone
-import mir.rules.{Rules, SpellRules}
+import mir.rules.{HideRing, Rules, SpellRules}
 import mir.data.Ward
 
 import scala.collection.mutable
@@ -29,6 +29,12 @@ final class Conditions(w: World):
           w.vitals.recalc(p)
           notes.foreach(w.out.notice(p, _, Tone.System))
       case _ => ()
+
+  /** 隐身着：身上有隐身术的隐身，或戴着隐身戒指（HideRing，#2089：戴着一直隐身、出手不现身）。 */
+  private[world] def invisible(a: Actor): Boolean =
+    a.statuses.has(StatusKind.Invisible) || (a match
+      case p: Player => HideRing.wears(p.worn.values, w.catalog.item)
+      case _         => false)
 
   /** 给对象上一个持续 ms 毫秒的状态（同种覆盖）。 */
   private[world] def addStatus(a: Actor, s: Status, ms: Long): Unit = a.statuses.put(s, w.now + ms)

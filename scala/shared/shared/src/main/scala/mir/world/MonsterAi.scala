@@ -85,8 +85,10 @@ object MonsterAi:
     else if !(master.isDefined && recall(w, m)) then chase(w, m, b, master)
 
   private def chase(w: World, m: Monster, b: Behavior, master: Option[Actor]): Unit =
+    // 追着的目标不看隐身（#2089 照原版：隐身只管找目标 SearchTarget；IsProperTarget 不看隐身，挨了打照样 SetTargetCreat 还手。
+    // 隐身术放出时已把盯着他的怪的目标清掉（Taoist.makeInvisible），出手又会现身，所以只有戴隐身戒指的人打了怪会被还手）
     val kept = m.target.flatMap(w.actor).filter { t =>
-      !t.dead && w.isEnemy(m, t) && w.hostility.seeks(m, t) && m.cell.chebyshev(t.cell) <= ai(Ai.keepTargetRange) && !t.statuses.has(StatusKind.Invisible)
+      !t.dead && w.isEnemy(m, t) && w.hostility.seeks(m, t) && m.cell.chebyshev(t.cell) <= ai(Ai.keepTargetRange)
     }
     // 没目标时每回合找；有目标时按 retarget 定时重找，找到更近的就换，没找到继续追原来的（原版 SearchTarget 只在找到时 SetTargetCreat）
     val seeks = !(b.passive && master.isEmpty)

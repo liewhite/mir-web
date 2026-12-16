@@ -439,7 +439,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       tidy(local)
       Scene(
         md, me, actors, view.ground.values, view.fields.values, fx, locked, hovered,
-        meInvisible = view.status.invisibleUntil.exists(_ > now),
+        meInvisible = Pilot.selfHidden(view, catalog, now),
         server = now, local = local, options = options, upgrades = groundUpgrades, ties = guildTies
       )
 

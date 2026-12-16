@@ -166,7 +166,7 @@ object Taoist:
         consume(a)
         val secs   = SpellRules.invisibleSecs(d, lv, sc)
         val center = friendCenter
-        friendsAround(center, SpellRules.GroupRadius).filterNot(_.statuses.has(StatusKind.Invisible)).foreach(makeInvisible(w, _, secs))
+        friendsAround(center, SpellRules.GroupRadius).filterNot(w.conditions.invisible).foreach(makeInvisible(w, _, secs))
         charmFly(center, 1540, 10, 60)
       })
 

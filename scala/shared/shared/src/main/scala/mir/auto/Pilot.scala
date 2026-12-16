@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.{Catalog, ItemDef, ItemKind, ScrollEffect}
 import mir.model.*
 import mir.protocol.{ActorView, GroundThing, GroundView, Look, RefuseKind, SwordState}
-import mir.rules.{Arsenal, AttackBoard, BotTactics, Caster, CastScore, Charge, Drugs, AutoRules, GearTiers, Guard, PickupClass, PotionTier, Refill, Rng, Room, SpellRules, SwordRules, Worth}
+import mir.rules.{Arsenal, AttackBoard, BotTactics, Caster, CastScore, Charge, Drugs, AutoRules, GearTiers, Guard, HideRing, PickupClass, PotionTier, Refill, Rng, Room, SpellRules, SwordRules, Worth}
 import mir.tuning.{AttackSpell, BotParams, BotPlay, Versus}
 import mir.data.Span
 import mir.data.DrugRule
@@ -822,9 +822,13 @@ object Pilot:
   private def shortOf(pet: MonsterName)(s: Sight, m: Pilot): Option[(Option[ActorId], Cell)] =
     if s.view.status.summoned.count(_ == pet) < SpellRules.SummonsEach then onSelf(s) else None
 
+  /** 自己隐身着：隐身术还没到期，或戴着隐身戒指（#2089，服务端同一条在 Conditions.invisible）。画半透明、自动隐身都看它。 */
+  def selfHidden(view: ViewState, catalog: Catalog, now: Millis): Boolean =
+    view.status.invisibleUntil.exists(_ > now) || HideRing.wears(view.worn.values, catalog.item)
+
   /** 自动隐身：没隐身、不在安全区（不白费护身符）、挂机没在打（亲手要用动作时根本不放自动技能）、上次出手已过 ReHideAfterMs */
   private def hideAgain(s: Sight, m: Pilot): Option[(Option[ActorId], Cell)] =
-    val hidden = s.view.status.invisibleUntil.exists(_ > s.now)
+    val hidden = selfHidden(s.view, s.catalog, s.now)
     if !hidden && !s.inSafeZone(s.me.cell) && m.chore == Chore.Idle && s.revealedAt.forall(s.now - _ >= ReHideAfterMs) then onSelf(s)
     else None
 
