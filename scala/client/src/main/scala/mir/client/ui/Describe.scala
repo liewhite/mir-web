@@ -244,6 +244,12 @@ object Describe:
         Line("隐身：戴着就一直隐身，怪物不会主动找你（会看穿隐身的怪除外）；打怪、走路都不现身，但挨了打的怪会还手；摘下就没了；人机看得见", Tint.Good)
       case mir.data.EquipPower.FastTrain =>
         Line(s"技巧：戴着时技能每次涨的熟练度变成 ${mir.rules.FastTrain.mul} 倍", Tint.Good)
+      case mir.data.EquipPower.ManaToHealth =>
+        val s = mir.rules.BloodSuits
+        Line(s"魔血：戴着把 ${s.manaPiece} 点魔法上限挪到血上限；项链、戒指、手镯三件齐再挪 ${s.manaSet} 点（魔法上限至少留 1 点）", Tint.Good)
+      case mir.data.EquipPower.SuckHealth =>
+        val s = mir.rules.BloodSuits
+        Line(s"虹魔：近身砍中对方时回打掉的血的 ${s.suckPct}%（几件相加，不足 ${s.suckMin} 点不回）；项链、戒指、手镯三件齐准确 +${s.suckSetHit}", Tint.Good)
     }
 
   /** 鹤嘴锄（#1286） */

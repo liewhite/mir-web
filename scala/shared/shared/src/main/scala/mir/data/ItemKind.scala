@@ -53,6 +53,10 @@ enum EquipPower(val label: String):
   case Hide extends EquipPower("隐身")
   /** 技巧（原版技巧项链 Shape/AniCount 120 → m_boFastTrain）：戴着技能熟练度涨得快，倍数在 skills.tsv（mir.rules.FastTrain，#2090） */
   case FastTrain extends EquipPower("技巧")
+  /** 魔血（原版魔血套 Shape 133/134/135 → m_nMoXieSuite）：魔法上限挪到血上限，件数和齐套的量在 combat.tsv（mir.rules.BloodSuits，#2091） */
+  case ManaToHealth extends EquipPower("魔血")
+  /** 虹魔（原版虹魔套 Shape 136/137/138 → m_nHongMoSuite）：近身砍中吸血，齐套加准确，数在 combat.tsv（mir.rules.BloodSuits，#2091） */
+  case SuckHealth extends EquipPower("虹魔")
 
 object ItemKind:
   /** 能放哪些装备位（不能穿戴的为空）。 */

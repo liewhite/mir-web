@@ -63,6 +63,18 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   /** 戴护身戒指掉血时每 1 点血改扣这么多百分之一点蓝（原版 1.5 倍） */
   val manaGuardMpPct    = int("manaGuardMpPct", 1, 10_000)
 
+  // ---------- 魔血套、虹魔套（#2091） ----------
+  /** 魔血：每件把多少点魔法上限挪到血上限（原版 AniCount 25） */
+  val manaToHealthPiece  = int("manaToHealthPiece", 0, 10_000)
+  /** 魔血：项链、戒指、手镯三件齐再挪多少点（原版 50） */
+  val manaToHealthSet    = int("manaToHealthSet", 0, 10_000)
+  /** 虹魔：每件近身吸血百分之几（原版 AniCount 5） */
+  val suckHealthPiecePct = int("suckHealthPiecePct", 0, 100)
+  /** 虹魔：一下回不到这么多点就不回（原版 2） */
+  val suckHealthMin      = int("suckHealthMin", 1, 10_000)
+  /** 虹魔：三件齐加多少准确（原版 2） */
+  val suckHealthSetHit   = int("suckHealthSetHit", 0, 100)
+
   // ---------- 复活戒指（#1735） ----------
   /** 两次复活至少隔多久（原版 dwRevivalTime 60 秒） */
   val revivalRingCooldownMs = int("revivalRingCooldownMs", 0, 86_400_000)

@@ -89,6 +89,9 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "poisonAvoidKeepPct" -> 90,
     // #1731 新加（原版护身戒指 1.5 倍）
     "manaGuardMpPct" -> 150,
+    // #2091 新加（原版魔血套每件 25、齐套 50，虹魔套每件 5%、不足 2 点不回、齐套准确 +2）
+    "manaToHealthPiece" -> 25, "manaToHealthSet" -> 50,
+    "suckHealthPiecePct" -> 5, "suckHealthMin" -> 2, "suckHealthSetHit" -> 2,
     // #1735 新加（原版复活戒指 60 秒一次、每次 1 点持久）
     "revivalRingCooldownMs" -> 60000,
     "revivalRingDuraMilli" -> 1000,

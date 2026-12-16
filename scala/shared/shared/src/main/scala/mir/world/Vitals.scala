@@ -4,7 +4,7 @@ import mir.core.*
 import mir.model.*
 import mir.protocol.*
 import mir.rules.DeathDrops.{bagDrops, wornDrops}
-import mir.rules.{Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, Revival, PetBody, Progress, RandomUpgrade, Recovery, Refill, Rng, Rules, SpellRules, Watch}
+import mir.rules.{BloodSuits, Charges, Claim, DropRules, GroupRules, Leveling, ManaGuard, PassiveSkills, Revival, PetBody, Progress, RandomUpgrade, Recovery, Refill, Rng, Rules, SpellRules, Watch}
 import mir.model.DeathDrop
 import mir.model.Skill
 import mir.data.{ItemEffects, ItemKind}
@@ -503,7 +503,10 @@ final class Vitals(w: World):
       w.catalog.item(it.name).filter(d => it.dura > 0 && !d.kind.isInstanceOf[ItemKind.Amulet]).map(ItemEffects.of(_, it))
     }
     def lv(s: Skill): Option[Int] = p.skill(s.id).map(_.level)
-    val base = Rules.computeStats(p.job, p.level, effects, PassiveSkills(lv(Skill.OneSword), lv(Skill.SpiritSword), lv(Skill.PowerHit)), p.innate)
+    // 魔血套挪蓝上限到血上限、虹魔套齐套加准确：原版在等级、装备都算完后做（#2091）
+    val base = BloodSuits.adjust(
+      Rules.computeStats(p.job, p.level, effects, PassiveSkills(lv(Skill.OneSword), lv(Skill.SpiritSword), lv(Skill.PowerHit)), p.innate),
+      p.worn, w.catalog.item)
     p.stats = base.copy(ac = p.buffedAc(base.ac), mac = p.buffedMac(base.mac), sc = p.buffedSc(base.sc))
     p.hp = math.min(p.hp, p.stats.maxHp)
     p.mp = math.min(p.mp, p.stats.maxMp)

@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.{Anchor, RefuseKind, Tone}
-import mir.rules.{Durability, FastTrain, Pace, Paralysis, Rates, Rng, Rules, SwordRules}
+import mir.rules.{BloodSuits, Durability, FastTrain, Pace, Paralysis, Rates, Rng, Rules, SwordRules}
 import mir.model.Skill
 import mir.world.skills.{Amulets, Effect, SkillHandlers, SpellCtx}
 import mir.rules.SkillCost
@@ -154,9 +154,9 @@ object Combat:
     val struckSun = sunHits.map(_.nonEmpty)
     // 逐日的主目标：锁定的在线上就是它，否则是线上最近的（#1775 麻痹戒指对它判）
     sunHits.flatMap(hits => hits.find((t, _) => target.exists(_.id == t.id)).orElse(hits.headOption))
-      .foreach((t, result) => paralysisRing(w, p, t, result))
+      .foreach((t, result) => strikeRings(w, p, t, result))
     target.filter(_ => struckSun.isEmpty).foreach { t =>
-      paralysisRing(w, p, t, physicalHit(w, p, t, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)))
+      strikeRings(w, p, t, physicalHit(w, p, t, power, ignoreArmor = false, aim.filter(_ => style != HitStyle.Fire)))
     }
     if style == HitStyle.Long then
       // 刺杀：隔一格的目标威力按等级打折、不扣防御（SkillAttackDamage + AttackDirect）
@@ -201,10 +201,15 @@ object Combat:
     if line.nonEmpty then train(w, p, Skill.SunSword.id, 1)
     hits
 
-  /** 麻痹戒指（#1570，原版 AttackSuccess）：砍中主目标、砍出伤害才判 */
-  private def paralysisRing(w: World, p: Player, t: Actor, result: StrikeResult)(using Rng): Unit = result match
-    case StrikeResult.Wounded(_) if !t.dead && Paralysis.wears(p.worn.values, w.catalog.item) && Paralysis.strikes =>
-      MonsterAi.paralyze(w, t, Paralysis.ms)
+  /**
+   * 砍中主目标、砍出伤害后身上首饰的本领（原版 AttackSuccess 同一段）：麻痹戒指（#1570）判麻不麻；
+   * 虹魔套（#2091）按打掉的血吸血（对方被砍死也回，原版同）。
+   */
+  private def strikeRings(w: World, p: Player, t: Actor, result: StrikeResult)(using Rng): Unit = result match
+    case StrikeResult.Wounded(dmg) =>
+      if !t.dead && Paralysis.wears(p.worn.values, w.catalog.item) && Paralysis.strikes then MonsterAi.paralyze(w, t, Paralysis.ms)
+      val suck = BloodSuits.suck(dmg, BloodSuits.suckPctOf(p.worn, w.catalog.item))
+      if suck > 0 then w.vitals.heal(p, suck): Unit
     case _ => ()
 
   // ---------------- 技能 ----------------
