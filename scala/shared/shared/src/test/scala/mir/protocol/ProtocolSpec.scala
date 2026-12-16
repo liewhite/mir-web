@@ -50,6 +50,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     GameCmd.Revive,
     GameCmd.Teleport(TeleportRef("城市", "封魔谷")),
     GameCmd.PositionMove(Cell(120, 88)),
+    GameCmd.Probe("甲"),
     GameCmd.UseItem(ItemUid(42L)),
     GameCmd.UseItem(ItemUid(43L), quiet = true),
     GameCmd.Equip(ItemUid(43L), Some(EquipSlot.RingR)),

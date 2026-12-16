@@ -1,11 +1,12 @@
 package mir.client.ui
 
-import mir.protocol.{FriendView, Look, SocialCmd, Tone}
+import mir.protocol.{FriendView, GameCmd, Look, SocialCmd, Tone}
 
 /**
  * 好友窗口（#1221）。1.76 原版没有好友功能（素材里也没有好友窗口的图），画成和传送窗口同色调的面板，按触屏倍数放大。
  * 底栏「友」键或 F 键打开。名单在线的排前面（绿字「在线」），点一行选中；下面三个键：
- * 添加（输入框里先填好锁定的玩家）、删除（填好选中的人，点「确定」才删）、私聊（聊天框填好「/名字 」）。
+ * 添加（输入框里先填好锁定的玩家）、删除（填好选中的人，点「确定」才删）、私聊（聊天框填好「/名字 」）；
+ * 戴着探测项链多一个「查位置」（#2092：输入角色名，先填好选中的好友或锁定的玩家，结果在聊天栏）。
  * 名单太长分页（右上角 ‹ ›）。一切以服务端发来的名单（view.friends）为准。
  */
 final class FriendWindow(ui: ClassicUi) extends ToggleWindow:
@@ -40,8 +41,8 @@ final class FriendWindow(ui: ClassicUi) extends ToggleWindow:
           (Rect(closeBtn.x - 76, 4, 34, 30), "‹", () => page = math.max(0, page - 1)),
           (Rect(closeBtn.x - 38, 4, 34, 30), "›", () => page = math.min(pages - 1, page + 1))
         )).toList.flatten ++
-        List("添加" -> (() => add(m)), "删除" -> (() => remove()), "私聊" -> (() => whisper(all))).zipWithIndex.map { case ((label, act), i) =>
-          (Rect(Pad + i * (BtnW + Gap), H - Pad - BtnH, BtnW, BtnH), label, act)
+        buttons(m, all).map { case ((label, act), i, bw) =>
+          (Rect(Pad + i * (bw + Gap), H - Pad - BtnH, bw, BtnH), label, act)
         }
     val rows = shown.zipWithIndex.map((f, i) => f -> Rect(Pad, Head + i * RowH, W - Pad * 2, RowH - 2))
     g.scaled(o.x, o.y, s) {
@@ -65,6 +66,17 @@ final class FriendWindow(ui: ClassicUi) extends ToggleWindow:
     }
     rows.foreach((f, r) => ui.hit(toUi(r)) { picked = if picked.contains(f.name) then None else Some(f.name) })
     keys.foreach((r, _, act) => ui.button(Button(toUi(r), act)))
+
+  /** 底下一排键（标签、动作、宽）：戴着探测项链多一个「查位置」（#2092），几个键平分一排 */
+  private def buttons(m: Me, all: List[FriendView]): List[((String, () => Unit), Int, Double)] =
+    val keys = List("添加" -> (() => add(m)), "删除" -> (() => remove()), "私聊" -> (() => whisper(all))) ++
+      Option.when(mir.rules.Probe.wears(m.view.worn.values, ui.catalog.item))("查位置" -> (() => probe(m)))
+    val bw = (W - Pad * 2 - Gap * (keys.size - 1)) / keys.size
+    keys.zipWithIndex.map((k, i) => (k, i, bw))
+
+  /** 探测项链查人（#2092）：先填好点选的好友或锁定的玩家，可以改成任何角色名；结果在聊天栏 */
+  private def probe(m: Me): Unit =
+    ui.ask("查位置：输入角色名", picked.orElse(lockedName(m)).getOrElse(""))(n => ui.send(GameCmd.Probe(n)))
 
   private def add(m: Me): Unit =
     ui.ask("加好友：输入对方的名字", lockedName(m).filterNot(n => m.view.friends.exists(_.name == n)).getOrElse(""))(n =>

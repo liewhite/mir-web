@@ -57,6 +57,8 @@ enum EquipPower(val label: String):
   case ManaToHealth extends EquipPower("魔血")
   /** 虹魔（原版虹魔套 Shape 136/137/138 → m_nHongMoSuite）：近身砍中吸血，齐套加准确，数在 combat.tsv（mir.rules.BloodSuits，#2091） */
   case SuckHealth extends EquipPower("虹魔")
+  /** 探测（原版探测项链 Shape/AniCount 121 → m_boProbeNecklace）：查某个在线玩家在哪张图哪一格，冷却在 combat.tsv（mir.rules.Probe，#2092） */
+  case Probe extends EquipPower("探测")
 
 object ItemKind:
   /** 能放哪些装备位（不能穿戴的为空）。 */

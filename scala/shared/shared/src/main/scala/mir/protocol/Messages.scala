@@ -202,6 +202,8 @@ enum GameCmd:
   case Teleport(dest: TeleportRef)
   /** 传送戒指定点传送到本图这一格（#1975，大地图上点）；站不了就在周围几格内找，见 mir.rules.PositionMove */
   case PositionMove(to: Cell)
+  /** 探测项链查某个在线玩家在哪张图哪一格（#2092，原版 CmdSearchHuman）；结果是一条系统提示，见 mir.rules.Probe */
+  case Probe(name: String)
 
   // ---- 物品 ----
   /** 使用或吃（装备类等于穿上）。quiet：用不了不回「为什么」（客户端自动喝药，#1483） */

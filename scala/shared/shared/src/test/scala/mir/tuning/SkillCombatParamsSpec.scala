@@ -96,7 +96,8 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "revivalRingCooldownMs" -> 60000,
     "revivalRingDuraMilli" -> 1000,
     "positionMoveCooldownMs" -> 10000, // #1975 新加
-    "positionMoveSnapCells" -> 3
+    "positionMoveSnapCells" -> 3,
+    "probeCooldownMs" -> 10000 // #2092 新加
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */

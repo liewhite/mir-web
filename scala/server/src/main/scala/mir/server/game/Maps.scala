@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.Catalog
 import mir.rules.Rng
 import mir.terrain.Terrain
-import mir.world.{BountyDesk, Company, ExchangeDesk, GuildHall, TrialDesk, UidSource, World}
+import mir.world.{BountyDesk, Company, ExchangeDesk, GuildHall, Sighting, TrialDesk, UidSource, Whereabouts, World}
 
 import java.nio.file.{Files, Path}
 import scala.collection.mutable
@@ -30,10 +30,20 @@ final class Maps(catalog: Catalog, assetsDir: Path, uids: UidSource, clock: () =
         defn    <- catalog.map(id).toRight(s"数据表里没有地图 ${id.value}")
         terrain <- readTerrain(defn)
       yield
-        val w = World(catalog, defn, terrain, Rng.fromScala(new scala.util.Random()), uids, clock(), company, desk, hall, bounties, Some(Maps.cards), exchange)
+        val w = World(catalog, defn, terrain, Rng.fromScala(new scala.util.Random()), uids, clock(), company, desk, hall, bounties, Some(Maps.cards), exchange, whereabouts)
         worlds(id) = w
         w
     }
+
+  /**
+   * 跨图找在线的真人（#2092 探测项链）：在线的人都在某张开着的图上；先找大小写完全一样的，没有再不分大小写（同 Social.pick）。
+   * 同一步里刚换图、还没进新图的人查不到，算不在线（下一步就有了）。
+   */
+  private val whereabouts: Whereabouts = name =>
+    val n = name.trim
+    def seen(exact: Boolean): Option[Sighting] =
+      worlds.values.iterator.flatMap(_.sighting(n)).find(s => !exact || s.name == n)
+    seen(exact = true).orElse(seen(exact = false))
 
   /** 一张图的地形：开过的图用它的，没开过的只读格子文件、不开图（换表时查传送落点能不能走用，#1532） */
   def terrain(id: MapId): Either[String, Terrain] =

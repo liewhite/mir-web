@@ -51,7 +51,9 @@ final case class Carried(
     /** 技能冷却：技能 → 可再用的时刻（#1833）：换图不清零，不然换个图就能马上再蓄烈火、逐日 */
     cooldowns: Map[SkillId, Millis] = Map.empty,
     /** 上次传送戒指定点传送的时刻（#1975）：换图躲不掉冷却 */
-    positionMovedAt: Option[Millis] = None
+    positionMovedAt: Option[Millis] = None,
+    /** 上次探测项链查人的时刻（#2092）：换图躲不掉冷却 */
+    probedAt: Option[Millis] = None
 )
 
 /** 战士剑术蓄力（#1833）：烈火、逐日蓄好没有，攻杀数到哪了（每 every 刀里第 point 刀出攻杀，Combat.resolveHit）。 */
@@ -102,6 +104,20 @@ object GuildHall:
     def found(chief: String, name: String, now: Millis)                = Left("这里不能建行会")
     def declareWar(chief: String, foe: String, now: Millis)            = Left("这里不能申请行会战")
 
+/** 查到的一个在线玩家：规范的角色名、在哪张图（显示名）哪一格（#2092 探测项链）。 */
+final case class Sighting(name: String, map: String, cell: Cell)
+
+/**
+ * 跨地图按名字找在线的真人玩家（#2092 探测项链，原版 UserEngine.GetPlayObject）：人在哪张图归服务端（mir.server.game.Maps 把各图接起来），
+ * 世界只问「某某现在在哪」。不认人机（同私聊、好友）。名字不分大小写，优先大小写完全一样的（同 mir.social.Social.pick）。
+ */
+trait Whereabouts:
+  def locate(name: String): Option[Sighting]
+
+object Whereabouts:
+  /** 没有别的图（测试、本机单人）：只查得到同图的人（PlayerOps 先查本图） */
+  val Nowhere: Whereabouts = _ => None
+
 object World:
   private def k[A](key: mir.tuning.WorldParams.Key[A]): A = mir.tuning.Tuning.current.world(key)
 
@@ -150,7 +166,9 @@ final class World(
     /** 德州扑克洗牌用的随机数（#1774）：服务端给安全随机数（别人猜不出下一副牌），测试和本机单人默认同 rng */
     cards: Option[Rng] = None,
     /** 交易所（#1776，服务端全服一份 mir.social.ExchangeBoard；测试和没给的场合不开） */
-    private[world] val exchange: ExchangeDesk = ExchangeDesk.Closed
+    private[world] val exchange: ExchangeDesk = ExchangeDesk.Closed,
+    /** 跨地图找人（#2092 探测项链，服务端由 Maps 接上全部开着的图；测试和本机单人只查本图） */
+    private[world] val whereabouts: Whereabouts = Whereabouts.Nowhere
 ):
   import World.*
   private[world] given Rng = rng
@@ -203,6 +221,13 @@ final class World(
 
   /** 真人玩家（不含人机，#1440）：发消息、算视野、自动功能、降 PK 值都只对他们 */
   def players: Iterable[Person] = people.values.toVector
+  /**
+   * 本图按名字找真人玩家（#2092，跨图找人 Whereabouts 用）：不分大小写，优先大小写完全一样的；人机不算。
+   */
+  def sighting(name: String): Option[Sighting] =
+    val n = name.trim
+    people.values.find(_.charName == n).orElse(people.values.find(_.charName.equalsIgnoreCase(n)))
+      .map(p => Sighting(p.charName, mapDef.title, p.cell))
   /** 图上有没有真人：只有人机的图和空图一样不推进 */
   def hasPlayers: Boolean       = people.nonEmpty
   /** 要不要推进：有真人（只有人机的图不推进） */

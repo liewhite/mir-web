@@ -87,6 +87,10 @@ object CombatParams extends KeyValueSchema("combat.tsv"):
   /** 点的那格站不了时，在周围几格内找最近能站的（大地图上一格不到两个像素，点不准） */
   val positionMoveSnapCells  = int("positionMoveSnapCells", 0, 20)
 
+  // ---------- 探测项链（#2092） ----------
+  /** 两次探测至少隔多久（原版 m_dwProbeTick 10 秒） */
+  val probeCooldownMs = int("probeCooldownMs", 0, 86_400_000)
+
   // 原版每刀磨损点数 Random(大小) + 底数 的平均要是整数（本服按「1/weaponWearOdds × 原版这刀的点数 ÷ 平均」判磨不磨，见 Durability）
   constraint { v =>
     val sum = (0 until v(wearRollSize)).map(_ + v(wearRollBase)).sum

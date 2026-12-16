@@ -240,6 +240,8 @@ object Describe:
         Line(s"复活：血掉到 0 时满血站起，${mir.rules.Revival.cooldownMs / 1000} 秒内只生效一次，每次扣 ${mir.rules.Durability.shown(mir.rules.Revival.duraMilli)} 点持久，持久用完不再生效（可修）", Tint.Good)
       case mir.data.EquipPower.Teleport =>
         Line(s"传送：打开大地图，点「传送」后点图上哪里就传到哪里（本图、能走到的地方），${mir.rules.PositionMove.cooldownMs / 1000} 秒一次；试炼房、卧龙山庄这类地方和祖玛阁等不能用", Tint.Good)
+      case mir.data.EquipPower.Probe =>
+        Line(s"探测：打开好友窗口点「查位置」，输入角色名，查他现在在哪张图哪个坐标（只查在线的玩家），${mir.rules.Probe.cooldownMs / 1000} 秒一次", Tint.Good)
       case mir.data.EquipPower.Hide =>
         Line("隐身：戴着就一直隐身，怪物不会主动找你（会看穿隐身的怪除外）；打怪、走路都不现身，但挨了打的怪会还手；摘下就没了；人机看得见", Tint.Good)
       case mir.data.EquipPower.FastTrain =>

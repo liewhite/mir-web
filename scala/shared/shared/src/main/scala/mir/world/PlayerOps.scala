@@ -48,6 +48,7 @@ object PlayerOps:
         case Some(_) if p.dead => w.out.refuse(p, "你已经死了")
         case Some(t)           => w.roster.transfer(p, Place(t.map, t.at))
     case GameCmd.PositionMove(to) => result(w, p, positionMove(w, p, to))
+    case GameCmd.Probe(name)      => result(w, p, probe(w, p, name))
     case GameCmd.UseItem(uid, quiet)    => if quiet then useItem(w, p, uid): Unit else result(w, p, useItem(w, p, uid))
     case GameCmd.Equip(uid, slot)       => result(w, p, equip(w, p, uid, slot))
     case GameCmd.Unequip(slot)          => result(w, p, unequip(w, p, slot, None))
@@ -151,6 +152,26 @@ object PlayerOps:
       w.out.sound(p.cell, Sounds.spaceOut)
       w.roster.transfer(p, Place(w.mapId, cell))
       w.out.effect("magic", 260, 10, 60, Anchor.OnActor(p.id))
+
+  /**
+   * 探测项链查人（#2092，规则见 mir.rules.Probe，原版 CmdSearchHuman）：戴着、名字不空、冷却好了才查；
+   * 查了就记冷却（不在线也算，同原版），在线回一条系统提示「XX 现在位于 图名 X:Y」，不在线红字提示。先查本图，再问别的图。
+   */
+  private def probe(w: World, p: Player, raw: String): Result =
+    import mir.rules.Probe
+    val name = raw.trim
+    val ready =
+      for
+        _ <- Either.cond(Probe.wears(p.worn.values, w.catalog.item), (), Probe.NotWorn)
+        _ <- Either.cond(name.nonEmpty, (), Probe.NoName)
+        _ <- Probe.waitRefusal(p.probedAt, w.now).toLeft(())
+      yield ()
+    ready.flatMap { _ =>
+      p.probedAt = Some(w.now)
+      // 本图大小写完全一样的 → 全服（服务端各图，优先完全一样的）→ 本图不分大小写（测试、本机单人没有别的图）
+      val seen = w.sighting(name).filter(_.name == name).orElse(w.whereabouts.locate(name)).orElse(w.sighting(name))
+      seen.toRight(Probe.absent(name)).map(s => w.out.notice(p, Probe.found(s.name, s.map, s.cell), Tone.System))
+    }
 
   // ---------------- 查看别人装备 ----------------
 
