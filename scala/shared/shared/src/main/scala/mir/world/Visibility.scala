@@ -93,6 +93,7 @@ final class Visibility(w: World):
       macUpUntil = s.until(StatusKind.MagicArmorUp),
       scUpUntil = s.until(StatusKind.ScUp),
       brawlAt = p.brawlAt,
+      positionMoveReadyAt = mir.rules.PositionMove.readyAt(p.positionMovedAt),
       summoned = w.roster.summoned(p),
       hirelings = hirelings(p)
     )

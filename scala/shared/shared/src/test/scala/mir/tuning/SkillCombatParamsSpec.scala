@@ -89,7 +89,9 @@ object SkillCombatParamsSpec extends ZIOSpecDefault:
     "manaGuardMpPct" -> 150,
     // #1735 新加（原版复活戒指 60 秒一次、每次 1 点持久）
     "revivalRingCooldownMs" -> 60000,
-    "revivalRingDuraMilli" -> 1000
+    "revivalRingDuraMilli" -> 1000,
+    "positionMoveCooldownMs" -> 10000, // #1975 新加
+    "positionMoveSnapCells" -> 3
   )
 
   /** 表里某键现在的值（按原文读，和解码结果互相印证） */

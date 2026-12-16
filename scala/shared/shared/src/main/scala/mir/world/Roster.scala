@@ -62,6 +62,7 @@ final class Roster(w: World):
     p.petMode = carried.petMode
     p.brawlAt = carried.brawlAt
     p.revivedAt = carried.revivedAt
+    p.positionMovedAt = carried.positionMovedAt
     p.swordCharge = carried.sword
     p.cooldown ++= carried.cooldowns.filter((_, until) => until > w.now)
     w.vitals.restore(p, data.hp, data.mp)
@@ -225,7 +226,7 @@ final class Roster(w: World):
     }
     Carried(
       Nil, statuses, p.refill, Some(p.pkDecayAt), p.petMode, p.brawlAt, p.trial, retainers(p, Place(w.mapId, p.cell)), p.revivedAt,
-      p.swordCharge, p.cooldown.toMap.filter((_, until) => until > w.now)
+      p.swordCharge, p.cooldown.toMap.filter((_, until) => until > w.now), p.positionMovedAt
     )
 
   /** 换图跟着走的人机随从（#1709）：活着的，各自的存档（含它的宝宝）落到 to，交给新图的 Bots.rejoin 放回 */

@@ -538,6 +538,8 @@ final case class SelfStatus(
     scUpUntil: Option[Millis] = None,
     /** 上次打架的时刻（随身仓库还要等多久由 mir.rules.PocketStorage 算，#1487） */
     brawlAt: Option[Millis] = None,
+    /** 传送戒指几点起能再传（#1975，服务端时钟；没传过为空）：大地图上「传送」按钮显示剩几秒 */
+    positionMoveReadyAt: Option[Millis] = None,
     /**
      * 活着的召唤宝宝各占哪个召唤名额（一只一项，含视野外的）：挂机自动召唤照它数。
      * 只数视野里的会把落在身后 15–20 格的宝宝当成没了，反复发注定被拒的召唤、卡住走路（#1511）。

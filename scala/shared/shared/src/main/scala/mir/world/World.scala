@@ -49,7 +49,9 @@ final case class Carried(
     /** 战士剑术蓄力（#1833）：蓄好的烈火、逐日和攻杀计数，原版换图不丢 */
     sword: SwordCharge = SwordCharge(),
     /** 技能冷却：技能 → 可再用的时刻（#1833）：换图不清零，不然换个图就能马上再蓄烈火、逐日 */
-    cooldowns: Map[SkillId, Millis] = Map.empty
+    cooldowns: Map[SkillId, Millis] = Map.empty,
+    /** 上次传送戒指定点传送的时刻（#1975）：换图躲不掉冷却 */
+    positionMovedAt: Option[Millis] = None
 )
 
 /** 战士剑术蓄力（#1833）：烈火、逐日蓄好没有，攻杀数到哪了（每 every 刀里第 point 刀出攻杀，Combat.resolveHit）。 */

@@ -47,6 +47,7 @@ object PlayerOps:
         case None              => w.out.refuse(p, "没有这个目的地")
         case Some(_) if p.dead => w.out.refuse(p, "你已经死了")
         case Some(t)           => w.roster.transfer(p, Place(t.map, t.at))
+    case GameCmd.PositionMove(to) => result(w, p, positionMove(w, p, to))
     case GameCmd.UseItem(uid, quiet)    => if quiet then useItem(w, p, uid): Unit else result(w, p, useItem(w, p, uid))
     case GameCmd.Equip(uid, slot)       => result(w, p, equip(w, p, uid, slot))
     case GameCmd.Unequip(slot)          => result(w, p, unequip(w, p, slot, None))
@@ -129,6 +130,27 @@ object PlayerOps:
   private val ok: Result = Right(())
 
   private def result(w: World, p: Player, r: Result): Unit = r.left.foreach(w.out.refuse(p, _))
+
+  /**
+   * 传送戒指定点传送（#1975，规则见 mir.rules.PositionMove）：戴着、图许可、冷却好了、点的格附近有能落脚的，才传。
+   * 原版 CmdUserMoveXY：先 SendRefMsg(RM_SPACEMOVE_FIRE)（旁人看到原地散开的特效 + 瞬移声），再 SpaceMove 到那格（落地特效）。
+   */
+  private def positionMove(w: World, p: Player, to: Cell): Result =
+    import mir.rules.PositionMove
+    import mir.protocol.Anchor
+    for
+      _    <- Either.cond(!p.dead, (), "你已经死了")
+      _    <- Either.cond(PositionMove.wears(p.worn.values, w.catalog.item), (), "要戴着能定点传送的装备")
+      _    <- RandomMove.positionMoveRefusal(w.mapDef).toLeft(())
+      _    <- PositionMove.waitRefusal(p.positionMovedAt, w.now).toLeft(())
+      cell <- w.freeCellNear(to, PositionMove.snapCells).toRight("那里站不了人，换个地方")
+    yield
+      p.positionMovedAt = Some(w.now)
+      // 原版 SM_SPACEMOVE_HIDE：TScrollHideEffect(250, 10) + s_spacemove_out；落地 SM_SPACEMOVE_SHOW：TCharEffect(260, 10) + s_spacemove_in（transfer 已放）
+      w.out.effect("magic", 250, 10, 60, Anchor.OnCell(p.cell))
+      w.out.sound(p.cell, Sounds.spaceOut)
+      w.roster.transfer(p, Place(w.mapId, cell))
+      w.out.effect("magic", 260, 10, 60, Anchor.OnActor(p.id))
 
   // ---------------- 查看别人装备 ----------------
 

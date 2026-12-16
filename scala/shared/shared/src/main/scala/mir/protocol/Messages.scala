@@ -200,6 +200,8 @@ enum GameCmd:
   case Revive
   /** 用传送菜单传送：dest 是传送菜单表 teleports.tsv 里的「分组 + 名字」（#1532） */
   case Teleport(dest: TeleportRef)
+  /** 传送戒指定点传送到本图这一格（#1975，大地图上点）；站不了就在周围几格内找，见 mir.rules.PositionMove */
+  case PositionMove(to: Cell)
 
   // ---- 物品 ----
   /** 使用或吃（装备类等于穿上）。quiet：用不了不回「为什么」（客户端自动喝药，#1483） */

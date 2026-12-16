@@ -3,16 +3,26 @@ package mir.client.ui
 import mir.client.game.Intent
 import mir.client.input.Pt
 import mir.core.*
-import mir.data.RouteDef
-import mir.protocol.Look
+import mir.data.{ItemDef, MapDef, RouteDef}
+import mir.model.ItemInstance
+import mir.protocol.{GameCmd, Look, Tone}
+import mir.rules.{PositionMove, RandomMove}
 
 /**
  * 全景地图（#1195，原版没有，原版只有右上角的局部小地图）：整张小地图图片等比缩放摆满屏幕，标出自己、正在去的路、
  * 商人（带名字）、出口（去哪张图）、视野里的怪和人、同图的队友（不论远近，带名字和坐标，#1621）；点图上哪儿就自动寻路走过去并关掉窗口。点右上角小地图或按 M 开关。
+ * 戴着传送戒指时标题栏多一个「传送」开关（#1975，用户 12-16 定）：打开后点图上哪儿就传到哪儿（GameCmd.PositionMove），关着照旧寻路；
+ * 冷却中按钮上写剩几秒，这张图不许写「不能传送」。
  */
 final class WorldMap(ui: ClassicUi) extends ToggleWindow:
   import WorldMap.*
   import ui.{catalog, g}
+
+  /** 「传送」开关开着（关窗、换图不复位，折下戒指就不显示也不生效） */
+  private var teleportOn = false
+
+  private def teleport(m: Me): Option[Teleport] =
+    Teleport.of(m.view.worn.values, catalog.item, m.view.map.flatMap(catalog.map), m.view.status.positionMoveReadyAt, ui.client.serverNow)
 
   def draw(m: Me): Unit =
     val s   = ui.ctlScale
@@ -31,14 +41,34 @@ final class WorldMap(ui: ClassicUi) extends ToggleWindow:
         val fit = Fit(w, h, space, MaxScale)
         g.scaled(fit.x, fit.y, fit.scale)(g.img("mmap", idx, 0, 0))
         ui.hit(fit.rect)(fit.toCell(ui.mouse).foreach { c =>
-          ui.ctl.goTo(c)
-          close()
+          teleport(m).filter(_ => teleportOn) match
+            case Some(Teleport.Ready) =>
+              ui.send(GameCmd.PositionMove(c))
+              close()
+            case Some(Teleport.Cooling(secs)) => ui.notice(s"$secs 秒后才能再传送", Tone.Bad)
+            case _ =>
+              ui.ctl.goTo(c)
+              close()
         })
         drawMarks(m, id, fit, s)
     val closeBtn = Rect(box.x + box.w - Pad - 56 * s, box.y + (head - 30 * s) / 2, 56 * s, 30 * s)
     g.frame(closeBtn, if ui.isPressed(closeBtn) then "#7a5a2a" else "#3a2a16", "#c9a060")
     label("关闭", closeBtn.x + (closeBtn.w - g.width("关闭") * s) / 2, closeBtn.y + (closeBtn.h - 14 * s) / 2, "#ffe08a")
     ui.button(Button(closeBtn, () => close()))
+    teleport(m).foreach { t =>
+      val btn  = Rect(closeBtn.x - 8 * s - TeleportW * s, closeBtn.y, TeleportW * s, closeBtn.h)
+      val on   = teleportOn && t != Teleport.Barred
+      val text = t match
+        case Teleport.Barred        => "不能传送"
+        case Teleport.Cooling(secs) => s"传送 ${secs}秒"
+        case Teleport.Ready         => if on then "传送：开" else "传送：关"
+      g.frame(btn, if on then "#2a5a2a" else if ui.isPressed(btn) then "#7a5a2a" else "#3a2a16", if on then "#8f8" else "#c9a060")
+      label(text, btn.x + (btn.w - g.width(text) * s) / 2, btn.y + (btn.h - 14 * s) / 2, if t == Teleport.Barred then "#888" else "#ffe08a")
+      if t != Teleport.Barred then ui.button(Button(btn, () => teleportOn = !teleportOn))
+      if on then
+        val tip = "点图上要去的地方"
+        label(tip, btn.x - 8 * s - g.width(tip) * s, btn.y + (btn.h - 14 * s) / 2, "#8f8")
+    }
 
   /** 这张图的小地图：图号、宽、高。 */
   private def image(id: MapId): Option[(Int, Int, Int)] =
@@ -113,6 +143,24 @@ object WorldMap:
   val GateMerge   = 6
   val ExitColor   = "#f9a"
   val NpcColor    = "#3f3"
+  /** 「传送」开关宽（未放大） */
+  val TeleportW   = 84.0
+
+  /** 大地图上「传送」开关的样子（#1975）：没戴传送戒指就没有这个开关。 */
+  enum Teleport:
+    /** 这张图不许定点传送（mir.rules.RandomMove.positionMoveRefusal） */
+    case Barred
+    /** 冷却中，还要等几秒 */
+    case Cooling(secs: Long)
+    case Ready
+
+  object Teleport:
+    /** 身上戴的、所在的图、几点起能再传（服务端发的）、现在 → 开关的样子 */
+    def of(worn: Iterable[ItemInstance], item: ItemName => Option[ItemDef], map: Option[MapDef], readyAt: Option[Millis], now: Millis): Option[Teleport] =
+      Option.when(PositionMove.wears(worn, item)) {
+        if map.forall(RandomMove.positionMoveRefusal(_).isDefined) then Barred
+        else readyAt.filter(_ > now).fold(Ready)(t => Cooling(PositionMove.secsLeft(t - now)))
+      }
 
   /** 小地图图片里一格横 1.5 像素、竖 1 像素（原版 DrawMiniMap 的比例）。 */
   val PxPerCellX = 1.5

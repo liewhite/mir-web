@@ -238,6 +238,8 @@ object Describe:
         Line(s"护身：掉血前先扣蓝，每 1 点血改扣 ${mir.rules.ManaGuard.mpPct.toDouble / mir.tuning.Percent.Whole} 点蓝，蓝不够的部分才扣血", Tint.Good)
       case mir.data.EquipPower.Revive =>
         Line(s"复活：血掉到 0 时满血站起，${mir.rules.Revival.cooldownMs / 1000} 秒内只生效一次，每次扣 ${mir.rules.Durability.shown(mir.rules.Revival.duraMilli)} 点持久，持久用完不再生效（可修）", Tint.Good)
+      case mir.data.EquipPower.Teleport =>
+        Line(s"传送：打开大地图，点「传送」后点图上哪里就传到哪里（本图、能走到的地方），${mir.rules.PositionMove.cooldownMs / 1000} 秒一次；试炼房、卧龙山庄这类地方和祖玛阁等不能用", Tint.Good)
     }
 
   /** 鹤嘴锄（#1286） */

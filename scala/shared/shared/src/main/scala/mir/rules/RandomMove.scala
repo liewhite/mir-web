@@ -30,3 +30,13 @@ object RandomMove:
   /** 瞬息移动 */
   def spaceMoveRefusal(m: MapDef): Option[String] =
     barred(m).orElse(Option.when(m.has(MapFlag.NoRandomMove))("这张地图不能瞬息移动"))
+
+  val PositionRefusal = "这张地图不能定点传送"
+
+  /**
+   * 传送戒指的定点传送（#1975，用户 12-16 定「同瞬息移动的规矩」= 本服花钱进的场合不许、其他图都能用）：
+   * 本服的场合（试炼房、卧龙山庄等）一律不许，另照原版带 NOPOSITIONMOVE 的图不许（CmdUserMoveXY，祖玛阁、祖玛七层、祖玛教主之家）；
+   * 原版不看 NORANDOMMOVE，这里也不看（沃玛教主大殿等能用）。
+   */
+  def positionMoveRefusal(m: MapDef): Option[String] =
+    Option.when(barred(m).isDefined || m.has(MapFlag.NoPositionMove))(PositionRefusal)

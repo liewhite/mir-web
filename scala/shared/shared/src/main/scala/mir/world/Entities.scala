@@ -182,6 +182,8 @@ sealed abstract class Player(
   private[world] def lastFight: Option[Millis] = (brawlAt.toList ++ engaged.map(_.at)).maxOption
   /** 上次复活戒指生效的时刻（Revival 冷却，#1735）：不存档，换图跟着走（Carried） */
   private[world] var revivedAt: Option[Millis] = None
+  /** 上次传送戒指定点传送的时刻（PositionMove 冷却，#1975）：不存档，换图跟着走（Carried） */
+  private[world] var positionMovedAt: Option[Millis] = None
   /** 进试炼房的凭证（#1515）：试炼使者收了门票后挂上，随 Carried 带进试炼房；在试炼房里一直带着（停服快照要），离开就没了 */
   private[world] var trial: Option[TrialPass] = None
   /** 最近一次死亡的经过（#1915，Justice.died 记）：只在死着时进存档（Roster.snapshot），上线补报 */

@@ -672,6 +672,21 @@ object ClientSpec extends ZIOSpecDefault:
         placed.map(_._1.text) == List("甲门", "乙", "丙"), placed(1)._2.x == 100 - 6 - 12, placed(2)._2.x == 395 - 6 - 12
       )
     },
+    test("全景地图的「传送」开关（#1975）：戴着传送戒指才有；禁传的图是「不能传送」，冷却中写剩几秒（向上取整）") {
+      import mir.client.ui.WorldMap.Teleport
+      def ring(dura: Int) = ItemInstance(ItemUid(1), ItemName("传送戒指"), dura, 5000)
+      val open   = catalog.map(MapId("D003"))
+      val barred = catalog.map(MapId("D5061"))
+      def of(worn: List[ItemInstance], m: Option[MapDef], ready: Option[Long]) =
+        Teleport.of(worn, catalog.item, m, ready.map(Millis(_)), Millis(10_000))
+      assertTrue(
+        of(Nil, open, None).isEmpty, of(List(ring(0)), open, None).isEmpty,
+        of(List(ring(5000)), open, None).contains(Teleport.Ready),
+        of(List(ring(5000)), open, Some(9_000)).contains(Teleport.Ready),
+        of(List(ring(5000)), open, Some(12_001)).contains(Teleport.Cooling(3)),
+        of(List(ring(5000)), barred, None).contains(Teleport.Barred)
+      )
+    },
     test("高级物品提醒：换下身上同部位那件后主属性净提升就算，不看等级/属性要求（#1215），性别不符不算，戒指和较弱那只比、空位算 0（#1200）") {
       import mir.rules.{Stats, Upgrade}
       import mir.client.ui.{Describe, Line, Tint}
