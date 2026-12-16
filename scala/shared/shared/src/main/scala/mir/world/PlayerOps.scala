@@ -6,7 +6,7 @@ import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, ShelfOp, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
 import mir.rules.GuildRules
-import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, Shelves, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, HireRules, BountyRules, ExchangeRules}
+import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, Shelves, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, Barber, HireRules, BountyRules, ExchangeRules}
 import mir.model.{Skill, SkillAim}
 
 /**
@@ -63,6 +63,7 @@ object PlayerOps:
     case GameCmd.Forge(npc, item, stat, jewels, gold, chance, back) => result(w, p, forge(w, p, npc, item, stat, (jewels, gold, chance, back)))
     case GameCmd.Repair(npc, uid, kind) => result(w, p, repair(w, p, npc, uid, kind))
     case GameCmd.SwapDress(npc, uid, gold) => result(w, p, swapDress(w, p, npc, uid, Gold(gold)))
+    case GameCmd.ChangeHair(npc, style, gold) => result(w, p, changeHair(w, p, npc, style, Gold(gold)))
     case GameCmd.EnterTrial(npc, tier, foe, jewels) => result(w, p, enterTrial(w, p, npc, tier, foe, jewels))
     case GameCmd.EnterManor(npc)                    => result(w, p, enterManor(w, p, npc))
     case GameCmd.Barter(npc, give, get)             => result(w, p, barter(w, p, npc, give, get))
@@ -894,6 +895,19 @@ object PlayerOps:
       put(p, place, Some(made))
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"${shop.defn.name}：${RandomUpgrade.shownName(it)}换成了${RandomUpgrade.shownName(made)}，花费 ${q.gold.value} 金币", Tone.Item)
+      w.out.checkpoint(p)
+
+  /** 理发师换发型（#2095）：收这一款的金币、换上，外观变了周围的人下一步就看到（Visibility 比外观） */
+  def changeHair(w: World, p: Player, npc: ActorId, style: Int, seen: Gold): Result =
+    for
+      n <- npcFor(w, p, npc, _ == MerchantService.Barber)
+      s <- Barber.check(style, p.hair, p.gold)
+      _ <- Either.cond(s.price == seen, (), "这款发型的价钱变了，请重新确认")
+    yield
+      p.gold = p.gold - s.price
+      p.hair = s.id
+      w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, s"${n.defn.title}：给你换成了${s.name}，花费 ${s.price.value} 金币", Tone.Item)
       w.out.checkpoint(p)
 
   // ---------------- 其他 ----------------

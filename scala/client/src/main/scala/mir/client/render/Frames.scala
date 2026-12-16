@@ -49,6 +49,9 @@ object Frames:
         val per = if a.duration > 0 then a.duration.toDouble / info.frames else info.frameTime.toDouble
         math.min(info.frames - 1, (elapsed / per).toInt)
 
+  /** 人物朝 dir 站着的第一帧（挑发型的人像，#2095） */
+  def standing(dir: Dir): Int = pick(HA.stand, dir.code, 0)
+
   private def pick(info: ActionInfo, dir: Int, f: Int): Int = info.start + dir * (info.frames + info.skip) + f
 
   private def once(info: ActionInfo, a: ActionView, dir: Dir, now: Millis): Int = pick(info, dir.code, frameOf(info, a, now, loop = false))

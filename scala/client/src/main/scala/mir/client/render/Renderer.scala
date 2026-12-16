@@ -307,7 +307,8 @@ final class Renderer(
       val (lib, set) = Frames.weaponSet(w.shape, sex)
       sprites.sprite(lib, set * Frames.HumanFrames + frame)
     }
-    val hair   = Option.when(h.hair > 0)(()).flatMap(_ => sprites.sprite("hair", (h.hair * 2 + sex) * Frames.HumanFrames + frame))
+    // 发型按 hairstyles.tsv 查图库和第几套（#2095；光头那套是空图）
+    val hair   = mir.rules.Barber.style(h.hair).flatMap(st => sprites.sprite(st.lib.label, st.set(h.sex) * Frames.HumanFrames + frame))
     val front  = Frames.weaponInFront(h.sex, frame)
     // 原版 HumActor.DrawChr：身子和头发染色，武器不染
     val tint   = Affliction.tint(a.afflictions).filter(_ => !a.dead)

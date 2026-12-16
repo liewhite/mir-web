@@ -6,14 +6,16 @@ import mir.data.{ItemDef, ItemKind, MerchantDef, MerchantService, TalkSlot}
 import mir.model.{EquipSlot, GearTier, ItemInstance, ItemPlace, Job, RepairKind}
 import mir.protocol.{ExchangeView, GameCmd, LotView, StorageAccess, Tone}
 import mir.tuning.UpgradeStat
-import mir.rules.{Barter, BountyRules, ExchangeRules, Charges, DressSwap, Durability, GuildRules, HireRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
+import mir.rules.{Barber, Barter, BountyRules, ExchangeRules, Charges, DressSwap, Durability, GuildRules, HireRules, ManorRules, Pricing, Purchase, RandomUpgrade, Repair, TrialRules, Forge}
 
 /**
  * 商人对话的哪一页：说话、买、卖、修理（#1411）、裁缝铺给衣服换性别（#1703）（仓库 NPC 的存取 #1961 起在仓库窗 StorageWindow）；
- * 交易所（#1776）的购买（Market）、我的挂单（MyLots）、挂单出售（Consign）。
+ * 交易所（#1776）的购买（Market）、我的挂单（MyLots）、挂单出售（Consign）；理发师挑发型（Hair，#2095）。
  */
 enum MerchantMode:
   case Talk, Buy, Sell, Swap, Market, MyLots, Consign
+  /** 理发师（#2095）挑发型 */
+  case Hair
   case Fix(kind: RepairKind)
 
 /**
@@ -107,6 +109,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       mode match
         case MerchantMode.Buy | MerchantMode.Market | MerchantMode.MyLots => drawMenu(m, s)
         case MerchantMode.Sell | MerchantMode.Fix(_) | MerchantMode.Swap | MerchantMode.Consign => drawSell(m, s, o)
+        case MerchantMode.Hair                       => BarberPicker.draw(ui, m, listOrigin.x, listOrigin.y, () => mode = MerchantMode.Talk, hairConfirm(s, _))
         case MerchantMode.Talk                       => ()
   }
 
@@ -119,6 +122,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
     case ExchangeInfo.BuyLink  => Some(MerchantMode.Market)
     case ExchangeInfo.MineLink => Some(MerchantMode.MyLots)
     case ExchangeInfo.SellLink => Some(MerchantMode.Consign)
+    case HairLink    => Some(MerchantMode.Hair)
     case _           => None
 
   /** 对话里的链接画成红字（选中）：当前这一页，交易所购买页里选着的分类 */
@@ -174,6 +178,16 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
             case MerchantMode.Swap  => ui.message("点包裹里的衣服，选「换成…」（身上穿着的先脱下来）")
             case MerchantMode.Consign => ui.message("点包裹里的物品，选「挂到交易所」")
             case _                  => ()
+
+  /** 理发师（#2095）：点了一款，不能换（已是这款、钱不够）就提示原因，否则弹确认框写价钱，点「确定换」才发（带上看到的价钱） */
+  private def hairConfirm(s: Session, st: mir.tuning.Hairstyle): Unit = ui.me.foreach { m =>
+    Barber.check(st.id, m.hair, m.stats.gold) match
+      case Left(why) => ui.message(why, Tone.Bad)
+      case Right(ok) =>
+        val lines = List(Line(s"换成${ok.name}", Tint.Title), Line(s"花费 ${Gfx.gold(ok.price.value.toLong)} 金币，当场换上", Tint.Plain))
+        val go    = MenuAction("确定换", () => ui.send(GameCmd.ChangeHair(s.npc, ok.id, ok.price.value)))
+        ui.itemMenu.show(ItemMenu(lines, List(go, MenuAction("取消", () => ())), dialogRect))
+  }
 
   /** 强化手上的武器（#1661，用户 12-04 20:44 定不用另选）：没拿武器就提示 */
   private def forgeHand(s: Session): Unit = ui.me.foreach { m =>
@@ -495,6 +509,8 @@ object MerchantPanel:
       case MerchantService.Bounty => BountyInfo.talk(head, t => s"$BountyLink${t.ordinal}", BoardLink)
       case MerchantService.Poker  => PokerInfo.talk(head, i => s"$PokerLink$i")
       case MerchantService.Exchange => ExchangeInfo.talk(head, market)
+      // 理发师（#2095）：挑发型的面板画在对话框下面
+      case MerchantService.Barber => s"$head\\ \\<挑选发型/$HairLink>   <离开/@exit>"
       case MerchantService.Trial =>
         // 只列 trial.tsv 开了的档（星王档没开，#1705）
         val tiers = TrialRules.offered.map((t, _) => s"<${t.label}/${TrialLink}${t.ordinal}>").mkString("  ")
@@ -582,6 +598,8 @@ object MerchantPanel:
   /** 赏金使者对话里各档的链接（#1723），后面接档位序号；看公告板的链接 */
   private val BountyLink = "@bounty"
   private val BoardLink  = "@bountyboard"
+  /** 理发师挑发型的链接（#2095） */
+  private val HairLink = "@hair"
   /** 裁缝铺换性别的链接（#1703） */
   private val SwapLink = "@dressswap"
   /** 仓库 NPC 的「打开仓库」（#1961：打开带分页的仓库窗，原版的「保管物品 / 取回物品」两页并成一个） */

@@ -117,8 +117,12 @@ sealed trait Follower extends Actor:
  * 真人 Person（有连接、存档、踩门换图、算 PK）和人机 Bot（服务端 AI 操作，#1440，Bots / BotAi；阵营算人机、会被抢归属）。
  */
 sealed abstract class Player(
-    id: ActorId, val charName: String, val job: Job, val sex: Sex, val hair: Int, cell: Cell, dir: Dir, now: Millis
+    id: ActorId, val charName: String, val job: Job, val sex: Sex, initialHair: Int, cell: Cell, dir: Dir, now: Millis
 ) extends Actor(id, cell, dir, now):
+  private var hairNow: Int = initialHair
+  /** 发型（hairstyles.tsv 的编号，存档）：理发师那里能换（#2095），换了外观跟着变、周围的人马上看到 */
+  def hair: Int = hairNow
+  private[world] def hair_=(h: Int): Unit = hairNow = h
   /** 自己站哪一边（没主人时的阵营）：真人是真人一边，人机是它那档的阵营（#1743） */
   def camp: Camp
   private[world] var level: Int  = 1

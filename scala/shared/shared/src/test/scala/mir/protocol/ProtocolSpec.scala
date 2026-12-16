@@ -72,6 +72,7 @@ object ProtocolSpec extends ZIOSpecDefault:
     GameCmd.Forge(ActorId(6), ItemUid(45L), mir.tuning.UpgradeStat.MagicAvoid, Set(ItemUid(46L), ItemUid(47L)), 20000, 1728, 864),
     GameCmd.Repair(ActorId(6), ItemUid(45L), RepairKind.Special),
     GameCmd.SwapDress(ActorId(6), ItemUid(45L), 1_000_000),
+    GameCmd.ChangeHair(ActorId(6), 4, 100_000),
     GameCmd.EnterTrial(ActorId(6), GearTier.Zuma, Job.Wizard, Set(ItemUid(46L), ItemUid(47L))),
     GameCmd.EnterManor(ActorId(6)),
     GameCmd.Barter(ActorId(6), ItemName("龙魂"), ItemName("龙炎之刃")),

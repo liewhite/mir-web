@@ -164,6 +164,15 @@ final class Gfx(val ctx: dom.CanvasRenderingContext2D, sprites: SpriteStore):
   def wrap(lines: List[Line], maxW: Double): List[Line] =
     lines.flatMap(l => breakText(l.text, maxW, width).map(t => l.copy(text = t)))
 
+  /** 只在矩形 r 里画（挑发型的人像只露上半身，#2095） */
+  def clipped(r: Rect)(draw: => Unit): Unit =
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(r.x, r.y, r.w, r.h)
+    ctx.clip()
+    try draw
+    finally ctx.restore()
+
   /** 在 (x, y) 处放大 s 倍画（原版底栏在手机上缩得很小，自己画的面板按触屏倍数放大）。 */
   def scaled(x: Double, y: Double, s: Double)(draw: => Unit): Unit =
     ctx.save()

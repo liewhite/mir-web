@@ -194,8 +194,10 @@ object StateWindow:
     g.img(Gfx.Main, if sex == Sex.Female then 377 else 376, o.x + 38, o.y + 52)
     val bbx     = o.x + 31
     val bby     = o.y + 96
-    val hairIdx = (if sex == Sex.Female then 480 else 440) + hair
-    g.sprite(Gfx.Main, hairIdx).foreach(h => g.img(Gfx.Main, hairIdx, bbx + h.ox, bby + h.oy))
+    // 头发的图按 hairstyles.tsv（#2095）：原版两款有图，hair2 的新款没有原版状态窗图、不画头
+    mir.rules.Barber.style(hair).flatMap(_.statePic(sex)).foreach { hairIdx =>
+      g.sprite(Gfx.Main, hairIdx).foreach(h => g.img(Gfx.Main, hairIdx, bbx + h.ox, bby + h.oy))
+    }
     // 衣服、武器、头盔画在人形上（stateitem 图带偏移）
     List(EquipSlot.Dress, EquipSlot.Weapon, EquipSlot.Helmet).foreach { slot =>
       for

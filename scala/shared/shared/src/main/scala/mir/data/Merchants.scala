@@ -5,7 +5,7 @@ import mir.core.*
 /**
  * NPC 做什么（数值表 npcs.tsv 的「功能」列写 label）：卖东西、仓库、武器升级、试炼房（#1515，本服加）、花钱进的场所（卧龙笔记 #1570、火龙将军 #1759，本服加）、
  * 行会管理员（#1603，原版比奇国王 TGuildOfficial）、雇佣兵头领（#1712，本服加）、赏金使者（#1723，本服加，悬赏和公告板）、
- * 赌桌（#1774，本服加，德州扑克）、交易所（#1776，本服加，各城一个）。对话框里有哪些按钮、按了做什么由代码按功能定。
+ * 赌桌（#1774，本服加，德州扑克）、交易所（#1776，本服加，各城一个）、理发师（#2095，本服加，花金币换发型）。对话框里有哪些按钮、按了做什么由代码按功能定。
  * greetingLines：开场白（连开头的「名字：」）最多占几行——对话框放 9 行，减去这种功能代码拼的按钮和说明最多占的行
  * （商店按裁缝铺连修理算、交易所按有待领金币算）；客户端 ClientSpec 对着 MerchantPanel.talk 核这个数（#1832）。
  */
@@ -20,6 +20,7 @@ enum MerchantService(val label: String, val greetingLines: Int):
   case Bounty        extends MerchantService("悬赏", 6)
   case Poker         extends MerchantService("赌桌", 4) // 4 档桌子（#2046 加超大桌）+ 离开占 5 行
   case Exchange      extends MerchantService("交易所", 6)
+  case Barber        extends MerchantService("理发", 6)
 
 /**
  * 开场白里的占位（npcs.tsv 写成 `{label}`，#1829）：由界面换成别的表里的数，免得文案和数值两处写。

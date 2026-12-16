@@ -1364,6 +1364,8 @@ object ClientSpec extends ZIOSpecDefault:
           s"${d.title}：\\出钱雇赏金猎人追杀一个人：只算他在线的时间，\\杀死他一次就收工；猎人进不了城，在城外等。\\谁悬赏了谁、结果如何，「最近悬赏动态」里谁都看得到。\\挑一档（一个猎人的价钱）："
         case MerchantService.Poker =>
           s"${d.title}：德州扑克，凑够 ${PokerInfo.minPlayers} 人开局，入座、补筹码另付抽水。\\无限注：每手最多押上自己桌上的筹码；牌局中入座的等下一手，两手之间才能补筹码；\\离座、走远、下线都把桌上的筹码换回金币（已全押时掉线留在这一手里，分到的下次上线到账）。\\金币仅限游戏内使用，禁止现实交易。"
+        case MerchantService.Barber =>
+          s"${d.title}：\\想换个样子？发型、帽子头盔都有，价钱写在每款下面，\\挑中了当场换上，周围的人马上就能看到。"
         case MerchantService.Exchange =>
           s"${d.title}：\\在这里把东西挂出去卖给全服的人，你不在线也能成交。\\${ExchangeInfo.rulesText}\\「我的挂单」里可以随时撤回。"
         case MerchantService.Trial =>
@@ -1380,7 +1382,7 @@ object ClientSpec extends ZIOSpecDefault:
       }.mkString("\n"))
       val changed = Tuning.withTables(Tables.decode(fs).toOption.get)(catalog.merchant(storage.ref).map(MerchantPanel.head))
       assertTrue(
-        all.size == 90, all.map(_.service).distinct.size == MerchantService.values.size,
+        all.size == 91, all.map(_.service).distinct.size == MerchantService.values.size,
         differ.isEmpty,
         changed.contains(s"${storage.name}：东西放我这儿，丢不了。")
       )
