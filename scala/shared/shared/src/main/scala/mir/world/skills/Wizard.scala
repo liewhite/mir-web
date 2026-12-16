@@ -87,7 +87,7 @@ object Wizard:
         w.afterOn(t, SpellRules.HeavenFireDelayMs) { t =>
           sound(t.cell, SpellPhase.Burst)
           strikeMagic(t, power) match
-            case StrikeResult.Wounded(dmg)                                       => w.vitals.burnMp(t, SpellRules.heavenFireDrain(dmg))
+            case StrikeResult.Wounded(dmg, _)                                    => w.vitals.burnMp(t, SpellRules.heavenFireDrain(dmg))
             case StrikeResult.Ignored | StrikeResult.Dodged | StrikeResult.Blocked => ()
         }
       })

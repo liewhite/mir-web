@@ -33,10 +33,10 @@ enum StrikeResult:
   case Dodged
   /** 命中了，但全被防住（显示 miss） */
   case Blocked
-  /** 打掉了 damage 血（魔法盾、红毒之前的数） */
-  case Wounded(damage: Int)
+  /** 打掉了 damage 血（魔法盾、红毒之前的数）；taken 是过了魔法盾后的数（不算红毒加深，虹魔吸血用，#2088 审查） */
+  case Wounded(damage: Int, taken: Int)
 
   /** 打到身上了（被防住也算）：毒液、毒气的附带效果按这个判 */
   def connected: Boolean = this match
-    case Blocked | Wounded(_) => true
+    case Blocked | Wounded(_, _) => true
     case Ignored | Dodged     => false

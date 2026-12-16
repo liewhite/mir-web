@@ -118,5 +118,26 @@ object BloodSuitsSpec extends ZIOSpecDefault:
       val (dmg, healed) = swing(full(SuckSuit))
       val (dmg0, healed0) = swing(Nil)
       assertTrue(dmg > 100, healed == dmg * 15 / 100, dmg0 > 0, healed0 == 0)
+    },
+    test("虹魔吸血按过了魔法盾后的数：盾挡掉的不算，红毒加深的不算，刺杀隔格不进盾照全数（#2088 审查，原版 AttackSuccess 的 nPower）") {
+      val w = world()
+      val t = player(w, Job.Wizard, 40)
+      def hit(blow: Blow) =
+        t.stats = t.stats.copy(ac = Span(0, 0), maxHp = 100_000)
+        t.hp = 100_000
+        w.vitals.strike(None, t, blow)
+      val bare = hit(Blow(Defence.Armor, 300))
+      w.conditions.addStatus(t, Status.Shielded(0), 60_000) // 0 级：挡 40%，共 200
+      val shielded = hit(Blow(Defence.Armor, 300))
+      val pierced  = hit(Blow(Defence.Pierce, 300))
+      t.statuses.remove(StatusKind.Shield)
+      w.conditions.addStatus(t, Status.Poisoned(PoisonKind.Red, 20, Millis(Long.MaxValue / 2), None), 60_000)
+      val poisoned = hit(Blow(Defence.Armor, 300))
+      assertTrue(
+        bare == StrikeResult.Wounded(300, 300),
+        shielded == StrikeResult.Wounded(300, 180),
+        pierced == StrikeResult.Wounded(300, 300),
+        poisoned == StrikeResult.Wounded(300, 300)
+      )
     }
   )

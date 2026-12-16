@@ -203,12 +203,12 @@ object Combat:
 
   /**
    * 砍中主目标、砍出伤害后身上首饰的本领（原版 AttackSuccess 同一段）：麻痹戒指（#1570）判麻不麻；
-   * 虹魔套（#2091）按打掉的血吸血（对方被砍死也回，原版同）。
+   * 虹魔套（#2091）按过了魔法盾后打掉的血吸血（对方被砍死也回，原版同）。
    */
   private def strikeRings(w: World, p: Player, t: Actor, result: StrikeResult)(using Rng): Unit = result match
-    case StrikeResult.Wounded(dmg) =>
+    case StrikeResult.Wounded(_, taken) =>
       if !t.dead && Paralysis.wears(p.worn.values, w.catalog.item) && Paralysis.strikes then MonsterAi.paralyze(w, t, Paralysis.ms)
-      val suck = BloodSuits.suck(dmg, BloodSuits.suckPctOf(p.worn, w.catalog.item))
+      val suck = BloodSuits.suck(taken, BloodSuits.suckPctOf(p.worn, w.catalog.item))
       if suck > 0 then w.vitals.heal(p, suck): Unit
     case _ => ()
 

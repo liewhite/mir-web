@@ -45,22 +45,33 @@ final class Vitals(w: World):
         parried(target, by)
         StrikeResult.Blocked
       else
-        damage(target, dmg, by.map(_.id), interrupt = blow.staggers, shieldable = blow.defence.shieldable)
-        StrikeResult.Wounded(dmg)
+        val taken = wound(target, dmg, by.map(_.id), interrupt = blow.staggers, struck = true, shieldable = blow.defence.shieldable)
+        StrikeResult.Wounded(dmg, taken)
 
   /** 扣血：红毒加伤、魔法盾减伤、护身戒指先扣蓝、被打动作、复活戒指、死亡、经验。攻击走 strike；这里直接用的是不判敌我防御的（毒发、秒杀）。 */
   private[world] def damage(target: Actor, amount: Int, source: Option[ActorId], interrupt: Boolean = true, struck: Boolean = true,
       shieldable: Boolean = true): Unit =
+    wound(target, amount, source, interrupt, struck, shieldable): Unit
+
+  /**
+   * 同 damage，返回这一下过了魔法盾后打掉的数（不算红毒加深、护身戒指扣蓝之前；NPC、已死的是 0）。
+   * 虹魔吸血按它算：原版 AttackSuccess 的 nPower 是 GetHitStruckDamage（扣防、魔法盾）之后、StruckDamage（红毒）之前的数（#2088 审查）。
+   */
+  private def wound(target: Actor, amount: Int, source: Option[ActorId], interrupt: Boolean, struck: Boolean, shieldable: Boolean): Int =
     target match
-      case _: Npc => ()
-      case _ if target.dead => ()
+      case _: Npc => 0
+      case _ if target.dead => 0
       case _ =>
         // 中红毒的挨打按它的强度加深（绿毒自己掉的血不算挨打）
         val redPct   = target.statuses.find { case p: Status.Poisoned if p.poison == PoisonKind.Red => p.power }
         val poisoned = redPct.filter(_ => struck).fold(amount)(SpellRules.redPoisonDamage(amount, _))
+        // 魔法盾先减（刺杀隔一格那下不进盾，`Defence.shieldable`，#1970），剩下的再过其余几步
+        val shielded = target match
+          case p: Player if shieldable => shield(p, poisoned)
+          case _                       => poisoned
         val dmg = target match
-          case p: Player => (if shieldable then Wards else UnshieldedWards).foldLeft(poisoned)((left, ward) => ward(p, left))
-          case _         => poisoned
+          case p: Player => Wards.foldLeft(shielded)((left, ward) => ward(p, left))
+          case _         => shielded
         target.hp -= dmg
         if struck then w.conditions.jolt(target)
         val src = source.flatMap(w.actor)
@@ -95,6 +106,8 @@ final class Vitals(w: World):
               else src.foreach(MonsterAi.struck(w, m, _))
             case p: Player if p.action.kind == ActKind.Stand => w.grid.setAction(p, ActKind.Struck, 210)
             case _                                           => ()
+        // 本服红毒加深在盾前，这里封到不超过加深前的数，即不算红毒那部分
+        math.min(amount, shielded)
 
   /**
    * 被动手但不当场掉血（下毒，原版 RM_POISON）：和挨打一样记仇（#1513）。
@@ -161,13 +174,10 @@ final class Vitals(w: World):
     w.retinue.personOf(by).foreach(o => c.claim = Some(Claim.struck(heldClaim(c).map(_._1), o.id, w.now)))
 
   /**
-   * 玩家挨这一下时依次减伤的几步（每步拿上一步剩下的伤害，返回还要掉的血；先后有意义）：魔法盾先减，剩下的护身戒指拿蓝顶。
+   * 玩家挨这一下过了魔法盾（wound 里先单独减，虹魔吸血要它后的数）之后依次减伤的几步（每步拿上一步剩下的伤害，返回还要掉的血；先后有意义）：现在只有护身戒指拿蓝顶。
    * 血掉到 0 之后的复活戒指（revive）是倒下前的最后一步，在 damage 里扣完血后判。加一种减伤装备就在这里插一步。
    */
-  private val Wards: List[(Player, Int) => Int] = List(shield, manaGuard)
-
-  /** 不进魔法盾的伤害（刺杀隔一格那下，`Defence.shieldable`，#1970）只过魔法盾以外的几步 */
-  private val UnshieldedWards: List[(Player, Int) => Int] = List(manaGuard)
+  private val Wards: List[(Player, Int) => Int] = List(manaGuard)
 
   /** 魔法盾：身上有盾就挡一部分 */
   private def shield(p: Player, incoming: Int): Int =

@@ -97,7 +97,7 @@ object PkSpec extends ZIOSpecDefault:
       assertTrue(
         SafeZone.covers(bichi.id, Cell(340, 276)), !SafeZone.covers(bichi.id, Cell(341, 266)),
         inside, edge,
-        s.w.canAttack(a, b), s.w.harms(a, b), !s.w.isEnemy(a, b), hit(s.w, a, b) == StrikeResult.Wounded(mir.tuning.Percent.of(10, mir.tuning.Tables.builtin.damageVs.percent(mir.tuning.Party.Player, mir.tuning.Party.Player))), // 伤害系数表：玩家打玩家按表打折（#1918）
+        s.w.canAttack(a, b), s.w.harms(a, b), !s.w.isEnemy(a, b), (hit(s.w, a, b) match { case StrikeResult.Wounded(d, _) => d; case _ => -1 }) == (mir.tuning.Percent.of(10, mir.tuning.Tables.builtin.damageVs.percent(mir.tuning.Party.Player, mir.tuning.Party.Player))), // 伤害系数表：玩家打玩家按表打折（#1918）
         s.w.harms(b, pet), petSafe
       )
     },

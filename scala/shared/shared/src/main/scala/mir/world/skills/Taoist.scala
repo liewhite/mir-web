@@ -210,7 +210,7 @@ object Taoist:
             sound(t.cell, SpellPhase.Burst)
             c.fx("magic2", 1060, 20, 50, Anchor.OnCell(t.cell))
             strikeMagic(t, power) match
-              case StrikeResult.Wounded(dmg) =>
+              case StrikeResult.Wounded(dmg, _) =>
                 w.afterOn(p, math.max(0, SpellRules.BloodBiteSuckMs - hitMs))(p => c.fx("magic2", 1090, 10, 50, Anchor.OnActor(p.id)))
                 w.afterOn(p, math.max(0, SpellRules.BloodBiteHealMs - hitMs))(w.vitals.heal(_, SpellRules.bloodBiteHeal(dmg)): Unit)
               case StrikeResult.Ignored | StrikeResult.Dodged | StrikeResult.Blocked => ()
