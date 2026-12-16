@@ -18,7 +18,7 @@ enum MerchantService(val label: String, val greetingLines: Int):
   case Guild         extends MerchantService("行会", 5)
   case Hire          extends MerchantService("雇佣", 6)
   case Bounty        extends MerchantService("悬赏", 6)
-  case Poker         extends MerchantService("赌桌", 5)
+  case Poker         extends MerchantService("赌桌", 4) // 4 档桌子（#2046 加超大桌）+ 离开占 5 行
   case Exchange      extends MerchantService("交易所", 6)
 
 /**
