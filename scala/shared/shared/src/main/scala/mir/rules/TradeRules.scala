@@ -20,5 +20,3 @@ object TradeRules:
   def RepeatAskMs: Long = econ(K.tradeRepeatAskMs)
   /** 对方改了交易栏后多久内不能确认，毫秒（原版 DealOKTime 1 秒，防最后一刻换东西） */
   def SettleMs: Long = econ(K.tradeSettleMs)
-  /** 身上金币上限（金币是 Int） */
-  val GoldMax: Long = Int.MaxValue.toLong

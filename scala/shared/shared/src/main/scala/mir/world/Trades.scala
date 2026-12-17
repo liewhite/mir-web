@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.model.*
 import mir.protocol.{DealOffer, DealView, ServerMsg, Tone}
-import mir.rules.TradeRules
+import mir.rules.{Purse, TradeRules}
 
 import scala.collection.mutable
 
@@ -195,12 +195,10 @@ private[world] final class Trades(w: World):
       // 拿出各自放的东西（刚核对过，个数都够）；拆开一叠时拿出的那份换新编号
       val outgoing = d.sides.map(s => s -> s.stakes.flatMap(st => Inventory.take(s.p, st.uid, Some(st.count), () => w.newUid())))
       d.sides.foreach(s => s.p.gold = s.p.gold - s.gold)
-      val short = d.sides.filterNot { s =>
-        val them = d.other(s)
-        val incoming = outgoing.collectFirst { case (x, items) if x eq them => items }.getOrElse(Vector.empty)
-        s.p.gold.value.toLong + them.gold.value <= TradeRules.GoldMax &&
-        incoming.forall(Inventory.add(w.catalog, s.p, _))
-      }
+      // 各自收下对方的金币后身上多少；放不下是 None（#2100）
+      val received = d.sides.map(s => s -> Purse.add(s.p.gold, d.other(s).gold.value).toOption)
+      def incoming(s: Side) = outgoing.collectFirst { case (x, items) if x eq d.other(s) => items }.getOrElse(Vector.empty)
+      val short = received.collect { case (s, g) if g.isEmpty || !incoming(s).forall(Inventory.add(w.catalog, s.p, _)) => s }
       if short.nonEmpty then
         saved.foreach((s, pocket) => pocket.restore(s.p))
         d.sides.foreach(_.confirmed = false)
@@ -210,8 +208,8 @@ private[world] final class Trades(w: World):
         }
         sync(d)
       else
-        d.sides.foreach { s =>
-          s.p.gold = s.p.gold + d.other(s).gold
+        received.foreach { (s, g) =>
+          g.foreach(s.p.gold = _)
           w.out.selfSound(s.p, Sounds.money)
           w.out.checkpoint(s.p)
         }

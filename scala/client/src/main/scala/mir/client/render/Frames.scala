@@ -164,7 +164,7 @@ object Frames:
     frame >= 0 && frame < row.length && row.charAt(frame) == '1'
 
   /** 金币在地上的图：按数量换图（原版 GetGoldLooks）。 */
-  def goldLook(n: Int): Int =
+  def goldLook(n: Long): Int =
     if n >= 1000 then 116 else if n >= 500 then 115 else if n >= 300 then 114 else if n >= 100 then 113 else 112
 
   /** NPC 外观 → npc 库起始帧（原版 GetNpcOffset，对照在 mir.data.NpcLook）；认不得的号画第 0 个，同原版。 */

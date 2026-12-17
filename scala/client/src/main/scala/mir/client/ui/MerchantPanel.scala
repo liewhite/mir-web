@@ -185,7 +185,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
       case Left(why) => ui.message(why, Tone.Bad)
       case Right(ok) =>
         val lines = List(Line(s"换成${ok.name}", Tint.Title), Line(s"花费 ${Gfx.gold(ok.price.value.toLong)} 金币，当场换上", Tint.Plain))
-        val go    = MenuAction("确定换", () => ui.send(GameCmd.ChangeHair(s.npc, ok.id, ok.price.value)))
+        val go    = MenuAction("确定换", () => ui.send(GameCmd.ChangeHair(s.npc, ok.id, ok.price.value.toInt)))
         ui.itemMenu.show(ItemMenu(lines, List(go, MenuAction("取消", () => ())), dialogRect))
   }
 
@@ -470,7 +470,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
   private def swap(s: Session, it: ItemInstance): Unit = ui.me.foreach { m =>
     DressSwap.check(it, m.stats.gold) match
       case Left(why) => ui.message(why, Tone.Bad)
-      case Right(q)  => ui.send(GameCmd.SwapDress(s.npc, it.uid, q.gold.value))
+      case Right(q)  => ui.send(GameCmd.SwapDress(s.npc, it.uid, q.gold.value.toInt))
   }
 
   /** 卖出：一叠先问数量（默认全部）。 */

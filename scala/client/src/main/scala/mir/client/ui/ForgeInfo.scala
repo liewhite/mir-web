@@ -33,7 +33,7 @@ object ForgeInfo:
       }
 
   /** 确认框各行和（能强化时）要发的报价 */
-  def confirm(catalog: Catalog, view: ViewState, money: Int, it: ItemInstance, s: UpgradeStat): (List[Line], Option[Forge.Quote]) =
+  def confirm(catalog: Catalog, view: ViewState, money: Long, it: ItemInstance, s: UpgradeStat): (List[Line], Option[Forge.Quote]) =
     val q   = quote(catalog, view, it, s)
     val why = Forge.refusal(q, money)
     val jewels =

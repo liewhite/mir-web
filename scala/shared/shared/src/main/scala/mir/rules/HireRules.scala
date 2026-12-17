@@ -45,12 +45,12 @@ object HireRules extends PaidBots[PerHour.type](PaidUse.Hire):
   def full(have: Int): Option[String] =
     Option.when(have >= max)(s"最多同时雇 $max 个雇佣兵，你已经雇了 $have 个")
 
-  /** 总价超过身上金币上限（TradeRules.GoldMax）：钱再多也付不起，按钮上标出来（#1747） */
-  def overCap(cost: Long): Boolean = cost > TradeRules.GoldMax
+  /** 总价超过身上金币上限（Purse.max）：钱再多也付不起，按钮上标出来（#1747） */
+  def overCap(cost: Long): Boolean = cost > Purse.max
 
   /** 金币不够付 cost 的理由（含总价超过身上金币上限的）；够为 None */
   def short(gold: Gold, cost: Long): Option[String] =
-    if overCap(cost) then Some(s"金币不足：要 $cost 金币，超过身上金币上限 ${TradeRules.GoldMax}，雇不了这么久")
+    if overCap(cost) then Some(s"金币不足：要 $cost 金币，超过身上金币上限 ${Purse.max}，雇不了这么久")
     else Option.when(gold.value.toLong < cost)(s"金币不足：要 $cost 金币，你身上只有 ${gold.value}")
 
   /** 契约作废的规矩（用户 12-07 #1747：照现在、写明白）：雇佣确认和选时长处都写 */

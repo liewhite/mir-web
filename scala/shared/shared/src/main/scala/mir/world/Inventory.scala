@@ -57,9 +57,12 @@ private[world] object Inventory:
 
   /** 从一件里拿走 n 个（None = 整件）：(拿走的, 剩下的)。拿一部分时拿走的那份换新编号。 */
   def split(it: ItemInstance, n: Option[Int], uids: () => ItemUid): (ItemInstance, Option[ItemInstance]) =
-    val k = n.fold(it.count)(_.max(1).min(it.count))
+    val k = splitCount(it, n)
     if k >= it.count then (it, None)
     else (it.copy(uid = uids(), count = k), Some(it.copy(count = it.count - k)))
+
+  /** split 拿出几个：None = 整叠，否则 1..现有个数 */
+  def splitCount(it: ItemInstance, n: Option[Int]): Int = n.fold(it.count)(_.max(1).min(it.count))
 
   /** 从身上（包裹或快捷栏）拿走 n 个（None = 整件）；没有这件返回 None。 */
   def take(p: Player, uid: ItemUid, n: Option[Int], uids: () => ItemUid): Option[ItemInstance] =

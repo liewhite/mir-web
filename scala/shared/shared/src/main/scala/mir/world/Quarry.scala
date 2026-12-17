@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.MapFlag
 import mir.model.*
 import mir.protocol.{Anchor, Tone}
-import mir.rules.{ItemSounds, Mining, Pace, Pricing, Rng}
+import mir.rules.{ItemSounds, Mining, Pace, Pricing, Purse, Rng}
 import mir.tuning.{MineHaul, MineOre}
 
 import scala.collection.mutable
@@ -71,10 +71,18 @@ final class Quarry(w: World):
         w.out.notice(p, s"挖到 ${o.item.value}（纯度 ${Mining.shownPurity(purity)}）", Tone.Item)
     }
 
-  /** 不留的矿石当场换成金币（#1559）：价钱同卖给商店，包裹满了也照换。 */
+  /**
+   * 不留的矿石当场换成金币（#1559）：价钱同卖给商店，包裹满了也照换。
+   * 身上金币放不下时不换，矿石照留的那样进包裹（#2100）。
+   */
   private def cash(p: Player, o: MineOre): Unit =
     w.catalog.item(o.item).map(Pricing.sell).filter(_ > 0).foreach { price =>
-      p.gold = p.gold + Gold(price)
-      w.out.selfSound(p, Sounds.money)
-      w.out.notice(p, s"挖到 ${o.item.value}，换成 $price 金币", Tone.Item)
+      Purse.add(p.gold, price) match
+        case Right(g) =>
+          p.gold = g
+          w.out.selfSound(p, Sounds.money)
+          w.out.notice(p, s"挖到 ${o.item.value}，换成 $price 金币", Tone.Item)
+        case Left(_) =>
+          given Rng = w.rngOf
+          keep(p, o, Mining.purity())
     }

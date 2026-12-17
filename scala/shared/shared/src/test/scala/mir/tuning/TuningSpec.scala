@@ -93,9 +93,10 @@ object TuningSpec extends ZIOSpecDefault:
       import GlobalRates as G
       assertTrue(
         GlobalRates.keyNames.toSet == Set("exp", "tame", "maxDropsPerKill", "lootWardMs", "petCatchUpMs", "tamedMax", "summonsEach", "tameMaxHp",
-          "randomScrollAnywhere", "pocketStorageCalmMs"),
+          "randomScrollAnywhere", "pocketStorageCalmMs", "goldMax"),
         t.rates(G.exp) == 100, t.rates(G.tame) == 5, t.rates(G.maxDropsPerKill) == 10, t.rates(G.lootWardMs) == 60_000L, t.rates(G.petCatchUpMs) == 300,
         t.rates(G.tamedMax) == 6, t.rates(G.summonsEach) == 2, t.rates(G.tameMaxHp) == 2000, t.rates(G.randomScrollAnywhere), t.rates(G.pocketStorageCalmMs) == 10_000L,
+        t.rates(G.goldMax) == 1_000_000_000_000L,
         // 搬走的：原 rates.tsv 的数
         t.skills(SkillParams.skillTrain) == 100,
         t.economy(EconomyParams.blessCurseOdds) == 100,

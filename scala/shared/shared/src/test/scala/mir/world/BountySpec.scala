@@ -135,7 +135,7 @@ object BountySpec extends ZIOSpecDefault:
       val self  = s.order(a, "甲")
       val low   = s.order(a, "小号")
       val many  = s.order(a, "乙", count = BountyRules.maxPerOrder + 1)
-      val stale = s.cmd(a, GameCmd.Bounty(s.npc.id, "乙", GearTier.Woma, Job.Warrior, 1, wom.price.value + 1))
+      val stale = s.cmd(a, GameCmd.Bounty(s.npc.id, "乙", GearTier.Woma, Job.Warrior, 1, (wom.price.value + 1).toInt))
       a.gold = Gold(wom.price.value - 1)
       val poor = s.order(a, "乙")
       a.gold = gold0

@@ -5,7 +5,7 @@ import mir.data.{ItemDef, ItemKind, MerchantService, ScrollEffect}
 import mir.model.*
 import mir.protocol.{GameCmd, InspectView, ServerMsg, ChatKind, ShelfOp, StorageAccess, Tone}
 import mir.tuning.{SocialParams, Tuning, UpgradeStat, WorldParams}
-import mir.rules.GuildRules
+import mir.rules.{GuildRules, Purse}
 import mir.rules.{Barter, Drugs, Charges, ManorRules, RandomMove, Durability, ItemSounds, Pace, PocketStorage, Pricing, Purchase, RandomUpgrade, Repair, Rng, Shelves, SpellRules, TrialRules, Forge, BlessOil, Wear, DressSwap, Barber, HireRules, BountyRules, ExchangeRules}
 import mir.model.{Skill, SkillAim}
 
@@ -260,10 +260,11 @@ object PlayerOps:
    */
   private[world] def receive(w: World, p: Player, loot: Loot): Either[String, Unit] = loot match
     case Loot.Coins(amount) =>
-      w.out.selfSound(p, Sounds.money)
-      p.gold = p.gold + amount
-      w.out.notice(p, s"捡到金币 ${amount.value}", Tone.Item)
-      Right(())
+      Purse.add(p.gold, amount.value).map { g =>
+        w.out.selfSound(p, Sounds.money)
+        p.gold = g
+        w.out.notice(p, s"捡到金币 ${amount.value}", Tone.Item)
+      }
     case Loot.Item(it) =>
       for
         d <- defOf(w, it)
@@ -541,10 +542,11 @@ object PlayerOps:
       d       <- defOf(w, it)
       _       <- accepts(d)
       _       <- Either.cond(Pricing.sell(d) > 0, (), s"${d.name.value}不值钱，卖不了")
+      price    = Pricing.sell(d, Inventory.splitCount(it, n))
+      gold    <- Purse.add(p.gold, price) // 原版 IncGold 放不下就不卖
       sold    <- takeOwned(w, p, uid, n)
     yield
-      val price = Pricing.sell(d, sold.count)
-      p.gold = p.gold + Gold(price)
+      p.gold = gold
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"卖出 ${label(sold)}，得到 $price 金币", Tone.Item)
 
@@ -689,8 +691,8 @@ object PlayerOps:
       _    <- HireRules.refusal(w.bots.hirelings(who).size + who.parkedHires.size, who.gold, row, minutes).toLeft(())
       b    <- w.bots.hire(who, tier, job, Minutes.ms(minutes)).toRight("这里站不下了，换个地方再雇")
     yield
-      // 上面查过身上金币不少于总价，总价放得进 Int
-      who.gold = who.gold - Gold(cost.toInt)
+      // 上面查过身上金币不少于总价
+      who.gold = who.gold - Gold(cost)
       w.out.selfSound(who, Sounds.money)
       w.out.notice(who, s"花了 $cost 金币雇了${b.charName}，跟你 ${HireRules.termText(minutes)}（只算你在线的时间）", Tone.Good)
       w.out.chronicle(Chronicle.HireSigned(who.charName, b.charName, tier, job, minutes, cost, w.bots.hirelings(who).size + who.parkedHires.size))
@@ -708,8 +710,8 @@ object PlayerOps:
       _   <- BountyRules.refusal(row, count, who.gold, seen).toLeft(())
       b   <- w.bounties.place(who.charName, target.trim, tier, job, count, w.now)
     yield
-      // 上面查过身上金币不少于总价，总价放得进 Int
-      val cost = Gold(BountyRules.price(row, count).toInt)
+      // 上面查过身上金币不少于总价
+      val cost = Gold(BountyRules.price(row, count))
       who.gold = who.gold - cost
       w.out.selfSound(who, Sounds.money)
       w.out.notice(who, s"花了 ${cost.value} 金币悬赏${b.target}：$count 个${BountyRules.nameOf(tier, job)}追杀他 ${BountyRules.termText(row)}（只算他在线的时间），结果会告诉你", Tone.Good)

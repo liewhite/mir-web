@@ -94,9 +94,9 @@ final class DealWindow(ui: ClassicUi) extends Window:
     else List(MenuAction("放入交易", () => put(it)))
 
   private def askGold(now: Gold): Unit =
-    val have = ui.client.view.stats.fold(0)(_.gold.value)
+    val have = ui.client.view.stats.fold(0L)(_.gold.value)
     ui.ask(s"交易金币：输入要给的数量（你有 $have）", if now == Gold.zero then "" else now.value.toString) { text =>
-      text.trim.replace(",", "").toIntOption.filter(n => n >= 0 && n <= have) match
+      text.trim.replace(",", "").toLongOption.filter(n => n >= 0 && n <= have) match
         case Some(n) => ui.send(GameCmd.DealGold(Gold(n)))
         case None    => ui.message(s"金币数要在 0 到 $have 之间", Tone.Bad)
     }

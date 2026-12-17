@@ -142,7 +142,7 @@ object TestSeed:
       // 穿不上的照样穿（测试要什么给什么），只提醒
       val warns = worn.values.toList.flatMap(it => catalog.item(it.name).flatMap(d => Wear.refusal(d, c.level, stats, sex).map(r => s"${it.name.value}：$r")))
       val d = CharacterData(
-        name = c.name.trim, job = job, sex = sex, hair = 1, level = c.level, exp = Exp.zero, gold = Gold(c.gold.toInt),
+        name = c.name.trim, job = job, sex = sex, hair = 1, level = c.level, exp = Exp.zero, gold = Gold(c.gold),
         hp = Hp(stats.maxHp), mp = Mp(stats.maxMp), place = place, dir = Dir.Down,
         bag = bag.map(Some(_)).toVector.padTo(Capacity.bag, None),
         belt = belt.map(Some(_)).toVector.padTo(Capacity.belt, None),

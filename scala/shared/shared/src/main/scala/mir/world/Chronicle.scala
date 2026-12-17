@@ -44,6 +44,11 @@ enum Chronicle:
   /** 离开牌桌时金币加上筹码超过身上金币上限、又没有交易所记待领（只有本机、测试里的世界），多出来的没了（#1774；服务端多出的记待领，#1779） */
   case PokerOverflow(name: String, lost: Long)
   /**
+   * 读档时把溢出成负数的金币还原（#2100）：saved 存档里的负数，real 还原出的真实数，身上放到上限，
+   * owed 记成待领的（0 = 没有多出的，或没有交易所、多出的没了：只有本机、测试里的世界）
+   */
+  case GoldRestored(name: String, saved: Long, real: Long, owed: Long)
+  /**
    * 人机站点上 bot-ranks.tsv「boss报告」档的人机死了（#1620，如卧龙庄主、星王长老）。name 头顶的名字；owner 归属者；killer 最后一下是谁打的（宝宝算主人；雇佣兵写成「主人的雇佣兵X」，#1882）；
    * lost 掉在地上的（身上装备和火龙珠）；refillAt 这组最早几点补齐（从组里死第一个人起算；到点时这组还在打人、或图上没人就往后推；表里没这档了为空）。
    */

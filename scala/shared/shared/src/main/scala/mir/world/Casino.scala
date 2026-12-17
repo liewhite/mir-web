@@ -3,7 +3,7 @@ package mir.world
 import mir.core.*
 import mir.poker.{Deck, Hand, Move, Outcome, Progress}
 import mir.protocol.{PokerChoice, PokerSeatState, PokerSeatView, PokerView, ServerMsg, Tone}
-import mir.rules.{Rng, TradeRules}
+import mir.rules.{Purse, Rng}
 import mir.tuning.{PokerParams, PokerStake, Tuning}
 
 import scala.collection.mutable
@@ -57,11 +57,11 @@ private[world] final class Casino(w: World, cards: Rng):
       _  <- Either.cond(p.gold.value.toLong >= st.cost(buyIn), (), s"金币不够：带入 $buyIn 连抽水 ${st.fee(buyIn)} 要 ${st.cost(buyIn)}，你只有 ${p.gold.value}")
       // 一桌的筹码可能全赢到你手里：换回金币时要放得下（桌子按开桌时的座位数，换表改了座位数的照旧；万一还是放不下，离座时多出的记待领）
       size = tables.get((npc.id, st.name)).fold(st.seats)(_.size)
-      _  <- Either.cond(p.gold.value.toLong - st.cost(buyIn) + st.maxBuyIn * size <= TradeRules.GoldMax, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
+      _  <- Either.cond(p.gold.value.toLong - st.cost(buyIn) + st.maxBuyIn * size <= Purse.max, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
       t   = tables.getOrElseUpdate((npc.id, st.name), Table(npc, st.name, st.seats))
       seat <- t.freeSeat.toRight(s"${st.name}坐满了（${t.size} 个座位）")
     yield
-      p.gold = p.gold - Gold(st.cost(buyIn).toInt)
+      p.gold = p.gold - Gold(st.cost(buyIn))
       t.place(seat, Some(Sitter(p, buyIn)))
       seatOf(p.id) = t
       w.out.selfSound(p, Sounds.money)
@@ -80,7 +80,7 @@ private[world] final class Casino(w: World, cards: Rng):
       _  <- Either.cond(amount <= st.maxBuyIn - s.chips, (), s"补完不能超过带入上限 ${st.maxBuyIn}（现在桌上 ${s.chips}）")
       _  <- Either.cond(p.gold.value.toLong >= st.cost(amount), (), s"金币不够：补 $amount 连抽水 ${st.fee(amount)} 要 ${st.cost(amount)}，你只有 ${p.gold.value}")
     yield
-      p.gold = p.gold - Gold(st.cost(amount).toInt)
+      p.gold = p.gold - Gold(st.cost(amount))
       s.chips += amount
       s.banked += amount
       w.out.selfSound(p, Sounds.money)
@@ -203,10 +203,8 @@ private[world] final class Casino(w: World, cards: Rng):
         t.place(s.seat, None)
         if t.hand.exists(_.seat(s.seat).isDefined) || t.start.contains(s.seat) then t.gone(s.seat) = s.p.charName
         t.events += s"${p.charName}离座，带走 $chips"
-        val room  = (TradeRules.GoldMax - p.gold.value.toLong).max(0L)
-        val kept  = chips.min(room)
-        val over  = chips - kept
-        p.gold = Gold((p.gold.value.toLong + kept).toInt)
+        val (gold, over) = Purse.addUpTo(p.gold, chips)
+        p.gold = gold
         val owed  = Option.when(over > 0)(w.exchange.credit(p.charName, over, t.label, held = false)).flatten
         if over > 0 && owed.isEmpty then w.out.chronicle(Chronicle.PokerOverflow(p.charName, over))
         if w.present(p) then

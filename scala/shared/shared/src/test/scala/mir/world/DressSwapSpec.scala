@@ -91,7 +91,7 @@ object DressSwapSpec extends ZIOSpecDefault:
     test("换成异性款：编号、极品、持久和持久上限照旧，只扣表里的金币") {
       val bonus             = ItemBonus.none.copy(ac = 2, mac = 1)
       val (s, p, n, it)     = atTailor(_.copy(dura = 12_345, duraMax = 30_000, bonus = Some(bonus)), "天魔神甲", 1_500_000)
-      val r                 = s.cmd(p, GameCmd.SwapDress(n.id, it.uid, priceOf("天魔神甲").value))
+      val r                 = s.cmd(p, GameCmd.SwapDress(n.id, it.uid, priceOf("天魔神甲").value.toInt))
       assertTrue(
         refusal(r).isEmpty,
         p.bag(0).contains(it.copy(name = ItemName("圣战宝甲"))),

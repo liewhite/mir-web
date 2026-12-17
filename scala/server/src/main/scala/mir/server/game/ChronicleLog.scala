@@ -37,6 +37,8 @@ object ChronicleLog:
       s"德州扑克：${mapName(catalog, map)} ${npc} ${stake} 第 $hand 手，$nets；公共牌 ${if board.isEmpty then "（没发）" else board}${if events.isEmpty then "" else events.mkString("；经过：", "，", "")}"
     case Chronicle.PokerOverflow(name, lost) =>
       s"德州扑克：${account(name).fold(name)(a => s"$name（账号 $a）")} 离桌时金币超过上限，多出的 $lost 没了"
+    case Chronicle.GoldRestored(name, saved, real, owed) =>
+      s"金币溢出还原：${account(name).fold(name)(a => s"$name（账号 $a）")} 存档金币 $saved 还原成 $real，身上放到上限，记成待领 $owed"
     case Chronicle.PetStacked(master, pet, at) =>
       s"宝宝放不下：${master} 的宝宝「${pet.value}」在 ${mapName(catalog, map)} ${cell(at)} 周围 ${mir.world.Roster.PetSearchRadius} 格内没有空格，叠在主人脚下"
     case Chronicle.GarrisonSlain(name, at, owner, killer, lost, refill) =>

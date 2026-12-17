@@ -111,18 +111,25 @@ object Mp:
     def <(o: Mp): Boolean  = m < o
   given JsonCodec[Mp] = JsonCodec.int
 
-/** 金币。 */
-opaque type Gold = Int
+/**
+ * 金币（#2100 起 64 位；之前是 Int，过了 21.47 亿翻成负数）。身上上限在数值表（rates.tsv goldMax），
+ * 加钱只经 mir.rules.Purse（唯一查上限的地方），所以这里没有 `+`。存档里旧的 Int 数照样读得进来。
+ */
+opaque type Gold = Long
 object Gold:
-  def apply(n: Int): Gold = n
-  val zero: Gold          = 0
+  def apply(n: Long): Gold = n
+  val zero: Gold           = 0L
   extension (g: Gold)
-    def value: Int           = g
-    def +(o: Gold): Gold     = g + o
+    def value: Long          = g
+    /**
+     * 旧存档里 Int 加法翻过上限变成的负数还原成真实数（只会翻一次，负数 + 2^32）；不是负数原样。
+     * 12-17 线上刚子身上约 22.05 亿翻成 -20.9 亿，读档时靠它找回（#2100）。
+     */
+    def unwrapped: Gold      = if g >= 0 then g else g + (1L << 32)
     def -(o: Gold): Gold     = g - o
     def >=(o: Gold): Boolean = g >= o
     def <(o: Gold): Boolean  = g < o
-  given JsonCodec[Gold] = JsonCodec.int
+  given JsonCodec[Gold] = JsonCodec.long
 
 /** 经验值（高等级每级要几亿，见经验表 exp.tsv；经验倍率后会超过 Int）。 */
 opaque type Exp = Long

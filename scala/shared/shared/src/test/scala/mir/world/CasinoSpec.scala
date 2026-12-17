@@ -5,7 +5,7 @@ import mir.data.*
 import mir.model.*
 import mir.poker.Move
 import mir.protocol.*
-import mir.rules.{Rng, SafeZone, TradeRules}
+import mir.rules.{Purse, Rng, SafeZone}
 import mir.social.ExchangeBoard
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
@@ -334,9 +334,9 @@ object CasinoSpec extends ZIOSpecDefault:
       s.board.credit("甲", 5_000, "测试", held = false)
       s.run(100)
       val waited = a.gold == Gold(949_000) && s.owed("甲") == 5_000L
-      a.gold = Gold((TradeRules.GoldMax - 10_000).toInt)
+      a.gold = Gold(Purse.max - 10_000)
       s.cmd(a, GameCmd.PokerLeave)
-      val full = a.gold == Gold(TradeRules.GoldMax.toInt) && s.owed("甲") == 45_000L
+      val full = a.gold == Gold(Purse.max) && s.owed("甲") == 45_000L
       s.run(100)
       a.gold = Gold(0)
       s.run(100)

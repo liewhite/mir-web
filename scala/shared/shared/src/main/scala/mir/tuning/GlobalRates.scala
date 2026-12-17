@@ -27,3 +27,5 @@ object GlobalRates extends KeyValueSchema("rates.tsv"):
   val randomScrollAnywhere = flag("randomScrollAnywhere")
   /** 随身仓库：打中别的玩家或挨打之后这么多毫秒内不能用（#1487） */
   val pocketStorageCalmMs = long("pocketStorageCalmMs", 0L, 3_600_000L)
+  /** 身上金币上限（#2100；规则经 mir.rules.Purse 现查）；上限的上限留在 2^53 以内，浏览器里的数还是精确的 */
+  val goldMax = long("goldMax", 1L, 1_000_000_000_000_000L)

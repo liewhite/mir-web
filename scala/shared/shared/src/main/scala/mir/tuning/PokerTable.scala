@@ -44,7 +44,7 @@ object PokerTable extends TableOf[PokerTable]:
   val MinSeats = 2
   val MaxSeats = 6
   /** 带入上限 × 座位数要放得进身上金币（一桌的筹码可能全到一个人手里） */
-  private val GoldMax = Int.MaxValue.toLong // 金币是 Int（同 TradeRules.GoldMax；tuning 不引用 rules）
+  private val GoldMax = Int.MaxValue.toLong // 表里的盲注、买入的上界（身上金币上限是 rates.tsv goldMax，入座时另查 Purse.max）
 
   def decode(s: Sheet): Either[List[String], PokerTable] =
     val r = Reader()

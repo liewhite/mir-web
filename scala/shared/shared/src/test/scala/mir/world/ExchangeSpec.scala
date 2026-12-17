@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.protocol.*
-import mir.rules.{Charges, ExchangeRules, Rng, SafeZone, TradeRules}
+import mir.rules.{Charges, ExchangeRules, Purse, Rng, SafeZone}
 import mir.social.{ExchangeBoard, ExchangeEntry, ExchangeLedger}
 import mir.terrain.Terrain
 import mir.testkit.TestFiles
@@ -201,7 +201,7 @@ object ExchangeSpec extends ZIOSpecDefault:
       s.run(100)
       assertTrue(
         waiting == 1,
-        back.gold == gold0 + Gold((2_000 - fee(2_000)).toInt),
+        back.gold == Gold(gold0.value + (2_000 - fee(2_000)).toInt),
         s.notices("甲").exists(_.contains("被乙买走")),
         s.board.dues("甲").isEmpty
       )
@@ -212,7 +212,7 @@ object ExchangeSpec extends ZIOSpecDefault:
       val b     = s.join("乙")
       val sword = s.give(a, Sword)
       s.list(a, sword, 1_000_000)
-      a.gold = Gold(TradeRules.GoldMax.toInt - 10)
+      a.gold = Gold(Purse.max - 10)
       s.buy(b, s.board.lots.head.id, 1_000_000)
       s.run(1_000)
       val warned = s.notices("甲").count(_.contains("待领"))

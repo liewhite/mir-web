@@ -19,7 +19,7 @@ object Purchase:
   def affordable(d: ItemDef, gold: Gold): Int =
     Pricing.buy(d) match
       case p if p <= 0 => Int.MaxValue
-      case p           => gold.value / p
+      case p           => (gold.value / p).min(Int.MaxValue.toLong).toInt
 
   /**
    * 身上（快捷栏、包裹）还放得下几个：可叠的同名并成一叠、不设上限，所以已有一叠或有一个空位就不限；

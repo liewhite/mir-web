@@ -2,7 +2,7 @@ package mir.world
 
 import mir.core.*
 import mir.protocol.Tone
-import mir.rules.{ExchangeRules, TradeRules}
+import mir.rules.{ExchangeRules, Purse}
 
 /**
  * 交易所欠本图在线的人的，收进他身上（#1776）：卖出的钱、别处欠的金币（#1779 德州扑克）进金币（放不下的留着、只说一次，花掉一些后下一步自动到账），
@@ -16,12 +16,13 @@ private[world] object Consignments:
       val dues = w.exchange.dues(p.charName)
       if dues.nonEmpty then
         val seated = w.casino.seated(p)
-        val (ready, _) = dues.filter(d => !seated || d.gold == 0L).foldLeft((Vector.empty[Due], p.gold.value.toLong)) { case ((ok, gold), d) =>
-          if gold + d.gold <= TradeRules.GoldMax then (ok :+ d, gold + d.gold)
-          else
-            if w.exchange.remind(d.id) then
-              w.out.notice(p, s"${source(d)}${d.gold} 金币待领：身上金币放不下（最多 ${TradeRules.GoldMax}），花掉一些后自动到账", Tone.Bad)
-            (ok, gold)
+        val (ready, _) = dues.filter(d => !seated || d.gold == 0L).foldLeft((Vector.empty[Due], p.gold)) { case ((ok, gold), d) =>
+          Purse.add(gold, d.gold) match
+            case Right(more) => (ok :+ d, more)
+            case Left(_) =>
+              if w.exchange.remind(d.id) then
+                w.out.notice(p, s"${source(d)}${d.gold} 金币待领：身上金币放不下（最多 ${Purse.max}），花掉一些后自动到账", Tone.Bad)
+              (ok, gold)
         }
         if ready.nonEmpty then
           w.exchange.settle(p.charName, ready.map(_.id).toSet)
@@ -45,7 +46,10 @@ private[world] object Consignments:
       p.storage.store(w.catalog, back.item)
       w.out.notice(p, s"交易所：你挂的 ${ExchangeRules.label(back.item)} 到期没人买，已退回你的仓库", Tone.System)
 
+  /** 进钱：deliver 已查过放得下；万一放不下（不该有），多出的重新记成待领，不翻成负数、不丢（#2100） */
   private def gold(w: World, p: Person, amount: Long, text: String): Unit =
-    p.gold = p.gold + Gold(amount.toInt)
+    val (g, over) = Purse.addUpTo(p.gold, amount)
+    p.gold = g
+    w.exchange.credit(p.charName, over, "放不下的金币", held = false): Unit
     w.out.selfSound(p, Sounds.money)
     w.out.notice(p, text, Tone.Good)

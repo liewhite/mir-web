@@ -764,7 +764,7 @@ object WorldSpec extends ZIOSpecDefault:
         s.cmd(p, GameCmd.PickUpOnly(Set.empty))
         val untouched = p.gold == g0
         s.cmd(p, GameCmd.PickUpOnly(here))
-        assertTrue(claimSeen, fighting, stopped, mendSeen, wards == Set(Some("乙"), None), here.size == 1, untouched, p.gold == g0 + Gold(7), s.w.groundItems.size == 1)
+        assertTrue(claimSeen, fighting, stopped, mendSeen, wards == Set(Some("乙"), None), here.size == 1, untouched, p.gold == Gold(g0.value + 7), s.w.groundItems.size == 1)
       },
       test("掉落以世界为准：一人打死怪，附近两人看到同样的地上物品，只有一人捡得到") {
         val s = sim(seed = 3)
@@ -1401,13 +1401,13 @@ object WorldSpec extends ZIOSpecDefault:
         val each  = mir.rules.Pricing.sell(catalog.item(stack.name).get)
         val g0    = p.gold
         s.cmd(p, GameCmd.QuickSell(stack.uid, Some(1)))
-        val one   = p.gold == g0 + Gold(each) && p.belt.flatten.head.count == stack.count - 1
+        val one   = p.gold == Gold(g0.value + each) && p.belt.flatten.head.count == stack.count - 1
         val sword = s.w.newItem(ItemName("铁剑")).get
         Inventory.add(catalog, p, sword)
         val swordPrice = mir.rules.Pricing.sell(catalog.item(sword.name).get)
         val g1    = p.gold
         s.cmd(p, GameCmd.QuickSell(sword.uid))
-        val soldSword = p.gold == g1 + Gold(swordPrice) && !p.bag.flatten.exists(_.uid == sword.uid)
+        val soldSword = p.gold == Gold(g1.value + swordPrice) && !p.bag.flatten.exists(_.uid == sword.uid)
         val worn  = p.worn(EquipSlot.Weapon)
         val g2    = p.gold
         val rWorn = s.cmd(p, GameCmd.QuickSell(worn.uid))
@@ -1459,14 +1459,14 @@ object WorldSpec extends ZIOSpecDefault:
           val each = mir.rules.Pricing.sell(catalog.item(c.name).get)
           val g0   = p.gold
           s.cmd(p, GameCmd.QuickSell(c.uid, Some(150)))
-          val half = p.gold == g0 + Gold(each / 2) && p.bag.flatten.find(_.name == c.name).map(_.count).contains(150)
+          val half = p.gold == Gold(g0.value + each / 2) && p.bag.flatten.find(_.name == c.name).map(_.count).contains(150)
           val worn = s.w.newItem(ItemName("护身符")).get
           p.worn(EquipSlot.BraceletL) = worn
           s.cmd(p, GameCmd.Unequip(EquipSlot.BraceletL))
           val merged = p.bag.toList.flatten.filter(_.name == c.name).map(_.count) == List(450) && !p.worn.contains(EquipSlot.BraceletL)
           val g1 = p.gold
           s.cmd(p, GameCmd.QuickSell(c.uid))
-          assertTrue(each == 250, half, merged, p.gold == g1 + Gold(375), !p.bag.flatten.exists(_.name == c.name), s.consistent(p))
+          assertTrue(each == 250, half, merged, p.gold == Gold(g1.value + 375), !p.bag.flatten.exists(_.name == c.name), s.consistent(p))
         },
         test("怪一次掉几份就是一叠几份的次数，捡起来并进身上那一格") {
           val s = sim()

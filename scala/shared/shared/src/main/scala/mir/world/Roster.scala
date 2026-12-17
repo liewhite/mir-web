@@ -37,7 +37,7 @@ final class Roster(w: World):
     def valid(it: ItemInstance): Option[ItemInstance] = w.catalog.item(it.name).map(_ => it)
     p.level = data.level
     p.exp = data.exp
-    p.gold = data.gold
+    p.gold = restoreGold(p, data.gold)
     data.bag.take(Capacity.bag).zipWithIndex.foreach((it, i) => p.bag(i) = it.flatMap(valid))
     data.belt.take(Capacity.belt).zipWithIndex.foreach((it, i) => p.belt(i) = it.flatMap(valid))
     data.worn.foreach((s, it) => valid(it).foreach(p.worn(s) = _))
@@ -157,6 +157,20 @@ final class Roster(w: World):
     data
   }
 
+  /**
+   * 存档里的金币：#2100 之前加钱不查上限，过了 21.47 亿翻成负数（12-17 线上刚子）。负数按翻一次还原（Gold.unwrapped），
+   * 身上放到上限，多出的记成交易所待领（花掉一些后自动到账，Consignments），并记一条日志。不是负数原样。
+   */
+  private def restoreGold(p: Player, saved: Gold): Gold =
+    if saved.value >= 0 then saved
+    else
+      val real         = saved.unwrapped.value
+      val (kept, over) = mir.rules.Purse.addUpTo(Gold.zero, real)
+      val owed        = w.exchange.credit(p.charName, over, "身上放不下的金币", held = false)
+      w.out.chronicle(Chronicle.GoldRestored(p.charName, saved.value, real, owed.fold(0L)(_ => over)))
+      w.out.checkpoint(p) // 马上存档：待领已写库，存档还是负数时再读一次会再记一笔
+      kept
+
   /** 在线玩家的存档（定时保存用）。 */
   def snapshot(id: ActorId): Option[CharacterData] = w.player(id).map(snapshot)
 
@@ -177,7 +191,7 @@ final class Roster(w: World):
    * 入座时已挡住加起来超过金币上限的情况。
    */
   private def withChips(p: Player): Gold =
-    Gold((p.gold.value.toLong + w.casino.banked(p)).min(mir.rules.TradeRules.GoldMax).toInt)
+    mir.rules.Purse.addUpTo(p.gold, w.casino.banked(p))._1
 
   /**
    * 活着的召唤宝宝各占哪个召唤名额（SpellRules.summonedAs：白虎算骷髅、大神兽算神兽），一只一项。

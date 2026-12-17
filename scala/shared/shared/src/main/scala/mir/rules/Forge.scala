@@ -101,7 +101,7 @@ object Forge:
   val NoWeapon = "手上没有武器：要强化哪把就先拿在手上"
 
   /** 不能强化的原因（客户端确认前和服务端执行时同一套） */
-  def refusal(q: Quote, gold: Int): Option[String] = q.step match
+  def refusal(q: Quote, gold: Long): Option[String] = q.step match
     case None => Some(s"${q.stat.label}最多强化到 +${table.maxLevel(q.stat)}，这把已经 +${q.over}")
     case Some(st) if q.jewelPoints < st.minPoints =>
       Some(s"首饰${q.stat.label}合计 ${q.jewelPoints} 点，升到 +${q.level} 至少要 ${st.minPoints} 点（铁匠收包裹里这项最高的 ${econ(K.forgeJewelCount)} 件项链、手镯、戒指）")

@@ -710,7 +710,7 @@ object Pilot:
   private def worth(s: Sight, g: GroundView): Boolean =
     val set = s.view.settings
     g.ward.forall(_.admits(myName(s), s.view.group.members, s.now)) && (g.thing match
-      case GroundThing.Coins(_) => set.picks(PickupKind.Gold)
+      case GroundThing.Coins(n) => set.picks(PickupKind.Gold) && s.view.stats.forall(st => mir.rules.Purse.add(st.gold, n.value).isRight) // 身上放不下的不去捡（#2100）
       case GroundThing.Item(name, bonus) =>
         (for
           job <- myJob(s)
