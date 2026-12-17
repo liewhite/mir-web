@@ -158,18 +158,14 @@ final class Roster(w: World):
   }
 
   /**
-   * 存档里的金币：#2100 之前加钱不查上限，过了 21.47 亿翻成负数（12-17 线上刚子）。负数按翻一次还原（Gold.unwrapped），
-   * 身上放到上限，多出的记成交易所待领（花掉一些后自动到账，Consignments），并记一条日志。不是负数原样。
+   * 存档里的金币：负数只会是哪处扣钱漏了查（#2100 之前的 Int 溢出由开服迁移 gold-unwrap-2100 一次性还原了），
+   * 按 0 读并记一条错误日志，不猜真实数（#2104：猜「翻了一次」会白送 42.9 亿）。
    */
   private def restoreGold(p: Player, saved: Gold): Gold =
     if saved.value >= 0 then saved
     else
-      val real         = saved.unwrapped.value
-      val (kept, over) = mir.rules.Purse.addUpTo(Gold.zero, real)
-      val owed        = w.exchange.credit(p.charName, over, "身上放不下的金币", held = false)
-      w.out.chronicle(Chronicle.GoldRestored(p.charName, saved.value, real, owed.fold(0L)(_ => over)))
-      w.out.checkpoint(p) // 马上存档：待领已写库，存档还是负数时再读一次会再记一笔
-      kept
+      w.out.chronicle(Chronicle.GoldNegative(p.charName, saved.value))
+      Gold.zero
 
   /** 在线玩家的存档（定时保存用）。 */
   def snapshot(id: ActorId): Option[CharacterData] = w.player(id).map(snapshot)

@@ -20,7 +20,7 @@ object Release:
    * 通讯格式的手动版本号：结构摘要看不出的改动（手写编解码器的取值映射、不透明类型背后的类型、同一条消息的含义变了）
    * 改了就加一。
    */
-  val WireRevision = 1
+  val WireRevision = 2 // 2：#2100 金币 Int → Long（不透明类型 Gold 背后的类型变了）
 
   /** 本构建的通讯格式：手动版本号 + 编译期算出的消息结构摘要（WireShape） */
   val wire: String = s"$WireRevision-${WireShape.digest[ClientCmd | ServerMsg]}"

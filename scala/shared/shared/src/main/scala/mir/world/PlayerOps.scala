@@ -508,7 +508,7 @@ object PlayerOps:
       d <- w.catalog.item(name).toRight("数据表里没有这件物品")
       _ <- Purchase.refusal(d, count, p.gold, p.belt.toSeq, p.bag.toSeq).toLeft(())
     yield
-      val cost  = Purchase.cost(d, count).toInt // refusal 已保证不超过身上金币
+      val cost  = Purchase.cost(d, count) // refusal 已保证不超过身上金币
       val batch =
         if ItemKind.stacks(d) then List(Charges.settle(d, ItemInstance.fresh(w.newUid(), d).copy(count = count)))
         else List.fill(count)(Charges.fresh(w.newUid(), d))

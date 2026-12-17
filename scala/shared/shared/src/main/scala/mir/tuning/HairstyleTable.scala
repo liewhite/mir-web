@@ -38,7 +38,8 @@ object HairstyleTable extends TableOf[HairstyleTable]:
   private val StateMCol  = "状态窗男"
   private val StateFCol  = "状态窗女"
   private val Columns    = Vector(IdCol, NameCol, LibCol, MaleCol, FemaleCol, PriceCol, StateMCol, StateFCol)
-  private val MaxStyles  = 64
+  /** 最多几款（#2104）：挑发型面板一屏 2 行 × 6 款、不翻页，再多压住底栏；线上换表又不许删款 */
+  private val MaxStyles  = 12
   private val MaxSet     = 99
   private val MaxPic     = 9999
   private val MaxGold    = 2_000_000_000L

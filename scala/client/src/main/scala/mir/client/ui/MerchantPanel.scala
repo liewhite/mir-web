@@ -475,7 +475,7 @@ final class MerchantPanel(ui: ClassicUi) extends Window:
 
   /** 卖出：一叠先问数量（默认全部）。 */
   private def sell(s: Session, it: ItemInstance): Unit =
-    val price = (n: Int) => catalog.item(it.name).fold(0)(Pricing.sell(_, n))
+    val price = (n: Int) => catalog.item(it.name).fold(0L)(Pricing.sell(_, n))
     ui.askCount(it, s"卖出 ${RandomUpgrade.shownName(it)}", n => Some(s"得到 ${price(n)} 金币"), n => ui.send(GameCmd.Sell(s.npc, it.uid, Some(n))))
 
 object MerchantPanel:

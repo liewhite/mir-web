@@ -243,7 +243,7 @@ object Describe:
       case mir.data.EquipPower.Probe =>
         Line(s"探测：打开好友窗口点「查位置」，输入角色名，查他现在在哪张图哪个坐标（只查在线的玩家），${mir.rules.Probe.cooldownMs / 1000} 秒一次", Tint.Good)
       case mir.data.EquipPower.Hide =>
-        Line("隐身：戴着就一直隐身，怪物不会主动找你（会看穿隐身的怪除外）；打怪、走路都不现身，但挨了打的怪会还手；摘下就没了；人机看得见", Tint.Good)
+        Line("隐身：戴着就一直隐身，怪物不会主动找你；但会看穿隐身的怪一律看得见（沃玛、祖玛往上很多怪都会），在那些地方作用有限；打怪、走路都不现身，但挨了打的怪会还手；摘下就没了；人机看得见", Tint.Good)
       case mir.data.EquipPower.FastTrain =>
         Line(s"技巧：戴着时技能每次涨的熟练度变成 ${mir.rules.FastTrain.mul} 倍", Tint.Good)
       case mir.data.EquipPower.ManaToHealth =>

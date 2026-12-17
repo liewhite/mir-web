@@ -133,7 +133,10 @@ object BloodSuitsSpec extends ZIOSpecDefault:
       t.statuses.remove(StatusKind.Shield)
       w.conditions.addStatus(t, Status.Poisoned(PoisonKind.Red, 20, Millis(Long.MaxValue / 2), None), 60_000)
       val poisoned = hit(Blow(Defence.Armor, 300))
+      w.conditions.addStatus(t, Status.Shielded(0), 60_000) // 红毒 + 魔法盾同在：过盾后按比例去掉红毒那部分（#2104）
+      val both = hit(Blow(Defence.Armor, 300))
       assertTrue(
+        both == StrikeResult.Wounded(300, 180),
         bare == StrikeResult.Wounded(300, 300),
         shielded == StrikeResult.Wounded(300, 180),
         pierced == StrikeResult.Wounded(300, 300),

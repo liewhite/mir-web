@@ -46,11 +46,18 @@ object PokerTable extends TableOf[PokerTable]:
   /** 带入上限 × 座位数要放得进身上金币（一桌的筹码可能全到一个人手里） */
   private val GoldMax = Int.MaxValue.toLong // 表里的盲注、买入的上界（身上金币上限是 rates.tsv goldMax，入座时另查 Purse.max）
 
+  /**
+   * 最多几档（#2104）：赌桌对话框 9 行（客户端 MerchantPanel.MaxLines）减开场白最多占的（MerchantService.Poker.greetingLines）
+   * 再减「离开」一行；一档一个按钮，热换多加一档会溢出对话框
+   */
+  val MaxStakes: Int = 9 - mir.data.MerchantService.Poker.greetingLines - 1
+
   def decode(s: Sheet): Either[List[String], PokerTable] =
     val r = Reader()
     if s.dataColumns != Columns then
       r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
     if s.rows.isEmpty then r.fail(s"$File：至少写一档")
+    if s.rows.size > MaxStakes then r.fail(s"$File：最多写 $MaxStakes 档（赌桌对话框放不下更多桌子按钮），现在 ${s.rows.size} 档")
     val stakes = s.rows.map { row =>
       val name  = row(NameCol)
       if name.isEmpty || name.exists(_.isWhitespace) then r.fail(s"$File 第 ${row.line} 行：「$NameCol」要写一个名字（不带空格）")

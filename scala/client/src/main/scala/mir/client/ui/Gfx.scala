@@ -208,4 +208,4 @@ object Gfx:
   val Main = "prguse"
 
   /** 金币显示：1,234,567 */
-  def gold(n: Long): String = n.toString.reverse.grouped(3).mkString(",").reverse
+  def gold(n: Long): String = mir.core.Digits.grouped(n)

@@ -22,6 +22,13 @@ object Frames:
   val HumanFrames = 600
 
   /**
+   * 人身子在 hum 图库里的帧号：穿的衣服（外观 × 2 + 性别）那套，图库里没有就退回同性别光身那套（#2104 把地图和挑发型面板的两份写法并成这一处）。
+   * 返回 (先找的, 退回的)。
+   */
+  def humBody(dressShape: Option[Int], sex: Sex, frame: Int): (Int, Int) =
+    ((dressShape.getOrElse(0) * 2 + sex.code) * HumanFrames + frame, sex.code * HumanFrames + frame)
+
+  /**
    * 武器外观（物品表「外观」）→ 图库和库里第几套（每套 600 帧，男女各一套）。外观 0～99 在 weapon（1.76 原版 GetWWeaponImg 只有这一个库）；
    * 100 起在 weapon2（之后版本客户端的第二个武器库，100 对应它的第 0 套：火龙神殿三灵器 102–104、龙炎之刃 109，#1759 按图标逐件对过）。
    */

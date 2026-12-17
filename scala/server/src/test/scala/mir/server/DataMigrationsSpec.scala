@@ -4,9 +4,10 @@ import mir.core.*
 import mir.data.Catalog
 import mir.model.*
 import mir.rules.{Leveling, Progress}
-import mir.server.store.{DataMigration, DataMigrations, Db, Relevel1859}
-import mir.tuning.Tuning
-import mir.world.CharacterData
+import mir.server.store.{DataMigration, DataMigrations, Db, GoldUnwrap2100, Relevel1859}
+import mir.tuning.{Builtin, GlobalRates, Tables, Tuning}
+import mir.world.{CharacterData, Due}
+import mir.social.ExchangeEntry
 import zio.test.*
 
 import java.nio.file.{Files, Paths}
@@ -59,6 +60,34 @@ object DataMigrationsSpec extends ZIOSpecDefault:
         s.db.run(Db.query(_, "SELECT json_extract(data, '$.level') FROM characters WHERE id = ?", id.value)(_.getInt(1))).head
       val ran = s.db.run(Db.query(_, "SELECT count(*) FROM data_migrations")(_.getInt(1))).head
       assertTrue(r.isFailure, r.failed.toOption.exists(_.getMessage.contains("坏法师")), level(ok) == 80, ran == 0)
+    },
+    test("#2100 负数金币一次性还原：+2^32 放到身上上限，多出的记交易所待领，其余不动、只跑一次（#2104）") {
+      import zio.json.*
+      val s     = store()
+      val gang  = char(s, "acc1", "刚子", 40, 0L)
+      val rich  = char(s, "acc2", "富人", 40, 0L)
+      val plain = char(s, "acc3", "普通人", 40, 0L)
+      def setGold(id: CharId, g: Long) =
+        s.db.run(Db.update(_, "UPDATE characters SET data = json_set(data, '$.gold', ?) WHERE id = ?", g, id.value))
+      def gold(id: CharId) =
+        s.db.run(Db.query(_, "SELECT json_extract(data, '$.gold') FROM characters WHERE id = ?", id.value)(_.getLong(1))).head
+      setGold(gang, -2_089_906_243L)
+      setGold(rich, -1L) // 真实数 2^32 - 1，表里上限调到 30 亿时多出 1_294_967_295
+      setGold(plain, 123L)
+      s.db.run(Db.update(_, "INSERT INTO exchange(id, data, updated_at) VALUES (7, '{}', 0)"))
+      val low = Tables.decode(Builtin.files.updated(GlobalRates.File,
+        Builtin.files(GlobalRates.File).replace("goldMax\t1000000000000", "goldMax\t3000000000"))).fold(e => throw AssertionError(e.mkString), identity)
+      val lines = Tuning.withTables(low)(DataMigrations.runPending(s.db, Vector(GoldUnwrap2100.migration)))
+      val rerun = DataMigrations.runPending(s.db, Vector(GoldUnwrap2100.migration))
+      val owed  = s.db.run(Db.query(_, "SELECT id, data FROM exchange WHERE id > 7")(rs => rs.getLong(1) -> rs.getString(2)))
+      assertTrue(
+        gold(gang) == 2_205_061_053L,
+        gold(rich) == 3_000_000_000L,
+        gold(plain) == 123L,
+        owed.map((id, j) => id -> j.fromJson[ExchangeEntry]) == List(8L -> Right(ExchangeEntry.Owed(Due.Credit(8L, "富人", GoldUnwrap2100.What, 1_294_967_295L)))),
+        lines.exists(_.contains("共 3 个角色，还原了 2 个")),
+        rerun.isEmpty
+      )
     },
     test("#1859 按总经验换算全部角色（含已删的），46 级以下不动；只跑一次") {
       val s    = store()

@@ -35,7 +35,7 @@ object BarberPicker:
     g.rect(x + Width - sw - 8, y + 18, sw, 1, "#ff0")
     ui.hit(Rect(x + Width - sw - 12, y, sw + 12, TitleH))(close())
     val sex   = m.sex
-    val dress = m.view.worn.get(EquipSlot.Dress).flatMap(i => catalog.item(i.name)).fold(0)(_.shape) * 2 + sex.code
+    val dress = m.view.worn.get(EquipSlot.Dress).flatMap(i => catalog.item(i.name)).map(_.shape)
     val frame = Frames.standing(mir.core.Dir.Down)
     styles.zipWithIndex.foreach { (st, i) =>
       val cell = Rect(x + 4 + (i % Cols) * CellW, y + TitleH + (i / Cols) * CellH, CellW, CellH)
@@ -43,7 +43,8 @@ object BarberPicker:
       g.frame(Rect(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2), if now then "rgba(90,70,20,.6)" else "rgba(0,0,0,.4)", if now then "#ffd040" else "#554a36")
       g.clipped(Rect(cell.x + 2, cell.y + 2, cell.w - 4, FaceH)) {
         val (fx, fy) = (cell.x + FootX, cell.y + FootY)
-        val body = g.sprite("hum", dress * Frames.HumanFrames + frame).orElse(g.sprite("hum", sex.code * Frames.HumanFrames + frame))
+        val (worn, bare) = Frames.humBody(dress, sex, frame)
+        val body = g.sprite("hum", worn).orElse(g.sprite("hum", bare))
         body.foreach(b => g.ctx.drawImage(b.img, b.sx, b.sy, b.w, b.h, fx + b.ox, fy + b.oy, b.w, b.h))
         g.sprite(st.lib.label, st.set(sex) * Frames.HumanFrames + frame)
           .foreach(h => g.ctx.drawImage(h.img, h.sx, h.sy, h.w, h.h, fx + h.ox, fy + h.oy, h.w, h.h))

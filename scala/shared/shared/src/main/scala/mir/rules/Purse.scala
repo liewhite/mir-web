@@ -16,7 +16,7 @@ object Purse:
   def room(g: Gold): Long = (max - g.value).max(0L)
 
   /** 放不下时的提示 */
-  def full: String = s"身上金币太多了（最多 $max），花掉一些再来"
+  def full: String = s"身上金币太多了（最多 ${mir.core.Digits.grouped(max)}），花掉一些再来"
 
   /** 加 n（n 不许负数）：放得下返回加完的，放不下返回原因、什么都不加 */
   def add(g: Gold, n: Long): Either[String, Gold] =

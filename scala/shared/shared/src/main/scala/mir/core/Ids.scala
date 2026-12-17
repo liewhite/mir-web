@@ -121,11 +121,6 @@ object Gold:
   val zero: Gold           = 0L
   extension (g: Gold)
     def value: Long          = g
-    /**
-     * 旧存档里 Int 加法翻过上限变成的负数还原成真实数（只会翻一次，负数 + 2^32）；不是负数原样。
-     * 12-17 线上刚子身上约 22.05 亿翻成 -20.9 亿，读档时靠它找回（#2100）。
-     */
-    def unwrapped: Gold      = if g >= 0 then g else g + (1L << 32)
     def -(o: Gold): Gold     = g - o
     def >=(o: Gold): Boolean = g >= o
     def <(o: Gold): Boolean  = g < o

@@ -19,7 +19,8 @@ object ItemTable extends TableOf[ItemTable]:
 
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.items, catalog)
   override def swapErrors(current: Tables, next: Tables): List[String] =
-    dropped(current.items, next.items) ++ unstacked(current.items, next.items)
+    dropped(current.items, next.items) ++ unstacked(current.items, next.items) ++
+      stackedLossy(current.items, next.items, (current.mineOres.rows ++ next.mineOres.rows).map(_.item).toSet)
 
   /** 一个整数列：列名、允许范围、空着算不算 0 */
   private enum Num(val column: String, val lo: Int, val hi: Int, val blankIsZero: Boolean):
@@ -211,6 +212,15 @@ object ItemTable extends TableOf[ItemTable]:
   def unstacked(current: ItemTable, next: ItemTable): List[String] =
     current.all.filter(ItemKind.stacks).flatMap(d => next.item(d.name).filterNot(ItemKind.stacks))
       .map(d => s"$File：换表不能把可叠的「${d.name.value}」改成不可叠（玩家手里的一叠会只剩 1 个；要改先发版处理存档）").toList
+
+  /**
+   * 换表新标「可叠」时，玩家手里的已有各件会并成一叠、每件各自的持久丢掉（#2104）：旧表持久不是空的（矿石纯度、装备持久）、
+   * 或在挖矿矿石表里的（ores，每块纯度不同）不许改成可叠。旧表持久就是空的（如龙魂）照样能改。
+   */
+  def stackedLossy(current: ItemTable, next: ItemTable, ores: Set[ItemName]): List[String] =
+    current.all.filterNot(ItemKind.stacks).filter(d => d.dura > 0 || ores(d.name))
+      .filter(d => next.item(d.name).exists(ItemKind.stacks))
+      .map(d => s"$File：换表不能把「${d.name.value}」改成可叠（每件持久/纯度不同，并成一叠会丢掉）").toList
 
   /**
    * 线上换表时（不重启）不能删掉或改名已有的物品：存档只记物品名，玩家身上、仓库里的旧名物品会认不出来（#1541）。

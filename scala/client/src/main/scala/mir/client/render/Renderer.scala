@@ -297,8 +297,8 @@ final class Renderer(
     val frame  = Frames.human(a.action, a.dir, now, a.dead)
     val sex    = h.sex.code
     val dressDef = h.dress.flatMap(catalog.item)
-    val dress  = dressDef.fold(0)(_.shape) * 2 + sex
-    val body   = sprites.sprite("hum", dress * Frames.HumanFrames + frame).orElse(sprites.sprite("hum", sex * Frames.HumanFrames + frame))
+    val (worn, bare) = Frames.humBody(dressDef.map(_.shape), h.sex, frame)
+    val body   = sprites.sprite("hum", worn).orElse(sprites.sprite("hum", bare))
     // 身上特效（翅膀，#1769）：衣服的「身上特效」套号，叠加混合；朝下时画在身后，其余方向画在最上面（原版 HumActor.DrawChr）
     val wings  = dressDef.flatMap(_.humEffect).flatMap(n => sprites.sprite("humeffect", Frames.humEffect(n, frame, a.dir, now)))
     val wingsBehind = Frames.humEffectBehind(a.dir)

@@ -91,5 +91,12 @@ object BarberSpec extends ZIOSpecDefault:
         r4.exists(_.contains("太远")), far.hair == 1,
         Barber.check(0, 1, Gold(100_000)).isRight
       )
+    },
+    test("死了不能换发型：拒绝，发型、金币不动（#2104）") {
+      val s    = Sim()
+      val dead = s.join("理发己", s.npc.cell.step(Dir.Down), 1_000_000)
+      dead.dead = true
+      val r = refusal(s.cmd(dead, GameCmd.ChangeHair(s.npc.id, 3, 100_000)))
+      assertTrue(r.exists(_.contains("死了")), dead.hair == 1, dead.gold == Gold(1_000_000))
     }
   )

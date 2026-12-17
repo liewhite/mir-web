@@ -172,7 +172,11 @@ object CasinoSpec extends ZIOSpecDefault:
       val noB = s.sit(b, 2_000_000, "大桌")
       val f   = Builtin.files
       val bad = Tables.load(f.updated(PokerTable.File, f(PokerTable.File).replace("\t6\t2\t", "\t6\t2.345\t")), catalog)
+      // 最多 4 档（#2104：对话框 9 行 − 开场白 4 − 离开 1），热换加第 5 档整份不要
+      val fifth = Tables.load(f.updated(PokerTable.File, f(PokerTable.File) + "巨桌\t5000000\t10000000\t200000000\t1000000000\t2\t2\t\n"), catalog)
       assertTrue(
+        PokerTable.MaxStakes == 4, Tuning.current.poker.stakes.size == 4,
+        fifth.left.exists(_.exists(_.contains("最多写 4 档"))),
         big.fee(2_000_000) == 40_000L, big.cost(2_000_000) == 2_040_000L, big.fee(1) == 1L,
         big.affordable(2_040_000) == 2_000_000L, big.affordable(2_039_999) == 1_999_999L, big.cost(big.affordable(123_456_789)) <= 123_456_789L,
         okA.isEmpty, a.gold == Gold(0), s.worth(a) == 2_000_000L,

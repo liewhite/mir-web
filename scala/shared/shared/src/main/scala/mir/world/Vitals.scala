@@ -106,8 +106,8 @@ final class Vitals(w: World):
               else src.foreach(MonsterAi.struck(w, m, _))
             case p: Player if p.action.kind == ActKind.Stand => w.grid.setAction(p, ActKind.Struck, 210)
             case _                                           => ()
-        // 本服红毒加深在盾前，这里封到不超过加深前的数，即不算红毒那部分
-        math.min(amount, shielded)
+        // 本服红毒加深在盾前：过盾后的数按比例去掉红毒加深的那部分（#2104：红毒 + 魔法盾同在时 min(amount, shielded) 多算）
+        if poisoned <= 0 then 0 else (shielded.toLong * amount / poisoned).toInt
 
   /**
    * 被动手但不当场掉血（下毒，原版 RM_POISON）：和挨打一样记仇（#1513）。

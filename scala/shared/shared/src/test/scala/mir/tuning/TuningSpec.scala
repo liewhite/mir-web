@@ -323,7 +323,12 @@ object TuningSpec extends ZIOSpecDefault:
         errs(items(swap("铁矿")(_.replace("\t材料\t", "\t材料 可叠\t")))).exists(_.contains("铁矿 标了「可叠」，「持久」就要空着")),
         Tables.swapErrors(Tables.builtin, Tables.decode(items(swap("龙魂")(_.replace("材料 可叠", "材料")))).toOption.get) ==
           List("items.tsv：换表不能把可叠的「龙魂」改成不可叠（玩家手里的一叠会只剩 1 个；要改先发版处理存档）"),
-        Tables.swapErrors(Tables.builtin, Tables.decode(items(swap("食人树叶")(_.replace("\t材料\t", "\t材料 可叠\t").replace("\t20\t", "\t\t")))).toOption.get).isEmpty
+        Tables.swapErrors(Tables.builtin, Tables.decode(items(swap("祖玛头像")(_.replace("\t其他\t", "\t其他 可叠\t")))).toOption.get).isEmpty,
+        // 旧表带持久的、挖矿出的矿石不许换表改成可叠（#2104：每件持久/纯度不同，并成一叠会丢）
+        Tables.swapErrors(Tables.builtin, Tables.decode(items(swap("食人树叶")(_.replace("\t材料\t", "\t材料 可叠\t").replace("\t20\t", "\t\t")))).toOption.get) ==
+          List("items.tsv：换表不能把「食人树叶」改成可叠（每件持久/纯度不同，并成一叠会丢掉）"),
+        Tables.swapErrors(Tables.builtin, Tables.decode(items(swap("铁矿")(_.replace("\t材料\t", "\t材料 可叠\t").replace("\t10000\t", "\t\t")))).toOption.get) ==
+          List("items.tsv：换表不能把「铁矿」改成可叠（每件持久/纯度不同，并成一叠会丢掉）")
       )
     },
     test("线上换表不许改召唤品种的怪名、变身成（#1586）：在场、存档里的宝宝会被当成诱惑来的而删掉；成长、等级照改") {

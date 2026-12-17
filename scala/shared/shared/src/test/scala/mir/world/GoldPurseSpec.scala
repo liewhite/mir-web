@@ -37,7 +37,7 @@ object GoldPurseSpec extends ZIOSpecDefault:
   }
 
   def spec = suite("金币上限（#2100）")(
-    test("Purse：上限现查 rates.tsv（内置 1 万亿），放得下才加、addUpTo 放到上限为止；旧存档翻成的负数还原") {
+    test("Purse：上限现查 rates.tsv（内置 1 万亿），放得下才加、addUpTo 放到上限为止") {
       val max = Purse.max
       assertTrue(
         max == 1_000_000_000_000L,
@@ -46,9 +46,7 @@ object GoldPurseSpec extends ZIOSpecDefault:
         Purse.add(Gold(max - 3), 4).isLeft,
         Purse.add(Gold(5), -1).isLeft,
         Purse.addUpTo(Gold(max - 3), 10) == (Gold(max), 7L),
-        Purse.room(Gold(max + 5)) == 0L,
-        Gold(-2_089_906_243L).unwrapped == Gold(2_205_061_053L),
-        Gold(123).unwrapped == Gold(123)
+        Purse.room(Gold(max + 5)) == 0L
       )
     },
     test("捡钱：过了 21.47 亿照常加；放不下捡不起、留在地上并提示") {
@@ -75,13 +73,13 @@ object GoldPurseSpec extends ZIOSpecDefault:
       s.cmd(p, GameCmd.QuickSell(it.uid))
       assertTrue(still, notices(r).exists(_.contains("金币太多")), p.gold.value > 0)
     },
-    test("读档：旧存档里翻成负数的金币还原成真实数，全额回到身上，记一条日志") {
+    test("读档：存档金币是负数按 0 读、记一条错误日志，不猜真实数（#2104；旧的 Int 溢出由开服迁移还原）") {
       val s = Sim()
       val p = s.join("刚子", Cell(500, 500), Gold(-2_089_906_243L))
       s.flush()
       assertTrue(
-        p.gold == Gold(2_205_061_053L),
-        s.log.contains(Chronicle.GoldRestored("刚子", -2_089_906_243L, 2_205_061_053L, 0L))
+        p.gold == Gold.zero,
+        s.log.contains(Chronicle.GoldNegative("刚子", -2_089_906_243L))
       )
     }
   )

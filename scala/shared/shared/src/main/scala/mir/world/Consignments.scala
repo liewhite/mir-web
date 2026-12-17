@@ -21,7 +21,7 @@ private[world] object Consignments:
             case Right(more) => (ok :+ d, more)
             case Left(_) =>
               if w.exchange.remind(d.id) then
-                w.out.notice(p, s"${source(d)}${d.gold} 金币待领：身上金币放不下（最多 ${Purse.max}），花掉一些后自动到账", Tone.Bad)
+                w.out.notice(p, s"${source(d)}${d.gold} 金币待领：身上金币放不下（最多 ${mir.core.Digits.grouped(Purse.max)}），花掉一些后自动到账", Tone.Bad)
               (ok, gold)
         }
         if ready.nonEmpty then
