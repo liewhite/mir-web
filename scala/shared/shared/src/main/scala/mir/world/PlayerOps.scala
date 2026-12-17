@@ -343,7 +343,7 @@ object PlayerOps:
           w.vitals.gainExp(p, Exp(exp))
           w.out.checkpoint(p)
           ok
-        case ItemKind.Material | ItemKind.Other     => Left("这个东西不能直接使用")
+        case ItemKind.Material(_) | ItemKind.Other(_) => Left("这个东西不能直接使用")
     yield r
 
   /** 用祝福油（#1320，规则见 BlessOil）：手上没武器不消耗；提示照原版。 */

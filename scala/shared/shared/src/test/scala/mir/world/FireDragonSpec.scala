@@ -106,14 +106,16 @@ object FireDragonSpec extends ZIOSpecDefault:
         out.departures.exists(d => d.player == me.id && d.to == Place(temple, venue.entry)), me.gold == Gold(5)
       )
     },
-    test("龙魂换龙炎之刃：7 颗换一把，6 颗不收") {
+    test("龙魂换龙炎之刃：7 颗换一把，6 颗不收；龙魂叠成一格，换时按叠里的个数扣（#2011）") {
       val w   = open(town)
       val npc = general(w)
       val p   = join(w, "攒魂的", npc.cell.step(Dir.Down))
       val soul = catalog.item(ItemName("龙魂")).get
-      def give(n: Int): Unit = (1 to n).foreach(_ => PlayerOps.addToBag(w, p, ItemInstance.fresh(w.newUid(), soul)): Unit) // 龙魂是材料，不叠
+      def give(n: Int): Unit = (1 to n).foreach(_ => PlayerOps.addToBag(w, p, ItemInstance.fresh(w.newUid(), soul)): Unit) // 一颗一颗捡
       def held(n: String) = p.bag.toVector.flatten.filter(_.name == ItemName(n)).map(_.count).sum
+      def cells(n: String) = p.bag.toVector.flatten.count(_.name == ItemName(n))
       give(6)
+      val piled = cells("龙魂")
       w.handle(p.id, GameCmd.Barter(npc.id, ItemName("龙魂"), ItemName("龙炎之刃")))
       val r1 = refusals(w, p)
       give(3)
@@ -122,7 +124,7 @@ object FireDragonSpec extends ZIOSpecDefault:
       w.handle(p.id, GameCmd.Barter(npc.id, ItemName("龙魂"), ItemName("炎龙刃")))
       val r3 = refusals(w, p)
       assertTrue(
-        r1.exists(_.contains("只有 6 个")), r2.isEmpty, held("龙魂") == 2, held("龙炎之刃") == 1,
+        piled == 1, r1.exists(_.contains("只有 6 个")), r2.isEmpty, held("龙魂") == 2, cells("龙魂") == 1, held("龙炎之刃") == 1,
         r3.exists(_.contains("换不了"))
       )
     },

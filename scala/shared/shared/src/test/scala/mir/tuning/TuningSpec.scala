@@ -266,7 +266,7 @@ object TuningSpec extends ZIOSpecDefault:
       import mir.rules.{Pricing, Repair}
       import mir.model.{ItemInstance, RepairKind}
       import mir.core.ItemUid
-      import mir.data.{ItemKind, Requirement, ScrollEffect}
+      import mir.data.{ItemKind, Requirement, ScrollEffect, Stacking}
       val titan  = catalog.item(ItemName("泰坦戒指")).get
       val dragon = catalog.item(ItemName("龙之戒指")).get
       val worn   = ItemInstance.fresh(ItemUid(1L), titan).copy(dura = titan.dura / 2)
@@ -313,7 +313,17 @@ object TuningSpec extends ZIOSpecDefault:
         loaded.exists(_.contains("物品表 items.tsv 里没有物品「龙之戒指」")),
         ItemTable.dropped(Tables.builtin.items, Tables.decode(items(swap("龙之戒指")(_.replace("龙之戒指", "龙之戒指X")))).toOption.get.items) ==
           List("items.tsv：换表不能删掉或改名已有的物品「龙之戒指」（玩家身上可能有；要删先发版处理存档）"),
-        ItemTable.dropped(Tables.builtin.items, Tables.builtin.items).isEmpty
+        ItemTable.dropped(Tables.builtin.items, Tables.builtin.items).isEmpty,
+        // 材料、其他后面的「可叠」（#2011）：龙魂叠，矿石不叠；带持久的不许标；线上换表只许加不许去
+        catalog.item(ItemName("龙魂")).map(_.kind).contains(ItemKind.Material(Stacking.Pile)),
+        catalog.item(ItemName("龙魂")).exists(ItemKind.stacks),
+        catalog.item(ItemName("铁矿")).map(_.kind).contains(ItemKind.Material(Stacking.Single)),
+        !catalog.item(ItemName("铁矿")).exists(ItemKind.stacks),
+        kindErr("材料 叠").exists(_.contains("「类别」：只能写")),
+        errs(items(swap("铁矿")(_.replace("\t材料\t", "\t材料 可叠\t")))).exists(_.contains("铁矿 标了「可叠」，「持久」就要空着")),
+        Tables.swapErrors(Tables.builtin, Tables.decode(items(swap("龙魂")(_.replace("材料 可叠", "材料")))).toOption.get) ==
+          List("items.tsv：换表不能把可叠的「龙魂」改成不可叠（玩家手里的一叠会只剩 1 个；要改先发版处理存档）"),
+        Tables.swapErrors(Tables.builtin, Tables.decode(items(swap("食人树叶")(_.replace("\t材料\t", "\t材料 可叠\t").replace("\t20\t", "\t\t")))).toOption.get).isEmpty
       )
     },
     test("线上换表不许改召唤品种的怪名、变身成（#1586）：在场、存档里的宝宝会被当成诱惑来的而删掉；成长、等级照改") {

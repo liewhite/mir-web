@@ -36,8 +36,17 @@ enum ItemKind:
   case Amulet(poison: Option[PoisonKind])
   /** 双击得 exp 经验（火龙珠，#1570） */
   case ExpOrb(exp: Long)
-  case Material
-  case Other
+  /** 矿石、虫子、草药、龙魂等；stacking 是物品表类别后面写没写「可叠」（#2011） */
+  case Material(stacking: Stacking)
+  /** 肉、号角、头像等；stacking 同上 */
+  case Other(stacking: Stacking)
+
+/**
+ * 材料、其他类叠不叠（物品表「类别」后面的「可叠」，#2011）。可叠的每件都一样（持久要空着），同名并成一格；
+ * 不可叠的每件各占一格（矿石每块纯度不同）。
+ */
+enum Stacking:
+  case Single, Pile
 
 /** 装备戴着就有的本领（物品表「类别」列装备位名后面写的，#1570）。 */
 enum EquipPower(val label: String):
@@ -69,11 +78,13 @@ object ItemKind:
 
   /**
    * 同名叠成一格、不设上限（用户 #1159 定，原版不叠）：药、卷轴、技能书、捆装药；护身符和药粉按「次」叠（#1213，见 Charges）。
-   * 装备（每件持久不同）、矿石等材料（纯度不同）和其他都不叠。
+   * 装备（每件持久不同）不叠；材料和其他看物品表写没写「可叠」（#2011：龙魂可叠，矿石纯度不同不叠）。
    */
   def stacks(k: ItemKind): Boolean = k match
     case Potion(_, _, _) | Scroll(_) | Book(_, _) | Bundle(_, _) | Amulet(_) | ExpOrb(_) => true
-    case Equip(_, _) | Material | Other                                             => false
+    case Material(s) => s == Stacking.Pile
+    case Other(s)    => s == Stacking.Pile
+    case Equip(_, _) => false
 
   def stacks(d: ItemDef): Boolean = stacks(d.kind)
 
@@ -92,10 +103,10 @@ object ItemKind:
     case Book(_, _)                   => PickupKind.Book
     case Amulet(_)                    => PickupKind.Amulet
     case Scroll(_)                    => PickupKind.Scroll
-    case Material                     => PickupKind.Material
+    case Material(_)                  => PickupKind.Material
     case ExpOrb(_)                    => PickupKind.Other
-    case Other if d.mode == MeatMode  => PickupKind.Material
-    case Other                        => PickupKind.Other
+    case Other(_) if d.mode == MeatMode => PickupKind.Material
+    case Other(_)                     => PickupKind.Other
 
 /** 穿戴要求（物品表「要求」列）：要多少等级、攻击上限、魔法上限或道术上限。 */
 enum Requirement(val label: String):

@@ -1,7 +1,7 @@
 package mir.tuning
 
 import mir.core.ItemName
-import mir.data.{Catalog, EquipPower, ItemDef, ItemEffects, ItemKind, Requirement, ScrollEffect, Span}
+import mir.data.{Catalog, EquipPower, ItemDef, ItemEffects, ItemKind, Requirement, ScrollEffect, Span, Stacking}
 import mir.model.{EquipSlot, Job, PoisonKind, RepairKind}
 
 /**
@@ -18,7 +18,8 @@ object ItemTable extends TableOf[ItemTable]:
   val File = "items.tsv"
 
   override def verify(t: Tables, catalog: mir.data.Catalog): List[String] = check(t.items, catalog)
-  override def swapErrors(current: Tables, next: Tables): List[String] = dropped(current.items, next.items)
+  override def swapErrors(current: Tables, next: Tables): List[String] =
+    dropped(current.items, next.items) ++ unstacked(current.items, next.items)
 
   /** 一个整数列：列名、允许范围、空着算不算 0 */
   private enum Num(val column: String, val lo: Int, val hi: Int, val blankIsZero: Boolean):
@@ -106,13 +107,21 @@ object ItemTable extends TableOf[ItemTable]:
     case slot :: powers if Slots.contains(slot) && powers.forall(Powers.contains) && powers.distinct == powers =>
       Some(ItemKind.Equip(Slots(slot), powers.map(Powers).toSet))
     case List("经验", Exp(n))                                             => Some(ItemKind.ExpOrb(n))
-    case List("材料")                                                    => Some(ItemKind.Material)
-    case List("其他")                                                    => Some(ItemKind.Other)
+    case "材料" :: Pile(s)                                                => Some(ItemKind.Material(s))
+    case "其他" :: Pile(s)                                                => Some(ItemKind.Other(s))
     case _                                                               => None
+
+  /** 材料、其他后面的「可叠」（#2011）：不写 = 一件一格 */
+  private val PileWord = "可叠"
+  private object Pile:
+    def unapply(rest: List[String]): Option[Stacking] = rest match
+      case Nil            => Some(Stacking.Single)
+      case List(PileWord) => Some(Stacking.Pile)
+      case _              => None
 
   private val KindHelp =
     s"药 回血 N 回魔 N [一次回满]、卷轴 ${Scrolls.keys.mkString("|")}、技能书 战士|法师|道士|不限职业 N级、捆装 物品名 N个、护身符、药粉 绿毒、药粉 红毒、" +
-      s"${Slots.keys.mkString("、")}（后面可加本领：${Powers.keys.mkString("、")}）、经验 N、材料、其他"
+      s"${Slots.keys.mkString("、")}（后面可加本领：${Powers.keys.mkString("、")}）、经验 N、材料 [$PileWord]、其他 [$PileWord]"
 
   private val SpanText = "(0|[1-9][0-9]{0,5})-(0|[1-9][0-9]{0,5})".r
 
@@ -157,7 +166,7 @@ object ItemTable extends TableOf[ItemTable]:
       ItemDef(
         id = num(row, Num.Id),
         name = ItemName(name),
-        kind = parsed(row, KindCol, KindHelp, ItemKind.Other)(kind),
+        kind = parsed(row, KindCol, KindHelp, ItemKind.Other(Stacking.Single))(kind),
         mode = num(row, Num.Mode),
         shape = num(row, Num.Shape),
         humEffect = Some(num(row, Num.HumEffect)).filter(_ > 0),
@@ -168,6 +177,13 @@ object ItemTable extends TableOf[ItemTable]:
         requirement = parsed(row, NeedCol, "「等级 N」「攻击 N」「魔法 N」「道术 N」或空着", Requirement.Level(0))(need),
         price = num(row, Num.Price)
       )
+    }
+    // 材料、其他标了「可叠」的每件要一样：并叠时只留一份持久，带持久（矿石纯度等）的会丢数（#2011）
+    items.foreach { d =>
+      d.kind match
+        case ItemKind.Material(Stacking.Pile) | ItemKind.Other(Stacking.Pile) if d.dura != 0 =>
+          r.fail(s"$File：${d.name.value} 标了「$PileWord」，「${Num.Dura.column}」就要空着（叠在一起的每件得一样，现在是 ${d.dura}）")
+        case _ => ()
     }
     // 捆装里装的东西要在表里、不能又是捆装
     val byName = items.map(d => d.name -> d).toMap
@@ -187,6 +203,14 @@ object ItemTable extends TableOf[ItemTable]:
     catalog.data.shops.flatMap(m => m.goods.map(g => (m.npc, g.name))).distinct.collect {
       case (m, n) if t.item(n).isEmpty => s"$File：游戏数据里商人「$m」卖的「${n.value}」表里没有"
     }
+
+  /**
+   * 线上换表不能把可叠的改成不可叠：玩家包里已有的一叠会在进图整理时按不可叠改成 1 个，其余的就丢了（#2011）。
+   * 要改先发版把存档里的一叠拆开。
+   */
+  def unstacked(current: ItemTable, next: ItemTable): List[String] =
+    current.all.filter(ItemKind.stacks).flatMap(d => next.item(d.name).filterNot(ItemKind.stacks))
+      .map(d => s"$File：换表不能把可叠的「${d.name.value}」改成不可叠（玩家手里的一叠会只剩 1 个；要改先发版处理存档）").toList
 
   /**
    * 线上换表时（不重启）不能删掉或改名已有的物品：存档只记物品名，玩家身上、仓库里的旧名物品会认不出来（#1541）。

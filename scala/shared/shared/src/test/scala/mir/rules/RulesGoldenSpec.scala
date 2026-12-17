@@ -76,8 +76,8 @@ object RulesGoldenSpec extends ZIOSpecDefault:
       case ItemKind.Equip(slots, _)   => obj("equip", "slots" -> Json.Arr(slots.map(s => Json.Str(s.key))*))
       case ItemKind.Amulet(p) =>
         obj("amulet", "poison" -> Json.Num(p.fold(0) { case PoisonKind.Green => 1; case PoisonKind.Red => 2 }))
-      case ItemKind.Material => obj("material")
-      case ItemKind.Other    => obj("other")
+      case ItemKind.Material(_) => obj("material")
+      case ItemKind.Other(_)    => obj("other")
       case ItemKind.ExpOrb(_) => obj("other") // 单机版没有火龙珠（#1570）
 
   private def goldenRequirement(r: Requirement): Json =

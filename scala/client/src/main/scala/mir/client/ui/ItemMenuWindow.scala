@@ -128,7 +128,7 @@ object ItemMenuWindow:
     case ItemKind.Bundle(_, _)                          => Some("拆开")
     case ItemKind.Equip(_, _)                             => Some("穿戴")
     case ItemKind.Amulet(_)                            => Some("装备")
-    case ItemKind.Material | ItemKind.Other            => None
+    case ItemKind.Material(_) | ItemKind.Other(_)      => None
 
   /** 能放快捷栏：药和卷轴 */
   def beltable(k: ItemKind): Boolean = ItemKind.beltable(k)

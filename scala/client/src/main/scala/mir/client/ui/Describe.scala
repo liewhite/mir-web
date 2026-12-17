@@ -221,8 +221,8 @@ object Describe:
           wearLines(d, slots, me) ++ durabilityLines(slots, inst) ++ pickaxeLines(d) ++
           compareWith.fold(Nil)((c, cb) => compareLines(e, ItemEffects.of(c, cb), c.name.value))
       case ItemKind.ExpOrb(exp)               => List(Line(s"双击获得 $exp 经验"), Line("用掉一颗；经验够了会连升几级", Tint.Dim))
-      case ItemKind.Material                  => oreLines(d, inst)
-      case ItemKind.Other                     => Nil
+      case ItemKind.Material(_)               => oreLines(d, inst)
+      case ItemKind.Other(_)                  => Nil
     val titleText = RandomUpgrade.shownName(d.name, inst.flatMap(_.bonus))
     val title = Line(titleText, if upgrade.isDefined then Tint.Upgrade else if inst.exists(_.special) then Tint.Special else Tint.Title)
     title :: upgradeLines(upgrade) ++ body ++ List(
