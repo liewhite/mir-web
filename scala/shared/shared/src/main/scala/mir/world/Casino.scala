@@ -54,14 +54,14 @@ private[world] final class Casino(w: World, cards: Rng):
       _  <- Either.cond(!pending(p.charName), (), "你上次全押的那一手还没打完，打完再入座")
       // 先查范围再算抽水：带入额是玩家填的，不限范围时 cost 会溢出成负数（#1779）
       _  <- Either.cond(buyIn >= st.minBuyIn && buyIn <= st.maxBuyIn, (), s"带入要在 ${st.minBuyIn} 到 ${st.maxBuyIn} 金币之间")
-      _  <- Either.cond(p.gold.value.toLong >= st.cost(buyIn), (), s"金币不够：带入 $buyIn 连抽水 ${st.fee(buyIn)} 要 ${st.cost(buyIn)}，你只有 ${p.gold.value}")
+      left <- Purse.spend(p.gold, st.cost(buyIn)).left.map(_ => s"金币不够：带入 $buyIn 连抽水 ${st.fee(buyIn)} 要 ${st.cost(buyIn)}，你只有 ${p.gold.value}")
       // 一桌的筹码可能全赢到你手里：换回金币时要放得下（桌子按开桌时的座位数，换表改了座位数的照旧；万一还是放不下，离座时多出的记待领）
       size = tables.get((npc.id, st.name)).fold(st.seats)(_.size)
-      _  <- Either.cond(p.gold.value.toLong - st.cost(buyIn) + st.maxBuyIn * size <= Purse.max, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
+      _  <- Either.cond(left.value + st.maxBuyIn * size <= Purse.max, (), "你身上的金币太多了，赢了会放不下，先存一些再来")
       t   = tables.getOrElseUpdate((npc.id, st.name), Table(npc, st.name, st.seats))
       seat <- t.freeSeat.toRight(s"${st.name}坐满了（${t.size} 个座位）")
     yield
-      p.gold = p.gold - Gold(st.cost(buyIn))
+      p.gold = left
       t.place(seat, Some(Sitter(p, buyIn)))
       seatOf(p.id) = t
       w.out.selfSound(p, Sounds.money)
@@ -78,9 +78,9 @@ private[world] final class Casino(w: World, cards: Rng):
       _  <- Either.cond(amount > 0, (), "补多少金币？")
       // 和上限的差比，不用 chips + amount（玩家填超大数会溢出成负数绕过检查，#1779）
       _  <- Either.cond(amount <= st.maxBuyIn - s.chips, (), s"补完不能超过带入上限 ${st.maxBuyIn}（现在桌上 ${s.chips}）")
-      _  <- Either.cond(p.gold.value.toLong >= st.cost(amount), (), s"金币不够：补 $amount 连抽水 ${st.fee(amount)} 要 ${st.cost(amount)}，你只有 ${p.gold.value}")
+      left <- Purse.spend(p.gold, st.cost(amount)).left.map(_ => s"金币不够：补 $amount 连抽水 ${st.fee(amount)} 要 ${st.cost(amount)}，你只有 ${p.gold.value}")
     yield
-      p.gold = p.gold - Gold(st.cost(amount))
+      p.gold = left
       s.chips += amount
       s.banked += amount
       w.out.selfSound(p, Sounds.money)

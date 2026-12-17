@@ -507,13 +507,14 @@ object PlayerOps:
       _ <- Either.cond(w.catalog.goods(n.ref).exists(_.name == name), (), s"${n.defn.name}不卖这个")
       d <- w.catalog.item(name).toRight("数据表里没有这件物品")
       _ <- Purchase.refusal(d, count, p.gold, p.belt.toSeq, p.bag.toSeq).toLeft(())
+      cost = Purchase.cost(d, count)
+      gold <- Purse.spend(p.gold, cost) // refusal 已查过够不够
     yield
-      val cost  = Purchase.cost(d, count) // refusal 已保证不超过身上金币
       val batch =
         if ItemKind.stacks(d) then List(Charges.settle(d, ItemInstance.fresh(w.newUid(), d).copy(count = count)))
         else List.fill(count)(Charges.fresh(w.newUid(), d))
       batch.foreach(addToBag(w, p, _))
-      p.gold = p.gold - Gold(cost)
+      p.gold = gold
       val what = if count > 1 then s"${d.name.value} ×$count" else d.name.value
       w.out.notice(p, s"买了 $what，花费 $cost 金币", Tone.Item)
 
@@ -625,11 +626,12 @@ object PlayerOps:
       rules  <- TrialRules.open(tier)
       ticket <- TrialRules.ticket(tier, p.bag.flatten, p.gold, w.catalog.item)
       _      <- Either.cond(ticket.uids == seen, (), "包裹里的东西变了，请重新确认要收走的装备")
+      gold   <- Purse.spend(p.gold, ticket.fee.value)
       until   = w.now + rules.limitMs
       room   <- w.desk.book(p.charName, until + TrialRules.HoldGraceMs, w.now).toRight("试炼房都有人在用，请稍后再来")
     yield
       ticket.uids.foreach(uid => Inventory.take(p, uid, None, () => w.newUid()))
-      p.gold = p.gold - ticket.fee
+      p.gold = gold
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交了门票（${ticket.pieces.map(_.name.value).mkString("、")}，${ticket.fee.value} 金币），进入试炼房", Tone.System)
       p.trial = Some(TrialPass(tier, foe, until))
@@ -647,8 +649,9 @@ object PlayerOps:
       n <- npcFor(w, p, npc, _ == MerchantService.Manor)
       v <- ManorRules.venueOf(n.defn.name).toRight(s"${n.defn.name}现在不收门票")
       _ <- v.refusal(account, p.level, p.gold).toLeft(())
+      g <- Purse.spend(p.gold, v.fee.value)
     yield
-      p.gold = p.gold - v.fee
+      p.gold = g
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交了门票 ${v.fee.value} 金币，进入${v.name}", Tone.System)
       w.roster.transfer(p, Place(v.map, v.entry))
@@ -689,10 +692,10 @@ object PlayerOps:
       cost  = HireRules.price(row, minutes)
       _    <- Either.cond(cost == seen, (), "雇佣兵的价钱变了，请重新确认")
       _    <- HireRules.refusal(w.bots.hirelings(who).size + who.parkedHires.size, who.gold, row, minutes).toLeft(())
+      gold <- Purse.spend(who.gold, cost) // refusal 已查过够不够；要在雇下之前
       b    <- w.bots.hire(who, tier, job, Minutes.ms(minutes)).toRight("这里站不下了，换个地方再雇")
     yield
-      // 上面查过身上金币不少于总价
-      who.gold = who.gold - Gold(cost)
+      who.gold = gold
       w.out.selfSound(who, Sounds.money)
       w.out.notice(who, s"花了 $cost 金币雇了${b.charName}，跟你 ${HireRules.termText(minutes)}（只算你在线的时间）", Tone.Good)
       w.out.chronicle(Chronicle.HireSigned(who.charName, b.charName, tier, job, minutes, cost, w.bots.hirelings(who).size + who.parkedHires.size))
@@ -708,13 +711,13 @@ object PlayerOps:
       _   <- npcFor(w, p, npc, _ == MerchantService.Bounty)
       row <- BountyRules.open(tier)
       _   <- BountyRules.refusal(row, count, who.gold, seen).toLeft(())
+      cost = BountyRules.price(row, count)
+      gold <- Purse.spend(who.gold, cost) // refusal 已查过够不够；要在挂上悬赏之前
       b   <- w.bounties.place(who.charName, target.trim, tier, job, count, w.now)
     yield
-      // 上面查过身上金币不少于总价
-      val cost = Gold(BountyRules.price(row, count))
-      who.gold = who.gold - cost
+      who.gold = gold
       w.out.selfSound(who, Sounds.money)
-      w.out.notice(who, s"花了 ${cost.value} 金币悬赏${b.target}：$count 个${BountyRules.nameOf(tier, job)}追杀他 ${BountyRules.termText(row)}（只算他在线的时间），结果会告诉你", Tone.Good)
+      w.out.notice(who, s"花了 $cost 金币悬赏${b.target}：$count 个${BountyRules.nameOf(tier, job)}追杀他 ${BountyRules.termText(row)}（只算他在线的时间），结果会告诉你", Tone.Good)
       w.out.checkpoint(who)
 
   /** 赏金使者的公告板（#1723，谁都能看） */
@@ -765,9 +768,10 @@ object PlayerOps:
       _    <- ExchangeRules.short(p.gold, lot.price).toLeft(())
       d    <- defOf(w, lot.item)
       _    <- fits(p, d)
+      gold <- Purse.spend(p.gold, lot.price.toLong) // short 已查过够不够；要在成交之前
       sold <- w.exchange.sell(id, p.charName, w.now).toRight("这一单已经卖掉或撤回了")
     yield
-      p.gold = p.gold - Gold(sold.price)
+      p.gold = gold
       addToBag(w, p, sold.item): Unit
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交易所：花 ${sold.price} 金币买到 ${label(sold.item)}（卖家 ${sold.seller}）", Tone.Good)
@@ -798,9 +802,10 @@ object PlayerOps:
       _    <- npcFor(w, p, npc, _ == MerchantService.Guild)
       _    <- Either.cond(p.gold >= fee, (), s"建行会要 ${fee.value} 金币，你的不够")
       horn <- p.bag.flatten.find(_.name == item).toRight(s"建行会要一个${item.value}，你的包裹里没有")
+      gold <- Purse.spend(p.gold, fee.value)
       made <- w.hall.found(who.charName, name, w.now)
     yield
-      p.gold = p.gold - fee
+      p.gold = gold
       Inventory.take(p, horn.uid, Some(1), () => w.newUid())
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交了${item.value}和 ${fee.value} 金币，行会 $made 建立了", Tone.Good)
@@ -815,10 +820,10 @@ object PlayerOps:
     for
       who <- personal(p)
       _   <- npcFor(w, p, npc, _ == MerchantService.Guild)
-      _   <- Either.cond(p.gold >= fee, (), s"申请行会战要 ${fee.value} 金币，你的不够")
+      gold <- Purse.spend(p.gold, fee.value).left.map(_ => s"申请行会战要 ${fee.value} 金币，你的不够")
       foe <- w.hall.declareWar(who.charName, guild, w.now)
     yield
-      p.gold = p.gold - fee
+      p.gold = gold
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"交了 ${fee.value} 金币，和行会 $foe 的行会战已申请", Tone.System)
       w.out.checkpoint(p)
@@ -840,9 +845,10 @@ object PlayerOps:
       q            = Forge.quote(it, stat, p.bag.flatten, w.catalog.item)
       _           <- Forge.refusal(q, p.gold.value).toLeft(())
       _           <- Either.cond((q.uids, q.gold, q.chance, q.back) == seen, (), "包裹里的东西或强化的价钱变了，请重新确认")
+      gold        <- Purse.spend(p.gold, q.gold.toLong)
     yield
       given Rng = w.rngOf
-      p.gold = p.gold - Gold(q.gold)
+      p.gold = gold
       q.uids.foreach(j => Inventory.take(p, j, None, () => w.newUid()))
       val name = RandomUpgrade.shownName(it)
       Forge.attempt(it, q) match
@@ -870,10 +876,10 @@ object PlayerOps:
       d           <- defOf(w, it)
       _           <- Repair.refusal(shop.defn, kind, d, it).toLeft(())
       cost         = Repair.cost(kind, d, it)
-      _           <- Either.cond(p.gold.value >= cost, (), s"金币不够，${kind.label}要 $cost 金币")
+      gold        <- Purse.spend(p.gold, cost.toLong).left.map(_ => s"金币不够，${kind.label}要 $cost 金币")
     yield
       val fixed = Repair.repaired(kind, it)
-      p.gold = p.gold - Gold(cost)
+      p.gold = gold
       put(p, place, Some(fixed))
       place match
         case ItemPlace.Worn(_) => w.vitals.recalc(p)
@@ -891,9 +897,10 @@ object PlayerOps:
       (place, it) <- carriedOrWhy(p, uid)
       q           <- DressSwap.check(it, p.gold)
       _           <- Either.cond(q.gold == seen, (), "换性别的价钱变了，请重新确认")
+      gold        <- Purse.spend(p.gold, q.gold.value)
     yield
       val made = DressSwap.swapped(it, q)
-      p.gold = p.gold - q.gold
+      p.gold = gold
       put(p, place, Some(made))
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"${shop.defn.name}：${RandomUpgrade.shownName(it)}换成了${RandomUpgrade.shownName(made)}，花费 ${q.gold.value} 金币", Tone.Item)
@@ -905,8 +912,9 @@ object PlayerOps:
       n <- npcFor(w, p, npc, _ == MerchantService.Barber)
       s <- Barber.check(style, p.hair, p.gold)
       _ <- Either.cond(s.price == seen, (), "这款发型的价钱变了，请重新确认")
+      g <- Purse.spend(p.gold, s.price.value)
     yield
-      p.gold = p.gold - s.price
+      p.gold = g
       p.hair = s.id
       w.out.selfSound(p, Sounds.money)
       w.out.notice(p, s"${n.defn.title}：给你换成了${s.name}，花费 ${s.price.value} 金币", Tone.Item)

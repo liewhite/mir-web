@@ -194,9 +194,8 @@ private[world] final class Trades(w: World):
       val saved = d.sides.map(s => s -> Pocket.of(s.p))
       // 拿出各自放的东西（刚核对过，个数都够）；拆开一叠时拿出的那份换新编号
       val outgoing = d.sides.map(s => s -> s.stakes.flatMap(st => Inventory.take(s.p, st.uid, Some(st.count), () => w.newUid())))
-      d.sides.foreach(s => s.p.gold = s.p.gold - s.gold)
-      // 各自收下对方的金币后身上多少；放不下是 None（#2100）
-      val received = d.sides.map(s => s -> Purse.add(s.p.gold, d.other(s).gold.value).toOption)
+      // 各自付出、收下对方的金币后身上多少；放不下是 None（#2100），付不起刚核对过不会发生（也当不成交）
+      val received = d.sides.map(s => s -> Purse.spend(s.p.gold, s.gold.value).flatMap(Purse.add(_, d.other(s).gold.value)).toOption)
       def incoming(s: Side) = outgoing.collectFirst { case (x, items) if x eq d.other(s) => items }.getOrElse(Vector.empty)
       val short = received.collect { case (s, g) if g.isEmpty || !incoming(s).forall(Inventory.add(w.catalog, s.p, _)) => s }
       if short.nonEmpty then

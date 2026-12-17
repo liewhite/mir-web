@@ -1338,7 +1338,7 @@ object WorldSpec extends ZIOSpecDefault:
         s.cmd(p, GameCmd.Sell(shop.id, uid))
         def refused(r: Vector[ServerMsg]) = r.exists { case ServerMsg.Refused(_, _) => true; case _ => false }
         assertTrue(
-          g1 == g0 - Gold(price),
+          g1 == Gold(g0.value - price),
           refused(notSold), refused(poor), refused(far),
           sold1,
           p.gold == Gold(1000 + price / 2 * stack.count),
@@ -1387,7 +1387,7 @@ object WorldSpec extends ZIOSpecDefault:
           afterBad,
           free == 2, refused(tooMany),
           p.bag.forall(_.isDefined),
-          p.gold == g2 - Gold(wprice * free),
+          p.gold == Gold(g2.value - wprice * free),
           s.consistent(p)
         )
       },

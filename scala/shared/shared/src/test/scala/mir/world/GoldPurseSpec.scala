@@ -49,6 +49,15 @@ object GoldPurseSpec extends ZIOSpecDefault:
         Purse.room(Gold(max + 5)) == 0L
       )
     },
+    test("Purse.spend：够才扣、扣到 0 为止，负数和不够都不扣（#2106）") {
+      assertTrue(
+        Purse.spend(Gold(10), 10) == Right(Gold.zero),
+        Purse.spend(Gold(10), 3) == Right(Gold(7)),
+        Purse.spend(Gold(10), 11) == Left(Purse.short),
+        Purse.spend(Gold(10), -1).isLeft,
+        Purse.spend(Gold(Int.MaxValue.toLong + 5), 6) == Right(Gold(Int.MaxValue.toLong - 1))
+      )
+    },
     test("捡钱：过了 21.47 亿照常加；放不下捡不起、留在地上并提示") {
       val s = Sim()
       val p = s.join("甲", Cell(500, 500), Gold(Int.MaxValue))

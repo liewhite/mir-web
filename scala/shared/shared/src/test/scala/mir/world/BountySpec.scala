@@ -155,7 +155,7 @@ object BountySpec extends ZIOSpecDefault:
         far.exists(_.contains("太远")),
         unchanged,
         ok.isEmpty,
-        a.gold == gold0 - Gold(wom.price.value * 2),
+        a.gold == Gold(gold0.value - wom.price.value * 2),
         s.notices("乙").exists(_.contains("甲出钱悬赏你")),
         board.open.map(o => (o.target, o.employer, o.count, o.alive, o.running)) == List(("乙", "甲", 2, 2, true))
       )

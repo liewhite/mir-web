@@ -113,7 +113,7 @@ object Mp:
 
 /**
  * 金币（#2100 起 64 位；之前是 Int，过了 21.47 亿翻成负数）。身上上限在数值表（rates.tsv goldMax），
- * 加钱只经 mir.rules.Purse（唯一查上限的地方），所以这里没有 `+`。存档里旧的 Int 数照样读得进来。
+ * 加钱、扣钱只经 mir.rules.Purse（唯一查上限和够不够的地方，#2106），所以这里没有 `+`、`-`。存档里旧的 Int 数照样读得进来。
  */
 opaque type Gold = Long
 object Gold:
@@ -121,7 +121,6 @@ object Gold:
   val zero: Gold           = 0L
   extension (g: Gold)
     def value: Long          = g
-    def -(o: Gold): Gold     = g - o
     def >=(o: Gold): Boolean = g >= o
     def <(o: Gold): Boolean  = g < o
   given JsonCodec[Gold] = JsonCodec.long
