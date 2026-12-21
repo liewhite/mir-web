@@ -4,7 +4,7 @@ import mir.core.*
 import mir.data.*
 import mir.model.*
 import mir.testkit.TestFiles
-import mir.tuning.{UpgradePart, UpgradeStat}
+import mir.tuning.{Builtin, EconomyParams, Tables, Tuning, UpgradePart, UpgradeStat}
 import zio.json.*
 import zio.test.*
 
@@ -97,6 +97,27 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
         got("重盔甲(男)")(UpgradeStat.Luck), got("重盔甲(男)")(UpgradeStat.Speed),
         speeds.forall(_ >= 0), speeds.exists(_ > 0),
         swords.forall(_.strength == 0) // 极品不出强度（用户 12-04 15:27 定）
+      )
+    },
+    test("#2218 谁都能穿的装备先定一个职业：一件里攻击/准确、魔法、道术只出一个职业的，三个职业约各三分之一；economy.tsv 写「混出」照 #1656 会混") {
+      given Rng = Rng.seeded(2218)
+      def jobsIn(b: ItemBonus): Set[Job] =
+        Set(Job.Warrior -> (b.dc + b.hit), Job.Wizard -> b.mc, Job.Taoist -> b.sc).collect { case (j, n) if n > 0 => j }
+      def roll(name: String): Seq[Set[Job]] =
+        val d = item(name)
+        (1 to 3000).map(_ => jobsIn(RandomUpgrade.spread(8, RandomUpgrade.eligible(d, UpgradePart.ofMode(d.mode).get))))
+      val shared = List("道士头盔", "金戒指", "降妖除魔戒指", "魔法手镯", "重盔甲(男)")
+      val rolled = shared.map(n => n -> roll(n)).toMap
+      def share(js: Seq[Set[Job]], j: Job): Double = js.count(_ == Set(j)).toDouble / js.count(_.nonEmpty)
+      val files  = Builtin.files
+      val mixed = Tables.decode(files.updated(EconomyParams.File, files(EconomyParams.File).replace("upgradeSharedGearJobs\t先定一个", "upgradeSharedGearJobs\t混出")))
+        .fold(e => throw new AssertionError(e.mkString("；")), identity)
+      val mixedRolls = Tuning.withTables(mixed)(roll("金戒指"))
+      assertTrue(
+        rolled.values.forall(_.forall(_.size <= 1)),
+        rolled.values.forall(js => Job.values.forall(j => share(js, j) > 0.28 && share(js, j) < 0.39)),
+        roll("骑士手镯").forall(_.subsetOf(Set(Job.Warrior))), // 只算战士的照旧
+        mixedRolls.exists(_.size > 1)
       )
     },
     test("#1656 剩下的点数付不起就停：3 点只能出幸运（1 点花 2）时加 1 点幸运、剩 1 点作废") {

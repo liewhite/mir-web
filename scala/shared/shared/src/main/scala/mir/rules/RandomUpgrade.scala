@@ -3,7 +3,7 @@ package mir.rules
 import mir.core.{ItemName, MapId}
 import mir.data.{ItemDef, Span}
 import mir.model.{ItemBonus, ItemInstance, Job}
-import mir.tuning.{EconomyParams, Tuning, UpgradeDuraTable, UpgradePart, UpgradePointsTable, UpgradeStat, UpgradeStatTable}
+import mir.tuning.{EconomyParams, SharedGearJobs, Tuning, UpgradeDuraTable, UpgradePart, UpgradePointsTable, UpgradeStat, UpgradeStatTable}
 
 import scala.annotation.tailrec
 
@@ -13,7 +13,7 @@ import scala.annotation.tailrec
  * 2. 把点数一点一点分给属性：每次在这件能出、且剩下的点数付得起的属性里按权重挑一个，加 1 点、扣它的价格（upgrade-stats.tsv），
  *    花光或一项都付不起为止（等于「付不起就重摇」，不会卡死）；
  * 3. 持久照旧另掷：1/economy.tsv 的 upgradeMonOdds 机会按 upgrade-dura.tsv 加持久，只加持久不算极品。
- * 能出哪些属性：表里这个部位写了「出」的；职业属性（表的「职业」列）另按装备归哪个职业限定（见 jobsOf）。
+ * 能出哪些属性：表里这个部位写了「出」的；职业属性（表的「职业」列）另按装备归哪个职业限定（见 jobsOf），谁都能穿的先定一个职业（#2218，见 rollJobs）。
  * 总点数（points）= 各属性 × 价格的合计，小极品门槛、名字里的「(极品+N)」都用它，存档里不另存，按现在的表现算。
  */
 object RandomUpgrade:
@@ -40,10 +40,23 @@ object RandomUpgrade:
       val own = Set(Job.Warrior -> d.effects.dc, Job.Wizard -> d.effects.mc, Job.Taoist -> d.effects.sc).collect { case (j, span) if adds(span) => j }
       if own.isEmpty then Job.values.toSet else own
 
-  /** 这件装备能分到哪些属性（表里这个部位写了「出」、权重不为 0，职业属性只出在算那个职业的装备上），按表的属性顺序 */
-  def eligible(d: ItemDef, part: UpgradePart): List[UpgradeStat] =
+  /**
+   * 这次掷极品职业属性按哪些职业出（#2218，用户 12-21 定）：算好几个职业的装备，economy.tsv 的 upgradeSharedGearJobs 是「先定一个」时
+   * 先在这几个职业里随便定一个（各占一份），攻击/准确、魔法、道术只出这一个职业的；「混出」时几个职业的都能出（#1656 原做法）。只算一个职业的装备不掷。
+   */
+  private def rollJobs(d: ItemDef)(using rng: Rng): Set[Job] =
+    val jobs = Job.values.toVector.filter(jobsOf(d))
+    econ(EconomyParams.upgradeSharedGearJobs) match
+      case SharedGearJobs.PickOne if jobs.size > 1 => Set(jobs(rng.random(jobs.size)))
+      case _                                       => jobs.toSet
+
+  /**
+   * 这件装备这次能分到哪些属性（表里这个部位写了「出」、权重不为 0，职业属性只出在算那个职业的装备上，谁都能穿的先按 rollJobs 定职业），按表的属性顺序。
+   * 每掷一件极品调一次（rollJobs 要掷骰）。
+   */
+  def eligible(d: ItemDef, part: UpgradePart)(using Rng): List[UpgradeStat] =
     val t    = stats
-    val jobs = jobsOf(d)
+    val jobs = rollJobs(d)
     UpgradeStat.values.toList.filter(s => t(s).parts(part) && t(s).weight > 0 && t(s).job.forall(jobs))
 
   /** 按权重挑一个 */

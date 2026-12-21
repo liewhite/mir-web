@@ -50,6 +50,16 @@ object UpgradeStat:
   given zio.json.JsonCodec[UpgradeStat] = mir.core.EnumCodec.byName(values, _.toString)
 
 /**
+ * 算好几个职业的装备（谁都能穿的道士头盔、金戒指、降妖除魔戒指等）掷极品时，职业属性（攻击/准确、魔法、道术）怎么出（economy.tsv 的 upgradeSharedGearJobs，#2218）。
+ * 规则见 mir.rules.RandomUpgrade.eligible。
+ */
+enum SharedGearJobs(val label: String):
+  /** 先在算的职业里随便定一个，职业属性只出这个职业的（用户 12-21 定，#2218） */
+  case PickOne extends SharedGearJobs("先定一个")
+  /** 算的几个职业的属性都能出、一件里可能混着（#1656 原做法） */
+  case Mixed extends SharedGearJobs("混出")
+
+/**
  * 总点数表 upgrade-points.tsv：一列一套机会，第 i 个是掷出 i + 1 点的机会（十万分之），剩下的机会不加。
  * 第一列「普通」管别的地方；其余每列以场所（manor.tsv 的列名）命名，怪死在那个场所的图上就用那一列（#2216 烧钱图，用户 12-21 定）。
  */

@@ -62,4 +62,6 @@ object EconomyParams extends KeyValueSchema("economy.tsv"):
   // ---------- 极品 ----------
   val upgradeMonOdds     = int("upgradeMonOdds", 1, 1_000_000)
   val upgradeDuraCapPoints = int("upgradeDuraCapPoints", 1, 65)
+  /** #2218：谁都能穿的装备极品里的职业属性，先定一个职业还是混出 */
+  val upgradeSharedGearJobs = choice("upgradeSharedGearJobs", SharedGearJobs.values.toSeq, _.label)
 
