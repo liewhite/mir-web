@@ -122,7 +122,7 @@ object GameDataSpec extends ZIOSpecDefault:
       assertTrue(
         menu.toSet == (Set("6", "61", "62", "611", "621", "612", "613", "622", "63", "632", "631", "64").map(("魔龙", _)) + (("城市", "6"))),
         fromCity == molong,
-        boss.toSet -- zuma == Set("66", "H010"), boss.exists(zuma), // 幻境十层（#1329）、祖玛阁（#1940 boss 房）也刷
+        boss.toSet -- zuma == Set("66", "H010", "SQ01"), boss.exists(zuma), // 幻境十层（#1329）、祖玛阁（#1940 boss 房）、烧钱图（#2216）也刷
         highMaps -- zuma == Set("66", "65", "H010"), highMaps.exists(zuma),
         mir.rules.Rates.bosses(MonsterName("魔龙教主")),
         monsters.filter(_.name.value.startsWith("魔龙")).forall(m => catalog.actions(m).isDefined)
