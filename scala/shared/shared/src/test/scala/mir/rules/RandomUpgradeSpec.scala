@@ -13,6 +13,8 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
     Catalog.decode(TestFiles.gameJson).fold(e => throw new AssertionError(e), identity)
 
   private def item(n: String) = catalog.item(ItemName(n)).get
+  /** 不是场所的图（用「普通」列） */
+  private val Town = MapId("0")
 
   def spec = suite("极品（#1191、#1656）")(
     test("附加属性叠在物品表那项上：防御魔防攻魔道加上限，其余直接相加") {
@@ -34,11 +36,11 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
       given Rng = Rng.seeded(1656)
       val n     = 400_000
       val armor = item("重盔甲(男)")
-      val pts   = (1 to n).map(_ => RandomUpgrade.rollPoints())
+      val pts   = (1 to n).map(_ => RandomUpgrade.rollPoints(Town))
       val share = (p: Int => Boolean) => pts.count(p).toDouble / n
       // 衣服能出的属性里有价格 1 的，点数总能花光
       val spent = (1 to 10).forall(k => (1 to 300).forall(_ => RandomUpgrade.points(RandomUpgrade.spread(k, RandomUpgrade.eligible(armor, UpgradePart.Dress))) == k))
-      val drops = (1 to 100_000).map(i => RandomUpgrade.monsterDrop(ItemInstance.fresh(ItemUid(i.toLong), armor), armor))
+      val drops = (1 to 100_000).map(i => RandomUpgrade.monsterDrop(ItemInstance.fresh(ItemUid(i.toLong), armor), armor, Town))
       val rate  = drops.count(_.special).toDouble / drops.size
       assertTrue(
         share(_ >= 1) > 0.195 && share(_ >= 1) < 0.205,
@@ -50,6 +52,19 @@ object RandomUpgradeSpec extends ZIOSpecDefault:
         rate > 0.195 && rate < 0.205,
         drops.forall(i => i.dura == i.duraMax && i.duraMax >= armor.dura),
         drops.exists(_.duraMax > armor.dura)
+      )
+    },
+    test("#2216 烧钱图（manor.tsv 的场所）里按 upgrade-points.tsv「烧钱图」列掷：约 40% 出极品，11～15 点合计约 0.05%，最多 15 点；别的图照「普通」列") {
+      given Rng = Rng.seeded(2216)
+      val n     = 400_000
+      val burn  = mir.rules.ManorRules.venues.find(_.toll.isDefined).get.map
+      val pts   = (1 to n).map(_ => RandomUpgrade.rollPoints(burn))
+      val share = (p: Int => Boolean) => pts.count(p).toDouble / n
+      assertTrue(
+        share(_ >= 1) > 0.395 && share(_ >= 1) < 0.406,
+        share(_ == 1) > 0.276 && share(_ == 1) < 0.284,
+        share(_ >= 11) > 0.0004 && share(_ >= 11) < 0.0006,
+        pts.max == 15
       )
     },
     test("#1656 职业属性只出本职业的：战士装只出攻击（和准确）、法师装只出魔法、道士装只出道术，谁都算的看本身加什么、都不加的三项都能出；不出强度，攻速只加不减") {

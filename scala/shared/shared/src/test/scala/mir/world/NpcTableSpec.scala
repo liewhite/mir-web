@@ -36,12 +36,12 @@ object NpcTableSpec extends ZIOSpecDefault:
   private def row(name: String)(c: Vector[String]): Boolean = c(0) == "3" && c(4) == name
 
   def spec = suite("NPC 表（#1829）")(
-    test("内置表：91 个 NPC（#2095 加盟重理发师）、同图不重名、和游戏数据对得上；开图时站上本图的 NPC") {
+    test("内置表：92 个 NPC（#2095 加盟重理发师，#2216 加藏宝图）、同图不重名、和游戏数据对得上；开图时站上本图的 NPC") {
       val t = Tables.builtin.npcs
       val w = world()
       assertTrue(
-        t.rows.size == 91,
-        t.rows.map(_.ref).distinct.size == 91,
+        t.rows.size == 92,
+        t.rows.map(_.ref).distinct.size == 92,
         Tables.check(Tables.builtin, catalog).isEmpty,
         npcs(w).map(n => n.ref -> n.cell).toSet == catalog.merchantsOn(town.id).map(d => d.ref -> d.at).toSet,
         catalog.goods(MerchantRef(MapId("3"), "药店老板")).nonEmpty,

@@ -173,6 +173,7 @@ final class GameClient(val catalog: Catalog, env: ClientEnv):
       case ServerMsg.Assailed(by)           => pilot = pilot.struck(by)
       case ServerMsg.Miss(t)                => fx = fx.float(Floater(t, "MISS", FloatTone.Miss, local))
       case ServerMsg.Heal(t, n)             => if n > 0 then fx = fx.float(Floater(t, s"+$n", FloatTone.Heal, local))
+      case ServerMsg.Spent(g)               => view.me.foreach(me => fx = fx.float(Floater(me, s"-${g.value}", FloatTone.Spent, local)))
       case ServerMsg.Chat(from, text, kind) =>
         // 队伍、行会聊天照原版只进聊天框（系统消息），不在头上冒字
         if kind != ChatKind.Group && kind != ChatKind.Guild then speaker(from).foreach(id => fx = fx.say(Bubble(id, text, local)))

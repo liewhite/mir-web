@@ -18,12 +18,12 @@ object GameDataSpec extends ZIOSpecDefault:
     test("完整解码，条数对得上") {
       val d = catalog.data
       assertTrue(
-        d.maps.size == 265 + 16 + 10 + 1 + 20 + 1 + 1, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）+ 卧龙山庄（#1570）+ 火龙神殿（#1759）
+        d.maps.size == 265 + 16 + 10 + 1 + 20 + 1 + 1 + 1, // 1.76 数据表 + 1.80 魔龙补充表（#1313）+ 幻境（#1317）+ 圣域（#1332）+ 试炼房（#1515）+ 卧龙山庄（#1570）+ 火龙神殿（#1759）+ 烧钱图（#2216）
         d.routes.size == 1301 + 173 + 19 + 3,
         d.guards.size == 49,
         // NPC 在数值表 npcs.tsv（#1829），游戏数据里只剩货单：1.76 数据表里卖东西的店 + 魔龙城、魔龙关的店（#1313）
         d.shops.size == 58 + 6,
-        d.minimaps.size == 117 + 14 + 9 + 1 + 1,
+        d.minimaps.size == 117 + 14 + 9 + 1 + 1 + 1, // 烧钱图借牛魔寺庙一层的小地图（#2216）
         // 刷怪点、怪的条数不在这里数（#1552：它们在数值表里，加一行就变；表本身的约束在 TuningSpec）。带数字的变体显示本名
         monsters.exists(m => m.display != m.name),
         monsters.filter(m => m.display != m.name).forall(m => m.name.value.startsWith(m.display.value) && m.name.value.drop(m.display.value.length).forall(_.isDigit)),

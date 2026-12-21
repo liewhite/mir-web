@@ -402,7 +402,7 @@ final class Vitals(w: World):
       // 可叠的一叠（#1159）：护身符、药粉的数量是次数（#1213）；不可叠的装备可能是极品
       val inst =
         if ItemKind.stacks(p.item) then Charges.settle(p.item, fresh.copy(count = p.count))
-        else RandomUpgrade.monsterDrop(fresh, p.item)
+        else RandomUpgrade.monsterDrop(fresh, p.item, w.mapId)
       Loot.Item(inst) -> DropRules.toOwner(p.item)
     }
     (coins.map(_ -> true) ++ things).foreach { (loot, toOwner) =>

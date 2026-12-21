@@ -206,6 +206,7 @@ final class World(
   private[world] val trials: Trials             = Trials(this)
   private[world] val outposts: Outposts         = Outposts(this)
   private[world] val casino: Casino             = Casino(this, cards.getOrElse(rng))
+  private[world] val tolls: TollKeeper         = TollKeeper(this)
 
   // 对外（服务端、测试）开放的查询和进出图
   export grid.{occupant, occupants, canEnter, walkableFor, freeCellNear, randomSpot}
@@ -323,6 +324,7 @@ final class World(
       spawner.run()
       bots.run()
       trials.run()
+      tolls.run()
       actorsNow.foreach { a =>
         if actors.contains(a.id) then
           a match

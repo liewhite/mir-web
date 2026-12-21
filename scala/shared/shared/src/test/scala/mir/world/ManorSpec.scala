@@ -77,7 +77,7 @@ object ManorSpec extends ZIOSpecDefault:
       val spots = Tuning.current.botSpots.on(manorDef.id)
       assertTrue(
         manorDef.width == 250, catalog.data.minimaps.get(manorDef.id).contains(302),
-        catalog.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 2,
+        catalog.merchants.count(m => m.service == MerchantService.Manor && m.map == town) == 3, // 卧龙笔记、火龙将军、藏宝图（#2216）
         Tables.check(Tables.builtin, catalog).isEmpty,
         spots.groupBy(_.rank).view.mapValues(_.map(_.groups).sum).toMap == Map("护卫" -> 10, "将军" -> 13, "护法" -> 6, "长老" -> 3, "庄主" -> 1), // 12-09 #1810 路线外空地补 11 组
         spots.forall(_.beat match { case SpotBeat.Hold(_) => true; case _ => false }),
@@ -374,6 +374,43 @@ object ManorSpec extends ZIOSpecDefault:
         Drugs.at(manorDef) == DrugRule.NoInstant, refused.exists(_.contains("一次回满")), p.refill.exists(_.pools.hp > 0), p.bag(0).isDefined,
         RandomMove.scrollRefusal(manorDef, true).contains("卧龙山庄里不能随机传送"), RandomMove.spaceMoveRefusal(manorDef).isDefined,
         SpellRules.tamedBan(manorDef).contains(TamedBan.Venue("卧龙山庄")), SpellRules.tamedBan(catalog.map(town).get).isEmpty
+      )
+    },
+    test("烧钱图（#2216）：藏宝图不收门票、50 级放进；图里活着的真人每秒扣钱（收钱声、头上飘字），钱不够送回盟重城里那一点，死了不扣") {
+      val v    = ManorRules.venueOf("藏宝图").get
+      val toll = v.toll.get
+      val w0   = open(town)
+      val npc  = w0.actorsNow.collectFirst { case n: Npc if n.defn.name == "藏宝图" => n }.get
+      val low  = join(w0, "小号", npc.cell.step(Dir.Left), level = v.minLevel - 1)
+      val ok   = join(w0, "大号", npc.cell.step(Dir.Down), level = v.minLevel)
+      ok.gold = Gold(123)
+      w0.handle(low.id, GameCmd.EnterManor(npc.id))
+      val refused = w0.flush().messages.getOrElse(low.id, Vector.empty).collect { case ServerMsg.Refused(why, _) => why }
+      w0.handle(ok.id, GameCmd.EnterManor(npc.id))
+      val entered = w0.flush()
+      val w    = open(v.map)
+      val rich = join(w, "富人", Cell(30, 30))
+      rich.gold = Gold(toll.gold.value * 3 + 5)
+      val dead = join(w, "死人", Cell(40, 40))
+      dead.gold = Gold(toll.gold.value * 10)
+      dead.dead = true
+      run(w, 50) // 进图后第一步起算
+      def round(): Outbox =
+        w.tick(w.now + toll.everyMs)
+        w.flush()
+      val first = round()
+      round(): Unit
+      round(): Unit
+      val third = rich.gold
+      val last  = round()
+      assertTrue(
+        v.fee == Gold.zero, toll.everyMs == 1000L, toll.homeMap == town, Some(toll.homeAt) == Tuning.current.maps.town(town),
+        refused.exists(_.contains(s"${v.minLevel} 级")),
+        entered.departures.find(_.player == ok.id).exists(_.to == Place(v.map, v.entry)), ok.gold == Gold(123),
+        first.messages(rich.id).contains(ServerMsg.Spent(toll.gold)), first.messages(rich.id).contains(ServerMsg.Sound(Sounds.money, None)),
+        third == Gold(5), dead.gold == Gold(toll.gold.value * 10),
+        last.departures.find(_.player == rich.id).exists(_.to == Place(town, toll.homeAt)), rich.gold == Gold(5),
+        last.messages(rich.id).exists { case ServerMsg.Notice(t, Tone.Bad) => t.contains("金币不够"); case _ => false }
       )
     },
     test("人机不满血就喝药（不看门槛）") {

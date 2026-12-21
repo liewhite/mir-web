@@ -669,7 +669,7 @@ final class Bots(w: World):
       p.side = Camp.Bots(rk.camp)
       // 身上每件照怪物爆装备的规则掷一次极品和加持久（用户 12-06 #1689 定：人机因此变强，死了掉下来带着这份极品）
       BotSquads.outfit(rk, s.job, sex).foreach { (place, name) =>
-        for d <- w.catalog.item(name); it <- w.newItem(name) do p.worn(place) = RandomUpgrade.monsterDrop(it, d)(using rng)
+        for d <- w.catalog.item(name); it <- w.newItem(name) do p.worn(place) = RandomUpgrade.monsterDrop(it, d, w.mapId)(using rng)
       }
       // 带的药符照档表，不看这张图的许喝药规矩（带了就喝，用户 12-07 #1707）
       BotSquads.supplies(rk, s.job).zipWithIndex.foreach { case ((name, count), i) =>

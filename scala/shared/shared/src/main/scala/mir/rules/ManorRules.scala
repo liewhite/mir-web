@@ -1,6 +1,6 @@
 package mir.rules
 
-import mir.core.{Cell, Gold, MapId}
+import mir.core.{Cell, Digits, Gold, MapId}
 import mir.data.{DrugRule, MapDef}
 import mir.tuning.{ManorParams as K, Tuning}
 
@@ -28,6 +28,20 @@ object ManorRules:
     def barsTamed: Boolean = !v(K.tamedPets)
     /** 随机传送被拒时给玩家看的话 */
     def randomMoveRefusal: String = s"${name}里不能随机传送"
+    /** 交门票后的话（不收门票的场所不提钱） */
+    def welcome: String = if fee.value > 0 then s"交了门票 ${fee.value} 金币，进入$name" else s"进入$name"
+
+    /** 在图里每次扣多少金币（#2216）；None = 不扣 */
+    def toll: Option[Tolls] = Option.when(v(K.toll) > 0) {
+      val (m, c) = tollHome
+      Tolls(Gold(v(K.toll)), v(K.tollMs).toLong, m, c)
+    }
+
+    /** 钱不够扣时送回哪里：收门票的 NPC 所在的城的那一点（换表时已查过有） */
+    private def tollHome: (MapId, Cell) =
+      val t = Tuning.current
+      t.npcs.rows.iterator.filter(_.name == npc).flatMap(m => t.maps.town(m.map).map(m.map -> _)).nextOption()
+        .getOrElse(t.maps.homeMap -> t.maps.homeAt)
 
     /** 关着时谁能进：账号在放行名单里（不分大小写）。account 为空（本机模式没有账号）按不在名单算。 */
     def admits(account: Option[String]): Boolean =
@@ -39,6 +53,14 @@ object ManorRules:
       else if level < minLevel then Some(s"要 $minLevel 级才能进$name")
       else if gold.value < fee.value then Some(s"门票要 ${fee.value} 金币，你的金币不够")
       else None
+
+  /**
+   * 烧钱图的扣钱（#2216，用户 12-21 定）：活着的在线玩家在图里每满 everyMs 扣 gold；不够扣就送回 homeMap 的 homeAt（收门票的 NPC 所在的城）。
+   * 进图（含上线、复活后重进）起算，死了、下线、离开就停。规矩在 mir.world.TollKeeper。
+   */
+  final case class Tolls(gold: Gold, everyMs: Long, homeMap: MapId, homeAt: Cell):
+    /** 钱不够时给玩家看的话 */
+    def broke(venue: String, homeTitle: String): String = s"金币不够付${venue}的花费（每次 ${Digits.grouped(gold.value)}），送回$homeTitle"
 
   /** 表里的全部场所（按列的先后） */
   def venues: Vector[Venue] = K.venues(Tuning.current(K)).map((n, v) => Venue(n, v))

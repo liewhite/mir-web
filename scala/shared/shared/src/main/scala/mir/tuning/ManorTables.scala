@@ -28,6 +28,13 @@ object ManorParams extends StyledKeySchema("manor.tsv", "卧龙山庄"):
   val drugs     = choice("manorDrugs", DrugRule.values.toSeq, _.label)
   /** NPC 对话框里的介绍（「\」换行） */
   val intro     = text("manorIntro")
+  /**
+   * 在图里每秒扣多少金币（#2216 烧钱图，用户 12-21 定）：0 = 不扣。活着的在线玩家每满一秒扣一次，
+   * 钱不够扣就送回收门票的 NPC 所在的城（maps.tsv「城」那一点）。
+   */
+  val toll      = long("manorTollGold", 0, 2_000_000_000L)
+  /** 隔多少毫秒扣一次（manorTollGold 是每次扣的数） */
+  val tollMs    = int("manorTollMs", 100, 3_600_000)
 
   def mapId(v: Values): MapId = MapId(v(map))
 
@@ -46,7 +53,10 @@ object ManorParams extends StyledKeySchema("manor.tsv", "卧龙山庄"):
         case Some(m) => Option.when(v(entry).x >= m.width || v(entry).y >= m.height)(s"$file「$name」：manorEntry ${v(entry).x},${v(entry).y} 超出 ${m.id.value}（${m.width}×${m.height}）").toList
       val npcErrs = Option.when(!t.npcs.rows.exists(m => m.name == v(npc) && m.service == mir.data.MerchantService.Manor))(
         s"$file「$name」：manorNpc「${v(npc)}」NPC 表 ${NpcTable.File} 里没有这个收门票的 NPC（功能「${mir.data.MerchantService.Manor.label}」）")
-      mapErrs ++ npcErrs
+      // 扣钱的场所要能把钱不够的人送回去：收门票的 NPC 所在的图要是城（#2216）
+      val tollErrs = Option.when(v(toll) > 0 && !t.npcs.rows.exists(m => m.name == v(npc) && t.maps.town(m.map).isDefined))(
+        s"$file「$name」：manorTollGold 不是 0 时，manorNpc「${v(npc)}」要站在城里（${MapTable.File} 写了「城」的图），钱不够的人送回那座城")
+      mapErrs ++ npcErrs ++ tollErrs
     }
     def dup(what: String, of: Values => String): List[String] =
       all.groupBy((_, v) => of(v)).collect { case (k, vs) if vs.size > 1 => s"$file：${vs.map(_._1).mkString("、")} 的 $what 都是「$k」，每个场所要不一样" }.toList

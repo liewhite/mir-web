@@ -1347,6 +1347,10 @@ object ClientSpec extends ZIOSpecDefault:
           s"${d.title}：\\我能帮你强化手上拿着的武器，挑一项属性，成功就 +1，失败可能倒退，但不会碎。\\会收走金币和包裹里这项最高的几件首饰，\\不想用的先存仓库。"
         case MerchantService.Shop if Forge.offeredBy(d) => s"${d.title}：\\欢迎光临，买卖武器还是强化手上的武器？"
         case MerchantService.Shop          => s"${d.title}：\\欢迎光临，看看有什么需要的？"
+        // 烧钱图（#2216）是进表后加的：不收门票，规矩那行多一句扣钱
+        case MerchantService.Manor if ManorRules.venueOf(d.name).exists(_.toll.isDefined) =>
+          val v = ManorRules.venueOf(d.name).get
+          s"${d.title}：\\${v.intro}\\${v.minLevel} 级以上才能进，不收门票，进去不限时，\\出来靠回城（记得带上回城的卷轴）。\\里面每秒扣 1 万金币（不够就送回城）。"
         case MerchantService.Manor =>
           val v     = ManorRules.venueOf(d.name).get
           val rules = List(Option.when(v.randomMoveBarred)("不能随机传送"), Option.when(v.drugs != DrugRule.Any)(v.drugs.label)).flatten
@@ -1382,7 +1386,7 @@ object ClientSpec extends ZIOSpecDefault:
       }.mkString("\n"))
       val changed = Tuning.withTables(Tables.decode(fs).toOption.get)(catalog.merchant(storage.ref).map(MerchantPanel.head))
       assertTrue(
-        all.size == 91, all.map(_.service).distinct.size == MerchantService.values.size,
+        all.size == 92, all.map(_.service).distinct.size == MerchantService.values.size,
         differ.isEmpty,
         changed.contains(s"${storage.name}：东西放我这儿，丢不了。")
       )

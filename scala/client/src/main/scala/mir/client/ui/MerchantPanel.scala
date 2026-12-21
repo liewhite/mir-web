@@ -555,6 +555,14 @@ object MerchantPanel:
     case RepairKind.Normal  => "@repair"
     case RepairKind.Special => "@s_repair"
 
+  /** 烧钱图扣钱的说法（#2216）：「每秒扣 1 万金币（不够就送回城）」 */
+  def tollText(t: ManorRules.Tolls): String =
+    val every = t.everyMs match
+      case 1000                  => "每秒"
+      case ms if ms % 1000 == 0 => s"每 ${ms / 1000} 秒"
+      case ms                    => s"每 $ms 毫秒"
+    s"${every}扣 ${TrialInfo.wan(t.gold.value)}金币（不够就送回城）"
+
   /** 对话框开头：「名字：」接开场白（npcs.tsv，#1829），占位换成表里的数 */
   def head(d: MerchantDef): String = s"${d.title}：${d.greeting.render(slot(d))}"
 
@@ -567,7 +575,7 @@ object MerchantPanel:
       case TalkSlot.VenueLevel => venue.fold("")(_.minLevel.toString)
       case TalkSlot.VenueRules =>
         val rules = venue.toList.flatMap(v =>
-          List(Option.when(v.randomMoveBarred)("不能随机传送"), Option.when(v.drugs != mir.data.DrugRule.Any)(v.drugs.label)).flatten
+          List(Option.when(v.randomMoveBarred)("不能随机传送"), Option.when(v.drugs != mir.data.DrugRule.Any)(v.drugs.label), v.toll.map(tollText)).flatten
         )
         if rules.isEmpty then "" else rules.mkString("\\里面", "、", "。")
       case TalkSlot.GuildItem  => s"${GuildRules.foundItem}"

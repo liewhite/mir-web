@@ -11,6 +11,8 @@ enum FloatTone(val color: String):
   case HurtOther extends FloatTone("#ffd166")
   case Miss      extends FloatTone("#bbbbbb")
   case Heal      extends FloatTone("#7bed9f")
+  /** 扣金币（#2216 烧钱图） */
+  case Spent     extends FloatTone("#ffd700")
 
 /** 说话气泡（别的玩家、自己说的话在头上显示几秒）。 */
 final case class Bubble(actor: ActorId, text: String, born: Double)

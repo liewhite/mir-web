@@ -505,6 +505,8 @@ enum ServerMsg:
   // ---- 个人消息 ----
   case Notice(text: String, tone: Tone)
   case LevelUp(level: Int)
+  /** 身上扣了金币（#2216 烧钱图每秒扣钱）：页面在自己头上飘「-N」 */
+  case Spent(gold: Gold)
   case Died
   /** 被 by 动了手但没当场掉血（下毒，#1513）：页面的自动还手据此记下是谁，和带来源的 Damage 一样 */
   case Assailed(by: ActorId)

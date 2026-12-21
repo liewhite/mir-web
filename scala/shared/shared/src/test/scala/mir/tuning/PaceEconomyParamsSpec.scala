@@ -177,14 +177,14 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
           Map(ExpTable.File -> "等级\t升下一级经验\n1\t40\n") ++
           Map(LevelVitals.File -> setLine(LevelVitals.File, "战士\t血", "战士\t血\t100\t\t0\t\t0")(LevelVitals.File)) ++
           Map(LevelStats.File -> setLine(LevelStats.File, "战士\t防御\t上限", "战士\t防御\t上限\t\t\t5\t1\t0")(LevelStats.File)) ++
-          Map(UpgradePointsTable.File -> "点数\t机会（十万分之）\n1\t0\n2\t0\n3\t100000\n")
+          Map(UpgradePointsTable.File -> "点数\t普通\n1\t0\n2\t0\n3\t100000\n")
       ).fold(e => throw new AssertionError(e.mkString("；")), identity)
       val ring = items.find(_.mode == 22).get
       val sword = items.find(d => d.price >= 100).get
       def snapshot = (
         Pace.WalkMs, Pace.NpcRange, Pricing.sell(sword), Tuning.current.economy(EconomyParams.forgeJewelCount), TradeRules.KeepRange, Leveling.expToNext(50).value,
         Rules.levelAbility(Job.Warrior, 30).maxHp, Rules.levelAbility(Job.Warrior, 30).ac,
-        RandomUpgrade.rollBonus(ring)(using Rng.lowest).map(RandomUpgrade.points), RandomUpgrade.MonOdds
+        RandomUpgrade.rollBonus(ring, mir.core.MapId("0"))(using Rng.lowest).map(RandomUpgrade.points), RandomUpgrade.MonOdds
       )
       val before = snapshot
       val during = Tuning.withTables(edited)(snapshot)
@@ -210,7 +210,7 @@ object PaceEconomyParamsSpec extends ZIOSpecDefault:
       val noItem  = errs(drop(UpgradeStatTable.File, "攻速\t"))
       val badItem = errs(good.updated(UpgradeStatTable.File, good(UpgradeStatTable.File) + "体力恢复\t1\t3\t\t出\t\t\t\t\t\t\t\t\t\n"))
       val numDen  = errs(setLine(UpgradeDuraTable.File, "头盔(15)\t", "头盔(15)\t6\t20\t31\t30\t1"))
-      val over    = errs(setLine(UpgradePointsTable.File, "1\t", "1\t99000"))
+      val over    = errs(setLine(UpgradePointsTable.File, "1\t", "1\t99000\t28000"))
       assertTrue(
         early.exists(_.contains("earlyMs")),
         rush.exists(_.contains("冲撞一格 = runMs ÷ rushStepDiv（600 ÷ 13 = 46）不能小于 50 毫秒")), !rush.exists(_.contains("被推")),

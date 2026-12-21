@@ -49,29 +49,43 @@ object UpgradeStat:
   /** 协议里按名字（铁匠强化选的属性，#1661） */
   given zio.json.JsonCodec[UpgradeStat] = mir.core.EnumCodec.byName(values, _.toString)
 
-/** 总点数表 upgrade-points.tsv：第 i 个是掷出 i + 1 点的机会（十万分之）；剩下的机会不加。 */
-final case class UpgradePointsTable(chances: Vector[Int]):
-  /** 出极品（至少 1 点）的总机会（十万分之） */
-  def total: Int = chances.sum
+/**
+ * 总点数表 upgrade-points.tsv：一列一套机会，第 i 个是掷出 i + 1 点的机会（十万分之），剩下的机会不加。
+ * 第一列「普通」管别的地方；其余每列以场所（manor.tsv 的列名）命名，怪死在那个场所的图上就用那一列（#2216 烧钱图，用户 12-21 定）。
+ */
+final case class UpgradePointsTable(columns: Vector[(String, Vector[Int])]):
+  /** 怪死在某场所（场所名）时用的那套机会；不是场所或没单写的用「普通」 */
+  def chances(venue: Option[String]): Vector[Int] =
+    venue.flatMap(n => columns.collectFirst { case (`n`, c) => c }).getOrElse(columns.head._2)
+  /** 单写了机会的场所名 */
+  def venues: Vector[String] = columns.drop(1).map(_._1)
 
 object UpgradePointsTable extends TableOf[UpgradePointsTable]:
   val File = "upgrade-points.tsv"
   /** 机会的单位：十万分之 */
   val Denominator = 100_000
   private val PointsCol = "点数"
-  private val ChanceCol = "机会（十万分之）"
-  private val Columns   = Vector(PointsCol, ChanceCol)
+  /** 第一列：不在单写的场所里时用 */
+  val BaseCol           = "普通"
   private val MaxPoints = 100
 
   def decode(s: Sheet): Either[List[String], UpgradePointsTable] =
     val r = Reader()
-    if s.dataColumns != Columns then
-      r.fail(s"$File：列名要是「${Columns.mkString("、")}」（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
-    val chances = Sheet.ladder(s, File, PointsCol, from = 1, upTo = MaxPoints, r) { row =>
-      r.take(Sheet.int(row, File, ChanceCol, 0, Denominator), 0L).toInt
+    if s.dataColumns.take(2) != Vector(PointsCol, BaseCol) then
+      r.fail(s"$File：列名要是「$PointsCol、$BaseCol」再加各场所一列一个（另加说明、备注列），现在是「${s.columns.mkString("、")}」")
+    val columns = s.dataColumns.drop(1).map { col =>
+      val chances = Sheet.ladder(s, File, PointsCol, from = 1, upTo = MaxPoints, r) { row =>
+        r.take(Sheet.int(row, File, col, 0, Denominator), 0L).toInt
+      }
+      if chances.sum > Denominator then r.fail(s"$File「$col」列：机会合计 ${chances.sum} 超过 $Denominator（十万分之）")
+      col -> chances
     }
-    if chances.sum > Denominator then r.fail(s"$File：机会合计 ${chances.sum} 超过 $Denominator（十万分之）")
-    r.result(UpgradePointsTable(chances))
+    r.result(UpgradePointsTable(columns))
+
+  /** 除「普通」外的列要是 manor.tsv 里的场所 */
+  override def verify(t: Tables, catalog: mir.data.Catalog): List[String] =
+    val known = ManorParams.venues(t(ManorParams)).map(_._1).toSet
+    t(this).venues.filterNot(known).map(n => s"$File：「$n」列不是 ${ManorParams.file} 里的场所（列名要和场所名一样）").toList
 
 /** 一种属性：1 点花几点总点数、被挑中的相对机会、算哪个职业的属性（None = 通用）、哪些部位能出 */
 final case class UpgradeStatRule(price: Int, weight: Int, job: Option[Job], parts: Set[UpgradePart])

@@ -652,8 +652,8 @@ object PlayerOps:
       g <- Purse.spend(p.gold, v.fee.value)
     yield
       p.gold = g
-      w.out.selfSound(p, Sounds.money)
-      w.out.notice(p, s"交了门票 ${v.fee.value} 金币，进入${v.name}", Tone.System)
+      if v.fee.value > 0 then w.out.selfSound(p, Sounds.money)
+      w.out.notice(p, v.welcome, Tone.System)
       w.roster.transfer(p, Place(v.map, v.entry))
 
   /**

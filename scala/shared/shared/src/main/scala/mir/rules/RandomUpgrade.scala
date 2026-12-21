@@ -1,6 +1,6 @@
 package mir.rules
 
-import mir.core.ItemName
+import mir.core.{ItemName, MapId}
 import mir.data.{ItemDef, Span}
 import mir.model.{ItemBonus, ItemInstance, Job}
 import mir.tuning.{EconomyParams, Tuning, UpgradeDuraTable, UpgradePart, UpgradePointsTable, UpgradeStat, UpgradeStatTable}
@@ -23,10 +23,10 @@ object RandomUpgrade:
   /** 原版 Config.MonRandomAddValue（表 economy.tsv 的 upgradeMonOdds）：#1656 起只管加持久的机会 */
   def MonOdds: Int = econ(EconomyParams.upgradeMonOdds)
 
-  /** 掷总点数（upgrade-points.tsv）：0 = 不是极品 */
-  def rollPoints()(using rng: Rng): Int =
+  /** 掷总点数（upgrade-points.tsv）：0 = 不是极品。怪死在场所的图上（at，#2216 烧钱图）用表里那个场所的列，别处用「普通」列 */
+  def rollPoints(at: MapId)(using rng: Rng): Int =
     val n = rng.random(UpgradePointsTable.Denominator)
-    Tuning.current(UpgradePointsTable).chances.scanLeft(0)(_ + _).drop(1).indexWhere(n < _) + 1
+    Tuning.current(UpgradePointsTable).chances(ManorRules.venueOn(at).map(_.name)).scanLeft(0)(_ + _).drop(1).indexWhere(n < _) + 1
 
   /**
    * 这件装备算哪些职业的（用户 12-04 定）：归哪个职业（GearTiers.jobOf，同自动捡档位那套）就只算那个；
@@ -109,10 +109,10 @@ object RandomUpgrade:
   /** 一件物品显示的名字，见 shownName */
   def shownName(it: ItemInstance): String = shownName(it.name, it.bonus)
 
-  /** 这件装备掷一次极品属性（不是能出极品的部位为 None；没掷中也是 None） */
-  def rollBonus(d: ItemDef)(using Rng): Option[ItemBonus] =
+  /** 这件装备在 at 这张图上掷一次极品属性（不是能出极品的部位为 None；没掷中也是 None） */
+  def rollBonus(d: ItemDef, at: MapId)(using Rng): Option[ItemBonus] =
     UpgradePart.ofMode(d.mode).flatMap { part =>
-      val n = rollPoints()
+      val n = rollPoints(at)
       Option.when(n > 0)(spread(n, eligible(d, part))).filterNot(_.isEmpty)
     }
 
@@ -125,10 +125,13 @@ object RandomUpgrade:
   /** 持久上限封顶（原版 65000 千分之一点；表 economy.tsv 写点数） */
   private def duraCap: Int = econ(EconomyParams.upgradeDuraCapPoints) * Durability.PerPoint
 
-  /** 怪物爆出的一件物品（人机刷出时身上的每件也照此掷，#1689）：掷极品属性，另有 1/MonOdds 的机会加持久（MonGen.cs:467）。不是能出极品的部位原样返回。 */
-  def monsterDrop(it: ItemInstance, d: ItemDef)(using rng: Rng): ItemInstance =
+  /**
+   * 怪物在 at 这张图上爆出的一件物品（人机刷出时身上的每件也照此掷，#1689）：掷极品属性，另有 1/MonOdds 的机会加持久（MonGen.cs:467）。
+   * 不是能出极品的部位原样返回。
+   */
+  def monsterDrop(it: ItemInstance, d: ItemDef, at: MapId)(using rng: Rng): ItemInstance =
     UpgradePart.ofMode(d.mode).fold(it) { part =>
-      val bonus = rollBonus(d)
+      val bonus = rollBonus(d, at)
       val dura  = if rng.random(MonOdds) == 0 then rollDura(part) else 0
       val cap   = duraCap
       it.copy(
