@@ -49,6 +49,7 @@ object NpcTable extends TableOf[NpcTable]:
         x   <- Sheet.int(row, File, XCol, 0, 10_000)
         y   <- Sheet.int(row, File, YCol, 0, 10_000)
         lk  <- Sheet.int(row, File, LookCol, 0, NpcLook.MaxAppearance)
+        _   <- Either.cond(NpcLook.usable(lk.toInt), (), s"$at：「$LookCol」${lk} 号在 npc 图库里没有画（${NpcLook.Blank.toList.sorted.mkString("、")} 号是空的），换一个")
         sv  <- service
         ms  <- modes.collectFirst { case Left(e) => e }.toLeft(modes.collect { case Right(n) => n })
         _   <- Either.cond(ms.isEmpty || sv == MerchantService.Shop, (), s"$at：只有商店写「$ModesCol」，${sv.label}不收东西")

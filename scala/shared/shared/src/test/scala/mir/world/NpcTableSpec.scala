@@ -61,6 +61,7 @@ object NpcTableSpec extends ZIOSpecDefault:
       val sameCell   = errs(edit(c => Some(if row("流浪汉")(c) then c.updated(2, "361").updated(3, "335") else c)))
       val onGate     = errs(edit(c => Some(if row("流浪汉")(c) then c.updated(2, gate.x.toString).updated(3, gate.y.toString) else c)))
       val badLook    = errs(edit(c => Some(if row("流浪汉")(c) then c.updated(6, (NpcLook.MaxAppearance + 1).toString) else c)))
+      val blankLook  = errs(edit(c => Some(if row("流浪汉")(c) then c.updated(6, "24") else c)))
       val longTalk   = errs(edit(c => Some(if row("药店老板")(c) then c.updated(9, "\\第一行\\第二行") else c)))
       val manorFile  = mir.tuning.ManorParams.file
       val longIntro  = errs(edit(Some(_)).updated(manorFile, Builtin.files(manorFile).replace("最里面是庄主本人。", "最里面是庄主本人。\\再多\\两行")))
@@ -74,6 +75,7 @@ object NpcTableSpec extends ZIOSpecDefault:
         sameCell.contains("图「3」(361,335) 站了 2 个 NPC"),
         onGate.contains(s"「流浪汉」站的 (${gate.x},${gate.y}) 是图 3 的门"),
         badLook.contains("外观"),
+        blankLook.contains("24 号在 npc 图库里没有画"),
         longTalk.contains("开场白连「名字：」占 3 行，商店的对话框还要放按钮，开场白最多 2 行"),
         longIntro.contains("「卧龙笔记」（图 3）的开场白连「名字：」占 8 行，门票场所的对话框还要放按钮，开场白最多 7 行")
       )
